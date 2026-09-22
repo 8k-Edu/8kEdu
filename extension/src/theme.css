@@ -1,0 +1,119 @@
+/* Shared surface tokens. The panel and popup sit beside YouTube's own chrome, so they follow
+   the light, card-on-white convention the page uses rather than the dashboard's dark theme. */
+:root {
+  --bg: #ffffff;
+  --sunk: #f6f8f4;
+  --line: #e6eae1;
+  --line-soft: #f0f3ec;
+  --ink: #131a10;
+  --ink-2: #47523f;
+  --mut: #77836e;
+  --faint: #9aa691;
+
+  --acc: #5aa322;
+  --acc-ink: #ffffff;
+  --acc-soft: #eef7e4;
+  --acc-line: #cde5b4;
+
+  --warn: #b7791f;
+  --warn-soft: #fdf5e4;
+  --bad: #c0392b;
+  --bad-soft: #fdecea;
+
+  --r-sm: 8px;
+  --r: 12px;
+  --r-lg: 16px;
+  --pill: 999px;
+  --shadow: 0 1px 2px rgba(19, 26, 16, .06), 0 8px 24px rgba(19, 26, 16, .06);
+  --mono: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+* { box-sizing: border-box; }
+
+/* An explicit `display` on a pane would otherwise win over the hidden attribute. */
+[hidden] { display: none !important; }
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font: 14px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 750;
+  letter-spacing: -0.01em;
+}
+
+.brand img { width: 20px; height: 20px; display: block; }
+
+.card {
+  border: 1px solid var(--line);
+  border-radius: var(--r);
+  background: var(--bg);
+}
+
+.sunk { background: var(--sunk); }
+
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  border-radius: var(--pill);
+  padding: 2px 9px;
+  font-size: 11.5px;
+  font-weight: 600;
+  background: var(--sunk);
+  color: var(--mut);
+}
+
+.chip.good { background: var(--acc-soft); color: var(--acc); }
+.chip.warn { background: var(--warn-soft); color: var(--warn); }
+.chip.bad { background: var(--bad-soft); color: var(--bad); }
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  border: 1px solid var(--line);
+  border-radius: var(--pill);
+  background: var(--bg);
+  color: var(--ink);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  padding: 8px 14px;
+  cursor: pointer;
+}
+
+.btn:hover { border-color: var(--acc-line); background: var(--acc-soft); }
+
+.btn.primary {
+  background: var(--acc);
+  border-color: var(--acc);
+  color: var(--acc-ink);
+}
+
+.btn.primary:hover { filter: brightness(1.06); }
+.btn.block { width: 100%; }
+.btn:disabled { opacity: .55; cursor: default; }
+
+.row { display: flex; align-items: center; gap: 8px; }
+.grow { flex: 1; min-width: 0; }
+.mut { color: var(--mut); }
+.faint { color: var(--faint); }
+.mono { font-family: var(--mono); }
+.truncate { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.label {
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: .08em;
+  text-transform: uppercase;
+  color: var(--faint);
+}
