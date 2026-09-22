@@ -1,0 +1,69 @@
+[
+ {
+  "has_concept": true,
+  "widget": "notebook",
+  "title": "Blackjack Card Counting Simulation",
+  "explanation": "This simulation demonstrates how card counting in blackjack can shift the odds in a player's favor by tracking the ratio of high to low cards remaining in the deck.",
+  "params": {
+   "cells": [
+    "import random\n\ndef create_deck():\n    suits = ['Hearts', 'Diamonds', 'Clubs', 'Spades']\n    ranks = ['2', '3', '4', '5', '6', '7', '8', '9', '10', 'J', 'Q', 'K', 'A']\n    deck = []\n    for suit in suits:\n        for rank in ranks:\n            deck.append(rank)\n    return deck\n\ndef get_card_value(card):\n    if card in ['J', 'Q', 'K', '10']: return 10\n    if card == 'A': return 11 # Simplified for counting, actual blackjack is more complex\n    return int(card)\n\ndef hi_lo_count(card):\n    if card in ['2', '3', '4', '5', '6']: return 1\n    if card in ['10', 'J', 'Q', 'K', 'A']: return -1\n    return 0\n\nnum_decks = int(num_decks_slider)\ndeck = create_deck() * num_decks\nrandom.shuffle(deck)\n\nrunning_count = 0\ncards_dealt = 0\n\nprint(f'Starting with {num_decks} decks.')\nprint('Dealing cards...')\n\nfor i in range(int(cards_to_deal_slider)):\n    if not deck: break\n    card = deck.pop(0)\n    running_count += hi_lo_count(card)\n    cards_dealt += 1\n    \n    remaining_decks = len(deck) / 52\n    if remaining_decks > 0:\n        true_count = running_count / remaining_decks\n    else:\n        true_count = running_count # All cards dealt\n    \n    print(f'Dealt: {card}, Running Count: {running_count}, True Count: {true_count:.2f}')\n\nprint(f'\\nTotal cards dealt: {cards_dealt}')\nprint(f'Final Running Count: {running_count}')\nprint(f'Final True Count: {true_count:.2f}')"
+   ],
+   "sliders": [
+    {
+     "name": "num_decks_slider",
+     "min": 1,
+     "max": 8,
+     "value": 1
+    },
+    {
+     "name": "cards_to_deal_slider",
+     "min": 1,
+     "max": 100,
+     "value": 10
+    }
+   ]
+  },
+  "time": 0.0,
+  "frame": "f_000000.jpg"
+ },
+ {
+  "has_concept": true,
+  "widget": "notebook",
+  "title": "Dynamic Hedging Strategy",
+  "explanation": "This widget demonstrates how dynamic hedging can be used to offset losses from options by balancing them with stock transactions, as described by Thorpe's mathematical approach.",
+  "params": {
+   "cells": [
+    "import numpy as np\nimport matplotlib.pyplot as plt\n\n# Stock price over time\nstock_prices = np.linspace(initial_stock_price, initial_stock_price * (1 + stock_growth_factor), num_steps)\n\n# Option payoff (simplified: call option)\n# If stock_price > strike_price, payoff = stock_price - strike_price, else 0\noption_payoffs = np.maximum(stock_prices - strike_price, 0)\n\n# Hedging strategy (simplified: buy/sell stock to offset option changes)\n# This is a conceptual representation, actual dynamic hedging is more complex\nhedged_portfolio = []\ncurrent_stock_holding = 0\n\nfor i in range(num_steps):\n    if i == 0:\n        # Initial state, assume no hedging yet\n        hedged_portfolio.append(0)\n    else:\n        # Change in option value\n        delta_option = option_payoffs[i] - option_payoffs[i-1]\n        # To hedge, we need to take an opposite position in the stock\n        # For simplicity, let's assume we try to offset the option's change with stock\n        # This is a very simplified delta hedging concept\n        # If option value goes up, we 'sell' stock to offset (or reduce holding)\n        # If option value goes down, we 'buy' stock to offset (or increase holding)\n        # A more accurate delta hedging would involve calculating option delta\n        \n        # For this example, let's just show the option payoff and how a 'perfect' hedge would look\n        # A perfect hedge would mean the portfolio value remains constant or close to it\n        # Let's simulate a portfolio that aims to be flat\n        hedged_portfolio.append(hedged_portfolio[-1] - delta_option)\n\nplt.figure(figsize=(10, 6))\nplt.plot(stock_prices, label='Stock Price')\nplt.plot(option_payoffs, label='Option Payoff (Long Call)')\nplt.plot(hedged_portfolio, label='Simplified Hedged Portfolio Value', linestyle='--')\nplt.title('Simplified Dynamic Hedging Example')\nplt.xlabel('Time Step')\nplt.ylabel('Value (\u00a3)')\nplt.legend()\nplt.grid(True)\nplt.show()",
+    "print(f\"Initial Stock Price: \u00a3{initial_stock_price:.2f}\")\nprint(f\"Strike Price: \u00a3{strike_price:.2f}\")\nprint(f\"Final Stock Price: \u00a3{stock_prices[-1]:.2f}\")\nprint(f\"Final Option Payoff: \u00a3{option_payoffs[-1]:.2f}\")"
+   ],
+   "sliders": [
+    {
+     "name": "initial_stock_price",
+     "min": 100,
+     "max": 300,
+     "value": 150
+    },
+    {
+     "name": "strike_price",
+     "min": 100,
+     "max": 400,
+     "value": 200
+    },
+    {
+     "name": "stock_growth_factor",
+     "min": 0.1,
+     "max": 2.0,
+     "value": 1.5
+    },
+    {
+     "name": "num_steps",
+     "min": 50,
+     "max": 200,
+     "value": 100
+    }
+   ]
+  },
+  "time": 105.6,
+  "frame": "f_000105.jpg"
+ }
+]

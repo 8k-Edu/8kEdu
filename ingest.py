@@ -15,6 +15,10 @@ import tempfile
 
 # host uses `uv run yt-dlp`; the sandbox has yt-dlp on PATH but no uv
 YTDLP = ["uv", "run", "yt-dlp"] if shutil.which("uv") else ["yt-dlp"]
+# YouTube signs format URLs with JS that yt-dlp has to execute; without a runtime the
+# extraction path is deprecated and downloads start 403ing. Only deno is enabled by default.
+if not shutil.which("deno") and shutil.which("node"):
+    YTDLP = YTDLP + ["--js-runtimes", "node"]
 # inside the OpenShell sandbox, TLS is MITM'd by the egress proxy (which is the real security
 # boundary — it allowlists youtube/googlevideo); yt-dlp's certifi doesn't trust that CA.
 if os.environ.get("KEDU_SANDBOX") == "1":
