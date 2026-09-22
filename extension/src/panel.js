@@ -88,7 +88,10 @@ function renderMoments() {
       <span class="mt truncate"></span><span class="mk"></span>`
     b.querySelector('.mt').textContent = c.title || c.widget
     b.querySelector('.mk').textContent = c.user_made ? `${c.widget} · yours` : c.widget
-    b.addEventListener('click', () => tab({ kind: 'seek', time: c.time || 0 }))
+    // Seeking needs the player; with no YouTube tab to seek, open the lab at that moment.
+    b.addEventListener('click', async () => {
+      if (!(await tab({ kind: 'seek', time: c.time || 0 }))) openDashboard('lab', c)
+    })
     box.appendChild(b)
   }
 }
@@ -194,7 +197,9 @@ function openDashboard(where, spec) {
     chrome.tabs.create({ url: `${cfg.app}/?view=study&v=${state.video}` })
     return
   }
-  const at = Math.floor(spec?.time ?? state.time ?? 0)
+  // A spec's own timestamp beats the live playhead: off a YouTube tab there is no playhead at
+  // all, and the moment the learner cares about is the one the widget was made from.
+  const at = Math.floor(Number(spec?.time) || state.time || 0)
   const query = `/?v=${state.video}${at > 0 ? `&t=${at}` : ''}`
   const hash = spec?.widget ? `#s=${encode(spec)}` : ''
   chrome.tabs.create({ url: cfg.app + query + hash })
@@ -215,7 +220,7 @@ document.addEventListener('click', (e) => {
     return
   }
   const open = e.target.closest('[data-open]')
-  if (open) openDashboard(open.dataset.open)
+  if (open) openDashboard(open.dataset.open, shownSpec)
 })
 
 $('#rClose').addEventListener('click', () => { $('#result').hidden = true })
@@ -245,8 +250,12 @@ chrome.storage.onChanged.addListener(async (changes) => {
 })
 
 async function boot() {
-  cfg = { ...cfg, ...(await chrome.storage.local.get(['api', 'app', 'video'])) }
+  const stored = await chrome.storage.local.get(['api', 'app', 'video', 'spec'])
+  cfg = { ...cfg, ...stored }
   state.video = cfg.video || ''
+  // Remember the last widget without re-showing it, so Open the lab still lands on its moment
+  // after the panel has been closed and reopened.
+  shownSpec = stored.spec || null
   $('#settings').href = cfg.app
   const info = await json(`${cfg.api}/api/info`)
   const picked = await chrome.storage.local.get(['model'])
