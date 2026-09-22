@@ -78,10 +78,17 @@ function useYouTube(videoId, startAt) {
       if (disposed || !holder.current) return
       player.current = new window.YT.Player(holder.current, {
         videoId,
-        // boot at the moment a deep link named, so a widget opened from the extension lands on
-        // the frame it was made from rather than the top of the lecture
+        // `start` alone only takes effect once playback begins, so a paused player would sit on
+        // the poster frame at 0:00. Seeking on ready moves the playhead and renders the real
+        // frame, which is the point of arriving from a widget.
         playerVars: { modestbranding: 1, rel: 0, start: Math.max(0, Math.floor(startAt || 0)) },
-        events: { onReady: event => readDuration(event.target) },
+        events: {
+          onReady: (event) => {
+            readDuration(event.target)
+            const at = Math.max(0, Math.floor(startAt || 0))
+            if (at > 0) event.target.seekTo(at, true)
+          },
+        },
       })
     }
     if (window.YT?.Player) boot()
