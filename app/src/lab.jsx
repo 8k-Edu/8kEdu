@@ -1,0 +1,1170 @@
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import QRCode from 'qrcode'
+import { WIDGETS } from './widgets.jsx'
+import { buildDeckHtml, buildMarkdown, buildNotebook, download } from './exporters.js'
+import { restore, signInEmail, signInGuest, signOut } from './supa.js'
+import { Timeline } from './Timeline.jsx'
+import { conceptKey, hasTimelineDuration, latestPlayerDuration, mergeConcepts, resolveTimelineDuration } from './timeline.js'
+import { buildRefinementRequest, nextRefinementRevision, widgetInstanceKey } from './refinement.js'
+import { RightRail, useRailOpen } from './RightRail.jsx'
+import {
+  CATALOG, KIND_COLOR, P, Pill, Stamp, SurfaceBar, formatTimelineTime, go, mono, useNarrow, useTheme,
+} from './surface.jsx'
+
+// fetch resolves on 404/500, so a rolled-back backend answering {"detail":"Not Found"} would
+// otherwise flow straight into the timeline.
+const jsonOr = async (url, fallback, init) => {
+  try {
+    const r = await fetch(url, init)
+    return r.ok ? await r.json() : fallback
+  } catch { return fallback }
+}
+const jsonArray = async (url, init) => {
+  const body = await jsonOr(url, [], init)
+  return Array.isArray(body) ? body : []
+}
+const settledWithin = (promise, ms, fallback) =>
+  Promise.race([promise, new Promise(resolve => setTimeout(() => resolve(fallback), ms))])
+
+const fetchBaseConcepts = (videoId, signal) => jsonArray(P + `/${videoId}/concepts.json`, { signal })
+// Bounded: a backend that accepts the connection and never answers must not strand the
+// caller waiting on both fetches before it can decide whether to auto-process.
+const fetchSavedWidgets = (videoId, signal) => settledWithin(
+  jsonArray(P + `/api/saved-widgets?video=${encodeURIComponent(videoId)}`, { signal }), 8000, [])
+const generatedHere = (concepts) => concepts.filter(c => c.user_made)
+
+const TYPE_ICON = {
+  matrix_mul: '✕', attention: '◧', softmax: '▮', function_plot: '∿', composite: '⧉', notebook: '🐍',
+}
+
+const ROLES = {
+  student: { icon: '🎓', label: 'student', tab: 'transcript', primary: '📓 notebook' },
+  teacher: { icon: '👩‍🏫', label: 'teacher', tab: 'moments', primary: '🖥 deck / pdf' },
+  creator: { icon: '✍️', label: 'creator', tab: 'moments', primary: '📝 markdown' },
+  researcher: { icon: '🔬', label: 'researcher', tab: 'transcript', primary: '📓 notebook' },
+}
+
+const INGESTED = CATALOG.map(v => v.id)
+
+const b64enc = (obj) => btoa(unescape(encodeURIComponent(JSON.stringify(obj))))
+const b64dec = (s) => JSON.parse(decodeURIComponent(escape(atob(s))))
+
+export function specFromHash() {
+  const m = location.hash.match(/#s=(.+)/)
+  if (!m) return null
+  try { return b64dec(m[1]) } catch { return null }
+}
+
+function useYouTube(videoId, startAt) {
+  const holder = useRef(null)
+  const player = useRef(null)
+  const [time, setTime] = useState(0)
+  const [playerDuration, setPlayerDuration] = useState(null)
+  const playerDurationRef = useRef(null)
+  useEffect(() => {
+    let disposed = false
+    let durationPolls = 0
+    playerDurationRef.current = null
+    setPlayerDuration(null)
+    const readDuration = (target = player.current) => {
+      const nextDuration = target?.getDuration?.()
+      const currentDuration = playerDurationRef.current
+      const acceptedDuration = latestPlayerDuration(currentDuration, nextDuration)
+      if (acceptedDuration === currentDuration) return
+      playerDurationRef.current = acceptedDuration
+      setPlayerDuration(acceptedDuration)
+    }
+    const boot = () => {
+      if (disposed || !holder.current) return
+      player.current = new window.YT.Player(holder.current, {
+        videoId,
+        // boot at the moment a deep link named, so a widget opened from the extension lands on
+        // the frame it was made from rather than the top of the lecture
+        playerVars: { modestbranding: 1, rel: 0, start: Math.max(0, Math.floor(startAt || 0)) },
+        events: { onReady: event => readDuration(event.target) },
+      })
+    }
+    if (window.YT?.Player) boot()
+    else {
+      const s = document.createElement('script')
+      s.src = 'https://www.youtube.com/iframe_api'
+      document.head.appendChild(s)
+      window.onYouTubeIframeAPIReady = boot
+    }
+    const poll = setInterval(() => {
+      const t = player.current?.getCurrentTime?.()
+      if (Number.isFinite(t)) setTime(t)
+      durationPolls += 1
+      if (!hasTimelineDuration(playerDurationRef.current) || durationPolls % 10 === 0) readDuration()
+    }, 500)
+    return () => {
+      disposed = true
+      clearInterval(poll)
+      player.current?.destroy?.()
+      player.current = null
+    }
+  }, [videoId])
+  const seek = (t) => player.current?.seekTo?.(t, true)
+  return { holder, time, seek, playerDuration }
+}
+
+function ShareModal({ T, url, onClose }) {
+  const [qr, setQr] = useState(null)
+  const [copied, setCopied] = useState(false)
+  useEffect(() => {
+    QRCode.toDataURL(url, { width: 380, margin: 1, color: { dark: '#0d1117', light: '#e6edf3' } })
+      .then(setQr)
+  }, [url])
+  return (
+    <div onClick={onClose} style={{
+      position: 'fixed', inset: 0, background: 'rgba(0,0,0,.7)', display: 'flex',
+      alignItems: 'center', justifyContent: 'center', zIndex: 10,
+    }}>
+      <div onClick={e => e.stopPropagation()} style={{
+        background: T.panel, border: `1px solid ${T.line}`, borderRadius: 16, padding: 24,
+        display: 'flex', flexDirection: 'column', gap: 14, alignItems: 'center', maxWidth: 460,
+      }}>
+        <div style={{ fontSize: 18, fontWeight: 700 }}>remix this — exact state, your phone</div>
+        {qr && <img src={qr} alt="QR" style={{ borderRadius: 12, width: 320, maxWidth: '80vw' }} />}
+        <button onClick={() => { navigator.clipboard.writeText(url); setCopied(true) }} style={{
+          background: T.acc, color: T.accText, border: 'none',
+          borderRadius: 8, padding: '10px 18px', fontSize: 14, fontWeight: 600,
+        }}>{copied ? 'copied ✓' : 'copy link'}</button>
+        <div style={{ fontSize: 11, color: T.muted, wordBreak: 'break-all', maxWidth: 400 }}>{url.slice(0, 90)}…</div>
+      </div>
+    </div>
+  )
+}
+
+// ---------- transcript: reading surface AND creation surface ----------
+
+const fmt = formatTimelineTime
+
+const chipStyle = (T) => ({
+  background: `${T.acc}1f`, color: T.acc, border: `1px solid ${T.acc}44`, borderRadius: 5,
+  fontSize: 11.5, fontWeight: 700, padding: '1px 6px', cursor: 'pointer',
+  fontFamily: mono, fontVariantNumeric: 'tabular-nums', flexShrink: 0,
+})
+
+function Chapters({ T, chapters, time, seek }) {
+  const row = useRef(null)
+  const activeIdx = chapters.findLastIndex(c => c.start <= time)
+  useEffect(() => {
+    row.current?.querySelector(`[data-ch="${activeIdx}"]`)
+      ?.scrollIntoView({ inline: 'center', block: 'nearest', behavior: 'smooth' })
+  }, [activeIdx])
+  return (
+    <div ref={row} style={{
+      display: 'flex', gap: 8, overflowX: 'auto', padding: '2px 0 8px', scrollbarWidth: 'thin',
+    }}>
+      {chapters.map((c, i) => (
+        <button key={i} data-ch={i} onClick={() => seek(c.start)} style={{
+          display: 'flex', gap: 7, alignItems: 'center', whiteSpace: 'nowrap',
+          background: i === activeIdx ? `${T.acc}33` : T.panel,
+          border: `1px solid ${i === activeIdx ? `${T.acc}66` : T.line}`,
+          color: i === activeIdx ? T.text : T.muted,
+          borderRadius: 8, padding: '5px 10px', fontSize: 12,
+        }}>
+          <span style={chipStyle(T)}>{fmt(c.start)}</span>
+          {c.title.length > 42 ? c.title.slice(0, 40) + '…' : c.title}
+        </button>
+      ))}
+    </div>
+  )
+}
+
+function Moments({ T, concepts, chapters, active, onPick, checked, setChecked }) {
+  const groups = useMemo(() => {
+    const bounds = chapters.map(c => c.start)
+    const out = []
+    concepts.forEach(c => {
+      let gi = bounds.findLastIndex(b => b <= c.time)
+      gi = Math.max(0, gi)
+      if (!out.length || out[out.length - 1].gi !== gi) {
+        out.push({ gi, title: chapters[gi]?.title ?? 'intro', items: [] })
+      }
+      out[out.length - 1].items.push(c)
+    })
+    return out
+  }, [concepts, chapters])
+  const toggle = (t) => setChecked(s => {
+    const next = new Set(s); next.has(t) ? next.delete(t) : next.add(t); return next
+  })
+  return (
+    <div style={{ maxHeight: 340, overflowY: 'auto', background: T.panel, border: `1px solid ${T.line}`, borderRadius: 10, padding: '6px 8px' }}>
+      {groups.map(g => (
+        <div key={g.gi}>
+          <div style={{ fontSize: 11, color: T.muted, textTransform: 'uppercase', letterSpacing: '.04em', padding: '8px 6px 3px' }}>{g.title}</div>
+          {g.items.map(c => (
+            <div key={conceptKey(c)} style={{
+              display: 'flex', gap: 8, alignItems: 'center', padding: '4px 6px', borderRadius: 8,
+              background: c === active ? `${T.acc}1f` : 'transparent', cursor: 'pointer',
+            }}>
+              <input type="checkbox" checked={checked.has(c.time)} onChange={() => toggle(c.time)}
+                onClick={e => e.stopPropagation()} style={{ accentColor: T.acc }} />
+              <span onClick={() => onPick(c)} style={{ display: 'flex', gap: 8, alignItems: 'center', flex: 1, minWidth: 0 }}>
+                <Stamp T={T} t={c.time} onSeek={() => onPick(c)} />
+                <span style={{ fontSize: 12, width: 16, textAlign: 'center', color: T.muted }}>{TYPE_ICON[c.widget] ?? '·'}</span>
+                <span style={{ fontSize: 13, color: c === active ? T.text : T.sub, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                  {c.title}{c.user_made ? ' ✦' : ''}
+                </span>
+              </span>
+            </div>
+          ))}
+        </div>
+      ))}
+    </div>
+  )
+}
+
+function Transcript({ T, cues, chapters, time, seek, onAsk }) {
+  const box = useRef(null)
+  const [pinned, setPinned] = useState(true) // auto-follow playback
+
+  // group cues into YouTube-style rows: [mm:ss chip] text — break at chapter bounds
+  const rows = useMemo(() => {
+    const bounds = chapters.map(c => c.start)
+    const out = []
+    let cur = null, nextBound = 0
+    cues.forEach((c, i) => {
+      while (nextBound < bounds.length && c.start >= bounds[nextBound]) nextBound++
+      const chIdx = nextBound - 1
+      if (!cur || cur.len > 150 || cur.ch !== chIdx) {
+        cur = { start: c.start, ch: chIdx, len: 0, parts: [] }
+        out.push(cur)
+      }
+      cur.parts.push({ i, text: c.text })
+      cur.len += c.text.length + 1
+    })
+    return out
+  }, [cues, chapters])
+
+  const activeRow = useMemo(() => {
+    let lo = 0, hi = rows.length - 1, ans = 0
+    while (lo <= hi) {
+      const mid = (lo + hi) >> 1
+      if (rows[mid].start <= time) { ans = mid; lo = mid + 1 } else hi = mid - 1
+    }
+    return ans
+  }, [rows, time])
+
+  const [from, to] = [Math.max(0, activeRow - 60), Math.min(rows.length, activeRow + 120)]
+
+  useEffect(() => {
+    if (!pinned) return
+    box.current?.querySelector(`[data-r="${activeRow}"]`)
+      ?.scrollIntoView({ block: 'center', behavior: 'smooth' })
+  }, [activeRow, pinned])
+
+  const onMouseUp = () => {
+    const sel = window.getSelection()
+    const text = sel?.toString().trim()
+    if (!text || text.length < 4) return
+    const node = sel.anchorNode?.parentElement?.closest('[data-i]')
+    const i = node ? parseInt(node.dataset.i, 10) : null
+    const rect = sel.getRangeAt(0).getBoundingClientRect()
+    setPinned(false)
+    onAsk({ text, time: i != null ? cues[i].start : time, x: rect.left + rect.width / 2, y: rect.bottom })
+  }
+
+  return (
+    <div>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', margin: '10px 0 6px' }}>
+        <span style={{ fontSize: 12, color: T.muted }}>
+          transcript — <b style={{ color: T.text }}>select any passage</b> to turn that moment into a widget
+        </span>
+        {!pinned && (
+          <button onClick={() => setPinned(true)} style={{
+            background: 'none', border: `1px solid ${T.line}`, color: T.acc,
+            borderRadius: 6, fontSize: 11, padding: '2px 8px',
+          }}>↓ follow video</button>
+        )}
+      </div>
+      {chapters.length > 0 && <Chapters T={T} chapters={chapters} time={time} seek={seek} />}
+      <div ref={box} onMouseUp={onMouseUp} onWheel={() => setPinned(false)} style={{
+        maxHeight: 300, overflowY: 'auto', background: T.panel, border: `1px solid ${T.line}`,
+        borderRadius: 10, padding: '8px 10px',
+      }}>
+        {rows.slice(from, to).map((r, j) => {
+          const ri = from + j
+          const isActive = ri === activeRow
+          return (
+            <div key={r.start} data-r={ri} style={{
+              display: 'flex', gap: 10, alignItems: 'flex-start', padding: '5px 6px',
+              borderRadius: 8, background: isActive ? `${T.acc}1f` : 'transparent',
+            }}>
+              <Stamp T={T} t={r.start} onSeek={seek} />
+              <span style={{ fontSize: 13.5, lineHeight: 1.65, color: isActive ? T.text : T.sub }}>
+                {r.parts.map(p => (
+                  <span key={p.i} data-i={p.i}>{p.text}{' '}</span>
+                ))}
+              </span>
+            </div>
+          )
+        })}
+      </div>
+    </div>
+  )
+}
+
+// click-the-whiteboard: drag a box on the video, that region comes alive
+function TouchOverlay({ T, onRegion, busy }) {
+  const box = useRef(null)
+  const dragRef = useRef(null) // {x0,y0,x1,y1} normalized — ref: updates synchronously
+  const [, force] = useState(0)
+  const rerender = () => force(n => n + 1)
+
+  const norm = (e) => {
+    const r = box.current.getBoundingClientRect()
+    return [
+      Math.min(Math.max((e.clientX - r.left) / r.width, 0), 1),
+      Math.min(Math.max((e.clientY - r.top) / r.height, 0), 1),
+    ]
+  }
+  const down = (e) => {
+    const [x, y] = norm(e)
+    dragRef.current = { x0: x, y0: y, x1: x, y1: y }
+    rerender()
+  }
+  const move = (e) => {
+    if (!dragRef.current || busy) return
+    const [x, y] = norm(e)
+    dragRef.current = { ...dragRef.current, x1: x, y1: y }
+    rerender()
+  }
+  const up = () => {
+    const d = dragRef.current
+    if (!d) return
+    const rect = {
+      x: Math.min(d.x0, d.x1),
+      y: Math.min(d.y0, d.y1),
+      w: Math.abs(d.x1 - d.x0),
+      h: Math.abs(d.y1 - d.y0),
+    }
+    if (rect.w < 0.03 || rect.h < 0.03) { dragRef.current = null; rerender(); return }
+    onRegion(rect, () => { dragRef.current = null; rerender() })
+  }
+  const drag = dragRef.current
+  const sel = drag && {
+    left: `${Math.min(drag.x0, drag.x1) * 100}%`,
+    top: `${Math.min(drag.y0, drag.y1) * 100}%`,
+    width: `${Math.abs(drag.x1 - drag.x0) * 100}%`,
+    height: `${Math.abs(drag.y1 - drag.y0) * 100}%`,
+  }
+  return (
+    <div ref={box} onMouseDown={down} onMouseMove={move} onMouseUp={up}
+      style={{ position: 'absolute', inset: 0, zIndex: 5, cursor: 'crosshair', background: 'rgba(13,17,23,.25)' }}>
+      <div style={{
+        position: 'absolute', top: 8, left: '50%', transform: 'translateX(-50%)',
+        background: `${T.panel}ee`, border: `1px solid ${T.acc}66`, color: T.text,
+        borderRadius: 999, padding: '4px 14px', fontSize: 12, pointerEvents: 'none', whiteSpace: 'nowrap',
+      }}>
+        {busy ? '⚡ bringing that drawing to life…' : 'drag a box around any drawing, equation or number'}
+      </div>
+      {sel && (
+        <div style={{
+          position: 'absolute', ...sel, border: `2px solid ${T.acc}`, background: `${T.acc}22`,
+          borderRadius: 6, boxShadow: busy ? `0 0 24px ${T.acc}aa` : 'none',
+          animation: busy ? 'pulse 1.2s infinite' : 'none', pointerEvents: 'none',
+        }} />
+      )}
+    </div>
+  )
+}
+
+
+function AskBox({ T, ask, onClose, onCreate, busy }) {
+  const [intent, setIntent] = useState('')
+  return (
+    <div style={{
+      position: 'fixed', left: Math.max(12, Math.min(ask.x - 190, window.innerWidth - 400)),
+      top: Math.min(ask.y + 10, window.innerHeight - 220),
+      width: 380, zIndex: 9, background: T.panel, border: `1px solid ${T.acc}66`,
+      borderRadius: 12, padding: 14, display: 'flex', flexDirection: 'column', gap: 10,
+      boxShadow: '0 8px 30px rgba(0,0,0,.5)',
+    }}>
+      <div style={{ fontSize: 12, color: T.muted, fontStyle: 'italic' }}>
+        “{ask.text.slice(0, 140)}{ask.text.length > 140 ? '…' : ''}”
+      </div>
+      <input autoFocus value={intent} placeholder="what do you want to play with? (optional)"
+        onChange={e => setIntent(e.target.value)}
+        onKeyDown={e => { if (e.key === 'Enter') onCreate(intent); if (e.key === 'Escape') onClose() }}
+        style={{
+          width: '100%', background: T.quote, color: T.text, border: `1px solid ${T.line}`,
+          borderRadius: 8, padding: '9px 10px', fontSize: 13, textAlign: 'left',
+        }} />
+      <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
+        <button onClick={onClose} style={{ background: 'none', border: 'none', color: T.muted, fontSize: 13 }}>cancel</button>
+        <button disabled={busy} onClick={() => onCreate(intent)} style={{
+          background: busy ? T.line : T.acc, color: T.accText, border: 'none',
+          borderRadius: 8, padding: '8px 16px', fontSize: 13, fontWeight: 600,
+        }}>{busy ? 'reading that moment…' : '⚡ make it interactive'}</button>
+      </div>
+    </div>
+  )
+}
+
+const ccInput = (T) => ({ background: T.quote, border: `1px solid ${T.line}`, borderRadius: 6, color: T.text, padding: '6px 8px', fontSize: 12.5, outline: 'none', width: '100%', boxSizing: 'border-box' })
+
+const pillStyle = (T) => ({
+  fontSize: 11.5, border: `1px solid ${T.line}`, borderRadius: 999, padding: '4px 10px',
+  cursor: 'pointer', background: 'transparent', whiteSpace: 'nowrap',
+})
+
+const panelStyle = (T) => ({
+  position: 'absolute', right: 0, top: '135%', zIndex: 30, width: 268, background: T.panel,
+  border: `1px solid ${T.line}`, borderRadius: 10, padding: 12, display: 'flex',
+  flexDirection: 'column', gap: 9, boxShadow: '0 10px 30px #000a',
+})
+
+const hint = (T) => ({ fontSize: 11, color: T.faint, lineHeight: 1.45 })
+
+function AccountControl({ T, identity, onIdentity, flags, onFlags }) {
+  const [open, setOpen] = useState(false)
+  const [email, setEmail] = useState('')
+  const [password, setPassword] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [note, setNote] = useState('')
+  const team = identity?.mode === 'cloud'
+  const signIn = async () => {
+    setBusy(true)
+    setNote('')
+    try {
+      const result = await signInEmail(email.trim(), password)
+      if (result.error) { setNote(result.error); return }
+      onIdentity(result.identity)
+      setOpen(false)
+      setPassword('')
+    } finally { setBusy(false) }
+  }
+  const setGuestSaves = async (guest_saves) => {
+    setNote('')
+    const next = await fetch(P + '/api/flags', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${identity.token}` },
+      body: JSON.stringify({ guest_saves }),
+    }).then(r => r.json()).catch(() => ({ error: 'flags endpoint offline' }))
+    if (next.error) { setNote(next.error); return }
+    onFlags(next)
+  }
+  return (
+    <span style={{ position: 'relative', display: 'inline-flex', alignItems: 'center' }}>
+      <button onClick={() => setOpen(o => !o)} style={{ ...pillStyle(T), color: team ? T.acc : T.muted }}>
+        {team ? `◕ ${identity.handle}` : '🕶 guest'} ▾
+      </button>
+      {open && team && (
+        <div style={panelStyle(T)}>
+          <label style={{ display: 'flex', gap: 8, alignItems: 'center', fontSize: 12, color: T.text, cursor: 'pointer' }}>
+            <input type="checkbox" checked={!!flags?.guest_saves} onChange={e => setGuestSaves(e.target.checked)} />
+            guests can save widgets
+          </label>
+          <div style={hint(T)}>
+            Off means only signed-in team members add to a video's timeline. Guests keep
+            generating widgets either way — theirs just stop being kept.
+          </div>
+          {note && <div style={{ fontSize: 11, color: '#f85149' }}>{note}</div>}
+          <button onClick={async () => { await signOut(); onIdentity(null); setOpen(false) }}
+            style={{ background: 'transparent', color: T.muted, border: `1px solid ${T.line}`, borderRadius: 6, padding: 6, fontSize: 12, cursor: 'pointer' }}>
+            sign out
+          </button>
+        </div>
+      )}
+      {open && !team && (
+        <div style={panelStyle(T)}>
+          <div style={{ fontSize: 11.5, color: T.muted, lineHeight: 1.45 }}>
+            {flags?.guest_saves
+              ? 'Widgets you make are kept on this video’s timeline for everyone. Sign in to keep yours under your own name, and to change that.'
+              : 'Guest widgets aren’t being kept right now — sign in to save yours to the timeline.'}
+          </div>
+          <input value={email} onChange={e => setEmail(e.target.value)} type="email" placeholder="you@example.com" style={ccInput(T)} />
+          <input value={password} onChange={e => setPassword(e.target.value)} type="password" placeholder="password" style={ccInput(T)} />
+          {note && <div style={{ fontSize: 11, color: '#f85149', lineHeight: 1.4 }}>{note}</div>}
+          <button onClick={signIn} disabled={busy || !email || !password}
+            style={{ background: T.acc, color: T.accText, border: 'none', borderRadius: 6, padding: 6, fontSize: 12, cursor: 'pointer', opacity: busy || !email || !password ? .5 : 1 }}>
+            {busy ? '…' : 'sign in'}
+          </button>
+        </div>
+      )}
+    </span>
+  )
+}
+
+function CloudControl({ T, identity, cloud, setCloud, enableCloud, billing, refreshBilling, onIdentity }) {
+  const [open, setOpen] = useState(false)
+  const [key, setKey] = useState('')
+  const [saving, setSaving] = useState(false)
+  const [keyError, setKeyError] = useState('')
+  const [user, setUser] = useState(''); const [pass, setPass] = useState(''); const [authErr, setAuthErr] = useState('')
+  const [epUrl, setEpUrl] = useState(''); const [epModel, setEpModel] = useState(''); const [epKey, setEpKey] = useState(''); const [epErr, setEpErr] = useState('')
+  const authed = !!identity?.token
+  const ep = billing?.cloud_endpoint
+  const credits = billing?.credits
+  const broke = cloud && authed && !billing?.has_own_key && !ep?.configured && typeof credits === 'number' && credits <= 0
+  useEffect(() => { if (cloud && !authed) setOpen(true) }, [cloud, authed])
+  const adminLogin = async () => {
+    setSaving(true); setAuthErr('')
+    try {
+      const r = await fetch(P + '/api/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ user: user.trim(), password: pass }) })
+      const d = await r.json()
+      if (!d.ok) { setAuthErr(d.error || 'login failed'); return }
+      onIdentity({ token: d.token, handle: d.handle, is_admin: d.is_admin, mode: 'cloud', client: null })
+      setPass(''); refreshBilling()
+    } finally { setSaving(false) }
+  }
+  const saveKey = async (value) => {
+    setSaving(true)
+    try {
+      const response = await fetch(P + '/api/openrouter-key', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${identity.token}` },
+        body: JSON.stringify({ key: value }),
+      })
+      const result = await response.json()
+      if (!result.ok) { setKeyError(result.error || 'could not use that key'); return }
+      setKeyError(''); setKey(''); refreshBilling()
+    } finally { setSaving(false) }
+  }
+  const saveEndpoint = async (clear) => {
+    setSaving(true); setEpErr('')
+    try {
+      const body = clear ? { base_url: '' } : { base_url: epUrl.trim(), model: epModel.trim(), api_key: epKey.trim() }
+      const r = await fetch(P + '/api/cloud-endpoint', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${identity.token}` }, body: JSON.stringify(body) })
+      const d = await r.json()
+      if (!d.ok) { setEpErr(d.error || 'could not set endpoint'); return }
+      setEpUrl(''); setEpModel(''); setEpKey(''); refreshBilling()
+    } finally { setSaving(false) }
+  }
+  const label = ep?.configured ? `⚡ ${ep.model || 'custom'}` : billing?.has_own_key ? '🔑 your key' : `◈ ${credits ?? '…'} credits`
+  return (
+    <span style={{ position: 'relative', display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+      <span style={{ display: 'inline-flex', border: `1px solid ${T.line}`, borderRadius: 999, overflow: 'hidden', fontSize: 11.5 }}>
+        <button onClick={() => setCloud(false)} style={{ background: cloud ? 'transparent' : T.acc, color: cloud ? T.muted : T.accText, border: 'none', padding: '4px 10px', cursor: 'pointer' }}>🖥 local</button>
+        <button onClick={enableCloud} style={{ background: cloud ? T.acc : 'transparent', color: cloud ? T.accText : T.muted, border: 'none', padding: '4px 10px', cursor: 'pointer' }}>☁ cloud</button>
+      </span>
+      {cloud && (
+        <button onClick={() => setOpen(o => !o)} title="cloud inference settings"
+          style={{ fontSize: 11.5, color: broke ? '#f85149' : T.acc, border: `1px solid ${broke ? '#f85149' : T.line}`, borderRadius: 999, padding: '4px 10px', cursor: 'pointer', background: 'transparent', whiteSpace: 'nowrap' }}>
+          {authed ? label : '🔒 sign in'} ▾
+        </button>
+      )}
+      {open && cloud && (
+        <div style={{ position: 'absolute', right: 0, top: '135%', zIndex: 30, width: 288, background: T.panel, border: `1px solid ${T.line}`, borderRadius: 10, padding: 12, display: 'flex', flexDirection: 'column', gap: 9, boxShadow: '0 10px 30px #000a' }}>
+          {!authed ? (
+            <>
+              <div style={{ fontSize: 11.5, color: T.muted }}>Operator sign-in unlocks cloud generation.</div>
+              <input value={user} onChange={e => setUser(e.target.value)} placeholder="username" style={ccInput(T)} />
+              <input value={pass} onChange={e => setPass(e.target.value)} onKeyDown={e => e.key === 'Enter' && adminLogin()} type="password" placeholder="password" style={ccInput(T)} />
+              {authErr && <div style={{ fontSize: 11, color: '#f85149' }}>{authErr}</div>}
+              <button onClick={adminLogin} disabled={saving || !user || !pass} style={{ background: T.acc, color: T.accText, border: 'none', borderRadius: 6, padding: '6px', fontSize: 12, cursor: (user && pass) ? 'pointer' : 'default', opacity: (user && pass) ? 1 : .5 }}>{saving ? 'signing in…' : 'sign in'}</button>
+            </>
+          ) : (
+            <>
+              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11.5, color: T.muted }}><span>Account</span><span style={{ fontFamily: mono }}>{identity?.handle || '…'}</span></div>
+              {ep?.configured && <div style={{ fontSize: 11, color: T.acc }}>Inference → {ep.model || 'custom'} <span style={{ color: T.faint }}>({ep.base_url})</span></div>}
+              {!ep?.configured && <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12, color: T.muted }}><span>Credits</span><b style={{ color: broke ? '#f85149' : T.acc }}>{credits ?? '…'}</b></div>}
+              {billing?.is_admin && (
+                <>
+                  <div style={{ height: 1, background: T.line, margin: '2px 0' }} />
+                  <div style={{ fontSize: 11.5, color: T.muted }}>Custom inference endpoint <span style={{ color: T.faint }}>(OpenAI-compatible, e.g. DGX)</span></div>
+                  <input value={epUrl} onChange={e => setEpUrl(e.target.value)} placeholder="https://dgx.local:8000/v1" style={ccInput(T)} />
+                  <input value={epModel} onChange={e => setEpModel(e.target.value)} placeholder="model name" style={ccInput(T)} />
+                  <input value={epKey} onChange={e => setEpKey(e.target.value)} type="password" placeholder="api key (optional)" style={ccInput(T)} />
+                  {epErr && <div style={{ fontSize: 11, color: '#f85149' }}>{epErr}</div>}
+                  <div style={{ display: 'flex', gap: 6 }}>
+                    <button onClick={() => saveEndpoint(false)} disabled={saving || !epUrl} style={{ flex: 1, background: T.acc, color: T.accText, border: 'none', borderRadius: 6, padding: '6px', fontSize: 12, cursor: epUrl ? 'pointer' : 'default', opacity: epUrl ? 1 : .5 }}>{saving ? 'saving…' : 'use this endpoint'}</button>
+                    {ep?.configured && <button onClick={() => saveEndpoint(true)} style={{ background: 'transparent', color: T.muted, border: `1px solid ${T.line}`, borderRadius: 6, padding: '6px 8px', fontSize: 12, cursor: 'pointer' }}>clear</button>}
+                  </div>
+                  <div style={{ fontSize: 10.5, color: T.faint, lineHeight: 1.45 }}>Server-wide: drives both live widgets and video processing. Applies to everyone until cleared.</div>
+                  <div style={{ height: 1, background: T.line, margin: '2px 0' }} />
+                </>
+              )}
+              <div style={{ fontSize: 11.5, color: T.muted }}>Your OpenRouter key {billing?.has_own_key ? '· set (unmetered)' : '· optional → unmetered'}</div>
+              <input value={key} onChange={e => setKey(e.target.value)} type="password" placeholder="sk-or-v1-…" style={ccInput(T)} />
+              {keyError && <div style={{ fontSize: 11, color: '#f85149' }}>{keyError}</div>}
+              <div style={{ display: 'flex', gap: 6 }}>
+                <button onClick={() => saveKey(key)} disabled={saving || !key} style={{ flex: 1, background: T.acc, color: T.accText, border: 'none', borderRadius: 6, padding: '6px', fontSize: 12, cursor: key ? 'pointer' : 'default', opacity: key ? 1 : .5 }}>{saving ? 'saving…' : 'save key'}</button>
+                {billing?.has_own_key && <button onClick={() => saveKey('')} style={{ background: 'transparent', color: T.muted, border: `1px solid ${T.line}`, borderRadius: 6, padding: '6px 8px', fontSize: 12, cursor: 'pointer' }}>clear</button>}
+              </div>
+              <div style={{ fontSize: 10.5, color: T.faint, lineHeight: 1.45 }}>Default cloud runs on OpenRouter — 1 credit per generation. A custom endpoint or your own key is unmetered. Keys stay in this server session only. Local is always free.</div>
+            </>
+          )}
+        </div>
+      )}
+    </span>
+  )
+}
+
+// A malformed VLM spec must never blank the whole app — catch render crashes and
+// show a card the learner can act on (refine box below still works to regenerate).
+class WidgetBoundary extends React.Component {
+  constructor(props) { super(props); this.state = { err: null } }
+  static getDerivedStateFromError(err) { return { err } }
+  componentDidUpdate(prev) { if (prev.resetKey !== this.props.resetKey && this.state.err) this.setState({ err: null }) }
+  render() {
+    if (this.state.err) {
+      return (
+        <div style={{ border: '1px solid #d29922aa', background: this.props.T.panel, borderLeft: '3px solid #d29922', borderRadius: 10, padding: '14px 16px', fontSize: 13, color: '#d29922' }}>
+          ⚠ this widget's spec didn't render ({String(this.state.err?.message || this.state.err).slice(0, 90)}) —
+          use the refine box below to edit it, or pick another moment.
+        </div>
+      )
+    }
+    return this.props.children
+  }
+}
+
+// Chat box under a widget: type an instruction → edit the current widget.
+function RefineBox({ T, onRefine, busy }) {
+  const [v, setV] = useState('')
+  const send = () => { if (v.trim() && !busy) { onRefine(v.trim()); setV('') } }
+  return (
+    <div style={{ display: 'flex', gap: 6, marginTop: 2 }}>
+      <input value={v} onChange={e => setV(e.target.value)} onKeyDown={e => e.key === 'Enter' && send()} disabled={busy}
+        placeholder={busy ? 'refining…' : '✎ refine this widget — e.g. add a slider, use bigger numbers, explain it simpler'}
+        style={{ flex: 1, background: T.quote, border: `1px solid ${T.line}`, borderRadius: 8, color: T.text, padding: '8px 11px', fontSize: 12.5, outline: 'none' }} />
+      <button onClick={send} disabled={busy || !v.trim()}
+        style={{ background: T.acc, color: T.accText, border: 'none', borderRadius: 8, padding: '8px 14px', fontSize: 12.5, fontWeight: 600, whiteSpace: 'nowrap', cursor: (busy || !v.trim()) ? 'default' : 'pointer', opacity: (busy || !v.trim()) ? .6 : 1 }}>
+        {busy ? '…' : 'apply edit'}
+      </button>
+    </div>
+  )
+}
+
+export function Lecture({ videoId, role }) {
+  const roleCfg = ROLES[role]
+  const [T, theme, setTheme] = useTheme()
+  const narrow = useNarrow(1080)
+  const wide = useNarrow(1100) === false
+  const [concepts, setConcepts] = useState([])
+  const [cues, setCues] = useState([])
+  const [chapters, setChapters] = useState([])
+  const [metadata, setMetadata] = useState(null)
+  const [selected, setSelected] = useState(null)
+  const [refinementRevision, setRefinementRevision] = useState(0)
+  const [followVideo, setFollowVideo] = useState(true)
+  const [shareUrl, setShareUrl] = useState(null)
+  const [ask, setAsk] = useState(null)
+  const [busy, setBusy] = useState(false)
+  const [toast, setToast] = useState(null)
+  const [engine, setEngine] = useState(null)
+  const [railOpen] = useRailOpen()
+  const [tab, setTab] = useState(roleCfg?.tab ?? 'transcript')
+  const [checked, setChecked] = useState(new Set())
+  const [touchMode, setTouchMode] = useState(false)
+  const liveParams = useRef(null)
+  const published = useRef(null)
+  // `?t=` is how the extension hands over the moment a widget was minted from.
+  const [linkedTime] = useState(() => Number(new URLSearchParams(location.search).get('t')) || 0)
+  const { holder, time, seek, playerDuration } = useYouTube(videoId, linkedTime)
+  const duration = useMemo(
+    () => resolveTimelineDuration({
+      ingestDuration: metadata?.duration,
+      playerDuration,
+      cues,
+      chapters,
+    }),
+    [metadata?.duration, playerDuration, cues, chapters],
+  )
+  const meta = CATALOG.find(v => v.id === videoId)
+  const kinds = useMemo(() => {
+    const by = {}
+    for (const c of concepts) if (c.widget && c.widget !== 'none') by[c.widget] = (by[c.widget] || 0) + 1
+    return Object.entries(by).sort((a, b) => b[1] - a[1])
+  }, [concepts])
+  // A video counts as analyzed if its concepts.json actually loads — the hardcoded gallery
+  // list is only the initial guess, so freshly-analyzed videos aren't stuck as "not analyzed".
+  const [analyzed, setAnalyzed] = useState(INGESTED.includes(videoId))
+  const [identity, setIdentity] = useState(null)
+  const [featureFlags, setFeatureFlags] = useState(null)
+  const [cloud, setCloud] = useState(false)
+  const [billing, setBilling] = useState(null)
+  const requestHeaders = useMemo(() => ({
+    'Content-Type': 'application/json',
+    ...(identity?.token ? { Authorization: `Bearer ${identity.token}` } : {}),
+  }), [identity?.token])
+  const refreshBilling = useCallback(() => {
+    if (!identity?.token) { setBilling(null); return }
+    fetch(P + '/api/billing', { headers: { Authorization: `Bearer ${identity.token}` } }).then(r => r.json()).then(setBilling).catch(() => setBilling(null))
+  }, [identity?.token])
+  useEffect(() => { restore().then(setIdentity) }, [])
+  useEffect(() => { refreshBilling() }, [refreshBilling])
+  const enableCloud = async () => {
+    // Try the existing session; if there's none, still open cloud so CloudControl can
+    // offer the operator (8kedu) login — no Supabase guest sign-in required.
+    const nextIdentity = identity?.token ? identity : await signInGuest()
+    if (nextIdentity?.token) setIdentity(nextIdentity)
+    setCloud(true)
+  }
+  const applyBilling = (spec) => {
+    if (spec && spec.credits !== undefined) setBilling(b => ({ ...(b || {}), credits: spec.credits }))
+    if (spec && spec.need_credits) { setToast(spec.error || 'out of credits — add your OpenRouter key or switch to local'); return true }
+    return false
+  }
+  const noteSave = (spec) => { if (spec?.save_error) setToast(`not saved: ${spec.save_error}`) }
+
+  useEffect(() => {
+    fetch(P + '/api/info').then(r => r.json()).then(setEngine).catch(() => setEngine(null))
+    jsonOr(P + '/api/flags', null).then(setFeatureFlags)
+  }, [])
+
+  useEffect(() => {
+    const remix = specFromHash()
+    if (remix) { setSelected(remix); setFollowVideo(false) }
+    const autoProcess = () => {
+      // set by the landing "drop a video" box — start the agent without another click
+      if (sessionStorage.getItem('8kedu-auto-process') === videoId) {
+        sessionStorage.removeItem('8kedu-auto-process')
+        processVideo()
+      }
+    }
+    const controller = new AbortController()
+    const { signal } = controller
+    setConcepts([])
+    const base = fetchBaseConcepts(videoId, signal)
+    const saved = fetchSavedWidgets(videoId, signal)
+    // The pipeline's concepts land on their own: a slow or rolled-back /api/saved-widgets
+    // must never hold the timeline back.
+    base.then(cs => { if (!signal.aborted) setConcepts(cur => mergeConcepts(cs, generatedHere(cur))) })
+    Promise.all([base, saved]).then(([cs, ss]) => {
+      if (signal.aborted) return
+      setConcepts(cur => mergeConcepts(cs, [...ss, ...generatedHere(cur)]))
+      if (cs.length || ss.length) setAnalyzed(true)
+      else autoProcess()
+    })
+    jsonArray(P + `/${videoId}/transcript.json`, { signal }).then(v => { if (!signal.aborted) setCues(v) })
+    jsonArray(P + `/${videoId}/chapters.json`, { signal }).then(v => { if (!signal.aborted) setChapters(v) })
+    jsonOr(P + `/${videoId}/metadata.json`, null, { signal }).then(v => { if (!signal.aborted) setMetadata(v) })
+    return () => controller.abort()
+  }, [videoId])
+
+  const pinnedUntil = useRef(0)
+  useEffect(() => {
+    if (!followVideo || Date.now() < pinnedUntil.current) return
+    const live = [...concepts].reverse().find(c => time >= c.time && time < c.time + 90)
+    if (live && live !== selected) { setSelected(live); liveParams.current = null }
+  }, [time, concepts, followVideo]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  const onState = useCallback((p) => { liveParams.current = p }, [])
+
+  const share = () => {
+    if (!selected) return
+    const spec = { ...selected, params: liveParams.current ?? selected.params }
+    const encoded = b64enc(spec)
+    setShareUrl(`${location.origin}${location.pathname}#s=${encoded}`)
+    // Best-effort: the link already carries the spec, so this only adds it to the community
+    // feed. Guarded on the encoded spec so a second click doesn't duplicate the row.
+    if (published.current === encoded) return
+    published.current = encoded
+    fetch(P + '/pub/artifact', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        video_id: videoId,
+        t_s: spec.time ?? 0,
+        widget: spec.widget ?? '',
+        title: spec.title ?? '',
+        spec,
+        ...(identity?.handle ? { owner: identity.handle } : {}),
+      }),
+    }).catch(() => {})
+  }
+
+  const askRegion = async (rect, done) => {
+    setBusy(true)
+    try {
+      const iframe = document.querySelector('#player-box iframe')
+      iframe?.contentWindow?.postMessage(JSON.stringify({ event: 'command', func: 'pauseVideo', args: '' }), '*')
+      const around = cues.filter(c => Math.abs(c.start - time) < 35).map(c => c.text).join(' ')
+      const r = await fetch(P + '/api/region', {
+        method: 'POST',
+        headers: requestHeaders,
+        body: JSON.stringify({ text: around, time, ...rect, video: videoId, cloud }),
+      })
+      const spec = await r.json()
+      if (applyBilling(spec)) return
+      if (spec.error) { setToast(`couldn't read that region: ${spec.error}`); return }
+      if (spec.answer) {
+        setSelected({ widget: 'answer', title: 'about that region', explanation: spec.answer, time: spec.time, user_made: true })
+      } else {
+        setConcepts(cs => mergeConcepts(cs, [spec]))
+        setSelected(spec)
+        noteSave(spec)
+      }
+      setFollowVideo(false)
+      setTouchMode(false)
+    } catch {
+      setToast('ask endpoint offline — run: uv run serve.py')
+    } finally {
+      setBusy(false)
+      done?.()
+      setTimeout(() => setToast(null), 4000)
+    }
+  }
+
+  const upcoming = concepts.find(c => c.time > time)
+  const suggestions = [
+    'make a calculator from this moment',
+    "explain what's on screen right now",
+    'what would change if I doubled the main number?',
+    ...(upcoming ? [`preview: ${upcoming.title.slice(0, 36)}…`] : []),
+  ]
+
+  const askGlobal = async (question) => {
+    setBusy(true)
+    try {
+      const around = cues.filter(c => Math.abs(c.start - time) < 35).map(c => c.text).join(' ')
+      const r = await fetch(P + '/api/widget', {
+        method: 'POST',
+        headers: requestHeaders,
+        body: JSON.stringify({ text: around || question, time, ask: question, video: videoId, cloud }),
+      })
+      const spec = await r.json()
+      if (applyBilling(spec)) return
+      if (spec.error) { setToast(`no luck: ${spec.error}`); return }
+      if (spec.answer) {
+        setSelected({ widget: 'answer', title: question, explanation: spec.answer, time: spec.time, user_made: true })
+        setFollowVideo(false)
+        return
+      }
+      setConcepts(cs => mergeConcepts(cs, [spec]))
+      setSelected(spec)
+      noteSave(spec)
+      setFollowVideo(false)
+    } catch {
+      setToast('ask endpoint offline — run: uv run serve.py')
+    } finally {
+      setBusy(false)
+      setTimeout(() => setToast(null), 4000)
+    }
+  }
+
+  const mintFromPassage = async ({ text, time: at, ask: intent }) => {
+    setBusy(true)
+    try {
+      const r = await fetch(P + '/api/widget', {
+        method: 'POST',
+        headers: requestHeaders,
+        body: JSON.stringify({ text, time: at, ask: intent, video: videoId, cloud }),
+      })
+      const spec = await r.json()
+      if (applyBilling(spec)) return false
+      if (spec.error) { setToast(`couldn't map that moment: ${spec.error}`); return false }
+      setConcepts(cs => mergeConcepts(cs, [spec]))
+      setSelected(spec)
+      noteSave(spec)
+      setFollowVideo(false)
+      return true
+    } catch {
+      setToast('ask endpoint offline — run: uv run serve.py')
+      return false
+    } finally {
+      setBusy(false)
+      setTimeout(() => setToast(null), 4000)
+    }
+  }
+
+  const createWidget = async (intent) => {
+    if (await mintFromPassage({ text: ask.text, time: ask.time, ask: intent })) setAsk(null)
+  }
+
+  const refineWidget = async (instruction) => {
+    const cur = selected
+    if (!cur) return
+    setBusy(true)
+    try {
+      const around = cues.filter(c => Math.abs(c.start - (cur.time ?? time)) < 35).map(c => c.text).join(' ')
+      const r = await fetch(P + '/api/widget', {
+        method: 'POST', headers: requestHeaders,
+        body: JSON.stringify(buildRefinementRequest({
+          spec: cur, liveParams: liveParams.current, instruction,
+          text: around || cur.title || '', time, video: videoId, cloud,
+          replaces: cur.id, replacesKey: conceptKey(cur),
+        })),
+      })
+      const spec = await r.json()
+      if (applyBilling(spec)) return
+      if (spec.error) { setToast(`couldn't refine: ${spec.error}`); return }
+      if (spec.answer) { setToast(String(spec.answer).slice(0, 150)); return }
+      const refined = { ...spec, user_made: true }
+      setConcepts(cs => mergeConcepts(cs.filter(c => c !== cur), [refined]))
+      setSelected(refined)
+      setRefinementRevision(revision => nextRefinementRevision(revision, 'success'))
+      noteSave(spec)
+      liveParams.current = null
+      setFollowVideo(false)
+    } catch {
+      setToast('ask endpoint offline — run: uv run serve.py')
+    } finally {
+      setBusy(false)
+      setTimeout(() => setToast(null), 4000)
+    }
+  }
+
+  const [proc, setProc] = useState(null)   // live ingest job: {state, step, widgets, error}
+  const processVideo = async () => {
+    setProc({ state: 'running', step: 'starting' })
+    try {
+      await fetch(P + '/api/ingest', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ video: videoId }) })
+    } catch { setProc({ state: 'error', error: 'ingest endpoint offline — run serve.py' }); return }
+    const poll = setInterval(async () => {
+      try {
+        const s = await fetch(P + `/api/ingest/status?video=${videoId}`).then(r => r.json())
+        setProc(s)
+        if (s.state === 'done') {
+          clearInterval(poll)
+          const [cs, ss] = await Promise.all([fetchBaseConcepts(videoId), fetchSavedWidgets(videoId)])
+          setConcepts(cur => mergeConcepts(cs, [...ss, ...generatedHere(cur)]))
+          if (cs.length || ss.length) setAnalyzed(true)
+          jsonArray(P + `/${videoId}/transcript.json`).then(setCues)
+          jsonArray(P + `/${videoId}/chapters.json`).then(setChapters)
+          jsonOr(P + `/${videoId}/metadata.json`, null).then(setMetadata)
+        } else if (s.state === 'error') { clearInterval(poll); setToast(`processing failed: ${s.error}`) }
+      } catch { /* keep polling */ }
+    }, 2500)
+  }
+
+  const active = selected
+  const Widget = active ? WIDGETS[active.widget] : null
+
+  const controls = (
+    <span style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', justifyContent: 'flex-end', minWidth: 0 }}>
+      <AccountControl T={T} identity={identity} onIdentity={setIdentity} flags={featureFlags} onFlags={setFeatureFlags} />
+      <CloudControl T={T} identity={identity} cloud={cloud} setCloud={setCloud} enableCloud={enableCloud} billing={billing} refreshBilling={refreshBilling} onIdentity={setIdentity} />
+      {roleCfg && (
+        <span style={{ fontSize: 11.5, color: '#d2a8ff', border: '1px solid #8957e555', borderRadius: 999, padding: '3px 10px', whiteSpace: 'nowrap' }}>
+          {roleCfg.icon} {roleCfg.label}
+        </span>
+      )}
+      {/* an analyzed video still needs a way to re-fetch its keyframes; the panel below
+          only renders before the first analysis, so this is the only route back */}
+      {analyzed && (proc?.state === 'running' ? (
+        <span style={{ fontSize: 11.5, color: T.acc, display: 'inline-flex', alignItems: 'center', gap: 7, whiteSpace: 'nowrap' }}>
+          <span className="kedu-spin" style={{ width: 11, height: 11, border: `2px solid ${T.acc}55`, borderTopColor: T.acc, borderRadius: '50%', display: 'inline-block' }} />
+          {proc.step || 'starting'}…
+        </span>
+      ) : (
+        <button onClick={processVideo} title="Re-download this lecture's keyframes and regenerate its widgets"
+          style={{ fontSize: 11.5, color: T.muted, background: 'transparent', border: `1px solid ${T.line}`, borderRadius: 999, padding: '3px 10px', whiteSpace: 'nowrap', cursor: 'pointer' }}>
+          ⚡ Reprocess
+        </button>
+      ))}
+      <span style={{ fontSize: 11.5, color: T.muted, border: `1px solid ${T.line}`, borderRadius: 999, padding: '3px 10px', whiteSpace: 'nowrap' }}>
+        {engine
+          ? <>{engine.mode === 'local' ? '🖥 local' : '🔑 byok'} · {String(engine.model).replace('mlx-community/', '').slice(0, 34)}</>
+          : '⚪ engine offline'}
+      </span>
+    </span>
+  )
+
+  return (
+    <div style={{ minHeight: '100vh', background: T.bg, color: T.text }}>
+    <div style={{ maxWidth: 1860, margin: '0 auto', padding: '18px 24px 96px', display: 'grid',
+      gridTemplateColumns: railOpen && wide && !touchMode ? 'minmax(0, 1fr) minmax(360px, 30%)' : 'minmax(0, 1fr)',
+      gap: 18, alignItems: 'start', position: 'relative' }}>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 14, minWidth: 0 }}>
+      <SurfaceBar T={T} theme={theme} setTheme={setTheme} crumb={`lab · ${videoId}`} right={controls}
+        onExit={() => { history.pushState({}, '', location.pathname); dispatchEvent(new PopStateEvent('popstate')) }} />
+
+      <header style={{ marginTop: 10 }}>
+        <div style={{ fontFamily: mono, fontSize: 12, letterSpacing: '.2em', textTransform: 'uppercase', color: T.acc }}>
+          8kEdu lab
+        </div>
+        <h1 style={{ fontSize: 'clamp(23px,3vw,33px)', letterSpacing: '-.03em', margin: '8px 0 0', textWrap: 'balance' }}>
+          {meta?.title || `Lecture ${videoId}`}
+        </h1>
+        <div style={{ display: 'flex', gap: 8, alignItems: 'center', marginTop: 10, flexWrap: 'wrap' }}>
+          {meta && <Pill T={T} color={T.acc}>{meta.channel}</Pill>}
+          {meta && <Pill T={T}>{meta.tag}</Pill>}
+          {kinds.map(([k, n]) => <Pill key={k} T={T} color={KIND_COLOR[k]}>{k} ×{n}</Pill>)}
+        </div>
+        <div style={{ color: T.sub, fontSize: 14, marginTop: 9, display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+          <span>
+            {concepts.length} moment{concepts.length === 1 ? '' : 's'} · {chapters.length} chapter{chapters.length === 1 ? '' : 's'}
+            {duration ? ` · ${formatTimelineTime(duration)}` : ''}
+          </span>
+          <button onClick={() => go(`view=study&v=${videoId}`)} style={{ background: 'transparent', border: `1px solid ${T.line}`,
+            color: T.muted, borderRadius: 999, padding: '4px 11px', fontSize: 11.5, cursor: 'pointer' }}>read as a study guide →</button>
+          <a href={`https://www.youtube.com/watch?v=${videoId}`} target="_blank" rel="noreferrer"
+            style={{ fontSize: 11.5, color: T.faint, textDecoration: 'none' }}>watch on YouTube ↗</a>
+        </div>
+      </header>
+
+      {/* widget workspace gets the bigger share — it's the product, the video is the source.
+          Pointing at the screen inverts that: you cannot drag a box accurately around a figure
+          in a quarter-width player, so touch mode gives the video the whole row. */}
+      <div style={{ display: 'grid', gap: 18, alignItems: 'start',
+        gridTemplateColumns: narrow || touchMode ? '1fr' : 'minmax(0, 1fr) minmax(0, 1.25fr)' }}>
+        <div style={{ minWidth: 0 }}>
+          <div id="player-box" style={{ borderRadius: 14, overflow: 'hidden', border: touchMode ? `1px solid ${T.acc}` : `1px solid ${T.line}` }}>
+            <div ref={holder} />
+            {touchMode && <TouchOverlay T={T} onRegion={askRegion} busy={busy} />}
+            <button onClick={() => setTouchMode(m => !m)} style={{
+              position: 'absolute', right: 10, bottom: 10, zIndex: 6,
+              background: touchMode ? T.acc : `${T.panel}dd`, color: touchMode ? T.accText : T.text,
+              border: `1px solid ${T.acc}66`, borderRadius: 999, padding: '6px 14px',
+              fontSize: 12.5, fontWeight: 600,
+            }}>{touchMode ? '✕ done' : '🎯 touch the screen'}</button>
+          </div>
+
+          <Timeline theme={T} chapters={chapters} concepts={concepts} duration={duration} time={time}
+            active={active} typeIcons={TYPE_ICON} typeColors={KIND_COLOR}
+            onPick={(concept) => {
+              setSelected(concept)
+              liveParams.current = null
+              setFollowVideo(true)
+              pinnedUntil.current = Date.now() + 60000
+              seek(concept.time)
+            }} />
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 10 }}>
+            {['transcript', 'moments'].map(t => (
+              <button key={t} onClick={() => setTab(t)} style={{
+                background: tab === t ? `${T.acc}33` : 'none',
+                border: `1px solid ${tab === t ? `${T.acc}66` : T.line}`,
+                color: tab === t ? T.text : T.muted,
+                borderRadius: 8, padding: '4px 12px', fontSize: 12.5,
+              }}>{t === 'moments' ? `☰ moments (${concepts.length})` : 'transcript'}</button>
+            ))}
+            <span style={{ color: T.muted, fontSize: 11.5, marginLeft: 'auto' }}>gold ✦ = made by a viewer</span>
+          </div>
+
+          {checked.size > 0 && (
+            <div style={{
+              display: 'flex', gap: 8, alignItems: 'center', margin: '8px 0 0', padding: '8px 10px',
+              background: `${T.acc}14`, border: `1px solid ${T.acc}44`, borderRadius: 10, flexWrap: 'wrap',
+            }}>
+              <span style={{ fontSize: 12.5, color: T.text }}>{checked.size} selected →</span>
+              {[
+                ['📓 notebook', () => download('educlaw-notes.ipynb',
+                  buildNotebook(concepts.filter(c => checked.has(c.time)), videoId, 'Interactive lecture notes'), 'application/json')],
+                ['📝 markdown', () => download('educlaw-notes.md',
+                  buildMarkdown(concepts.filter(c => checked.has(c.time)), videoId, 'Interactive lecture notes', location.origin), 'text/markdown')],
+                ['🖥 deck / pdf', () => {
+                  const html = buildDeckHtml(concepts.filter(c => checked.has(c.time)), videoId, 'Interactive lecture notes')
+                  window.open(URL.createObjectURL(new Blob([html], { type: 'text/html' })), '_blank')
+                }],
+              ].sort(([a], [b]) =>
+                (b === roleCfg?.primary ? 1 : 0) - (a === roleCfg?.primary ? 1 : 0)
+              ).map(([label, fn]) => {
+                const isPrimary = !roleCfg || label === roleCfg.primary
+                return (
+                  <button key={label} onClick={fn} style={{
+                    background: isPrimary ? T.acc : 'none',
+                    color: isPrimary ? T.accText : T.muted,
+                    border: isPrimary ? 'none' : `1px solid ${T.line}`,
+                    borderRadius: 8, padding: '6px 12px', fontSize: 12.5, fontWeight: 600,
+                  }}>{label}</button>
+                )
+              })}
+              <button onClick={() => setChecked(new Set())} style={{ background: 'none', border: 'none', color: T.muted, fontSize: 12 }}>clear</button>
+            </div>
+          )}
+          {role === 'researcher' && (
+            <div style={{ marginTop: 8, fontSize: 12, color: T.muted, border: `1px dashed ${T.line}`, borderRadius: 10, padding: '8px 12px' }}>
+              🔬 researcher gateway — coming soon: trace a concept across lectures (cross-video graph), citation export, side-by-side sources
+            </div>
+          )}
+
+          <div style={{ marginTop: 8 }}>
+            {tab === 'moments' ? (
+              <Moments T={T} concepts={concepts} chapters={chapters} active={selected}
+                checked={checked} setChecked={setChecked}
+                onPick={(c) => { setSelected(c); liveParams.current = null; setFollowVideo(true); pinnedUntil.current = Date.now() + 60000; seek(c.time) }} />
+            ) : cues.length > 0 ? (
+              <Transcript T={T} cues={cues} chapters={chapters} time={time} seek={seek} onAsk={setAsk} />
+            ) : null}
+          </div>
+        </div>
+
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 10, minWidth: 0, position: 'sticky', top: 14 }}>
+          {active ? (
+            <div style={{ position: 'relative', border: `1px solid ${T.line}`, borderRadius: 14, background: `linear-gradient(180deg,${T.panel},${T.quote})`, padding: 14, display: 'flex', flexDirection: 'column', gap: 10, boxShadow: '0 12px 34px #0006' }}>
+              {busy && (
+                <div style={{ position: 'absolute', inset: 0, zIndex: 5, borderRadius: 14, background: `${T.solid}d8`, backdropFilter: 'blur(2px)', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 12 }}>
+                  <span className="kedu-spin" style={{ width: 26, height: 26, border: `3px solid ${T.acc}55`, borderTopColor: T.acc, borderRadius: '50%' }} />
+                  <div style={{ color: T.acc, fontWeight: 600, fontSize: 14 }}>regenerating this widget…</div>
+                  <div style={{ fontSize: 12, color: T.muted }}>{engine?.mode === 'local' ? '~30s on the free local model' : 'a few seconds on the cloud model'}</div>
+                </div>
+              )}
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 8 }}>
+                <div style={{ minWidth: 0 }}>
+                  <div style={{ fontFamily: mono, fontSize: 10, letterSpacing: '.18em', textTransform: 'uppercase', color: T.acc, marginBottom: 4 }}>● live widget · {active.widget}</div>
+                  <div style={{ fontSize: 17.5, fontWeight: 650, letterSpacing: '-.01em' }}>{active.title}</div>
+                  <div style={{ fontSize: 13, color: T.muted, marginTop: 4, lineHeight: 1.5 }}>{active.explanation}</div>
+                </div>
+                <button onClick={share} style={{
+                  background: T.acc, color: T.accText, border: 'none', borderRadius: 8,
+                  padding: '8px 14px', fontSize: 13, fontWeight: 600, whiteSpace: 'nowrap',
+                }}>share remix</button>
+              </div>
+              {Widget ? (
+                <WidgetBoundary T={T} resetKey={widgetInstanceKey(active, refinementRevision)}>
+                  <Widget key={widgetInstanceKey(active, refinementRevision)} params={active.params ?? {}} onState={onState} />
+                </WidgetBoundary>
+              ) : null}
+              {Widget ? <RefineBox T={T} onRefine={refineWidget} busy={busy} /> : null}
+              <div style={{ fontSize: 11, color: T.muted }}>
+                {followVideo
+                  ? <>extracted at {Math.floor((active.time ?? 0) / 60)}:{String(Math.floor((active.time ?? 0) % 60)).padStart(2, '0')} · {active.user_made ? 'asked for by a viewer' : 'spec by VLM'} · rendered live</>
+                  : active.user_made
+                    ? <>made from your selection · <button onClick={() => setFollowVideo(true)} style={{ background: 'none', border: 'none', color: T.acc, fontSize: 11, padding: 0, textDecoration: 'underline' }}>back to the lecture</button></>
+                    : <>remixed spec — loaded from the link · <button onClick={() => setFollowVideo(true)} style={{ background: 'none', border: 'none', color: T.acc, fontSize: 11, padding: 0, textDecoration: 'underline' }}>back to the lecture</button></>}
+              </div>
+            </div>
+          ) : busy ? (
+            <div style={{ color: T.text, fontSize: 14, padding: '48px 30px', textAlign: 'center', border: `1px solid ${T.acc}55`, borderRadius: 14, background: T.quote, lineHeight: 1.7, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 12 }}>
+              <span className="kedu-spin" style={{ width: 28, height: 28, border: `3px solid ${T.acc}55`, borderTopColor: T.acc, borderRadius: '50%' }} />
+              <div style={{ color: T.acc, fontWeight: 600 }}>the agent is building your widget…</div>
+              <div style={{ fontSize: 12, color: T.muted }}>reading the keyframe + transcript, then writing an interactive spec · {engine?.mode === 'local' ? '~30s on the free local model (⚡ cloud is faster)' : 'a few seconds on the cloud model'}</div>
+            </div>
+          ) : (
+            <div style={{ color: T.muted, fontSize: 12.5, padding: '10px 14px', border: `1px dashed ${T.line}`,
+              borderRadius: 10, background: `${T.panel}88`, display: 'flex', alignItems: 'center', gap: 9 }}>
+              <span style={{ fontSize: 14 }}>⚡</span>
+              <span>play the lecture, or select a transcript passage and ask for the widget you want</span>
+            </div>
+          )}
+        </div>
+      </div>
+
+      {ask && <AskBox T={T} ask={ask} busy={busy} onClose={() => setAsk(null)} onCreate={createWidget} />}
+      {shareUrl && <ShareModal T={T} url={shareUrl} onClose={() => setShareUrl(null)} />}
+      {!analyzed && (
+        <div style={{ fontSize: 13, border: `1px solid ${T.line}`, borderRadius: 10, padding: '14px 16px', display: 'flex', flexDirection: 'column', gap: 10, background: T.quote }}>
+          {proc?.state === 'running' ? (
+            <div style={{ display: 'flex', alignItems: 'center', gap: 10, color: T.acc }}>
+              <span className="kedu-spin" style={{ width: 14, height: 14, border: `2px solid ${T.acc}55`, borderTopColor: T.acc, borderRadius: '50%', display: 'inline-block' }} />
+              <span>agent working — <b>{proc.step || 'starting'}</b>… <span style={{ color: T.muted }}>(downloads the video, extracts keyframes, then a vision model turns each teachable moment into a widget)</span></span>
+            </div>
+          ) : (
+            <>
+              <div style={{ color: T.text }}>This video isn't analyzed yet. Let the agent process it — it ingests the transcript + keyframes and mints interactive widgets.</div>
+              <div style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
+                <button onClick={processVideo} style={{ background: T.acc, color: T.accText, border: 'none', borderRadius: 8, padding: '9px 16px', fontSize: 13, fontWeight: 700, cursor: 'pointer' }}>⚡ Process this video</button>
+                <span style={{ color: T.faint, fontSize: 12 }}>~1–2 min · {engine ? (engine.mode === 'local' ? 'free local model' : 'cloud model') : 'model'}</span>
+              </div>
+            </>
+          )}
+        </div>
+      )}
+      <style>{`@keyframes kedu-spin{to{transform:rotate(360deg)}} .kedu-spin{animation:kedu-spin .8s linear infinite}
+        input:focus{box-shadow:0 0 0 3px ${T.acc}40;transition:box-shadow .15s ease}
+        button{transition:filter .12s ease,transform .1s ease}button:hover{filter:brightness(1.08)}button:active{transform:scale(.98)}`}</style>
+      {proc?.state === 'done' && !analyzed && (
+        <div style={{ color: T.acc, fontSize: 13 }}>done — {proc.widgets} widgets minted. reloading…</div>
+      )}
+      {toast && (
+        <div style={{
+          position: 'fixed', bottom: 20, left: '50%', transform: 'translateX(-50%)',
+          background: '#3d1e1e', border: '1px solid #f85149', color: '#ffa198',
+          borderRadius: 10, padding: '10px 18px', fontSize: 13, zIndex: 11,
+        }}>{toast}</div>
+      )}
+    </div>
+      <RightRail T={T} videoId={videoId} cues={cues} concepts={concepts} onSeek={seek}
+        onMint={mintFromPassage} onGenerate={askGlobal} suggestions={suggestions}
+        hidden={touchMode} showMoments={false}
+        engine={engine ? (engine.mode === 'local' ? 'local' : 'cloud') : null} />
+    </div>
+    </div>
+  )
+}

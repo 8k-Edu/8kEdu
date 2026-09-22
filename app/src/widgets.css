@@ -1,0 +1,34 @@
+/* The widget kit renders inside the app, the embed view, and the extension's side panel, so it
+   cannot take a theme prop from any one of them. Custom properties let the host decide by
+   setting data-theme on <html>; unset means dark, which is what the embed and the panel want. */
+:root {
+  --kw-surface: #161b22;
+  --kw-inset: #0d1117;
+  --kw-line: #30363d;
+  --kw-muted: #8b949e;
+  --kw-text: #c9d1d9;
+  --kw-strong: #e6edf3;
+  --kw-error: #f85149;
+  --kw-ok: #7ee787;
+  --kw-gold: #e3b341;
+  --kw-gold-soft: #e3b34122;
+  --kw-select: #388bfd;
+  --kw-select-soft: #388bfd22;
+  --kw-fill: #fff3b0;
+}
+
+:root[data-theme='light'] {
+  --kw-surface: #ffffff;
+  --kw-inset: #f6f8fa;
+  --kw-line: #d0d7de;
+  --kw-muted: #59636e;
+  --kw-text: #1f2328;
+  --kw-strong: #010409;
+  --kw-error: #cf222e;
+  --kw-ok: #1a7f37;
+  --kw-gold: #9a6700;
+  --kw-gold-soft: #9a67001f;
+  --kw-select: #0969da;
+  --kw-select-soft: #0969da1f;
+  --kw-fill: #fff8c5;
+}
