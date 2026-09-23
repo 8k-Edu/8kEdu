@@ -30,7 +30,7 @@ Each analyzed lecture adds concepts, prerequisites, widget patterns, and validat
 
 The executed paired experiment seeds memory only with Karpathy, then processes the same 64 held-out VisualAI frames twice. Warm memory cuts actual Nemotron calls from 64 to 8 and elapsed time from 553.1 to 64.7 seconds.
 
-The dashboard at `?view=graph` shows the learning curve, eight-video source library, 71-concept graph, cold/warm traces, recall, and retrieval precision. Self-attention now contains 23 grounded moments across four videos and teachers. See the [recursive experiment plan](docs/hackguide/RECURSIVE.md) for the protocol and evidence.
+The dashboard at `?view=graph` shows the learning curve, eight-video source library, 71-concept graph, cold/warm traces, recall, and retrieval precision. Self-attention now contains 23 grounded moments across four videos and teachers. See the [recursive experiment plan](docs/RECURSIVE.md) for the protocol and evidence.
 
 Reproduce the isolated pair with:
 
@@ -76,7 +76,7 @@ flowchart LR
 
 `ingest.py` extracts transcripts, chapters, and keyframes, and publishes the keyframes to a private Supabase Storage bucket so they outlive the machine that ran it. `analyze.py` converts frames into structured concept specs, pulling a frame from that bucket when it isn't on local disk. `app/` renders the video, timeline, widgets, agent activity, and recursive graph.
 
-## Quick start
+## Run the dashboard locally
 
 Requirements: Node 22.19+, Python 3.12, [`uv`](https://docs.astral.sh/uv/), and `ffmpeg`.
 
@@ -87,19 +87,71 @@ uv sync
 cd app && npm install && npm run dev
 ```
 
-Open `http://localhost:5173`. The repository includes prepared demo data, so the lesson and recursive dashboard work without new model calls.
+The repository ships prepared demo data, so every reading surface works with **no model calls
+and no backend** — only minting a new widget needs one.
 
-To start the API, live widget service, frontend, and autonomous loops together:
+Vite picks its host from the branch, because both can be running at once:
+
+| branch | url |
+|---|---|
+| `dev` | `http://dev.localhost:5174/` |
+| anything else | `http://localhost:5173/` |
+
+`*.localhost` resolves to loopback in modern browsers, so there is nothing to add to
+`/etc/hosts`. The banner Vite prints on boot tells you which one you got.
+
+To bring up everything — widget API, agent API, and the frontend:
 
 ```bash
-./run.sh --loop
+./run.sh            # add --loop for the autonomous heartbeat
+./run.sh --stop     # stop it all
 ```
 
-Then open:
+That puts the widget API on `:8756` and the agent API on `:8787`. Logs land in
+`/tmp/8kedu-logs/`.
 
-- `http://localhost:5173/` — interactive lesson
-- `http://localhost:5173/?view=graph` — recursive learning dashboard
-- `http://localhost:5173/?view=agent` — live agent activity
+> `run.sh` sources `.env` *after* the environment it inherits, so `KEDU_BACKEND=…` on the
+> command line loses to the value in the file. Edit `.env`, or run `serve.py` on its own.
+
+### The surfaces
+
+| url | what it is |
+|---|---|
+| `/?v=<videoId>` | the lab — player, timeline, live widgets, point-at-the-screen |
+| `/?v=<videoId>&t=<seconds>` | the lab, opened at a moment; append `#s=<spec>` to preselect a widget |
+| `/?view=study&v=<videoId>` | the lecture read end to end, widgets inline, timestamps that seek |
+| `/?view=explore` | the lecture feed |
+| `/?view=concept&c=<slug>` | one concept across every teacher who covers it |
+| `/?view=graph` | recursive memory: learning curve, concept graph, cold/warm traces |
+| `/?view=agent` | live agent activity |
+| `/?view=embed#s=<spec>` | one widget, no chrome — what the extension's panel embeds |
+
+## Run the Chrome extension
+
+The extension makes any YouTube lecture touchable without ingesting it first: a content script
+reads the frame straight off the player, so nothing needs downloading. See
+[`extension/README.md`](extension/README.md) for how the pieces fit.
+
+1. Open `chrome://extensions` and turn on **Developer mode**.
+2. **Load unpacked** → select the `extension/` directory.
+3. Open any YouTube lecture — a bar appears under the player.
+4. Click the toolbar icon, choose **local**, and press **test connection**. It should name the
+   model the server is running.
+
+**Load unpacked is a first install only.** After changing anything, press the **⟳ reload** icon
+on the extension's card — loading it again just creates a duplicate. Content-script changes also
+need the YouTube tab refreshed, because the old script stays injected in tabs already open.
+
+Local mode expects `serve.py` on `:8756` and the dashboard on `:5174`; both come up with
+`./run.sh`. The **Engine** and **Model** dropdowns list whatever that server can reach —
+`GET /api/engines` reports it — so you can send a frame to the local default, LM Studio, a
+custom endpoint or OpenRouter without restarting anything.
+
+```bash
+cd extension && npm install && npx playwright install chromium
+npm test            # 9 end-to-end tests against the real extension
+KEDU_LIVE=1 npm test   # also exercise a running stack and real inference
+```
 
 ## Process a lecture
 
@@ -210,8 +262,10 @@ analyze.py                concept analysis and recursive-memory updates
 serve.py                  live widget API
 agent/                    heartbeat, curator, API, persistence, and keyframe storage
 app/src/                  React dashboard and widget kit
+extension/                Chrome extension: capture a frame from the learner's own player
 claw-agent/               OpenShell policy and containment demos
 data/<videoId>/           derived demo artifacts
-docs/hackguide/           demo script and recursive experiment notes
+docs/RECURSIVE.md         the paired cold/warm experiment behind the recursive claims
+docs/archive/             hackathon-era notes, kept for provenance
 supabase/migrations/      database schema
 ```

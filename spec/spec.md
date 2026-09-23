@@ -1,6 +1,6 @@
 # EduClaw (8kEdu) — Product Specification
 
-> A build-from-scratch spec. Implementation-agnostic: it states *what* to build and *how to know it's correct*, not which lines to type. A competent builder (or a fresh agent) should be able to produce EduClaw from this document alone. For the fast, opinionated rebuild path and known pitfalls, see [`HACKATHON.md`](../HACKATHON.md).
+> A build-from-scratch spec. Implementation-agnostic: it states *what* to build and *how to know it's correct*, not which lines to type. A competent builder (or a fresh agent) should be able to produce EduClaw from this document alone. For the fast, opinionated rebuild path and known pitfalls, see [`HACKATHON.md`](../docs/archive/hackguide/HACKATHON.md).
 
 ---
 
