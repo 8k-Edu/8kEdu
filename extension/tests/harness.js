@@ -1,0 +1,102 @@
+import http from 'node:http'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { chromium } from '@playwright/test'
+
+export const EXTENSION = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
+
+export const SPEC = {
+  has_concept: true,
+  widget: 'matrix_mul',
+  title: 'Language Model Head Projection',
+  explanation: 'Projects x into logits by multiplying with W.',
+  params: { a: [[0.8, -1.3, 2.1], [-0.5, 1.7, 0.4]], b: [[1.2, 0.9], [-0.7, 2.4], [0.3, -1.1]] },
+}
+
+// A canvas captureStream gives the <video> real decoded pixels, so videoWidth/videoHeight are
+// truthful and drawImage produces an untainted frame — the same conditions as a real lecture.
+const FIXTURE = `<!doctype html><meta charset="utf-8"><title>Fixture — YouTube</title>
+<body style="margin:0;background:#111">
+<div id="page">
+  <div id="movie_player" class="html5-video-player" style="position:relative;width:640px;height:360px">
+    <video class="html5-main-video" style="width:100%;height:100%"></video>
+  </div>
+</div>
+<script>
+  const canvas = document.createElement('canvas')
+  canvas.width = 640; canvas.height = 360
+  const ctx = canvas.getContext('2d')
+  let n = 0
+  setInterval(() => {
+    ctx.fillStyle = '#1e1e1e'; ctx.fillRect(0, 0, 640, 360)
+    ctx.fillStyle = '#d4d4d4'; ctx.font = '20px monospace'
+    ctx.fillText('logits = x @ W  ' + (n++), 40, 180)
+  }, 100)
+  const video = document.querySelector('video')
+  video.srcObject = canvas.captureStream(10)
+  video.muted = true
+  video.play()
+
+  const player = document.querySelector('#movie_player')
+  player.getPlayerResponse = () => ({
+    videoDetails: { videoId: 'kCc8FmEb1nY', title: "Let's build GPT", author: 'Andrej Karpathy', lengthSeconds: '6720' },
+    captions: { playerCaptionsTracklistRenderer: { captionTracks: [
+      { languageCode: 'en', baseUrl: 'https://www.youtube.com/api/timedtext?v=kCc8FmEb1nY&lang=en' },
+    ] } },
+  })
+  player.seekTo = (t) => { window.__seeked = t }
+  window.__showAd = () => document.body.classList.add('ad-showing')
+</script>
+</body>`
+
+export async function stubApi() {
+  const received = []
+  const server = http.createServer((req, res) => {
+    let body = ''
+    req.on('data', (c) => { body += c })
+    req.on('end', () => {
+      const url = new URL(req.url, 'http://localhost')
+      received.push({ path: url.pathname, method: req.method, body: body ? JSON.parse(body) : null })
+      res.setHeader('Access-Control-Allow-Origin', '*')
+      res.setHeader('Content-Type', 'application/json')
+      if (url.pathname === '/api/frame-widget') {
+        res.end(JSON.stringify({ ...SPEC, time: 3537.0, user_made: true, source: 'extension', id: 'x1', saved: true }))
+      } else if (url.pathname === '/api/transcript') {
+        res.end(JSON.stringify({ video: 'kCc8FmEb1nY', cues: [
+          { start: 1, end: 4, text: 'the language model head' },
+          { start: 5, end: 8, text: 'projects back to vocabulary size' },
+          { start: 900, end: 903, text: 'a passage from far away in the lecture' },
+        ] }))
+      } else if (url.pathname === '/api/info') {
+        res.end(JSON.stringify({ backend: 'stub', model: 'stub-model', mode: 'local', cloud: false }))
+      } else {
+        res.statusCode = 404
+        res.end('{}')
+      }
+    })
+  })
+  await new Promise((r) => server.listen(0, '127.0.0.1', r))
+  return { origin: `http://127.0.0.1:${server.address().port}`, received, close: () => server.close() }
+}
+
+// Stable Chrome dropped --load-extension, and the headless shell cannot run extensions at all.
+// Full Chromium under the new headless mode is the one combination that loads one.
+export async function launch(api) {
+  const context = await chromium.launchPersistentContext('', {
+    channel: 'chromium',
+    headless: !process.env.KEDU_HEADED,
+    args: [`--disable-extensions-except=${EXTENSION}`, `--load-extension=${EXTENSION}`],
+  })
+  let [worker] = context.serviceWorkers()
+  if (!worker) worker = await context.waitForEvent('serviceworker')
+  await worker.evaluate(
+    (settings) => chrome.storage.local.set(settings),
+    { api, app: api },
+  )
+  await context.route('https://www.youtube.com/watch*', (route) =>
+    route.fulfill({ contentType: 'text/html', body: FIXTURE }))
+  return { context, worker }
+}
+
+export const storedSpec = (worker) =>
+  worker.evaluate(() => chrome.storage.local.get(['spec', 'video']))

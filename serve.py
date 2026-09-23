@@ -8,6 +8,7 @@ POST /api/widget {"text": "...", "time": 1234.5, "ask": "let me play with the ma
 import argparse
 import base64
 import hashlib
+import io
 import json
 import os
 import re
@@ -18,6 +19,7 @@ import threading
 import time
 from collections import OrderedDict
 from pathlib import Path
+from urllib.parse import urlparse
 from urllib.request import Request, urlopen
 
 import uvicorn
@@ -487,6 +489,137 @@ def _cloud_ctx(handle: str):
     return openrouter_backend(platform, mdl), True, mdl
 
 
+LMSTUDIO_URL = os.environ.get("KEDU_LMSTUDIO_URL", "http://127.0.0.1:1234/v1")
+
+
+def _discover_models(base_url: str, api_key: str = "") -> list[str]:
+    """Model ids a provider advertises. Best effort — a provider that will not answer simply
+    offers no list, and the caller can still name a model by hand."""
+    try:
+        headers = {"Authorization": f"Bearer {api_key}"} if api_key else {}
+        with urlopen(Request(base_url.rstrip("/") + "/models", headers=headers), timeout=6) as r:
+            ids = [m.get("id") for m in json.loads(r.read()).get("data", []) if m.get("id")]
+        return sorted(ids)
+    except Exception:
+        return []
+
+
+_or_models_cache: list[str] = []
+
+
+def _openrouter_vision_models() -> list[str]:
+    """OpenRouter publishes each model's input modalities, so the list can be narrowed to the
+    ones that actually accept an image. Everything here reads a keyframe — a text-only model
+    would answer confidently about a picture it never saw."""
+    if _or_models_cache:
+        return _or_models_cache
+    try:
+        with urlopen("https://openrouter.ai/api/v1/models", timeout=8) as r:
+            data = json.loads(r.read()).get("data", [])
+    except Exception:
+        return []
+    for m in data:
+        modes = (m.get("architecture") or {}).get("input_modalities") or []
+        if "image" in modes and m.get("id"):
+            _or_models_cache.append(m["id"])
+    _or_models_cache.sort()
+    return _or_models_cache
+
+
+def _host_of(url: str) -> str:
+    """The recognisable part of a host: 'spark-e257' reads as the box it is, where the full
+    tailnet FQDN does not."""
+    host = (urlparse(url).hostname or "").strip()
+    if not host or host in ("localhost", "127.0.0.1"):
+        return "this machine"
+    return host.split(".")[0] if host.count(".") > 1 else host
+
+
+def _default_label() -> str:
+    """`openai` is this codebase's name for 'any OpenAI-compatible endpoint', not the company —
+    so a picker that showed it would tell the learner the opposite of the truth."""
+    b = info.get("backend")
+    if b in ("mlx", "lmstudio", "vllm"):
+        return f"server default · {b} on this machine"
+    if b == "openai":
+        return f"server default · {_host_of(os.environ.get('KEDU_BASE_URL', ''))}"
+    if b == "openrouter":
+        return "server default · OpenRouter"
+    return f"server default · {b}"
+
+
+def engine_catalogue() -> list[dict]:
+    """What this server can actually route to. Only these ids are accepted from a request — a
+    caller never supplies a base_url, or it could aim the server at anything it likes."""
+    out = [{"id": "default", "label": _default_label(),
+            "model": info.get("model"), "models": [], "metered": False, "auth": False}]
+    if os.environ.get("KEDU_BASE_URL"):
+        out[0]["models"] = _discover_models(os.environ["KEDU_BASE_URL"], os.environ.get("KEDU_API_KEY", ""))
+
+    lm = _discover_models(LMSTUDIO_URL)
+    out.append({"id": "lmstudio", "label": "LM Studio · on this machine", "models": lm,
+                "model": lm[0] if lm else "", "metered": False, "auth": False,
+                "available": bool(lm)})
+
+    cfg = _public_cloud_cfg()
+    if cfg["configured"]:
+        with _cloud_cfg_lock:
+            key = _cloud_cfg.get("api_key", "")
+        out.append({"id": "endpoint", "label": f"custom endpoint · {_host_of(cfg['base_url'])}",
+                    "model": cfg["model"],
+                    "models": _discover_models(cfg["base_url"], key),
+                    "metered": False, "auth": True})
+    if os.environ.get("OPENROUTER_API_KEY"):
+        out.append({"id": "openrouter", "label": "OpenRouter · metered",
+                    "model": os.environ.get("OPENROUTER_MODEL", "google/gemini-2.5-flash"),
+                    "models": _openrouter_vision_models(), "metered": True, "auth": True})
+    for e in out:
+        e.setdefault("available", True)
+    return out
+
+
+@app.get("/api/engines")
+def engines():
+    return {"engines": engine_catalogue()}
+
+
+def _signed_in(authorization: str | None, what: str) -> str:
+    """Naming the engine matters: 'cloud requires signing in' is baffling when the learner
+    picked a local server and only the engine they chose is gated."""
+    try:
+        return _authenticated_handle(authorization)
+    except CloudUnavailable:
+        raise CloudUnavailable(f"{what} needs you to sign in — pick the server default to stay unauthenticated") from None
+
+
+def _resolve_engine(engine: str, model: str, authorization: str | None):
+    """(backend, metered, model_name) for an explicitly chosen engine.
+    Paying and self-hosted engines keep exactly the gate the cloud toggle already applies."""
+    if engine in ("", "default"):
+        return backend, False, (model or info.get("model"))
+    if engine == "lmstudio":
+        chosen = model or "local-model"
+        return OpenAIBackend(LMSTUDIO_URL, "lm-studio", chosen), False, chosen
+    if engine == "endpoint":
+        with _cloud_cfg_lock:
+            cfg = dict(_cloud_cfg)
+        if not cfg.get("base_url"):
+            raise CloudUnavailable("no custom endpoint is configured")
+        _signed_in(authorization, "the custom endpoint")
+        chosen = model or cfg.get("model") or "default"
+        return OpenAIBackend(cfg["base_url"], cfg.get("api_key") or "none", chosen), False, chosen
+    if engine == "openrouter":
+        handle = _signed_in(authorization, "OpenRouter")
+        key = os.environ.get("OPENROUTER_API_KEY")
+        if not key:
+            raise CloudUnavailable("cloud not configured (no OPENROUTER_API_KEY)")
+        if not _db or _db.user_billing(handle)["credits"] <= 0:
+            raise CloudUnavailable("out of credits")
+        chosen = model or os.environ.get("OPENROUTER_MODEL", "google/gemini-2.5-flash")
+        return openrouter_backend(key, chosen), True, chosen
+    raise CloudUnavailable(f"unknown engine {engine!r}")
+
+
 def _with_billing(obj: dict, cloud: bool, model: str, credits_left):
     """Return a copy annotated with cloud/model/credits — never mutate the cached spec."""
     if not cloud:
@@ -763,6 +896,179 @@ def make_region_widget(req: RegionAsk, authorization: str | None = Header(defaul
     return _with_billing(out, req.cloud, model_name, credits_left)
 
 
+CAPTURE_MAX_BYTES = 8 * 1024 * 1024
+CAPTURE_MIN_PX = 480          # below this the VLM can't read code or equations
+CAPTURE_GRID_S = 10           # ingest.py's sampling floor
+MIN_REGION = 0.01
+
+
+class FrameAsk(BaseModel):
+    video: str
+    time: float
+    image: str               # data URL or bare base64, captured from the caller's own player
+    text: str = ""           # transcript window around `time`
+    ask: str = ""
+    x: float | None = None   # optional region within the capture, normalized 0..1
+    y: float | None = None
+    w: float | None = None
+    h: float | None = None
+    cloud: bool = False
+    engine: str = ""         # an id from /api/engines; never a url
+    model: str = ""
+
+
+def _moment_key(video: str, t: float) -> str:
+    """Cache identity of a moment. A processed video has canonical keyframe names, so a capture
+    keys the same as /api/region there and the two share one entry. An unprocessed video has no
+    manifest to align to, so quantize instead — otherwise every float timestamp is its own key
+    and no two learners ever share an inference."""
+    fr = nearest_frame(video, t)
+    return fr["file"] if fr else f"t_{int(t // CAPTURE_GRID_S) * CAPTURE_GRID_S}"
+
+
+def _decode_capture(data: str):
+    from PIL import Image
+
+    encoded = data.split(",", 1)[1] if data.startswith("data:") else data
+    raw = base64.b64decode(encoded, validate=True)
+    if len(raw) > CAPTURE_MAX_BYTES:
+        raise ValueError("capture too large")
+    img = Image.open(io.BytesIO(raw))
+    img.load()
+    return img.convert("RGB")
+
+
+def _capture_region(img, req: FrameAsk):
+    """The pad-and-upscale of /api/region, applied to a caller-supplied frame."""
+    if None in (req.x, req.y, req.w, req.h) or req.w < MIN_REGION or req.h < MIN_REGION:
+        return img, ""
+    x, y = max(0.0, min(1.0, req.x)), max(0.0, min(1.0, req.y))
+    w, h = min(req.w, 1.0 - x), min(req.h, 1.0 - y)
+    if w < MIN_REGION or h < MIN_REGION:
+        return img, ""
+    W, H = img.size
+    pad = 0.12
+    crop = img.crop((int(max(0, (x - pad * w) * W)), int(max(0, (y - pad * h) * H)),
+                     int(min(W, (x + w * (1 + pad)) * W)), int(min(H, (y + h * (1 + pad)) * H))))
+    if crop.width < CAPTURE_MIN_PX:
+        crop = crop.resize((CAPTURE_MIN_PX, max(1, int(crop.height * CAPTURE_MIN_PX / crop.width))))
+    return crop, f"{x:.2f},{y:.2f},{w:.2f},{h:.2f}"
+
+
+@app.post("/api/frame-widget")
+def make_frame_widget(req: FrameAsk, authorization: str | None = Header(default=None)):
+    """Widget from a frame the caller captured itself — the browser extension's path, where the
+    learner's own player is the only place that frame exists. Unlike /api/region there is no
+    server-side keyframe to crop, so the image rides along with the request and the video needs
+    no ingest at all."""
+    t_start = time.perf_counter()
+    if not re.fullmatch(r"[A-Za-z0-9_-]{11}", req.video):
+        return JSONResponse(status_code=400, content={"error": "not a YouTube video id"})
+    try:
+        img = _decode_capture(req.image)
+    except Exception:
+        return JSONResponse(status_code=400, content={"error": "unreadable capture"})
+
+    handle = _handle()
+    use, metered, model_name = backend, False, info.get("model")
+    if req.engine or req.model:
+        try:
+            use, metered, model_name = _resolve_engine(req.engine, req.model, authorization)
+            if metered:
+                handle = _authenticated_handle(authorization)
+        except CloudUnavailable as e:
+            return {"error": e.reason, "need_credits": True, "cloud": True}
+    elif req.cloud:
+        try:
+            handle = _authenticated_handle(authorization)
+            use, metered, model_name = _cloud_ctx(handle)
+        except CloudUnavailable as e:
+            return {"error": e.reason, "need_credits": True, "cloud": True}
+
+    key = _moment_key(req.video, req.time)
+    crop, box = _capture_region(img, req)
+    ev = {"handle": handle, "video_id": req.video, "t_s": req.time, "frame_file": key,
+          "kind": "capture", "model": model_name, "frame_source": "client",
+          "capture_px": f"{crop.width}x{crop.height}"}
+    owner = _owner_for(authorization)
+    genre = _genre_for(req.video, req.text)
+
+    t0 = time.perf_counter()
+    h = (_region_hash(req.video, key, req.x, req.y, req.w, req.h, genre, model_name) if box
+         else _prompt_hash(req.video, key, req.text[:1000], genre, model_name))
+    cached = _cache_get(h)
+    ev["t_cache_lookup_ms"] = _ms(t0)
+    if cached is not None:
+        ev.update(cache_hit=True, spec_valid=("widget" in cached),
+                  widget_kind=cached.get("widget", "answer"),
+                  t_backend_ask_ms=0, t_parse_validate_ms=0, t_total_ms=_ms(t_start))
+        _fire_event(ev)
+        balance = _db.user_billing(handle)["credits"] if (req.cloud and metered and _db) else None
+        out = _persisted(cached, req.video, owner, ev)
+        return _with_billing({**out, "cached": True}, req.cloud, model_name, balance)
+    ev["cache_hit"] = False
+
+    captures = DATA / req.video / "captures"
+    captures.mkdir(parents=True, exist_ok=True)
+    path = captures / f"c_{int(req.time)}_{h[:12]}.jpg"
+    crop.save(path, quality=88)
+
+    context = (
+        f'Teacher is saying: "{req.text[:1000]}"\n\n'
+        + ("The image is the EXACT region of the screen the student just circled — they want "
+           "THIS drawing/figure/equation to come alive as a widget."
+           if box else
+           "The image is the frame the student is looking at right now.")
+        + (f' They added: "{req.ask[:200]}"' if req.ask else "")
+        + "\nEmit the concept spec JSON for what is on screen."
+    )
+    credits_left = None
+    if req.cloud and metered and _db:
+        credits_left = _db.spend_credit(handle, model_name, 1)
+        if credits_left is None:
+            return {"error": "out of credits — add your own OpenRouter key or use the local model",
+                    "need_credits": True, "cloud": True, **_db.user_billing(handle)}
+    t0 = time.perf_counter()
+    try:
+        raw = use.ask(path, context, system=compose_system(genre))
+    except Exception as e:
+        if req.cloud and metered and _db and credits_left is not None:
+            _db.refund_credit(handle, model_name, 1)
+        ev.update(spec_valid=False, error=str(e)[:200],
+                  t_backend_ask_ms=_ms(t0), t_total_ms=_ms(t_start))
+        _fire_event(ev)
+        raise
+    ev["t_backend_ask_ms"] = _ms(t0)
+
+    t0 = time.perf_counter()
+    spec = extract_json(raw)
+    is_valid = valid(spec)
+    ev["t_parse_validate_ms"] = _ms(t0)
+
+    if not is_valid:
+        answer = (spec or {}).get("explanation") or ""
+        if answer:
+            out = {"answer": answer, "time": req.time}
+            _cache_put(h, req.video, out)
+            ev.update(spec_valid=False, widget_kind="answer", t_total_ms=_ms(t_start))
+            _fire_event(ev)
+            return _with_billing(out, req.cloud, model_name, credits_left)
+        ev.update(spec_valid=False, widget_kind="none",
+                  error="couldn't read that frame", t_total_ms=_ms(t_start))
+        _fire_event(ev)
+        return {"error": "couldn't read that frame", "raw": raw[:300]}
+    spec = _clamp_spreadsheet(spec)
+    spec["time"] = req.time
+    spec["frame"] = key
+    spec["user_made"] = True
+    spec["source"] = "extension"
+    _cache_put(h, req.video, spec)
+    ev.update(spec_valid=True, widget_kind=spec.get("widget"), t_total_ms=_ms(t_start))
+    _fire_event(ev)
+    out = _persisted(spec, req.video, owner, ev)
+    return _with_billing(out, req.cloud, model_name, credits_left)
+
+
 @app.get("/api/saved-widgets")
 def saved_widgets(video: str = DEFAULT_VIDEO):
     """Everything generated for this video, for the timeline to merge with concepts.json.
@@ -774,6 +1080,60 @@ def saved_widgets(video: str = DEFAULT_VIDEO):
         return JSONResponse(status_code=400, content={"error": str(e)})
     except widget_store.StoreUnavailable as e:
         return JSONResponse(status_code=503, content={"error": str(e)})
+
+
+MAX_CUES = 20000
+MAX_CUE_CHARS = 500
+
+
+class TranscriptPost(BaseModel):
+    video: str
+    cues: list[dict]
+
+
+@app.get("/api/transcript")
+def get_transcript(video: str):
+    """Cues for a video, whether ingest.py wrote them or an extension contributed them."""
+    if not re.fullmatch(r"[A-Za-z0-9_-]{11}", video):
+        return JSONResponse(status_code=400, content={"error": "not a YouTube video id"})
+    try:
+        return {"video": video, "cues": json.loads((DATA / video / "transcript.json").read_text())}
+    except OSError:
+        return JSONResponse(status_code=404,
+                            content={"error": "no transcript for this video yet", "video": video})
+
+
+@app.post("/api/transcript")
+def put_transcript(req: TranscriptPost):
+    """Extensions read YouTube's own caption track in-page, which is the only place an
+    unprocessed video's transcript exists. Persisting it here is what lets the dashboard show a
+    study guide for a video nobody has run ingest.py over.
+
+    Never overwrites: a pipeline transcript is deduped and chaptered, so a later contribution
+    must not be able to replace it."""
+    if not re.fullmatch(r"[A-Za-z0-9_-]{11}", req.video):
+        return JSONResponse(status_code=400, content={"error": "not a YouTube video id"})
+    dest = DATA / req.video / "transcript.json"
+    if dest.exists():
+        return {"video": req.video, "stored": False, "reason": "already have one"}
+    cues = []
+    for cue in req.cues[:MAX_CUES]:
+        try:
+            text = str(cue["text"]).strip()[:MAX_CUE_CHARS]
+            start = float(cue["start"])
+        except (KeyError, TypeError, ValueError):
+            continue
+        if text:
+            cues.append({"start": round(start, 2),
+                         "end": round(float(cue.get("end", start)), 2), "text": text})
+    if not cues:
+        return JSONResponse(status_code=400, content={"error": "no usable cues"})
+    try:
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        dest.write_text(json.dumps(cues, indent=1))
+    except OSError as e:
+        return JSONResponse(status_code=503, content={"error": f"could not store: {e}"})
+    return {"video": req.video, "stored": True, "cues": len(cues)}
 
 
 class FlagUpdate(BaseModel):

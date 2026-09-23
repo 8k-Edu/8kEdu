@@ -16,14 +16,18 @@ export function Timeline({
   onPick,
   typeIcons = {},
   typeColors = {},
+  theme,
 }) {
   const playhead = timelinePlayheadPercent(time, duration)
+  const track = theme
+    ? { background: theme.panel, border: `1px solid ${theme.line}` }
+    : { background: 'linear-gradient(180deg, #161b22, #10141a)', border: '1px solid #30363d' }
+  const cap = theme?.faint ?? '#6e7681'
 
   return (
     <div data-timeline-track style={{
-      position: 'relative', height: 30, marginTop: 10,
-      background: 'linear-gradient(180deg, #161b22, #10141a)',
-      borderRadius: 999, border: '1px solid #30363d', overflow: 'hidden',
+      position: 'relative', height: 30, marginTop: 10, ...track,
+      borderRadius: 999, overflow: 'hidden',
     }}>
       <div data-timeline-plot style={{ position: 'absolute', inset: '0 8px' }}>
         {chapters.map((chapter, index) => {
@@ -40,11 +44,11 @@ export function Timeline({
         })}
         <div data-timeline-cap="start" style={{
           position: 'absolute', left: 0, top: 5, bottom: 5, width: 1,
-          background: '#6e7681', opacity: 0.8, pointerEvents: 'none', zIndex: 1,
+          background: cap, opacity: 0.8, pointerEvents: 'none', zIndex: 1,
         }} />
         <div data-timeline-cap="end" style={{
           position: 'absolute', right: 0, top: 5, bottom: 5, width: 1,
-          background: '#6e7681', opacity: 0.8, pointerEvents: 'none', zIndex: 1,
+          background: cap, opacity: 0.8, pointerEvents: 'none', zIndex: 1,
         }} />
         {concepts.map((concept, index) => {
           const left = timelineTickPercent(concept.time, duration)

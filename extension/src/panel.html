@@ -1,0 +1,98 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <title>8kEdu</title>
+    <link rel="stylesheet" href="theme.css" />
+    <link rel="stylesheet" href="panel.css" />
+  </head>
+  <body>
+    <header>
+      <span class="brand"><img src="../icons/icon48.png" alt="" />8kEdu</span>
+      <span id="engine" class="chip">—</span>
+      <a id="settings" href="#" title="dashboard">⚙</a>
+    </header>
+
+    <nav class="seg" id="tabs">
+      <button type="button" data-tab="lecture" class="on">Lecture</button>
+      <button type="button" data-tab="assistant">Assistant</button>
+      <button type="button" data-tab="moments">Moments<span id="momentCount" class="badge"></span></button>
+    </nav>
+
+    <main>
+      <section id="pane-lecture" class="pane">
+        <div id="result" class="result card" hidden>
+          <div class="row">
+            <span id="rKind" class="chip good"></span>
+            <b id="rTitle" class="grow truncate"></b>
+            <button id="rClose" class="rx" type="button" title="dismiss">✕</button>
+          </div>
+          <p id="rWhy" class="mut"></p>
+          <figure id="rShot" hidden>
+            <img id="rShotImg" alt="" />
+            <figcaption id="rShotCap"></figcaption>
+          </figure>
+          <iframe id="rFrame" hidden></iframe>
+          <div id="rBusy" class="busy"><span class="spin"></span><span id="rBusyText">reading this frame…</span></div>
+          <button id="rOpen" class="btn block" type="button">Open in the lab</button>
+        </div>
+
+        <div class="video card">
+          <img id="thumb" alt="" />
+          <div class="meta">
+            <div id="title" class="vtitle truncate">No lecture open</div>
+            <div id="channel" class="faint truncate">open a YouTube lecture to begin</div>
+          </div>
+        </div>
+
+        <div class="gauge card">
+          <svg viewBox="0 0 120 68" aria-hidden="true">
+            <path d="M10 62 A50 50 0 0 1 110 62" fill="none" stroke="var(--line)" stroke-width="9" stroke-linecap="round" />
+            <path id="arc" d="M10 62 A50 50 0 0 1 110 62" fill="none" stroke="var(--acc)" stroke-width="9"
+              stroke-linecap="round" stroke-dasharray="157" stroke-dashoffset="157" />
+          </svg>
+          <div class="gnum"><b id="coverage">—</b><span class="faint">touchable</span></div>
+          <div id="gnote" class="faint">how much of this lecture already has live moments</div>
+        </div>
+
+        <div class="tiles">
+          <div class="tile"><b id="tMoments">—</b><span class="label">moments</span></div>
+          <div class="tile"><b id="tKinds">—</b><span class="label">kinds</span></div>
+          <div class="tile"><b id="tMine">—</b><span class="label">yours</span></div>
+        </div>
+
+        <div id="notice" class="notice" hidden>
+          <b>Not on a YouTube tab.</b>
+          <span>Capturing a frame reads the player directly, so the lecture has to be open on YouTube.</span>
+          <button id="toYouTube" class="btn primary block" type="button">Open this lecture on YouTube</button>
+        </div>
+
+        <div class="label pad">Do something with this frame</div>
+        <div class="actions">
+          <button class="act" data-act="make"><span class="ico">✦</span>Make a widget<em>read what is on screen now</em></button>
+          <button class="act" data-act="point"><span class="ico">◎</span>Point at the screen<em>drag a box around a figure</em></button>
+          <button class="act" data-open="lab"><span class="ico">▶</span>Open the lab<em>full player and widget bench</em></button>
+          <button class="act" data-open="study"><span class="ico">≣</span>Study guide<em>read the lecture end to end</em></button>
+        </div>
+      </section>
+
+      <section id="pane-assistant" class="pane" hidden>
+        <div id="thread" class="thread">
+          <div class="empty">
+            <div class="spark">✦</div>
+            <p>Ask this lecture anything, or mint a widget from the moment you are watching.</p>
+          </div>
+        </div>
+        <form id="ask" class="composer">
+          <input id="q" placeholder="Ask about this lecture…" />
+          <button class="send" type="submit" title="ask">↑</button>
+        </form>
+      </section>
+
+      <section id="pane-moments" class="pane" hidden>
+        <div id="moments" class="moments"></div>
+      </section>
+    </main>
+    <script src="panel.js"></script>
+  </body>
+</html>

@@ -5,11 +5,18 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <link rel="icon" type="image/png" href="/favicon.png" />
     <title>8kEdu — YouTube video to interactive learning dashboard</title>
+    <script>
+      // Before first paint, so a light-theme reload never flashes the dark default — and
+      // widgets.css resolves its palette on the very first render.
+      try { document.documentElement.dataset.theme = localStorage.getItem('8kedu-theme') || 'dark' } catch (e) {}
+    </script>
     <style>
       * { box-sizing: border-box; margin: 0; }
-      body { font-family: -apple-system, system-ui, sans-serif; background: #0d1117; color: #e6edf3; }
-      input[type="number"] { width: 52px; background: #161b22; color: #e6edf3; border: 1px solid #30363d; border-radius: 6px; padding: 4px; text-align: center; font-size: 13px; }
-      input[type="range"] { accent-color: #2f81f7; }
+      html { background: #0a0d08; }
+      html[data-theme="light"] { background: #f5f8f1; }
+      body { font-family: -apple-system, system-ui, sans-serif; background: transparent; color: var(--kw-strong, #e6edf3); }
+      input[type="number"] { width: 52px; background: var(--kw-surface, #161b22); color: var(--kw-strong, #e6edf3); border: 1px solid var(--kw-line, #30363d); border-radius: 6px; padding: 4px; text-align: center; font-size: 13px; }
+      input[type="range"] { accent-color: var(--kw-select, #2f81f7); }
       button { cursor: pointer; }
       #player-box { position: relative; width: 100%; aspect-ratio: 16/9; }
       #player-box iframe, #player-box > div {

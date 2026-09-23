@@ -17,6 +17,9 @@ DATA = ROOT / "data"
 YTDLP = ["uv", "run", "yt-dlp"] if shutil.which("uv") else ["yt-dlp"]
 if os.environ.get("KEDU_SANDBOX") == "1":
     YTDLP = YTDLP + ["--no-check-certificates"]  # proxy MITM; egress allowlist is the boundary
+# see ingest.py — no JS runtime means YouTube downloads eventually 403
+if not shutil.which("deno") and shutil.which("node"):
+    YTDLP = YTDLP + ["--js-runtimes", "node"]
 
 
 # ---------- FIND_VIDEO — discover a lecture for a concept ----------

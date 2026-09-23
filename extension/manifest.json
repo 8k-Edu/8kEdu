@@ -1,0 +1,57 @@
+{
+  "manifest_version": 3,
+  "name": "8kEdu — lectures you can touch",
+  "version": "0.1.0",
+  "description": "Turn any YouTube lecture into live, editable widgets. Point at the screen and that moment comes alive.",
+  "permissions": ["storage", "sidePanel"],
+  "host_permissions": [
+    "https://www.youtube.com/*",
+    "https://dev.perspectivity.co/*",
+    "http://localhost:8756/*",
+    "http://localhost:5173/*",
+    "http://localhost:5174/*"
+  ],
+  "background": { "service_worker": "src/background.js" },
+  "side_panel": { "default_path": "src/panel.html" },
+  "icons": {
+    "16": "icons/icon16.png",
+    "32": "icons/icon32.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  },
+  "action": {
+    "default_popup": "src/popup.html",
+    "default_title": "8kEdu — make this lecture touchable",
+    "default_icon": {
+      "16": "icons/icon16.png",
+      "32": "icons/icon32.png",
+      "48": "icons/icon48.png"
+    }
+  },
+  "content_scripts": [
+    {
+      "matches": ["https://www.youtube.com/*"],
+      "js": ["src/page.js"],
+      "world": "MAIN",
+      "run_at": "document_start"
+    },
+    {
+      "matches": ["https://www.youtube.com/*"],
+      "js": ["src/content.js"],
+      "css": ["src/content.css"],
+      "run_at": "document_idle"
+    },
+    {
+      "matches": [
+        "https://dev.perspectivity.co/*",
+        "http://localhost:5173/*",
+        "http://localhost:5174/*"
+      ],
+      "js": ["src/handoff.js"],
+      "run_at": "document_idle"
+    }
+  ],
+  "content_security_policy": {
+    "extension_pages": "script-src 'self'; object-src 'self'; frame-src https://dev.perspectivity.co http://localhost:5173 http://localhost:5174"
+  }
+}

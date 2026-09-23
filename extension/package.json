@@ -1,0 +1,14 @@
+{
+  "name": "8kedu-extension",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "8kEdu browser extension and its end-to-end tests",
+  "scripts": {
+    "test": "playwright test",
+    "test:live": "KEDU_LIVE=1 playwright test"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.50.0"
+  }
+}

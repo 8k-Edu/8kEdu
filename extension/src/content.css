@@ -1,0 +1,73 @@
+#kedu-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin: 8px 0;
+  padding: 8px 10px;
+  border: 1px solid #2a3326;
+  border-radius: 10px;
+  background: #0f1310;
+  font: 13px/1.4 Roboto, Arial, sans-serif;
+  color: #e6ebe4;
+}
+
+#kedu-mark {
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: #a3e635;
+}
+
+#kedu-bar button {
+  padding: 6px 12px;
+  border: 1px solid #2f3b2a;
+  border-radius: 999px;
+  background: #18211a;
+  color: #e6ebe4;
+  font: inherit;
+  cursor: pointer;
+}
+
+#kedu-bar button:hover {
+  border-color: #a3e635;
+  color: #a3e635;
+}
+
+#kedu-status {
+  margin-left: auto;
+  color: #9fb096;
+  font-size: 12px;
+}
+
+#kedu-status.kedu-bad {
+  color: #f0a58a;
+}
+
+#kedu-drag {
+  position: absolute;
+  inset: 0;
+  z-index: 60;
+  cursor: crosshair;
+  background: rgba(8, 12, 9, 0.28);
+}
+
+#kedu-box {
+  position: absolute;
+  display: none;
+  border: 2px solid #a3e635;
+  background: rgba(163, 230, 53, 0.12);
+  pointer-events: none;
+}
+
+#kedu-hint {
+  position: absolute;
+  left: 50%;
+  bottom: 18px;
+  transform: translateX(-50%);
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: rgba(8, 12, 9, 0.85);
+  color: #a3e635;
+  font: 12px Roboto, Arial, sans-serif;
+  pointer-events: none;
+}

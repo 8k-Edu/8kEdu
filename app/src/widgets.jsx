@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { evalFormula } from './formula.js'
+import './widgets.css'
 
 // ---------- Alammar-style role colors (Illustrated Transformer) ----------
 export const ROLE = {
@@ -10,13 +11,19 @@ export const ROLE = {
 }
 
 const card = {
-  background: '#161b22', border: '1px solid #30363d', borderRadius: 12,
+  background: 'var(--kw-surface)', border: '1px solid var(--kw-line)', borderRadius: 12,
   padding: 16, display: 'flex', flexDirection: 'column', gap: 10,
 }
 
-function heat(v, lo, hi, hue = 210) {
+// Value drives lightness, and which way depends on the page behind it: darker-is-more on a
+// light background, brighter-is-more on a dark one.
+function heatLightness(v, lo, hi) {
   const t = hi === lo ? 0.5 : Math.max(0, Math.min(1, (v - lo) / (hi - lo)))
-  return `hsl(${hue}, 65%, ${18 + t * 38}%)`
+  return document.documentElement.dataset.theme === 'light' ? 92 - t * 42 : 18 + t * 38
+}
+
+function heat(v, lo, hi, hue = 210) {
+  return `hsl(${hue}, 65%, ${heatLightness(v, lo, hi)}%)`
 }
 
 export const resizeMatrix = (m, rows, cols) =>
@@ -27,7 +34,7 @@ const MDIM_MIN = 1, MDIM_MAX = 6
 
 function DimStepper({ label, value, onChange, color }) {
   const btn = {
-    background: 'none', border: '1px solid #30363d', color: '#8b949e',
+    background: 'none', border: '1px solid var(--kw-line)', color: 'var(--kw-muted)',
     borderRadius: 4, width: 16, height: 16, fontSize: 10, lineHeight: '13px', padding: 0,
   }
   return (
@@ -56,7 +63,7 @@ function MatrixToolkit({ m, onChange, color }) {
         <button key={f.key} title={f.hint}
           onClick={() => onChange(f.gen(m.length, m[0].length))}
           style={{
-            background: 'none', border: '1px solid #30363d', color: color ?? '#8b949e',
+            background: 'none', border: '1px solid var(--kw-line)', color: color ?? 'var(--kw-muted)',
             borderRadius: 4, minWidth: 18, height: 17, fontSize: 10, lineHeight: '14px', padding: '0 3px',
           }}>{f.icon}</button>
       ))}
@@ -64,7 +71,7 @@ function MatrixToolkit({ m, onChange, color }) {
   )
 }
 
-function MatrixInput({ m, onChange, label, color = '#8b949e', resizable = true, lockRows = false, lockCols = false }) {
+function MatrixInput({ m, onChange, label, color = 'var(--kw-muted)', resizable = true, lockRows = false, lockCols = false }) {
   const [rows, cols] = [m.length, m[0].length]
   return (
     <div>
@@ -77,7 +84,7 @@ function MatrixInput({ m, onChange, label, color = '#8b949e', resizable = true, 
       <div style={{ display: 'grid', gap: 4, gridTemplateColumns: `repeat(${m[0].length}, auto)`, width: 'fit-content' }}>
         {m.map((row, i) => row.map((v, j) => (
           <input key={`${i}-${j}`} type="number" step="0.5" value={v}
-            style={{ borderColor: color + '55' }}
+            style={{ borderColor: `color-mix(in srgb, ${color} 40%, transparent)` }}
             onChange={e => {
               const next = m.map(r => [...r])
               next[i][j] = parseFloat(e.target.value) || 0
@@ -89,7 +96,7 @@ function MatrixInput({ m, onChange, label, color = '#8b949e', resizable = true, 
   )
 }
 
-function MatrixView({ m, label, colorize, hue = 210, color = '#8b949e' }) {
+function MatrixView({ m, label, colorize, hue = 210, color = 'var(--kw-muted)' }) {
   const flat = m.flat()
   const [lo, hi] = [Math.min(...flat), Math.max(...flat)]
   return (
@@ -99,7 +106,10 @@ function MatrixView({ m, label, colorize, hue = 210, color = '#8b949e' }) {
         {m.map((row, i) => row.map((v, j) => (
           <div key={`${i}-${j}`} style={{
             width: 52, padding: '5px 0', textAlign: 'center', borderRadius: 6, fontSize: 13,
-            background: colorize ? heat(v, lo, hi, hue) : '#0d1117', border: '1px solid #30363d',
+            background: colorize ? heat(v, lo, hi, hue) : 'var(--kw-inset)', border: '1px solid var(--kw-line)',
+            color: colorize
+              ? (heatLightness(v, lo, hi) > 55 ? '#0b0f08' : '#f2f6ec')
+              : 'var(--kw-text)',
           }}>{Number.isInteger(v) ? v : v.toFixed(2)}</div>
         )))}
       </div>
@@ -119,7 +129,7 @@ const softmaxRow = (row, temp = 1) => {
 
 function TempSlider({ temp, setTemp, min = 0.05 }) {
   return (
-    <label style={{ fontSize: 12, color: '#8b949e' }}>
+    <label style={{ fontSize: 12, color: 'var(--kw-muted)' }}>
       temperature {temp.toFixed(2)} — low = sharp, high = uniform
       <input type="range" min={min} max="5" step="0.05" value={temp} style={{ width: '100%' }}
         onChange={e => setTemp(parseFloat(e.target.value))} />
@@ -146,11 +156,11 @@ export function MatrixMul({ params, onState }) {
     <div style={card}>
       <div style={{ display: 'flex', gap: 20, alignItems: 'center', flexWrap: 'wrap' }}>
         <MatrixInput m={a} onChange={changeA} label={`A (${a.length}×${a[0].length})`} color={ROLE.q} />
-        <span style={{ fontSize: 22, color: '#8b949e' }}>×</span>
+        <span style={{ fontSize: 22, color: 'var(--kw-muted)' }}>×</span>
         <MatrixInput m={b} onChange={changeB} label={`B (${b.length}×${b[0].length}) — rows follow A`} color={ROLE.k} lockRows />
-        <span style={{ fontSize: 22, color: '#8b949e' }}>=</span>
+        <span style={{ fontSize: 22, color: 'var(--kw-muted)' }}>=</span>
         {ok ? <MatrixView m={c} label="A·B — edit inputs, watch it move" colorize hue={130} color={ROLE.w} />
-            : <span style={{ color: '#f85149' }}>shape mismatch</span>}
+            : <span style={{ color: 'var(--kw-error)' }}>shape mismatch</span>}
       </div>
     </div>
   )
@@ -202,18 +212,18 @@ export function Softmax({ params, onState }) {
             }} />
         ))}
         <button onClick={() => logits.length > 2 && setLogits(logits.slice(0, -1))} style={{
-          background: 'none', border: '1px solid #30363d', color: '#8b949e', borderRadius: 6, width: 22, height: 22, fontSize: 12,
+          background: 'none', border: '1px solid var(--kw-line)', color: 'var(--kw-muted)', borderRadius: 6, width: 22, height: 22, fontSize: 12,
         }}>−</button>
         <button onClick={() => logits.length < 8 && setLogits([...logits, 0])} style={{
-          background: 'none', border: '1px solid #30363d', color: '#8b949e', borderRadius: 6, width: 22, height: 22, fontSize: 12,
+          background: 'none', border: '1px solid var(--kw-line)', color: 'var(--kw-muted)', borderRadius: 6, width: 22, height: 22, fontSize: 12,
         }}>+</button>
         <button title="random logits" onClick={() => setLogits(logits.map(() => Math.round((Math.random() * 5 - 2) * 10) / 10))} style={{
-          background: 'none', border: '1px solid #30363d', color: '#8b949e', borderRadius: 6, width: 22, height: 22, fontSize: 11,
+          background: 'none', border: '1px solid var(--kw-line)', color: 'var(--kw-muted)', borderRadius: 6, width: 22, height: 22, fontSize: 11,
         }}>🎲</button>
       </div>
       <div style={{ display: 'flex', gap: 8, alignItems: 'flex-end', height: 120 }}>
         {probs.map((p, i) => (
-          <div key={i} style={{ flex: 1, textAlign: 'center', fontSize: 11, color: '#8b949e' }}>
+          <div key={i} style={{ flex: 1, textAlign: 'center', fontSize: 11, color: 'var(--kw-muted)' }}>
             <div style={{ height: p * 100 + 2, background: heat(p, 0, 1, 130), borderRadius: '6px 6px 0 0', transition: 'height .15s' }} />
             {(p * 100).toFixed(0)}%
           </div>
@@ -257,13 +267,13 @@ export function FunctionPlot({ params, onState }) {
   return (
     <div style={card}>
       <code style={{ fontSize: 13, color: ROLE.v }}>y = {expr}</code>
-      <svg viewBox="0 0 400 200" style={{ background: '#0d1117', borderRadius: 8 }}>
-        <line x1="0" y1="100" x2="400" y2="100" stroke="#30363d" />
-        <line x1="200" y1="0" x2="200" y2="200" stroke="#30363d" />
+      <svg viewBox="0 0 400 200" style={{ background: 'var(--kw-inset)', borderRadius: 8 }}>
+        <line x1="0" y1="100" x2="400" y2="100" stroke="var(--kw-line)" />
+        <line x1="200" y1="0" x2="200" y2="200" stroke="var(--kw-line)" />
         <polyline points={pts} fill="none" stroke={ROLE.v} strokeWidth="2" />
       </svg>
       {sliders.map(s => (
-        <label key={s.name} style={{ fontSize: 12, color: '#8b949e' }}>
+        <label key={s.name} style={{ fontSize: 12, color: 'var(--kw-muted)' }}>
           {s.name} = {(vals[s.name] ?? s.value).toFixed(2)}
           <input type="range" min={s.min} max={s.max} step={(s.max - s.min) / 100}
             value={vals[s.name] ?? s.value} style={{ width: '100%' }}
@@ -308,7 +318,7 @@ function CompositeStage({ comp, value, scope, onInput }) {
   const t = comp.type
   if (t === 'slider') {
     return (
-      <label style={{ fontSize: 12, color: '#8b949e' }}>
+      <label style={{ fontSize: 12, color: 'var(--kw-muted)' }}>
         {comp.label ?? comp.id} = {typeof value === 'number' ? value.toFixed(comp.step >= 1 ? 0 : 2) : value}
         <input type="range" min={comp.min ?? 0} max={comp.max ?? 10} step={comp.step ?? (((comp.max ?? 10) - (comp.min ?? 0)) / 100 || 0.1)}
           value={value} style={{ width: '100%' }}
@@ -321,7 +331,7 @@ function CompositeStage({ comp, value, scope, onInput }) {
     if (!Array.isArray(m) || !Array.isArray(m[0])) return null
     return comp.editable
       ? <MatrixInput m={m} onChange={onInput} label={comp.label ?? comp.id} color={comp.color ?? ROLE.q} />
-      : <MatrixView m={m} label={comp.label ?? comp.id} colorize={false} color={comp.color ?? '#8b949e'} />
+      : <MatrixView m={m} label={comp.label ?? comp.id} colorize={false} color={comp.color ?? 'var(--kw-muted)'} />
   }
   if (t === 'heatmap') {
     const m = value
@@ -336,7 +346,7 @@ function CompositeStage({ comp, value, scope, onInput }) {
         <div style={{ fontSize: 12, color: comp.color ?? ROLE.v, fontWeight: 600, marginBottom: 4 }}>{comp.label ?? comp.id}</div>
         <div style={{ display: 'flex', gap: 6, alignItems: 'flex-end', height: 90 }}>
           {v.map((x, i) => (
-            <div key={i} style={{ flex: 1, textAlign: 'center', fontSize: 10, color: '#8b949e' }}>
+            <div key={i} style={{ flex: 1, textAlign: 'center', fontSize: 10, color: 'var(--kw-muted)' }}>
               <div style={{ height: (Math.abs(x) / mx) * 78 + 2, background: heat(x, -mx, mx, comp.hue ?? 210), borderRadius: '4px 4px 0 0', transition: 'height .12s' }} />
               {ENV.round(x)}
             </div>
@@ -358,20 +368,20 @@ function CompositeStage({ comp, value, scope, onInput }) {
     return (
       <div>
         <div style={{ fontSize: 12, color: comp.color ?? ROLE.v, fontWeight: 600, marginBottom: 4 }}>{comp.label ?? comp.expr}</div>
-        <svg viewBox="0 0 400 200" style={{ background: '#0d1117', borderRadius: 8, width: '100%' }}>
-          <line x1="0" y1="100" x2="400" y2="100" stroke="#30363d" />
+        <svg viewBox="0 0 400 200" style={{ background: 'var(--kw-inset)', borderRadius: 8, width: '100%' }}>
+          <line x1="0" y1="100" x2="400" y2="100" stroke="var(--kw-line)" />
           <polyline points={poly} fill="none" stroke={comp.color ?? ROLE.v} strokeWidth="2" />
         </svg>
       </div>
     )
   }
   if (t === 'text') {
-    return <div style={{ fontSize: 13, color: '#c9d1d9' }}>{comp.value}</div>
+    return <div style={{ fontSize: 13, color: 'var(--kw-text)' }}>{comp.value}</div>
   }
   if (t === 'value') {
     return (
-      <div style={{ fontSize: 13, color: '#8b949e' }}>
-        {comp.label ?? comp.id}: <b style={{ color: '#e6edf3', fontVariantNumeric: 'tabular-nums' }}>
+      <div style={{ fontSize: 13, color: 'var(--kw-muted)' }}>
+        {comp.label ?? comp.id}: <b style={{ color: 'var(--kw-strong)', fontVariantNumeric: 'tabular-nums' }}>
           {typeof value === 'number' ? ENV.round(value, 4) : JSON.stringify(value)}</b>
       </div>
     )
@@ -449,6 +459,8 @@ def _capture(code, env):
     imgs = []
     for n in plt.get_fignums():
         buf = io.BytesIO()
+        # matplotlib runs in Pyodide and cannot read a CSS variable, so this one stays a literal
+        # and notebook plots keep a dark backing in the light theme.
         plt.figure(n).savefig(buf, format="png", dpi=80, bbox_inches="tight",
                               facecolor="#161b22", edgecolor="none")
         imgs.append(base64.b64encode(buf.getvalue()).decode())
@@ -507,7 +519,7 @@ export function Notebook({ params, onState }) {
   return (
     <div style={{ ...card }}>
       {(params.sliders ?? []).map(s => (
-        <label key={s.name} style={{ fontSize: 12, color: '#8b949e' }}>
+        <label key={s.name} style={{ fontSize: 12, color: 'var(--kw-muted)' }}>
           {s.name} = {(vals[s.name] ?? s.value)}
           <input type="range" min={s.min} max={s.max} step={s.step ?? 1}
             value={vals[s.name] ?? s.value} style={{ width: '100%' }}
@@ -520,13 +532,13 @@ export function Notebook({ params, onState }) {
             onChange={e => setCells(cs => cs.map((x, j) => (j === i ? e.target.value : x)))}
             rows={Math.min(10, c.split('\n').length + 1)}
             style={{
-              width: '100%', background: '#0d1117', color: '#c9d1d9', border: '1px solid #30363d',
+              width: '100%', background: 'var(--kw-inset)', color: 'var(--kw-text)', border: '1px solid var(--kw-line)',
               borderRadius: 8, padding: 10, fontSize: 12.5, fontFamily: 'ui-monospace, monospace',
               lineHeight: 1.5, resize: 'vertical',
             }} />
           {outputs[i] && (
             <div style={{ fontSize: 12, fontFamily: 'ui-monospace, monospace', whiteSpace: 'pre-wrap',
-                          color: outputs[i].error ? '#f85149' : '#7ee787', padding: '0 4px' }}>
+                          color: outputs[i].error ? 'var(--kw-error)' : 'var(--kw-ok)', padding: '0 4px' }}>
               {outputs[i].text}
               {outputs[i].imgs?.map((b64, k) => (
                 <img key={k} src={`data:image/png;base64,${b64}`} alt="plot"
@@ -536,7 +548,7 @@ export function Notebook({ params, onState }) {
           )}
         </div>
       ))}
-      <div style={{ fontSize: 11, color: '#8b949e' }}>
+      <div style={{ fontSize: 11, color: 'var(--kw-muted)' }}>
         {status ?? 'live python (numpy · matplotlib · scipy · sympy on demand) — edit anything, it re-runs'}
       </div>
     </div>
@@ -554,7 +566,7 @@ const SS_FEATURES = [
   { id: 'bold',         group: 'Text',   label: 'B',    apply: s => ({ ...s, bold: !s.bold }) },
   { id: 'italic',       group: 'Text',   label: 'I',    apply: s => ({ ...s, italic: !s.italic }) },
   { id: 'underline',    group: 'Text',   label: 'U',    apply: s => ({ ...s, underline: !s.underline }) },
-  { id: 'fill',         group: 'Text',   label: '🖌',    apply: s => ({ ...s, fill: s.fill ? null : '#fff3b0' }) },
+  { id: 'fill',         group: 'Text',   label: '🖌',    apply: s => ({ ...s, fill: s.fill ? null : 'var(--kw-fill)' }) },
   { id: 'currency',     group: 'Number', label: '$',    apply: s => ({ ...s, numFmt: s.numFmt === 'currency' ? null : 'currency' }) },
   { id: 'percent',      group: 'Number', label: '%',    apply: s => ({ ...s, numFmt: s.numFmt === 'percent' ? null : 'percent' }) },
   { id: 'decimals',     group: 'Number', label: '.00',  apply: s => ({ ...s, decimals: ((s.decimals ?? 0) + 1) % 4 }) },
@@ -621,13 +633,13 @@ export function Spreadsheet({ params, onState }) {
       <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', marginBottom: 10 }}>
         {groups.map(gr => (
           <div key={gr} style={{ display: 'flex', gap: 3, alignItems: 'center' }}>
-            <span style={{ fontSize: 10, color: '#8b949e', marginRight: 2 }}>{gr}</span>
+            <span style={{ fontSize: 10, color: 'var(--kw-muted)', marginRight: 2 }}>{gr}</span>
             {SS_FEATURES.filter(f => f.group === gr).map(f => (
               <button key={f.id} onClick={() => applyFeature(f)} title={f.id}
                 style={{
                   fontSize: 12, minWidth: 26, height: 24, cursor: 'pointer',
-                  border: `1px solid ${spotlight.has(f.id) ? '#e3b341' : '#30363d'}`,
-                  background: spotlight.has(f.id) ? '#e3b34122' : '#161b22', color: '#e6edf3',
+                  border: `1px solid ${spotlight.has(f.id) ? 'var(--kw-gold)' : 'var(--kw-line)'}`,
+                  background: spotlight.has(f.id) ? 'var(--kw-gold-soft)' : 'var(--kw-surface)', color: 'var(--kw-strong)',
                   fontWeight: f.id === 'bold' ? 800 : 500, borderRadius: 5,
                 }}>{f.label}</button>
             ))}
@@ -659,21 +671,21 @@ export function Spreadsheet({ params, onState }) {
                       onMouseDown={() => { dragging.current = true; setRange({ r0: r, c0: c, r1: r, c1: c }); setSel({ r, c }) }}
                       onMouseEnter={() => { if (dragging.current) setRange(rg => rg && { ...rg, r1: r, c1: c }) }}
                       style={{
-                        border: `1px solid ${isSel ? '#388bfd' : '#30363d'}`,
-                        outline: isHi ? '2px solid #e3b341' : 'none',
+                        border: `1px solid ${isSel ? 'var(--kw-select)' : 'var(--kw-line)'}`,
+                        outline: isHi ? '2px solid var(--kw-gold)' : 'none',
                         minWidth: 70, maxWidth: st.wrap ? 90 : 220, height: 26, padding: '2px 6px',
                         textAlign: st.align || (typeof cell.value === 'number' ? 'right' : 'left'),
                         fontWeight: st.bold ? 700 : 400, fontStyle: st.italic ? 'italic' : 'normal',
                         textDecoration: st.underline ? 'underline' : 'none',
                         whiteSpace: st.wrap ? 'normal' : 'nowrap', overflow: 'hidden',
-                        background: st.fill || (isInRange && !isSel ? '#388bfd22' : 'transparent'),
+                        background: st.fill || (isInRange && !isSel ? 'var(--kw-select-soft)' : 'transparent'),
                         writingMode: st.orient ? 'vertical-rl' : 'horizontal-tb',
                       }}>
                       <input value={cell.value}
                         onChange={e => setCell(r, c, { value: e.target.value })}
                         onFocus={() => setSel({ r, c })}
                         style={{
-                          width: '100%', border: 'none', background: 'transparent', color: '#e6edf3',
+                          width: '100%', border: 'none', background: 'transparent', color: 'var(--kw-strong)',
                           font: 'inherit', textAlign: 'inherit', outline: 'none',
                           display: (document.activeElement && isSel) ? undefined : 'none',
                         }} />
@@ -696,8 +708,8 @@ export function Spreadsheet({ params, onState }) {
     </div>
   )
 }
-const ssHead = { border: '1px solid #30363d', background: '#161b22', color: '#8b949e', fontSize: 11, padding: '2px 6px', textAlign: 'center' }
-const ssAddBtn = { fontSize: 11, padding: '3px 9px', border: '1px solid #30363d', background: '#161b22', color: '#8b949e', borderRadius: 5, cursor: 'pointer' }
+const ssHead = { border: '1px solid var(--kw-line)', background: 'var(--kw-surface)', color: 'var(--kw-muted)', fontSize: 11, padding: '2px 6px', textAlign: 'center' }
+const ssAddBtn = { fontSize: 11, padding: '3px 9px', border: '1px solid var(--kw-line)', background: 'var(--kw-surface)', color: 'var(--kw-muted)', borderRadius: 5, cursor: 'pointer' }
 
 export const WIDGETS = {
   matrix_mul: MatrixMul,
