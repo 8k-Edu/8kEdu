@@ -90,17 +90,20 @@ async function panelState() {
 // The broadcast goes first, while the panel is still alive: it hands the layout back within
 // milliseconds, and zeroes its own beat. The destructive forms then just remove the shell —
 // closing first would destroy the panel before it could un-theater, leaving the restore to the
-// slower pagehide and sweep paths.
+// slower pagehide and sweep paths. Tab-scoped forms need a real tab id; a close requested from
+// the panel itself may not have one, and disabling the default panel would unarm the icon.
 async function closePanel(tabId) {
   await chrome.runtime.sendMessage({ cmd: 'close' }).catch(() => {})
   let windowId
-  try { windowId = (await chrome.tabs.get(tabId)).windowId } catch { /* tab gone */ }
+  if (typeof tabId === 'number') {
+    try { windowId = (await chrome.tabs.get(tabId)).windowId } catch { /* tab gone */ }
+  }
   await chrome.storage.session.set({ panelBeatAt: 0 }).catch(() => {})
-  await chrome.sidePanel.close?.({ tabId }).catch(() => {})
+  if (typeof tabId === 'number') await chrome.sidePanel.close?.({ tabId }).catch(() => {})
   // Detaching beats every other primitive: a disabled panel goes away without relying on
   // close() honoring anything, and without the panel having to window.close() itself — which
   // real side panels have been observed to ignore.
-  await chrome.sidePanel.setOptions({ tabId, enabled: false }).catch(() => {})
+  if (typeof tabId === 'number') await chrome.sidePanel.setOptions({ tabId, enabled: false }).catch(() => {})
   if (typeof windowId === 'number') await chrome.sidePanel.close?.({ windowId }).catch(() => {})
 }
 
@@ -186,15 +189,17 @@ const HANDLERS = {
   settings,
   async panel(msg, sender) {
     const tabId = msg.tabId ?? sender.tab?.id
-    if (tabId === undefined) return false
     const { up, tabId: served } = await panelState()
-    if (up) {
+    // Closing needs no tab: the worker owns the close and knows which tab the panel served.
+    // Opening does — sidePanel.open must be handed a tab and a live gesture.
+    if (up && msg.toggle) {
       await closePanel(served ?? tabId)
       // No open-state query exists to confirm the close, but the dying panel zeroes its own
       // beat before it goes; the sweep turns that into the layout handback.
       setTimeout(sweepPanelGone, 1500)
       return { closed: true }
     }
+    if (tabId === undefined) return false
     // Content-script relays often lose the user gesture (Brave rejects outright), while popup
     // relays keep it. The popup opens itself when it hears gestureless.
     try {

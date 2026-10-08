@@ -76,7 +76,9 @@ pkill -f serve.py && KEDU_MAX_TOKENS=1500 uv run serve.py --backend openrouter -
 | `src/content.js` | isolated | The bar under the player, frame capture, the drag-a-box layer. |
 | `src/background.js` | worker | Every network call. YouTube's page CSP restricts `connect-src`, so fetches must not originate in the page's world. |
 | `src/handoff.js` | dashboard origin | Reads the Supabase session the dashboard already stored, so widgets minted on YouTube are owned by the learner's account rather than the shared `guest` owner. |
-| `src/panel.*` | extension | Side panel. Embeds `?view=embed#s=<spec>` so it reuses the real widget kit instead of shipping a second copy. |
+| `src/config.js` | both | Modes, storage keys and the `/api/info`, `/api/engines`, `/api/billing` calls, so the popup and the panel cannot drift. |
+| `src/popup.*` | extension | Toolbar popup: a shortcut launcher. Everything here also lives in the panel. |
+| `src/panel.*` | extension | Side panel. Embeds `?view=embed#s=<spec>` so it reuses the real widget kit instead of shipping a second copy. Its Settings tab carries the server/engine pickers, the dashboard links and account state. |
 
 ## Tests
 

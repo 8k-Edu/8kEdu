@@ -1,8 +1,9 @@
+const { MODES, CREDIT_FULL, trim, modeOf, read, write, info, engines: enginesCall, billing: billingCall } = window.KeduConfig
 const $ = (sel) => document.querySelector(sel)
 const ARC = 157
 const BUCKET = 60 // a minute of lecture counts as covered if any moment lands in it
 
-let cfg = { api: 'http://localhost:8756', app: 'http://localhost:5174' }
+let cfg = { ...MODES.cloud }
 let state = { video: '', title: '', channel: '', time: 0, duration: 0 }
 let concepts = []
 let engineModel = ''
@@ -222,18 +223,27 @@ function openDashboard(where, spec) {
   chrome.tabs.create({ url: cfg.app + query + hash })
 }
 
+function showTab(name) {
+  for (const x of document.querySelectorAll('#tabs button')) x.classList.toggle('on', x.dataset.tab === name)
+  for (const p of document.querySelectorAll('.pane')) p.hidden = p.id !== `pane-${name}`
+}
+
 $('#tabs').addEventListener('click', (e) => {
   const b = e.target.closest('button[data-tab]')
-  if (!b) return
-  for (const x of document.querySelectorAll('#tabs button')) x.classList.toggle('on', x === b)
-  for (const p of document.querySelectorAll('.pane')) p.hidden = p.id !== `pane-${b.dataset.tab}`
+  if (b) showTab(b.dataset.tab)
 })
+$('#gear').addEventListener('click', () => showTab('settings'))
 
 document.addEventListener('click', (e) => {
   const act = e.target.closest('[data-act]')
   if (act) {
     showBusy(act.dataset.act === 'point' ? 'drag a box on the video…' : 'reading this frame…')
     tab({ kind: 'invoke', act: act.dataset.act })
+    return
+  }
+  const link = e.target.closest('[data-link]')
+  if (link) {
+    chrome.tabs.create({ url: cfg.app + link.dataset.link })
     return
   }
   const open = e.target.closest('[data-open]')
@@ -269,21 +279,176 @@ chrome.storage.onChanged.addListener(async (changes) => {
   if (changes.spec || changes.video) loadLecture()
 })
 
+// --- settings -------------------------------------------------------------------------------
+// Everything the toolbar popup can do lives here too, on the same storage keys through
+// KeduConfig: the panel is a first-class surface, not a viewer of the popup's choices.
+let catalogue = []
+let serverModel = ''
+
+function paintMode(mode) {
+  for (const b of document.querySelectorAll('#modes button')) b.classList.toggle('on', b.dataset.mode === mode)
+}
+
+function paintEngineChip(online) {
+  $('#engineChip').textContent = online ? ((engineModel || 'ready').slice(0, 20)) : 'offline'
+  $('#engineChip').classList.toggle('good', online)
+  $('#engineChip').classList.toggle('bad', !online)
+}
+
+async function paintAccount(s) {
+  if (!s.token) return
+  const who = s.handle ? s.handle.slice(0, 18) : 'your account'
+  $('#who').textContent = who
+  $('#whoSub').textContent = 'widgets save to your dashboard'
+  $('#avatar').textContent = who[0].toUpperCase()
+  // Credits only mean anything on the metered cloud path; a self-hosted endpoint is unmetered
+  // and a missing billing service is not an error worth showing.
+  const { data } = await billingCall(s.api, s.token)
+  if (typeof data?.credits !== 'number') return
+  $('#credits').hidden = false
+  $('#creditCount').textContent = `${data.credits} left`
+  $('#meterFill').style.width = `${Math.max(2, Math.min(100, (data.credits / CREDIT_FULL) * 100))}%`
+}
+
+async function checkServer() {
+  const status = $('#status')
+  status.textContent = 'checking…'
+  status.className = 'mono faint'
+  const { ok, status: code, data, error } = await info(cfg.api)
+  if (!ok || !data) {
+    status.textContent = `unreachable — ${error || `HTTP ${code}`}`
+    status.className = 'mono bad'
+    return paintEngineChip(false)
+  }
+  serverModel = data.model
+  status.textContent = String(data.model).replace(/^.*\//, '').slice(0, 28)
+  status.className = 'mono good'
+  status.title = `${data.backend} · ${data.model}`
+  paintEngineChip(true)
+}
+
+// Which engine answers is a per-request choice the server routes; the panel only ever sends an
+// id from this list, never a url.
+async function loadEngines() {
+  const engine = $('#engine')
+  const model = $('#model')
+  const saved = await read()
+  engine.innerHTML = '<option value="">loading…</option>'
+  const { data } = await enginesCall(cfg.api)
+  catalogue = data?.engines || []
+  // An older server has no /api/engines, so it can only answer with whatever it was started
+  // on. Say that plainly rather than leaving an empty box that reads as broken.
+  if (!catalogue.length) {
+    engine.innerHTML = '<option value="">server default (no picker)</option>'
+    engine.disabled = true
+    model.innerHTML = `<option value="">${serverModel || 'unknown'}</option>`
+    model.disabled = true
+    $('#engineNote').textContent = 'This server answers on one fixed model. Your local server can route to Spark, LM Studio and OpenRouter.'
+    $('#useLocal').hidden = modeOf(cfg.api) === 'local'
+    return
+  }
+  $('#useLocal').hidden = true
+  engine.disabled = false
+  engine.innerHTML = ''
+  for (const e of catalogue) {
+    const o = document.createElement('option')
+    o.value = e.id
+    // A gate the learner only discovers after a failed generation is a gate in the wrong place.
+    const tags = [!e.available && 'offline', e.auth && !saved.token && 'sign-in required'].filter(Boolean)
+    o.textContent = e.label + (tags.length ? ` · ${tags.join(' · ')}` : '')
+    o.disabled = !e.available
+    engine.appendChild(o)
+  }
+  engine.value = catalogue.some(x => x.id === saved.engine) ? saved.engine : catalogue[0].id
+  fillModels(saved.model)
+}
+
+function fillModels(preferred) {
+  const e = catalogue.find(x => x.id === $('#engine').value)
+  const model = $('#model')
+  model.innerHTML = ''
+  const list = e?.models || []
+  if (!list.length) {
+    model.innerHTML = `<option value="">${e?.model || 'server default'}</option>`
+    model.disabled = true
+  } else {
+    model.disabled = false
+    for (const id of list) {
+      const o = document.createElement('option')
+      o.value = id
+      o.textContent = id
+      model.appendChild(o)
+    }
+    model.value = list.includes(preferred) ? preferred : (list.includes(e.model) ? e.model : list[0])
+  }
+  const bits = []
+  if (e?.auth) bits.push('needs sign-in — the server default does not')
+  if (e?.metered) bits.push('spends credits per generation')
+  if (e?.id === 'openrouter') bits.push('only models that accept images are listed')
+  $('#engineNote').textContent = bits.join(' · ')
+  $('#engineNote').className = e?.auth ? 'warnText' : 'faint'
+  write({ engine: $('#engine').value, model: model.value })
+  engineModel = (model.value || e?.model || serverModel || '').replace(/^.*\//, '')
+  paintEngineChip(Boolean(serverModel))
+}
+
+async function saveEndpoints() {
+  cfg = { ...cfg, api: trim($('#api').value), app: trim($('#app').value) }
+  await write({ api: cfg.api, app: cfg.app })
+  paintMode(modeOf(cfg.api))
+  await checkServer()
+  await loadEngines()
+  loadLecture()
+}
+
+async function paintPanelState() {
+  const reply = await chrome.runtime.sendMessage({ kind: 'panel-state' }).catch(() => null)
+  if (!reply?.at) return $('#panelState').textContent = 'panel: none — the worker has seen no panel'
+  const age = Math.round((reply.now - reply.at) / 1000)
+  $('#panelState').textContent = age < 35 ? `panel: live, beat ${age}s ago` : `panel: silent ${age}s`
+}
+
+$('#useLocal').addEventListener('click', async () => {
+  $('#api').value = MODES.local.api
+  $('#app').value = MODES.local.app
+  await saveEndpoints()
+})
+for (const b of document.querySelectorAll('#modes button')) {
+  b.addEventListener('click', async () => {
+    $('#api').value = MODES[b.dataset.mode].api
+    $('#app').value = MODES[b.dataset.mode].app
+    await saveEndpoints()
+  })
+}
+$('#engine').addEventListener('change', () => fillModels(''))
+$('#model').addEventListener('change', () => {
+  write({ model: $('#model').value })
+  engineModel = $('#model').value.replace(/^.*\//, '')
+  paintEngineChip(Boolean(serverModel))
+})
+for (const el of [$('#api'), $('#app')]) el.addEventListener('change', saveEndpoints)
+// The panel closes itself the same way the popup toggle does: the worker owns the close, so
+// one code path has to work from both surfaces.
+$('#closePanel').addEventListener('click', () => chrome.runtime.sendMessage({ kind: 'panel', toggle: true }).catch(() => {}))
+
 async function boot() {
-  const stored = await chrome.storage.local.get(['api', 'app', 'video', 'spec', 'panelOnClick'])
+  const stored = await read()
+  const extra = await chrome.storage.local.get(['video', 'spec'])
   cfg = { ...cfg, ...stored }
-  state.video = cfg.video || ''
+  state.video = extra.video || ''
   // Remember the last widget without re-showing it, so Open the lab still lands on its moment
   // after the panel has been closed and reopened.
-  shownSpec = stored.spec || null
-  $('#settings').href = cfg.app
+  shownSpec = extra.spec || null
   $('#panelOnClick').checked = Boolean(stored.panelOnClick)
-  const info = await json(`${cfg.api}/api/info`)
-  const picked = await chrome.storage.local.get(['model'])
-  engineModel = (picked.model || info?.model || '').replace(/^.*\//, '')
-  $('#engine').textContent = info ? (engineModel || 'ready').slice(0, 20) : 'offline'
-  $('#engine').classList.toggle('good', Boolean(info))
-  $('#engine').classList.toggle('bad', !info)
+  $('#api').value = cfg.api
+  $('#app').value = cfg.app
+  paintMode(modeOf(cfg.api))
+  paintAccount(stored)
+  await checkServer()
+  engineModel = (stored.model || serverModel || '').replace(/^.*\//, '')
+  paintEngineChip(Boolean(serverModel))
+  await loadEngines()
+  paintPanelState()
   // Theater on open: the watch page keeps comments out of the way while the panel is up. Icon
   // clicks open the panel with no background involvement, so this is the one place every open
   // path passes through.
@@ -301,9 +466,6 @@ $('#panelOnClick').addEventListener('change', () =>
 const beat = () => chrome.runtime.sendMessage({ kind: 'panel-present' }).catch(() => {})
 beat()
 setInterval(beat, 15000)
-addEventListener('pagehide', () => {
-  chrome.runtime.sendMessage({ kind: 'panel-gone' }).catch(() => {})
-})
 // Handing the layout back is the one option both close paths funnel through: a popup-initiated
 // close broadcasts the close command and arrives while this page is fully alive, and a native
 // ✕ or icon close has only pagehide. Both end in tab({kind:'theater', mode:'out'}) — the same

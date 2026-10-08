@@ -150,3 +150,23 @@ test('toggle closes a panel through its own channel', async () => {
   await panel.evaluate(() => chrome.runtime.sendMessage({ kind: 'panel', toggle: true })).catch(() => {})
   await closed
 })
+
+test('the panel carries the toolbar settings', async () => {
+  const id = worker.url().split('/')[2]
+  const panel = await context.newPage()
+  await panel.goto(`chrome-extension://${id}/src/panel.html`)
+  await panel.click('#tabs button[data-tab="settings"]')
+
+  await expect(panel.locator('#pane-settings')).toBeVisible()
+  await expect(panel.locator('#status')).toContainText('stub')
+  await expect(panel.locator('#api')).toHaveValue(api.origin)
+  await expect(panel.locator('#modes button.on')).toHaveText('local')
+  await expect(panel.locator('#engine option').first()).toHaveText('server default · stub')
+  await expect(panel.locator('#engine')).toHaveValue('default')
+  await expect(panel.locator('#model option').first()).toHaveText('stub-model')
+  await expect(panel.locator('[data-link="/?view=explore"]')).toHaveText('Explore lectures')
+  await expect(panel.locator('[data-link="/?view=graph"]')).toHaveText('Concept graph')
+  await expect(panel.locator('[data-link="/?view=community"]')).toHaveText('Community remixes')
+  await expect(panel.locator('#panelState')).toContainText('panel:')
+  await expect(panel.locator('#closePanel')).toBeVisible()
+})
