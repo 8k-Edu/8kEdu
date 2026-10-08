@@ -20,11 +20,28 @@ async function activeTab() {
 }
 
 // The panel has no page of its own to read, so everything about the lecture comes back through
-// the content script on whichever tab is in front.
+// the content script. The front tab answers first; when the front tab is not ours (the learner
+// browsing something else, or an extension page instead of the panel), say the worker where the
+// lecture last announced itself. lastTabId rides along to the worker so layout is restored on
+// the tab that actually saw the panel, not wherever focus wandered.
+let lastTabId = null
 async function tab(message) {
-  const id = await activeTab()
-  if (id === undefined) return null
-  return chrome.tabs.sendMessage(id, message).catch(() => null)
+  const front = await activeTab()
+  if (front !== undefined) {
+    const reply = await chrome.tabs.sendMessage(front, message).catch(() => null)
+    lastTabId = front
+    if (reply !== null) {
+      // Only a tab that verifiably answered is safe to hand theater back to later.
+      chrome.storage.session.set({ panelTab: front }).catch(() => {})
+      return reply
+    }
+  }
+  const where = await chrome.runtime.sendMessage({ kind: 'where' }).catch(() => null)
+  if (typeof where?.tabId !== 'number') return null
+  lastTabId = where.tabId
+  const fallback = await chrome.tabs.sendMessage(lastTabId, message).catch(() => null)
+  if (fallback !== null) chrome.storage.session.set({ panelTab: lastTabId }).catch(() => {})
+  return fallback
 }
 
 const json = (url, init) => fetch(url, init).then(r => (r.ok ? r.json() : null)).catch(() => null)
@@ -246,24 +263,80 @@ chrome.storage.onChanged.addListener(async (changes) => {
   }
   if (changes.specError?.newValue) showFailure(changes.specError.newValue)
   else if (changes.spec?.newValue) showSpec(changes.spec.newValue)
+  // A new lecture taking over storage is a new tab announcing itself; hand THAT page the wide
+  // layout, keeping the panel the single sender of theater.
+  if (changes.video?.newValue && changes.video.newValue !== changes.video.oldValue) tab({ kind: 'theater' })
   if (changes.spec || changes.video) loadLecture()
 })
 
 async function boot() {
-  const stored = await chrome.storage.local.get(['api', 'app', 'video', 'spec'])
+  const stored = await chrome.storage.local.get(['api', 'app', 'video', 'spec', 'panelOnClick'])
   cfg = { ...cfg, ...stored }
   state.video = cfg.video || ''
   // Remember the last widget without re-showing it, so Open the lab still lands on its moment
   // after the panel has been closed and reopened.
   shownSpec = stored.spec || null
   $('#settings').href = cfg.app
+  $('#panelOnClick').checked = Boolean(stored.panelOnClick)
   const info = await json(`${cfg.api}/api/info`)
   const picked = await chrome.storage.local.get(['model'])
   engineModel = (picked.model || info?.model || '').replace(/^.*\//, '')
   $('#engine').textContent = info ? (engineModel || 'ready').slice(0, 20) : 'offline'
   $('#engine').classList.toggle('good', Boolean(info))
   $('#engine').classList.toggle('bad', !info)
+  // Theater on open: the watch page keeps comments out of the way while the panel is up. Icon
+  // clicks open the panel with no background involvement, so this is the one place every open
+  // path passes through.
+  tab({ kind: 'theater' })
   loadLecture()
 }
+
+$('#panelOnClick').addEventListener('change', () =>
+  chrome.storage.local.set({ panelOnClick: $('#panelOnClick').checked }))
+
+// Presence is a periodic message rather than a port: it timestamps into session storage on
+// the worker side and survives worker restarts with no reconnect choreography. The panel
+// reports gone during teardown so the worker can restore the page's layout right away; the
+// worker's TTL is the safety net for a teardown nobody observed.
+const beat = () => chrome.runtime.sendMessage({ kind: 'panel-present' }).catch(() => {})
+beat()
+setInterval(beat, 15000)
+addEventListener('pagehide', () => {
+  chrome.runtime.sendMessage({ kind: 'panel-gone' }).catch(() => {})
+})
+// Handing the layout back is the one option both close paths funnel through: a popup-initiated
+// close broadcasts the close command and arrives while this page is fully alive, and a native
+// ✕ or icon close has only pagehide. Both end in tab({kind:'theater', mode:'out'}) — the same
+// hand the panel used to give the layout, now taking it back; page.js reverts exactly what the
+// panel claimed and nothing else.
+let leavingTheater = false
+function leaveTheater() {
+  if (leavingTheater) return
+  leavingTheater = true
+  const done = () => { leavingTheater = false }
+  const target = typeof lastTabId === 'number'
+    ? Promise.resolve(lastTabId)
+    : chrome.storage.session.get(['panelTab']).then(({ panelTab }) => panelTab)
+  target.then((at) => {
+    if (typeof at !== 'number') return done()
+    return chrome.tabs.sendMessage(at, { kind: 'theater', mode: 'out' }).catch(() => {})
+  }).then(done, done)
+}
+
+chrome.runtime.onMessage.addListener((msg) => {
+  if (msg?.cmd !== 'close') return false
+  // Zero the heartbeat while this page is still fully alive — a teardown message may be
+  // dropped, but a storage write made now is not.
+  chrome.storage.session.set({ panelBeatAt: 0 }).catch(() => {})
+  leaveTheater()
+  window.close()
+  // window.close() is the documented self-close; also try the API in case a build refuses.
+  chrome.sidePanel.close?.({ tabId: lastTabId ?? undefined }).catch(() => {})
+  return false
+})
+addEventListener('pagehide', () => {
+  chrome.storage.session.set({ panelBeatAt: 0 }).catch(() => {})
+  leaveTheater()
+})
 
 boot()

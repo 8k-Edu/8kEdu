@@ -15,10 +15,19 @@ function paint(mode) {
   $('#dash').href = app.value + '/?view=explore'
 }
 
+async function paintPanelState() {
+  const reply = await chrome.runtime.sendMessage({ kind: 'panel-state' }).catch(() => null)
+  const el = $('#panelState')
+  if (!reply?.at) return el.textContent = 'panel: none — the worker has seen no panel'
+  const age = Math.round((reply.now - reply.at) / 1000)
+  el.textContent = age < 35 ? `panel: live, beat ${age}s ago` : `panel: silent ${age}s`
+}
+
 async function load() {
-  const s = { ...MODES.cloud, ...(await chrome.storage.local.get(['api', 'app', 'token', 'handle'])) }
+  const s = { ...MODES.cloud, ...(await chrome.storage.local.get(['api', 'app', 'token', 'handle', 'panelOnClick'])) }
   api.value = s.api
   app.value = s.app
+  $('#panelOnClick').checked = Boolean(s.panelOnClick)
   paint(modeOf(s.api))
   if (s.token) {
     const who = s.handle ? s.handle.slice(0, 18) : 'your account'
@@ -132,6 +141,8 @@ $('#useLocal').addEventListener('click', async () => {
 
 $('#engine').addEventListener('change', () => fillModels(''))
 $('#model').addEventListener('change', () => chrome.storage.local.set({ model: $('#model').value }))
+$('#panelOnClick').addEventListener('change', () =>
+  chrome.storage.local.set({ panelOnClick: $('#panelOnClick').checked }))
 
 async function check() {
   const status = $('#status')
@@ -152,17 +163,30 @@ async function check() {
 }
 
 // The popup is not a page the content script can reach, so lecture actions are relayed through
-// the active tab and the popup closes to get out of the way.
+// the active tab and the popup closes to get out of the way. The panel toggle goes through the
+// worker too: open/close and the theater transitions all live there.
 async function onTab(act) {
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true })
-  if (!tab?.id) return
-  if (act === 'panel') {
-    await chrome.sidePanel.setOptions({ tabId: tab.id, path: 'src/panel.html', enabled: true })
-    await chrome.sidePanel.open({ tabId: tab.id })
-  } else {
-    await chrome.tabs.sendMessage(tab.id, { kind: 'invoke', act }).catch(() => {})
+  if (act !== 'panel') {
+    await chrome.tabs.sendMessage(tab?.id, { kind: 'invoke', act }).catch(() => {})
+    window.close()
+    return
   }
-  window.close()
+  const reply = await chrome.runtime.sendMessage({ kind: 'panel', toggle: true, tabId: tab?.id }).catch(() => null)
+  if (reply?.closed) {
+    $('#panelState').textContent = 'panel: closed ✓'
+  } else {
+    // The worker cannot carry this popup's user gesture, so an absent panel is opened right
+    // here — the click is the gesture.
+    if (!reply?.opened) {
+      await chrome.sidePanel.setOptions({ tabId: tab?.id, path: 'src/panel.html', enabled: true }).catch(() => {})
+      await chrome.sidePanel.open({ tabId: tab?.id }).catch(() => {})
+    }
+    $('#panelState').textContent = reply?.opened ? 'panel: opened by the worker' : 'panel: opened here'
+  }
+  // Show which branch the worker took for a beat — a silent toggle reads as broken.
+  await paintPanelState()
+  setTimeout(() => window.close(), 1100)
 }
 
 for (const b of document.querySelectorAll('#modes button')) {
@@ -184,7 +208,10 @@ for (const b of document.querySelectorAll('[data-open]')) {
     window.close()
   })
 }
-$('#save').addEventListener('click', async () => { await save(); await check(); loadEngines() })
-$('#check').addEventListener('click', check)
+for (const el of [api, app]) el.addEventListener('change', async () => {
+  await save()
+  await check()
+  loadEngines()
+})
 
-load().then(check).then(loadEngines)
+load().then(paintPanelState).then(check).then(loadEngines)

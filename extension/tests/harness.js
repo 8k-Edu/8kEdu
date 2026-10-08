@@ -21,6 +21,7 @@ const FIXTURE = `<!doctype html><meta charset="utf-8"><title>Fixture — YouTube
   <div id="movie_player" class="html5-video-player" style="position:relative;width:640px;height:360px">
     <video class="html5-main-video" style="width:100%;height:100%"></video>
   </div>
+  <div id="below"><div id="owner">Channel</div><div id="title">A lecture</div></div>
 </div>
 <script>
   const canvas = document.createElement('canvas')

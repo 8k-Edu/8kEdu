@@ -45,6 +45,94 @@ async function timedText(url) {
     .filter((c) => c.text)
 }
 
+// Chrome does not persist openPanelOnActionClick across worker restarts, so reapply it on
+// every wake as well as when the setting flips.
+async function applyPanelBehavior() {
+  const { panelOnClick } = await chrome.storage.local.get(['panelOnClick'])
+  await chrome.sidePanel
+    .setPanelBehavior({ openPanelOnActionClick: Boolean(panelOnClick) })
+    .catch((e) => console.warn('setPanelBehavior', e))
+  // Native icon clicks run no extension code, and a tab whose panel was disabled by a close
+  // overrides the global entry — so nothing happens when the icon is clicked on that tab.
+  // Re-arm those tabs whenever icon mode flips on.
+  if (panelOnClick) await rearmTabs()
+}
+
+async function rearmTabs() {
+  const tabs = await chrome.tabs.query({}).catch(() => [])
+  for (const tab of tabs) {
+    if (tab.id === undefined) continue
+    const opts = await chrome.sidePanel.getOptions?.({ tabId: tab.id }).catch(() => null)
+    if (opts?.enabled === false) {
+      await chrome.sidePanel.setOptions({ tabId: tab.id, path: 'src/panel.html', enabled: true }).catch(() => {})
+    }
+  }
+}
+
+applyPanelBehavior()
+chrome.storage.onChanged.addListener((changes, area) => {
+  if (area === 'local' && changes.panelOnClick) applyPanelBehavior()
+})
+
+// Chrome exposes no "is the panel open" query, and click-armed behavior opens the panel with
+// no background event firing at all. The panel timestamps a heartbeat into session storage
+// every 15s — that timestamp is the presence signal, and it survives worker restarts with no
+// reconnect choreography. On teardown the panel reports itself gone, which both clears the
+// signal at once and triggers the theater handback; the TTL is the safety net for a teardown
+// nobody observed.
+const PANEL_TTL = 35000
+
+async function panelState() {
+  const { panelBeatAt, panelTab } = await chrome.storage.session.get(['panelBeatAt', 'panelTab'])
+  return { up: Date.now() - (panelBeatAt || 0) < PANEL_TTL, tabId: panelTab ?? null }
+}
+
+// The broadcast goes first, while the panel is still alive: it hands the layout back within
+// milliseconds, and zeroes its own beat. The destructive forms then just remove the shell —
+// closing first would destroy the panel before it could un-theater, leaving the restore to the
+// slower pagehide and sweep paths.
+async function closePanel(tabId) {
+  await chrome.runtime.sendMessage({ cmd: 'close' }).catch(() => {})
+  let windowId
+  try { windowId = (await chrome.tabs.get(tabId)).windowId } catch { /* tab gone */ }
+  await chrome.storage.session.set({ panelBeatAt: 0 }).catch(() => {})
+  await chrome.sidePanel.close?.({ tabId }).catch(() => {})
+  // Detaching beats every other primitive: a disabled panel goes away without relying on
+  // close() honoring anything, and without the panel having to window.close() itself — which
+  // real side panels have been observed to ignore.
+  await chrome.sidePanel.setOptions({ tabId, enabled: false }).catch(() => {})
+  if (typeof windowId === 'number') await chrome.sidePanel.close?.({ windowId }).catch(() => {})
+}
+
+// The beat has gone stale — the panel is gone and nobody downstairs handled its own teardown
+// (native icon and ✕ closes drop pagehide messages on some builds). One theater handback per
+// beat-death; repeating it on the live page is harmless because the page only reverts a layout
+// the panel itself claimed.
+function sweepPanelGone() {
+  panelState().then((st) => {
+    if (st.up || typeof st.tabId !== 'number') return
+    chrome.tabs.sendMessage(st.tabId, { kind: 'theater', mode: 'out' }).catch(() => {})
+  }).catch(() => {})
+}
+
+chrome.alarms.create('panel-watch', { periodInMinutes: 0.5 })
+chrome.alarms.onAlarm.addListener((alarm) => {
+  if (alarm.name === 'panel-watch') sweepPanelGone()
+})
+
+// A native icon click toggles the panel without running any extension code, and a real side
+// panel does not reliably deliver its own teardown messages — so the closed side is learned
+// here. onClosed fires for every close, including icon and ✕, immediately.
+async function panelClosed(fallbackTab) {
+  await chrome.storage.session.set({ panelBeatAt: 0 }).catch(() => {})
+  const { panelTab } = await chrome.storage.session.get(['panelTab'])
+  const at = panelTab ?? fallbackTab
+  if (typeof at === 'number') chrome.tabs.sendMessage(at, { kind: 'theater', mode: 'out' }).catch(() => {})
+}
+chrome.sidePanel.onClosed?.addListener((info) => {
+  panelClosed(info?.tabId ?? null)
+})
+
 const HANDLERS = {
   async widget(msg) {
     const { engine = '', model = '' } = await settings()
@@ -80,9 +168,16 @@ const HANDLERS = {
     })
     return true
   },
-  async lecture(msg) {
+  async lecture(msg, sender) {
+    // The worker also remembers which tab announced the lecture, so the panel — which has no
+    // reliable tab of its own — can find the content script even when focus moved.
+    if (sender.tab?.id !== undefined) await chrome.storage.session.set({ lectureTab: sender.tab.id }).catch(() => {})
     await chrome.storage.local.set({ video: msg.video })
     return true
+  },
+  async where() {
+    const { lectureTab } = await chrome.storage.session.get(['lectureTab'])
+    return { tabId: lectureTab ?? null }
   },
   async session(msg) {
     await chrome.storage.local.set({ token: msg.token || '', handle: msg.handle || '' })
@@ -90,11 +185,33 @@ const HANDLERS = {
   },
   settings,
   async panel(msg, sender) {
-    const tabId = sender.tab?.id
+    const tabId = msg.tabId ?? sender.tab?.id
     if (tabId === undefined) return false
-    await chrome.sidePanel.setOptions({ tabId, path: 'src/panel.html', enabled: true })
-    await chrome.sidePanel.open({ tabId })
+    const { up, tabId: served } = await panelState()
+    if (up) {
+      await closePanel(served ?? tabId)
+      // No open-state query exists to confirm the close, but the dying panel zeroes its own
+      // beat before it goes; the sweep turns that into the layout handback.
+      setTimeout(sweepPanelGone, 1500)
+      return { closed: true }
+    }
+    // Content-script relays often lose the user gesture (Brave rejects outright), while popup
+    // relays keep it. The popup opens itself when it hears gestureless.
+    try {
+      await chrome.sidePanel.setOptions({ tabId, path: 'src/panel.html', enabled: true })
+      await chrome.sidePanel.open({ tabId })
+      return { opened: true }
+    } catch {
+      return { gestureless: true }
+    }
+  },
+  async 'panel-present'() {
+    await chrome.storage.session.set({ panelBeatAt: Date.now() }).catch(() => {})
     return true
+  },
+  async 'panel-state'() {
+    const { panelBeatAt } = await chrome.storage.session.get(['panelBeatAt'])
+    return { at: panelBeatAt, now: Date.now() }
   },
   async open(msg) {
     const { app } = await settings()

@@ -23,6 +23,8 @@ test.afterEach(async () => {
 
 test('the bar mounts under the player', async () => {
   await expect(page.locator('#kedu-bar')).toBeVisible()
+  // In the title's own flow, not inside the absolutely-positioned player container.
+  await expect(page.locator('#below > #kedu-bar')).toHaveCount(1)
   await expect(page.locator('#kedu-make')).toHaveText('make a widget')
   await expect(page.locator('#kedu-point')).toBeVisible()
 })
@@ -134,4 +136,17 @@ test('the popup reports the backend it can reach', async () => {
 
   await expect(popup.locator('#status')).toContainText('stub')
   await expect(popup.locator('#modes button.on')).toHaveText('local')
+})
+
+test('toggle closes a panel through its own channel', async () => {
+  const id = worker.url().split('/')[2]
+  const panel = await context.newPage()
+  await panel.goto(`chrome-extension://${id}/src/panel.html`)
+  await panel.waitForFunction(() => new Promise((r) => setTimeout(r, 300)))
+  await expect(panel.locator('header .brand')).toContainText('8kEdu')
+
+  const closed = new Promise((resolve) => panel.on('close', resolve))
+  // The toggle can close the page before the evaluate call resolves.
+  await panel.evaluate(() => chrome.runtime.sendMessage({ kind: 'panel', toggle: true })).catch(() => {})
+  await closed
 })

@@ -33,6 +33,25 @@ empty body. The code treats an empty reply as normal and falls through to step 3
    it calls `/api/info` and shows the live backend and model, so you know the wiring is good
    before you try it on a video.
 
+By default the toolbar icon opens this popup, whose **Toggle panel** item opens — or closes —
+the panel, moving the page in and out of theater mode either way.
+Turn on **Toolbar icon opens the side panel** (its own popup section, or the panel footer)
+to make the icon behave the same way; the popup is then unreachable, which is why the same
+toggle also lives in the panel. Closing the panel by any of these paths hands the page back
+its own layout, not a forced default view: the exit only undoes theater the panel itself
+entered — a learner's own theater mode or a click of YouTube's size button is never overridden.
+
+The panel is the single sender of theater, on boot and when a new lecture tab announces
+itself. Opening a side panel needs a live user gesture, and some of the paths here cannot
+carry one (a content-script click relayed through the service worker is rejected even on
+Brave and Chrome-for-Testing), so a mint started under the player does not force the panel
+open everywhere; where the relay fails, the bar says `is ready — open the panel to see it`
+instead of pretending.
+
+`tests/brave-probe.mjs` drives real Brave (or `KEDU_EXEC=path` for any build) through the
+whole loop — bar mount, mint note, panel boot, theater in and out on toggle — and is how the
+gesture/gestureless split above was discovered. It is a manual tool, not part of `npm test`.
+
 ## Testing against a local stack
 
 ```bash
