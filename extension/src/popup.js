@@ -1,13 +1,8 @@
-const MODES = {
-  local: { api: 'http://localhost:8756', app: 'http://localhost:5174' },
-  cloud: { api: 'https://dev.perspectivity.co/8kedu', app: 'https://dev.perspectivity.co/8kedu' },
-}
-const CREDIT_FULL = 20
+const { MODES, CREDIT_FULL, trim, modeOf, read, write, info, engines, billing: billingCall } = window.KeduConfig
 
 const $ = (sel) => document.querySelector(sel)
 const api = $('#api')
 const app = $('#app')
-const modeOf = (url) => (/localhost|127\.0\.0\.1/.test(url) ? 'local' : 'cloud')
 
 function paint(mode) {
   for (const b of document.querySelectorAll('#modes button')) b.classList.toggle('on', b.dataset.mode === mode)
@@ -24,7 +19,7 @@ async function paintPanelState() {
 }
 
 async function load() {
-  const s = { ...MODES.cloud, ...(await chrome.storage.local.get(['api', 'app', 'token', 'handle', 'panelOnClick'])) }
+  const s = { ...MODES.cloud, ...(await read()) }
   api.value = s.api
   app.value = s.app
   $('#panelOnClick').checked = Boolean(s.panelOnClick)
@@ -42,23 +37,15 @@ async function load() {
 // and a missing billing service is not an error worth showing here.
 async function billing(s) {
   if (!s.token) return
-  try {
-    const r = await fetch(s.api.replace(/\/$/, '') + '/api/billing', {
-      headers: { Authorization: `Bearer ${s.token}` },
-    })
-    const b = await r.json()
-    if (typeof b.credits !== 'number') return
-    $('#credits').hidden = false
-    $('#creditCount').textContent = `${b.credits} left`
-    $('#meterFill').style.width = `${Math.max(2, Math.min(100, (b.credits / CREDIT_FULL) * 100))}%`
-  } catch { /* offline is not a billing state */ }
+  const { data } = await billingCall(s.api, s.token)
+  if (typeof data?.credits !== 'number') return
+  $('#credits').hidden = false
+  $('#creditCount').textContent = `${data.credits} left`
+  $('#meterFill').style.width = `${Math.max(2, Math.min(100, (data.credits / CREDIT_FULL) * 100))}%`
 }
 
 async function save() {
-  await chrome.storage.local.set({
-    api: api.value.replace(/\/$/, ''),
-    app: app.value.replace(/\/$/, ''),
-  })
+  await write({ api: trim(api.value), app: trim(app.value) })
   paint(modeOf(api.value))
 }
 
@@ -72,10 +59,8 @@ async function loadEngines() {
   const model = $('#model')
   const saved = await chrome.storage.local.get(['engine', 'model'])
   engine.innerHTML = '<option value="">loading…</option>'
-  try {
-    const r = await fetch(api.value.replace(/\/$/, '') + '/api/engines')
-    catalogue = (await r.json()).engines || []
-  } catch { catalogue = [] }
+  const { data } = await engines(api.value)
+  catalogue = data?.engines || []
   // An older server has no /api/engines, so it can only answer with whatever it was started
   // on. Say that plainly rather than leaving an empty box that reads as broken.
   if (!catalogue.length) {
@@ -148,18 +133,16 @@ async function check() {
   const status = $('#status')
   status.textContent = 'checking…'
   status.className = 'mono faint'
-  try {
-    const res = await fetch(api.value.replace(/\/$/, '') + '/api/info')
-    if (!res.ok) throw new Error(`HTTP ${res.status}`)
-    const info = await res.json()
-    serverModel = info.model
-    status.textContent = String(info.model).replace(/^.*\//, '').slice(0, 28)
-    status.className = 'mono good'
-    status.title = `${info.backend} · ${info.model}`
-  } catch (error) {
-    status.textContent = `unreachable — ${error.message}`
+  const { ok, status: code, data, error } = await info(api.value)
+  if (!ok || !data) {
+    status.textContent = `unreachable — ${error || `HTTP ${code}`}`
     status.className = 'mono bad'
+    return
   }
+  serverModel = data.model
+  status.textContent = String(data.model).replace(/^.*\//, '').slice(0, 28)
+  status.className = 'mono good'
+  status.title = `${data.backend} · ${data.model}`
 }
 
 // The popup is not a page the content script can reach, so lecture actions are relayed through

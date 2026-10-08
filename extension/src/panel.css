@@ -197,6 +197,9 @@ main { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 
 footer {
   flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
   padding: 8px 14px 10px;
   border-top: 1px solid var(--line-soft);
   font-size: 11px;
@@ -205,6 +208,73 @@ footer {
 
 footer label { display: flex; align-items: center; gap: 7px; cursor: pointer; }
 footer input { accent-color: var(--acc); margin: 0; }
+
+.link {
+  border: 0;
+  background: none;
+  color: var(--acc);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  padding: 2px 0;
+  cursor: pointer;
+  text-align: left;
+}
+
+.link:hover { text-decoration: underline; }
+
+#closePanel { margin-left: auto; }
+
+/* Settings: the popup's compact groups, laid out in the panel's card language. */
+.set { padding: 12px; margin-bottom: 10px; display: grid; gap: 8px; }
+.set .row { margin: 0; }
+.set .label { display: block; }
+.set .avatar {
+  width: 34px;
+  height: 34px;
+  flex: none;
+  border-radius: var(--pill);
+  background: var(--acc-soft);
+  color: var(--acc);
+  display: grid;
+  place-items: center;
+  font-weight: 700;
+}
+.set .credits { display: grid; gap: 6px; margin-top: 2px; }
+.set .meter { height: 5px; border-radius: var(--pill); background: var(--sunk); overflow: hidden; }
+.set .meter span { display: block; height: 100%; width: 0; border-radius: var(--pill); background: var(--acc); }
+.set .seg { margin: 0; }
+.set select {
+  width: 100%;
+  padding: 7px 9px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  background: var(--bg);
+  color: var(--ink);
+  font: inherit;
+  font-size: 12.5px;
+}
+.set select:disabled { background: var(--sunk); color: var(--faint); }
+.set #engineNote { margin: 0; font-size: 11px; line-height: 1.45; }
+.set .links { display: grid; gap: 7px; }
+.set summary { cursor: pointer; font-size: 12.5px; color: var(--mut); list-style: none; }
+.set summary::-webkit-details-marker { display: none; }
+.set summary::before { content: '⌄ '; color: var(--faint); }
+.set[open] summary::before { content: '⌃ '; }
+.set input {
+  width: 100%;
+  padding: 7px 9px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  background: var(--sunk);
+  color: var(--ink);
+  font: inherit;
+  font-size: 12.5px;
+}
+header .rx { font-size: 15px; }
+header .rx:hover { color: var(--acc); }
+#status.good { color: var(--acc); }
+#status.bad { color: var(--bad); }
 
 .moments { display: flex; flex-direction: column; }
 

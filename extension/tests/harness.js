@@ -70,6 +70,13 @@ export async function stubApi() {
         ] }))
       } else if (url.pathname === '/api/info') {
         res.end(JSON.stringify({ backend: 'stub', model: 'stub-model', mode: 'local', cloud: false }))
+      } else if (url.pathname === '/api/engines') {
+        res.end(JSON.stringify({ engines: [
+          { id: 'default', label: 'server default · stub', model: 'stub-model', models: ['stub-model'], metered: false, auth: false, available: true },
+          { id: 'openrouter', label: 'OpenRouter · metered', model: 'stub/vision', models: ['stub/vision-a', 'stub/vision-b'], metered: true, auth: true, available: true },
+        ] }))
+      } else if (url.pathname === '/api/billing') {
+        res.end(JSON.stringify({ credits: 12 }))
       } else {
         res.statusCode = 404
         res.end('{}')
