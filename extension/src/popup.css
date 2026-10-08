@@ -172,6 +172,14 @@ details input {
   font-size: 12.5px;
 }
 
+.item input[type=checkbox] {
+  width: 15px;
+  height: 15px;
+  margin: 0 0 0 auto;
+  flex: none;
+  accent-color: var(--acc);
+}
+
 footer { padding: 10px 14px 14px; border-top: 1px solid var(--line-soft); }
 footer a { color: var(--acc); text-decoration: none; font-size: 12.5px; font-weight: 600; }
 
