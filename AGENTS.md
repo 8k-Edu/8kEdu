@@ -2,6 +2,55 @@
 
 Conventions for anyone (human or agent) working in this repo.
 
+## What this is
+
+8kEdu turns a YouTube lecture into interactive widgets. `ingest.py` downloads a lecture and
+samples keyframes, `analyze.py` reads them with a vision model into concept specs, and
+`serve.py` serves widget requests to the dashboard (`app/`) and the browser extension
+(`extension/`). `agent/` is the autonomous loop that discovers and processes lectures.
+
+## Layout
+
+| Path | What lives there |
+|---|---|
+| `serve.py`, `ingest.py`, `analyze.py` | the pipeline: API, download/keyframes, vision backends and spec generation |
+| `agent/` | autonomous loop, curator, API, storage, database |
+| `app/` | React dashboard; the widget kit lives here |
+| `extension/` | Chrome/Brave side panel and popup — see `extension/README.md` |
+| `supabase/` | schema and migrations |
+| `data/` | processed lectures (a committed sample; the rest is regenerated) |
+| `tests/` | Python suite |
+| `docs/` | architecture, performance and deploy notes |
+
+## Run and verify
+
+```bash
+uv sync && uv run pytest          # Python suite
+./run.sh                          # whole stack: serve :8756, agent API, dashboard :5174
+./run.sh --stop                   # stop it; --loop adds the 60s heartbeat
+cd extension && npm test          # extension suite, hermetic, ~8s
+node extension/tests/brave-probe.mjs   # real browser: side panel, gestures, native closes
+```
+
+`.env` holds backend config; see `.env.example` for every knob. `run.sh` sources `.env` after
+the inherited environment, so an uncommented value there overrides a command-line prefix.
+
+Done means the relevant suite passes. Behavior that depends on browser chrome — side panel
+open and close, user gestures, native closes — cannot be exercised headlessly; confirm it with
+`brave-probe.mjs` before calling it fixed.
+
+## Working here
+
+Branch off `dev`, use conventional commit messages, open a PR into `dev`, merge it (merge
+commit) and delete the branch. Keep one concern per PR.
+
+## Keep it lean
+
+This repo is public and meant to stay small. Never commit: agent-workflow artifacts (plans and
+specs written by skills), editor or OS junk (`.DS_Store`), demo assets once their demo has
+passed, or generated data beyond the committed sample. When a demo is over, delete it rather
+than archiving it.
+
 ## Code comments
 
 Let the code speak for itself. Do **not** write comments that describe *what* the
@@ -41,3 +90,12 @@ npm run dev                   # every session
   the only thing anyone types.
 - **Don't split the loop.** No "start the watcher, then start the browser" two-step, and no
   per-command environment. `dev:fresh` exists only as a profile variant of `dev`.
+
+## Gotchas
+
+- Never undo a scratch edit with `git checkout -- <file>` on a file that has uncommitted work:
+  it reverts to the last commit and silently discards it. Copy the file aside, make the edit,
+  then restore from the copy.
+- When two surfaces must stay in sync, they share the logic instead of duplicating it
+  (`extension/src/config.js` for the popup and panel; one `leaveTheater` for both close paths).
+  If two places have to match, extract the match.
