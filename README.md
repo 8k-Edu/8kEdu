@@ -30,7 +30,7 @@ Each analyzed lecture adds concepts, prerequisites, widget patterns, and validat
 
 The executed paired experiment seeds memory only with Karpathy, then processes the same 64 held-out VisualAI frames twice. Warm memory cuts actual Nemotron calls from 64 to 8 and elapsed time from 553.1 to 64.7 seconds.
 
-The dashboard at `?view=graph` shows the learning curve, eight-video source library, 71-concept graph, cold/warm traces, recall, and retrieval precision. Self-attention now contains 23 grounded moments across four videos and teachers. See the [recursive experiment plan](docs/hackguide/RECURSIVE.md) for the protocol and evidence.
+The dashboard at `?view=graph` shows the learning curve, eight-video source library, 71-concept graph, cold/warm traces, recall, and retrieval precision. Self-attention now contains 23 grounded moments across four videos and teachers. See the [recursive experiment](docs/RECURSIVE.md) for the protocol and evidence.
 
 Reproduce the isolated pair with:
 
@@ -211,7 +211,6 @@ serve.py                  live widget API
 agent/                    heartbeat, curator, API, persistence, and keyframe storage
 app/src/                  React dashboard and widget kit
 claw-agent/               OpenShell policy and containment demos
-data/<videoId>/           derived demo artifacts
-docs/hackguide/           demo script and recursive experiment notes
+data/<videoId>/           derived lecture artifacts
 supabase/migrations/      database schema
 ```
