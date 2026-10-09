@@ -29,6 +29,8 @@ dist/
 .agents/
 .claude/skills/*
 !.claude/skills/refactor/
+# personal Claude Code overrides (permissions, machine-specific settings)
+.claude/settings.local.json
 skills-lock.json
 
 # never commit env backups
