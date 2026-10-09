@@ -19,3 +19,7 @@ dependencies = [
 
 [dependency-groups]
 dev = ["pytest>=8"]  # `uv run pytest` — see AGENTS.md
+
+[tool.pytest.ini_options]
+pythonpath = ["."]  # tests import `agent`/`serve` from the repo root
+testpaths = ["tests"]
