@@ -6,6 +6,8 @@ data/*/crops/
 data/*/captures/
 extension/test-results/
 extension/playwright-report/
+# web-ext dev profile — kept between runs, never used for browsing
+extension/.web-ext-profile/
 # server-owned runtime state, not source (see agent/widget_store.py, agent/flags.py)
 data/*/user_concepts*.json*
 data/flags.json*

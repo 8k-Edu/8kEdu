@@ -271,7 +271,7 @@ footer input { accent-color: var(--acc); margin: 0; }
   font: inherit;
   font-size: 12.5px;
 }
-header .rx { font-size: 15px; }
+header .rx { font-size: 26px; line-height: 1; }
 header .rx:hover { color: var(--acc); }
 #status.good { color: var(--acc); }
 #status.bad { color: var(--bad); }
