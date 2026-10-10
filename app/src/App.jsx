@@ -22,33 +22,6 @@ const CATEGORIES = [
       { id: 'kCc8FmEb1nY', title: "Karpathy — Let's build GPT from scratch",
         inside: { count: '55 touchable moments', mix: [['#79c0ff', 17], ['#ffab70', 16], ['#b48eff', 11], ['#56d364', 10], ['#ff9bce', 1]],
           peek: [['57:11', 'Masked self-attention, live', '#ffab70'], ['106:38', 'GELU curve you can drag', '#56d364'], ['63:20', 'The tril trick — runnable numpy', '#ff9bce']] } },
-      { id: '42L1q1Z4Ojc', title: 'VisualAI — Multi-Head Attention Explained Visually',
-        inside: { count: '4 attention widgets · by Nemotron Omni', mix: [['#ffab70', 4]],
-          peek: [['3:10', 'Self-attention weights, editable', '#ffab70'], ['4:40', 'Multi-head split — 512 dims', '#ffab70'], ['5:30', 'Q·Kᵀ heatmap you can drag', '#ffab70']] } },
-    ],
-  },
-  {
-    name: 'How-To', icon: '🍳',
-    videos: [
-      { id: '9-ODDKHRVkA', title: 'The Best Scrambled Eggs You\'ll Ever Make (Restaurant Technique)',
-        inside: { count: '2 live cook-controllers · by Nemotron Omni', mix: [['#b48eff', 1], ['#56d364', 1]],
-          peek: [['0:50', 'Timing calculator — runnable', '#b48eff'], ['2:40', 'Doneness curve you can drag', '#56d364'], ['lens', 'how_to genre lens', '#ffab70']] } },
-    ],
-  },
-  {
-    name: 'Real estate', icon: '🏠',
-    videos: [
-      { id: 'BV6i8MNZ-BI', title: 'How to Buy your First House [Noob vs Pro] — $0 to Millionaire',
-        inside: { count: '6 live calculators', mix: [['#ff9bce', 6]],
-          peek: [['5:30', 'Mortgage & PMI calculator', '#ff9bce'], ['2:20', 'Cost of waiting: Noob vs Pro', '#ff9bce'], ['9:10', 'Sell vs hold — your numbers', '#ff9bce']] } },
-    ],
-  },
-  {
-    name: 'Fintech & markets', icon: '💰',
-    videos: [
-      { id: '3FZipnSI_po', title: 'Andrei Jikh — Japan Just Broke the Global Economy',
-        inside: { count: '8 live simulators', mix: [['#ff9bce', 8]],
-          peek: [['6:50', 'Yen carry trade simulator', '#ff9bce'], ['18:40', 'DCA vs currency devaluation', '#ff9bce'], ['17:00', 'Debt sustainability curve', '#ff9bce']] } },
     ],
   },
 ]

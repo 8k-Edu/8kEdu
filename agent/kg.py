@@ -31,34 +31,6 @@ DEMO_VIDEO_META = {
         "title": "Let's build GPT: from scratch, in code, spelled out",
         "channel": "Andrej Karpathy",
     },
-    "42L1q1Z4Ojc": {
-        "title": "Multi-Head Attention Explained Visually",
-        "channel": "VisualAI",
-    },
-    "l8pRSuU81PU": {
-        "title": "Let's reproduce GPT-2 (124M)",
-        "channel": "Andrej Karpathy",
-    },
-    "4Bdc55j80l8": {
-        "title": "Illustrated Guide to Transformers Neural Network",
-        "channel": "The AI Hacker",
-    },
-    "qg4PchTECck": {
-        "title": "Gradient Descent in 3 minutes",
-        "channel": "Visually Explained",
-    },
-    "jmmW0F0biz0": {
-        "title": "Neural Networks Explained in 5 minutes",
-        "channel": "IBM Technology",
-    },
-    "LudWfvu3ong": {
-        "title": "What is Attention Mechanisms in Transformers? (Explained Visually)",
-        "channel": "GoodLearningMachines",
-    },
-    "csWluHwfsB8": {
-        "title": "Transformer Explainer — Learn About Transformer With Visualization",
-        "channel": "Krish Naik",
-    },
 }
 
 CONCEPT_ALIASES = (

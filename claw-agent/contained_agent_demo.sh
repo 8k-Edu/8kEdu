@@ -14,7 +14,7 @@
 set -uo pipefail
 export DOCKER_HOST="${DOCKER_HOST:-unix:///Users/azehady/.orbstack/run/docker.sock}"
 SB=scoutclaw
-VID=9-ODDKHRVkA
+VID=kCc8FmEb1nY
 say() { printf "\n\033[1;32m▶ %s\033[0m\n" "$*"; }
 
 say "The agent is contained — tools provisioned inside the sandbox (via policy-allowed pypi):"

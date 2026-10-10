@@ -37,7 +37,7 @@ class MatchingTests(unittest.TestCase):
 
 class SourceMetadataTests(unittest.TestCase):
     def test_cached_ai_video_keeps_real_teacher_identity(self):
-        observations = observations_from_specs("4Bdc55j80l8", "ai_stem", [{
+        observations = observations_from_specs("kCc8FmEb1nY", "ai_stem", [{
             "time": 120,
             "title": "Attention Mechanism in RNNs",
             "explanation": "Attention focuses on relevant words.",
@@ -45,10 +45,10 @@ class SourceMetadataTests(unittest.TestCase):
             "params": {"q": [[1, 0]], "k": [[1, 0]]},
         }])
 
-        self.assertEqual(observations[0]["channel"], "The AI Hacker")
-        self.assertEqual(observations[0]["video_title"], "Illustrated Guide to Transformers Neural Network")
+        self.assertEqual(observations[0]["channel"], "Andrej Karpathy")
+        self.assertEqual(observations[0]["video_title"], "Let's build GPT: from scratch, in code, spelled out")
 
-    def test_new_attention_sources_keep_distinct_teacher_identity(self):
+    def test_video_without_metadata_gets_no_teacher(self):
         spec = [{
             "time": 180,
             "title": "Query-Key-Value attention mechanism",
@@ -56,13 +56,10 @@ class SourceMetadataTests(unittest.TestCase):
             "widget": "attention",
             "params": {"q": [[1, 0]], "k": [[1, 0]]},
         }]
-        good_learning = observations_from_specs("LudWfvu3ong", "ai_stem", spec)[0]
-        krish = observations_from_specs("csWluHwfsB8", "ai_stem", spec)[0]
+        unknown = observations_from_specs("unknown-video", "ai_stem", spec)[0]
 
-        self.assertEqual(good_learning["name"], "self-attention")
-        self.assertEqual(good_learning["channel"], "GoodLearningMachines")
-        self.assertEqual(krish["name"], "self-attention")
-        self.assertEqual(krish["channel"], "Krish Naik")
+        self.assertEqual(unknown["name"], "self-attention")
+        self.assertEqual(unknown["channel"], "Unknown teacher")
 
 
 if __name__ == "__main__":
