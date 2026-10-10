@@ -4,7 +4,7 @@ The Mac/OpenShell demo (`claw-agent/`) contains 8kEdu's reasoning step inside `s
 with an egress allowlist. This is the **same guarantee on a cloud box that has no
 `nemoclaw`/`scoutclaw` runtime** — built from plain Docker + a filtering proxy.
 
-> **Honest framing (use this exact wording for the hackathon):** on the cloud box we
+> **Same guarantee, different mechanism:** on the cloud box we
 > enforce the *same egress-allowlist property* — deny-by-default egress + audit — via
 > **Docker network isolation + a filtering proxy**, not nemoclaw. Different mechanism,
 > same guarantee.

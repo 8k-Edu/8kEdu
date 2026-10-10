@@ -1,12 +1,10 @@
 # 8kEdu — Containment (NemoClaw + OpenShell)
 
-The bounty: **"build a capable agent worth containing, then contain it."**
-
 8kEdu's learning agent is capable — on a heartbeat it searches YouTube, calls Apify,
-writes learner state to Supabase, and reasons on a local Nemotron model. This directory
-is the **containment** half: an OpenShell egress policy that allowlists exactly those four
-sinks and denies everything else, enforced by the `scoutclaw` sandbox and written to a
-tamper-evident OCSF audit log.
+writes learner state to Supabase, and reasons on a local model. This directory
+contains the **containment** half: an OpenShell egress policy that allowlists exactly
+those four sinks and denies everything else, enforced by the `scoutclaw` sandbox and
+written to a tamper-evident OCSF audit log.
 
 ## Files
 | File | What |
@@ -14,7 +12,7 @@ tamper-evident OCSF audit log.
 | [`policies/8kedu.yaml`](policies/8kedu.yaml) | Egress policy preset — YouTube, Apify, Supabase, local inference (+ the OpenShell gateway IP). Nothing else. |
 | [`agent_egress_probe.py`](agent_egress_probe.py) | The agent's own urllib egress pattern + a rogue exfil. Run inside the sandbox. |
 | [`contain_demo.sh`](contain_demo.sh) | One-command demo: allowed sinks succeed, exfil blocked + logged. |
-| [`contained_agent_demo.sh`](contained_agent_demo.sh) | **Option D** — 8kEdu's `analyze` step runs *inside* the sandbox: Nemotron reasoning → real widget, exfil blocked. |
+| [`contained_agent_demo.sh`](contained_agent_demo.sh) | 8kEdu's `analyze` step runs *inside* the sandbox: local-model reasoning → real widget, exfil blocked. |
 
 ## The agent runs contained (option D)
 
@@ -53,7 +51,7 @@ bash claw-agent/contain_demo.sh
 nemoclaw scoutclaw shields up
 ```
 
-## What the demo shows (verified)
+## What it proves (verified)
 ```
 FIND_VIDEO  → youtube    [allowed]         → HTTP 200            ✅
 PERSIST     → supabase   [allowed]         → HTTP 401 (reached)  ✅

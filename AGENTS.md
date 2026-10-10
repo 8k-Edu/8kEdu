@@ -20,7 +20,7 @@ samples keyframes, `analyze.py` reads them with a vision model into concept spec
 | `supabase/` | schema and migrations |
 | `data/` | processed lectures (a committed sample; the rest is regenerated) |
 | `tests/` | Python suite |
-| `docs/` | architecture, performance and deploy notes |
+| `docs/` | recursive-intelligence design, deploy notes, perf report |
 
 ## Run and verify
 
