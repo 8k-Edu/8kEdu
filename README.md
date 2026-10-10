@@ -30,20 +30,7 @@ Each analyzed lecture adds concepts, prerequisites, widget patterns, and validat
 
 The executed paired experiment seeds memory only with Karpathy, then processes the same 64 held-out VisualAI frames twice. Warm memory cuts actual Nemotron calls from 64 to 8 and elapsed time from 553.1 to 64.7 seconds.
 
-The dashboard at `?view=graph` shows the learning curve, eight-video source library, 71-concept graph, cold/warm traces, recall, and retrieval precision. Self-attention now contains 23 grounded moments across four videos and teachers. See the [recursive experiment](docs/RECURSIVE.md) for the protocol and evidence.
-
-Reproduce the isolated pair with:
-
-```bash
-KEDU_MAX_TOKENS=1024 KEDU_CONCURRENCY=4 uv run python -m agent.paired \
-  --backend vllm --max-px 512
-```
-
-Rebuild the post-experiment eight-video source library from the committed concept specs with:
-
-```bash
-uv run python scripts/expand_recursive_demo.py
-```
+The dashboard at `?view=graph` shows the concept graph and the cold/warm traces from the paired experiment. See the [recursive experiment](docs/RECURSIVE.md) for the protocol and results.
 
 ## Project summary
 

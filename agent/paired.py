@@ -24,7 +24,7 @@ class PairedExperimentConfig:
     experiment_id: str
     topic: str
     seed_video_id: str = "kCc8FmEb1nY"
-    target_video_id: str = "42L1q1Z4Ojc"
+    target_video_id: str = "kCc8FmEb1nY"
     backend: str = "vllm"
     genre: str = "ai_stem"
     max_px: int = 512
@@ -186,7 +186,7 @@ def main() -> None:
     parser.add_argument("--experiment-id", default="")
     parser.add_argument("--topic", default="", help="must be unused; defaults to ai_stem_pair_<id>")
     parser.add_argument("--seed-video", default="kCc8FmEb1nY")
-    parser.add_argument("--target-video", default="42L1q1Z4Ojc")
+    parser.add_argument("--target-video", default="kCc8FmEb1nY")
     parser.add_argument("--backend", default="vllm", choices=["mlx", "lmstudio", "vllm", "gemini", "openai"])
     parser.add_argument("--genre", default="ai_stem")
     parser.add_argument("--max-px", type=int, default=512)

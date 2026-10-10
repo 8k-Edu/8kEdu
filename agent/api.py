@@ -214,7 +214,7 @@ class GraphBuild(BaseModel):
 
 class RecursionReplay(BaseModel):
     topic: str = "ai_stem"
-    target_video_id: str = "42L1q1Z4Ojc"
+    target_video_id: str = "kCc8FmEb1nY"
     add_to_graph: bool = True
 
 
