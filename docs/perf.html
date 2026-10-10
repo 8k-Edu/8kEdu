@@ -312,7 +312,7 @@
 
   <div class="note">
     <b>Method.</b> PR&nbsp;#4 deltas are its measured before/after on the Excel lecture (<code>qwen3-vl-4b</code>).
-    PR&nbsp;#5 figures are a same-method benchmark on video <code>5IgOP7Lpk5g</code> — identical model, direct-to-server,
+    PR&nbsp;#5 figures are a same-method benchmark on a lecture held out of the repo's sample data — identical model, direct-to-server,
     warmed, sequential — giving <b>~1.33&nbsp;s</b> (vLLM) vs <b>~1.40&nbsp;s</b> (LM&nbsp;Studio) on a clean host. Warm-hit and
     region wins are cache-driven and server-independent, so PR&nbsp;#5/#6 hold them.
     <b>PR&nbsp;#6 (vllm-metal)</b> is an architectural migration — PagedAttention + prefix caching + real batching, each

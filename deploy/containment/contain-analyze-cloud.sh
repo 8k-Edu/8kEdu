@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # 8kEdu — cloud containment of the analyze (reasoning) step.
 #
-# The bounty's Option D on a cloud box: 8kEdu's analyze.py runs INSIDE a Docker sandbox
+# The analyze step on a cloud box: 8kEdu's analyze.py runs INSIDE a Docker sandbox
 # whose only route to the internet is a filtering proxy that allowlists exactly one host —
 # OpenRouter (cloud inference). It reasons over lecture frames, produces a real widget,
 # and every egress decision is written to an audit log. An exfil to anything else is
