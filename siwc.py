@@ -115,18 +115,28 @@ def port_is_free() -> bool:
         probe.close()
 
 
-def capture_callback(timeout: float = 300) -> dict:
-    """Bind 127.0.0.1:1455 just long enough to catch one redirect, then give the port back."""
+def capture_callback(timeout: float = 300, redirect_to: str | None = None) -> dict:
+    """Bind 127.0.0.1:1455 just long enough to catch one redirect, then give the port back.
+
+    `redirect_to` sends the browser back where the sign-in started, so the learner lands on the
+    page they left rather than on a dead tab. The caller is responsible for validating it —
+    anything reachable from here is an open redirect.
+    """
     received: dict = {}
     done = threading.Event()
 
     class Handler(http.server.BaseHTTPRequestHandler):
         def do_GET(self):  # noqa: N802 - stdlib interface
             received.update(urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query))
-            self.send_response(200)
-            self.send_header("Content-Type", "text/html")
-            self.end_headers()
-            self.wfile.write(b"<h3>8kEdu: signed in. You can close this tab.</h3>")
+            if redirect_to:
+                self.send_response(302)
+                self.send_header("Location", redirect_to)
+                self.end_headers()
+            else:
+                self.send_response(200)
+                self.send_header("Content-Type", "text/html")
+                self.end_headers()
+                self.wfile.write(b"<h3>8kEdu: signed in. You can close this tab.</h3>")
             done.set()
 
         def log_message(self, *_args):
@@ -142,15 +152,22 @@ def capture_callback(timeout: float = 300) -> dict:
     return {k: v[0] for k, v in received.items()}
 
 
-def _nonce_of(id_token: str) -> str | None:
-    """Read the nonce claim without verifying the signature: this only guards against a
-    replayed authorization, and the token came straight from the exchange over TLS."""
+def claims_of(id_token: str) -> dict:
+    """Read the id_token payload without verifying the signature: it came straight from the
+    token exchange over TLS, and nothing here is a privilege — the role is decided by the
+    server's own allowlists, never by a claim in this token."""
     try:
         payload = id_token.split(".")[1]
         payload += "=" * (-len(payload) % 4)
-        return json.loads(base64.urlsafe_b64decode(payload)).get("nonce")
+        return json.loads(base64.urlsafe_b64decode(payload))
     except Exception:  # noqa: BLE001
-        return None
+        return {}
+
+
+def _nonce_of(id_token: str) -> str | None:
+    """Read the nonce claim without verifying the signature: this only guards against a
+    replayed authorization, and the token came straight from the exchange over TLS."""
+    return claims_of(id_token).get("nonce") or None
 
 
 def exchange(code: str, challenge: dict, client_id: str) -> dict:

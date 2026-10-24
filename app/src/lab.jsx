@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import QRCode from 'qrcode'
 import { WIDGETS } from './widgets.jsx'
 import { buildDeckHtml, buildMarkdown, buildNotebook, download } from './exporters.js'
-import { restore, signInEmail, signInGuest, signOut } from './supa.js'
+import { restore, signInEmail, signInGoogle, signInGuest, signOut } from './supa.js'
 import { Timeline } from './Timeline.jsx'
 import { conceptKey, hasTimelineDuration, latestPlayerDuration, mergeConcepts, resolveTimelineDuration } from './timeline.js'
 import { buildRefinementRequest, nextRefinementRevision, widgetInstanceKey } from './refinement.js'
@@ -419,30 +419,71 @@ const pillStyle = (T) => ({
   cursor: 'pointer', background: 'transparent', whiteSpace: 'nowrap',
 })
 
-const panelStyle = (T) => ({
-  position: 'absolute', right: 0, top: '135%', zIndex: 30, width: 268, background: T.panel,
+// Which edge a popover hangs from depends on where its control sits: the account control is
+// the leftmost in the header, so a right-anchored panel would run off the left of the screen.
+const panelStyle = (T, align = 'right') => ({
+  position: 'absolute', [align]: 0, top: '135%', zIndex: 30, background: T.panel,
+  width: 'min(268px, calc(100vw - 24px))',
   border: `1px solid ${T.line}`, borderRadius: 10, padding: 12, display: 'flex',
   flexDirection: 'column', gap: 9, boxShadow: '0 10px 30px #000a',
 })
 
 const hint = (T) => ({ fontSize: 11, color: T.faint, lineHeight: 1.45 })
 
-function AccountControl({ T, identity, onIdentity, flags, onFlags }) {
+// Sign in with ChatGPT runs in the local server because its redirect must be HTTP loopback on
+// 127.0.0.1. The server sends the browser back here when it is done, so the learner lands on
+// the moment they left rather than on a dead callback tab.
+async function startChatGPTSignIn() {
+  const started = await fetch(P + '/api/siwc/start', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ return_to: window.location.href }),
+  }).then(r => r.json()).catch(() => ({ ok: false, error: 'local 8kEdu server is not running' }))
+  if (!started.ok) return started
+  window.location.href = started.url
+  return { pending: true }
+}
+
+// A session the server already holds — after the redirect back, or in another tab.
+async function adoptChatGPTSession() {
+  const state = await fetch(P + '/api/siwc/status').then(r => r.ok ? r.json() : null).catch(() => null)
+  return state?.signed_in && state.token
+    ? { token: state.token, handle: state.email || 'chatgpt', mode: 'cloud', client: null }
+    : null
+}
+
+function AccountControl({ T, identity, onIdentity, flags, onFlags, me, refreshMe }) {
   const [open, setOpen] = useState(false)
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
+  const [withEmail, setWithEmail] = useState(false)
   const [busy, setBusy] = useState(false)
   const [note, setNote] = useState('')
-  const team = identity?.mode === 'cloud'
-  const signIn = async () => {
-    setBusy(true)
-    setNote('')
+  // One ladder — guest, learner, team, admin — derived from the single account on the server.
+  const role = me?.role || 'guest'
+  const signedIn = role !== 'guest'
+  const privileged = role === 'team' || role === 'admin'
+
+  const chatgpt = async () => {
+    setBusy(true); setNote('')
+    try {
+      const result = await startChatGPTSignIn()
+      if (result.error) setNote(result.error)
+    } finally { setBusy(false) }
+  }
+  const google = async () => {
+    setBusy(true); setNote('')
+    try {
+      const result = await signInGoogle()
+      if (result.error) setNote(result.error)
+    } finally { setBusy(false) }
+  }
+  const byEmail = async () => {
+    setBusy(true); setNote('')
     try {
       const result = await signInEmail(email.trim(), password)
       if (result.error) { setNote(result.error); return }
-      onIdentity(result.identity)
-      setOpen(false)
-      setPassword('')
+      onIdentity(result.identity); refreshMe(); setOpen(false); setPassword('')
     } finally { setBusy(false) }
   }
   const setGuestSaves = async (guest_saves) => {
@@ -455,42 +496,76 @@ function AccountControl({ T, identity, onIdentity, flags, onFlags }) {
     if (next.error) { setNote(next.error); return }
     onFlags(next)
   }
+  const badge = { guest: '🕶 guest', learner: '◕', team: '◕', admin: '★' }[role]
+  const name = me?.email || identity?.handle || ''
   return (
     <span style={{ position: 'relative', display: 'inline-flex', alignItems: 'center' }}>
-      <button onClick={() => setOpen(o => !o)} style={{ ...pillStyle(T), color: team ? T.acc : T.muted }}>
-        {team ? `◕ ${identity.handle}` : '🕶 guest'} ▾
+      <button onClick={() => setOpen(o => !o)} style={{ ...pillStyle(T), color: signedIn ? T.acc : T.muted }}>
+        {signedIn ? `${badge} ${String(name).split('@')[0].slice(0, 16)}` : badge} ▾
       </button>
-      {open && team && (
-        <div style={panelStyle(T)}>
-          <label style={{ display: 'flex', gap: 8, alignItems: 'center', fontSize: 12, color: T.text, cursor: 'pointer' }}>
-            <input type="checkbox" checked={!!flags?.guest_saves} onChange={e => setGuestSaves(e.target.checked)} />
-            guests can save widgets
-          </label>
+      {open && signedIn && (
+        <div style={panelStyle(T, 'left')}>
+          <div style={{ fontSize: 12, color: T.text }}>{name}</div>
           <div style={hint(T)}>
-            Off means only signed-in team members add to a video's timeline. Guests keep
-            generating widgets either way — theirs just stop being kept.
+            Signed in as <b>{role}</b>. Your widgets save under your own name, and 8kEdu credits
+            are available. Which engine runs them is a separate choice — local, your own key or
+            plan, or 8kEdu — and you can change it any time.
           </div>
+          {privileged && (
+            <label style={{ display: 'flex', gap: 8, alignItems: 'center', fontSize: 12, color: T.text, cursor: 'pointer' }}>
+              <input type="checkbox" checked={!!flags?.guest_saves} onChange={e => setGuestSaves(e.target.checked)} />
+              guests can save widgets
+            </label>
+          )}
+          {privileged && (
+            <div style={hint(T)}>
+              Off means only signed-in members add to a video’s timeline. Guests keep generating
+              widgets either way — theirs just stop being kept.
+            </div>
+          )}
           {note && <div style={{ fontSize: 11, color: '#f85149' }}>{note}</div>}
-          <button onClick={async () => { await signOut(); onIdentity(null); setOpen(false) }}
+          <button onClick={async () => { await signOut(); onIdentity(null); refreshMe(); setOpen(false) }}
             style={{ background: 'transparent', color: T.muted, border: `1px solid ${T.line}`, borderRadius: 6, padding: 6, fontSize: 12, cursor: 'pointer' }}>
             sign out
           </button>
         </div>
       )}
-      {open && !team && (
-        <div style={panelStyle(T)}>
+      {open && !signedIn && (
+        <div style={panelStyle(T, 'left')}>
           <div style={{ fontSize: 11.5, color: T.muted, lineHeight: 1.45 }}>
             {flags?.guest_saves
-              ? 'Widgets you make are kept on this video’s timeline for everyone. Sign in to keep yours under your own name, and to change that.'
+              ? 'Widgets you make are kept on this video’s timeline for everyone. Sign in to keep yours under your own name.'
               : 'Guest widgets aren’t being kept right now — sign in to save yours to the timeline.'}
           </div>
-          <input value={email} onChange={e => setEmail(e.target.value)} type="email" placeholder="you@example.com" style={ccInput(T)} />
-          <input value={password} onChange={e => setPassword(e.target.value)} type="password" placeholder="password" style={ccInput(T)} />
-          {note && <div style={{ fontSize: 11, color: '#f85149', lineHeight: 1.4 }}>{note}</div>}
-          <button onClick={signIn} disabled={busy || !email || !password}
-            style={{ background: T.acc, color: T.accText, border: 'none', borderRadius: 6, padding: 6, fontSize: 12, cursor: 'pointer', opacity: busy || !email || !password ? .5 : 1 }}>
-            {busy ? '…' : 'sign in'}
+          <button onClick={chatgpt} disabled={busy}
+            style={{ background: T.acc, color: T.accText, border: 'none', borderRadius: 6, padding: '8px 6px', fontSize: 12.5, fontWeight: 600, cursor: 'pointer', opacity: busy ? .5 : 1 }}>
+            {busy ? '…' : 'Continue with ChatGPT'}
           </button>
+          <div style={hint(T)}>
+            Signs you in and connects your ChatGPT plan in one step, then brings you back here.
+            Needs the local 8kEdu server — its sign-in redirect only works on this machine.
+          </div>
+          {!withEmail
+            ? <button onClick={() => setWithEmail(true)}
+                style={{ background: 'transparent', color: T.muted, border: 'none', fontSize: 11.5, cursor: 'pointer', textDecoration: 'underline' }}>
+                other ways to sign in
+              </button>
+            : (
+              <>
+                <button onClick={google} disabled={busy}
+                  style={{ background: 'transparent', color: T.acc, border: `1px solid ${T.line}`, borderRadius: 6, padding: 6, fontSize: 12, cursor: 'pointer', opacity: busy ? .5 : 1 }}>
+                  Continue with Google
+                </button>
+                <div style={hint(T)}>Use Google on the hosted dashboard, where the ChatGPT redirect cannot reach a local server.</div>
+                <input value={email} onChange={e => setEmail(e.target.value)} type="email" placeholder="you@example.com" style={ccInput(T)} />
+                <input value={password} onChange={e => setPassword(e.target.value)} type="password" placeholder="password" style={ccInput(T)} />
+                <button onClick={byEmail} disabled={busy || !email || !password}
+                  style={{ background: 'transparent', color: T.acc, border: `1px solid ${T.line}`, borderRadius: 6, padding: 6, fontSize: 12, cursor: 'pointer', opacity: busy || !email || !password ? .5 : 1 }}>
+                  {busy ? '…' : 'sign in'}
+                </button>
+              </>
+            )}
+          {note && <div style={{ fontSize: 11, color: '#f85149', lineHeight: 1.4 }}>{note}</div>}
         </div>
       )}
     </span>
@@ -516,23 +591,12 @@ function CloudControl({ T, identity, cloud, setCloud, enableCloud, billing, refr
   const [key, setKey] = useState('')
   const [saving, setSaving] = useState(false)
   const [keyError, setKeyError] = useState('')
-  const [user, setUser] = useState(''); const [pass, setPass] = useState(''); const [authErr, setAuthErr] = useState('')
   const [epUrl, setEpUrl] = useState(''); const [epModel, setEpModel] = useState(''); const [epKey, setEpKey] = useState(''); const [epErr, setEpErr] = useState('')
   const authed = !!identity?.token
   const ep = billing?.cloud_endpoint
   const credits = billing?.credits
   const broke = cloud && authed && !billing?.has_own_key && !ep?.configured && typeof credits === 'number' && credits <= 0
   useEffect(() => { if (cloud && !authed) setOpen(true) }, [cloud, authed])
-  const adminLogin = async () => {
-    setSaving(true); setAuthErr('')
-    try {
-      const r = await fetch(P + '/api/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ user: user.trim(), password: pass }) })
-      const d = await r.json()
-      if (!d.ok) { setAuthErr(d.error || 'login failed'); return }
-      onIdentity({ token: d.token, handle: d.handle, is_admin: d.is_admin, mode: 'cloud', client: null })
-      setPass(''); refreshBilling()
-    } finally { setSaving(false) }
-  }
   const saveKey = async (value) => {
     setSaving(true)
     try {
@@ -590,19 +654,16 @@ function CloudControl({ T, identity, cloud, setCloud, enableCloud, billing, refr
       {cloud && (
         <button onClick={() => setOpen(o => !o)} title="cloud inference settings"
           style={{ fontSize: 11.5, color: broke ? '#f85149' : T.acc, border: `1px solid ${broke ? '#f85149' : T.line}`, borderRadius: 999, padding: '4px 10px', cursor: 'pointer', background: 'transparent', whiteSpace: 'nowrap' }}>
-          {authed ? label : '🔒 sign in'} ▾
+          {authed ? label : '◈ needs the account'} ▾
         </button>
       )}
       {open && cloud && (
         <div style={{ position: 'absolute', right: 0, top: '135%', zIndex: 30, width: 288, background: T.panel, border: `1px solid ${T.line}`, borderRadius: 10, padding: 12, display: 'flex', flexDirection: 'column', gap: 9, boxShadow: '0 10px 30px #000a' }}>
           {!authed ? (
-            <>
-              <div style={{ fontSize: 11.5, color: T.muted }}>Operator sign-in unlocks cloud generation.</div>
-              <input value={user} onChange={e => setUser(e.target.value)} placeholder="username" style={ccInput(T)} />
-              <input value={pass} onChange={e => setPass(e.target.value)} onKeyDown={e => e.key === 'Enter' && adminLogin()} type="password" placeholder="password" style={ccInput(T)} />
-              {authErr && <div style={{ fontSize: 11, color: '#f85149' }}>{authErr}</div>}
-              <button onClick={adminLogin} disabled={saving || !user || !pass} style={{ background: T.acc, color: T.accText, border: 'none', borderRadius: 6, padding: '6px', fontSize: 12, cursor: (user && pass) ? 'pointer' : 'default', opacity: (user && pass) ? 1 : .5 }}>{saving ? 'signing in…' : 'sign in'}</button>
-            </>
+            <div style={{ fontSize: 11.5, color: T.muted, lineHeight: 1.45 }}>
+              8kEdu credits need the account — sign in with the control to the left. Running on
+              your own machine or your own key needs no account at all.
+            </div>
           ) : (
             <>
               <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11.5, color: T.muted }}><span>Account</span><span style={{ fontFamily: mono }}>{identity?.handle || '…'}</span></div>
@@ -721,6 +782,7 @@ export function Lecture({ videoId, role }) {
   // list is only the initial guess, so freshly-analyzed videos aren't stuck as "not analyzed".
   const [analyzed, setAnalyzed] = useState(INGESTED.includes(videoId))
   const [identity, setIdentity] = useState(null)
+  const [me, setMe] = useState(null)  // the one answer about who you are — see /api/me
   const [featureFlags, setFeatureFlags] = useState(null)
   const [cloud, setCloud] = useState(false)
   const [billing, setBilling] = useState(null)
@@ -737,7 +799,15 @@ export function Lecture({ videoId, role }) {
     if (!identity?.token) { setBilling(null); return }
     fetch(P + '/api/billing', { headers: { Authorization: `Bearer ${identity.token}` } }).then(r => r.json()).then(setBilling).catch(() => setBilling(null))
   }, [identity?.token])
-  useEffect(() => { restore().then(setIdentity) }, [])
+  useEffect(() => {
+    adoptChatGPTSession().then(found => found ? setIdentity(found) : restore().then(setIdentity))
+  }, [])
+  const refreshMe = useCallback(() => {
+    fetch(P + '/api/me', {
+      headers: identity?.token ? { Authorization: `Bearer ${identity.token}` } : {},
+    }).then(r => r.json()).then(setMe).catch(() => setMe(null))
+  }, [identity?.token])
+  useEffect(() => { refreshMe() }, [refreshMe])
   useEffect(() => { refreshBilling() }, [refreshBilling])
   const enableCloud = async () => {
     // Try the existing session; if there's none, still open cloud so CloudControl can
@@ -1010,7 +1080,7 @@ export function Lecture({ videoId, role }) {
 
   const controls = (
     <span style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', justifyContent: 'flex-end', minWidth: 0 }}>
-      <AccountControl T={T} identity={identity} onIdentity={setIdentity} flags={featureFlags} onFlags={setFeatureFlags} />
+      <AccountControl T={T} identity={identity} onIdentity={setIdentity} flags={featureFlags} onFlags={setFeatureFlags} me={me} refreshMe={refreshMe} />
       <CloudControl T={T} identity={identity} cloud={cloud} setCloud={setCloud} enableCloud={enableCloud} billing={billing} refreshBilling={refreshBilling} onIdentity={setIdentity}
         source={source} catalogue={catalogue} engineId={engineId} modelId={modelId} onChoose={chooseEngine} />
       {roleCfg && (

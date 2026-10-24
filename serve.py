@@ -29,6 +29,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
 import urllib.error
+import urllib.parse
 
 import siwc
 from agent import flags, widget_store
@@ -169,6 +170,21 @@ def _byo_handle(authorization: str | None, origin: str | None) -> str:
             "this page may not use the credentials held by your local 8kEdu server") from None
 
 
+def _safe_return_to(url: str) -> str:
+    """Where the browser may be sent after sign-in. The loopback listener will redirect to
+    whatever this returns, so an unchecked value here is an open redirect — only origins this
+    server already trusts are allowed, and anything else falls back to nothing."""
+    if not url:
+        return ""
+    try:
+        parsed = urllib.parse.urlsplit(url)
+    except ValueError:
+        return ""
+    origin = f"{parsed.scheme}://{parsed.netloc}"
+    allowed = BYO_LOCAL_ORIGINS | {"https://dev.perspectivity.co"}
+    return url if parsed.scheme in ("http", "https") and origin in allowed else ""
+
+
 def _siwc_registration() -> dict:
     """client_id and ext_agent_host_id identify this install, not the learner — no secret."""
     try:
@@ -213,6 +229,27 @@ def _siwc_token() -> str:
         return fresh["access_token"]
 
 
+def _siwc_sign_in(tokens: dict) -> str:
+    """Mint an 8kEdu session from the ChatGPT identity and return its bearer token.
+
+    The role still comes from the server's own allowlists — a claim inside the id_token never
+    grants anything, exactly as with a Supabase sign-in.
+    """
+    claims = siwc.claims_of(tokens.get("id_token", ""))
+    subject = claims.get("sub") or "unknown"
+    email = (claims.get("email") or "").lower()
+    token = "kedu-chatgpt-" + secrets.token_urlsafe(24)
+    identity = {"handle": f"auth-chatgpt-{subject}", "email": email,
+                "is_admin": _on_the_list(email, "KEDU_ADMINS"),
+                "expires_at": time.time() + 30 * 24 * 3600}
+    with _auth_lock:
+        _auth_cache[token] = identity
+    with _siwc_lock:
+        _siwc_session["session_token"] = token
+        _siwc_session["email"] = email
+    return token
+
+
 def _siwc_remember(tokens: dict, client_id: str) -> None:
     with _siwc_lock:
         _siwc_session.update({
@@ -247,10 +284,11 @@ def _siwc_default_model(models: list[str]) -> str:
     return models[0]
 
 
-def _siwc_await_callback(challenge: dict, host_id: str, issued: str | None) -> None:
+def _siwc_await_callback(challenge: dict, host_id: str, issued: str | None,
+                         return_to: str = "") -> None:
     """Runs while the learner authorizes in their browser; the extension polls /status."""
     try:
-        back = siwc.capture_callback()
+        back = siwc.capture_callback(redirect_to=return_to or None)
         if back.get("error"):
             raise siwc.SiwcError(f"{back['error']} {back.get('error_description', '')}".strip())
         if back.get("state") != challenge["state"]:
@@ -261,6 +299,7 @@ def _siwc_await_callback(challenge: dict, host_id: str, issued: str | None) -> N
         tokens = siwc.exchange(back["code"], challenge, client_id)
         _siwc_save_registration(host_id, client_id)
         _siwc_remember(tokens, client_id)
+        _siwc_sign_in(tokens)
         with _siwc_lock:
             _siwc_pending.clear()
     except Exception as error:  # noqa: BLE001 - reported through /status, never raised here
@@ -269,8 +308,12 @@ def _siwc_await_callback(challenge: dict, host_id: str, issued: str | None) -> N
             _siwc_pending["error"] = str(error)
 
 
+class SiwcStartReq(BaseModel):
+    return_to: str = ""
+
+
 @app.post("/api/siwc/start")
-def siwc_start(origin: str | None = Header(default=None)):
+def siwc_start(req: SiwcStartReq | None = None, origin: str | None = Header(default=None)):
     """Begin the loopback OAuth and hand back the URL for the extension to open."""
     if not BYO_ENABLED:
         return {"ok": False, "error": "ChatGPT sign-in is off on this server (KEDU_SIWC=0)"}
@@ -290,10 +333,11 @@ def siwc_start(origin: str | None = Header(default=None)):
     issued = registration.get("client_id")
     challenge = siwc.new_challenge()
     url = siwc.authorize_url(challenge, host_id, issued)
+    return_to = _safe_return_to((req.return_to if req else "") or "")
     with _siwc_lock:
         _siwc_pending.clear()
         _siwc_pending.update({"started_at": time.time(), "url": url})
-    threading.Thread(target=_siwc_await_callback, args=(challenge, host_id, issued),
+    threading.Thread(target=_siwc_await_callback, args=(challenge, host_id, issued, return_to),
                      daemon=True).start()
     return {"ok": True, "url": url}
 
@@ -312,6 +356,11 @@ def siwc_status(origin: str | None = Header(default=None)):
     out = {"enabled": True, "signed_in": signed_in,
            "pending": bool(pending.get("started_at")) and not pending.get("error"),
            "error": pending.get("error", "")}
+    if signed_in:
+        with _siwc_lock:
+            # Only to a trusted origin: this is a bearer token for the 8kEdu account.
+            out["token"] = _siwc_session.get("session_token", "")
+            out["email"] = _siwc_session.get("email", "")
     if signed_in:
         models = _siwc_models()
         out["models"] = models
@@ -393,7 +442,9 @@ def _identify(authorization: str | None) -> dict:
         with _auth_lock:
             _auth_cache.pop(token, None)
         raise CloudUnavailable("session expired — sign in again") from error
-    identity = {"handle": f"auth-{user['id']}", "email": (user.get("email") or "").lower(),
+    email = (user.get("email") or "").lower()
+    identity = {"handle": f"auth-{user['id']}", "email": email,
+                "is_admin": _on_the_list(email, "KEDU_ADMINS"),
                 "expires_at": _token_expiry(token)}
     with _auth_lock:
         _auth_cache[token] = identity
@@ -423,16 +474,43 @@ def _owner_for(authorization: str | None) -> str:
 
 
 def _team() -> set[str]:
-    return {e.strip().lower() for e in os.environ.get("KEDU_TEAM", "").split(",") if e.strip()}
+    return _allowlist("KEDU_TEAM")
 
 
-def _on_the_team(email: str) -> bool:
-    """An entry is either a whole address or a domain written `@example.com`."""
-    email = email.lower()
+def _allowlist(var: str) -> set[str]:
+    return {e.strip().lower() for e in os.environ.get(var, "").split(",") if e.strip()}
+
+
+def _on_the_list(email: str, var: str) -> bool:
+    """An entry is either a whole address or a domain written `@example.com`.
+    An unset list means nobody qualifies — sign-up is open, so authentication alone is
+    never a privilege."""
+    email = (email or "").lower()
     if not email:
         return False
     return any(email == entry or (entry.startswith("@") and email.endswith(entry))
-               for entry in _team())
+               for entry in _allowlist(var))
+
+
+def _on_the_team(email: str) -> bool:
+    return _on_the_list(email, "KEDU_TEAM")
+
+
+# Identity and what you may do are one ladder now, derived from the single account, instead of
+# a Supabase session for saving and a separate operator password for everything privileged.
+ROLES = ("guest", "learner", "team", "admin")
+
+
+def _role(authorization: str | None) -> str:
+    try:
+        identity = _identify(authorization)
+    except CloudUnavailable:
+        return "guest"
+    if identity.get("is_admin"):
+        return "admin"
+    if _on_the_team(identity.get("email", "")):
+        return "team"
+    return "learner"
 
 
 def _team_member(authorization: str | None) -> str | None:
@@ -1728,6 +1806,34 @@ class PrefsReq(BaseModel):
     source: str = ""
     engine: str = ""
     model: str = ""
+
+
+@app.get("/api/me")
+def whoami(authorization: str | None = Header(default=None),
+           origin: str | None = Header(default=None)):
+    """One answer about who you are, for both the dashboard and the extension.
+
+    Identity and compute source are deliberately independent: signing in changes where widgets
+    are saved and whether 8kEdu credits are available, and nothing else. A signed-in learner
+    still picks local, their own key or plan, or 8kEdu.
+    """
+    role = _role(authorization)
+    out = {"role": role, "handle": "", "email": "", "signed_in": role != "guest",
+           "can_save_under_own_name": role != "guest",
+           "can_use_credits": role != "guest",
+           "can_admin": role == "admin"}
+    if role != "guest":
+        identity = _identify(authorization)
+        out["handle"] = identity["handle"]
+        out["email"] = identity["email"]
+    # Credentials are not identities: these say what this machine holds, not who you are.
+    with _siwc_lock:
+        out["chatgpt_connected"] = bool(_siwc_session.get("access_token"))
+    try:
+        out["keys_held"] = sorted(_keys_for(_byo_handle(authorization, origin)))
+    except CloudUnavailable:
+        out["keys_held"] = []
+    return out
 
 
 @app.get("/api/prefs")

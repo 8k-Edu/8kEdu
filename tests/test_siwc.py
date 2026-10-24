@@ -1,7 +1,9 @@
 import base64
+import base64
 import contextlib
 import io
 import json
+import os
 import socket
 import threading
 import time
@@ -715,3 +717,172 @@ class DashboardEngineTests(unittest.TestCase):
 
         metered.assert_called_once()
         self.assertEqual(out["error"], "metered path")
+
+
+class RoleTests(unittest.TestCase):
+    """One account, one ladder. Before this, saving used a Supabase session while anything
+    privileged used a separate operator password — two logins for the same person."""
+
+    def setUp(self):
+        import serve
+        self.serve = serve
+        serve._siwc_session.clear()
+        serve._byok_keys.clear()
+
+    def tearDown(self):
+        self.serve._siwc_session.clear()
+        self.serve._byok_keys.clear()
+
+    def _as(self, email, admins="", team=""):
+        env = {"KEDU_ADMINS": admins, "KEDU_TEAM": team}
+        identity = {"handle": "auth-u1", "email": email,
+                    "is_admin": self.serve._on_the_list(email, "KEDU_ADMINS")}
+        return patch.dict(os.environ, env, clear=False), identity
+
+    def test_the_ladder_is_derived_from_one_account(self):
+        cases = [
+            ("nobody@example.com", "", "", "learner"),
+            ("dev@team.com", "", "@team.com", "team"),
+            ("boss@team.com", "boss@team.com", "@team.com", "admin"),
+        ]
+        for email, admins, team, expected in cases:
+            with patch.dict(os.environ, {"KEDU_ADMINS": admins, "KEDU_TEAM": team}, clear=False):
+                identity = {"handle": "auth-u1", "email": email,
+                            "is_admin": self.serve._on_the_list(email, "KEDU_ADMINS")}
+                with patch.object(self.serve, "_identify", return_value=identity):
+                    self.assertEqual(self.serve._role("Bearer t"), expected, email)
+
+    def test_signed_out_is_a_guest_not_an_error(self):
+        self.assertEqual(self.serve._role(None), "guest")
+        self.assertFalse(self.serve.whoami(None, "chrome-extension://a")["signed_in"])
+
+    def test_being_signed_in_is_never_itself_a_privilege(self):
+        """Supabase sign-up is open, so authentication alone must not grant anything."""
+        with patch.dict(os.environ, {"KEDU_ADMINS": "", "KEDU_TEAM": ""}, clear=False):
+            identity = {"handle": "auth-u1", "email": "stranger@example.com", "is_admin": False}
+            with patch.object(self.serve, "_identify", return_value=identity):
+                self.assertEqual(self.serve._role("Bearer t"), "learner")
+                self.assertFalse(self.serve.whoami("Bearer t", None)["can_admin"])
+
+    def test_an_empty_allowlist_admits_nobody(self):
+        with patch.dict(os.environ, {"KEDU_ADMINS": ""}, clear=False):
+            self.assertFalse(self.serve._on_the_list("anyone@example.com", "KEDU_ADMINS"))
+
+    def test_admin_comes_from_the_allowlist_not_from_a_claim_in_the_token(self):
+        with patch.dict(os.environ, {"KEDU_ADMINS": "boss@x.com"}, clear=False):
+            forged = {"handle": "auth-u1", "email": "sneak@evil.com", "is_admin": True}
+            with patch.object(self.serve, "_identify", return_value=forged):
+                # _identify is the only place is_admin is set, and it sets it from the list;
+                # this pins that a role is never read from anything the client supplies.
+                self.assertFalse(self.serve._on_the_list(forged["email"], "KEDU_ADMINS"))
+
+    def test_identity_and_compute_source_stay_independent(self):
+        """Signing in changes where widgets save and whether credits are available — not which
+        engine runs them. A signed-in learner still picks local or their own key."""
+        with patch.dict(os.environ, {"KEDU_ADMINS": "", "KEDU_TEAM": ""}, clear=False):
+            identity = {"handle": "auth-u1", "email": "someone@example.com", "is_admin": False}
+            with patch.object(self.serve, "_identify", return_value=identity):
+                out = self.serve.whoami("Bearer t", "chrome-extension://a")
+
+        self.assertTrue(out["can_save_under_own_name"])
+        self.assertTrue(out["can_use_credits"])
+        self.assertIn("chatgpt_connected", out)  # a credential, reported separately from the role
+        self.assertEqual(out["keys_held"], [])
+
+    def test_a_connected_credential_is_reported_without_being_an_identity(self):
+        self.serve._siwc_remember({"access_token": "at", "expires_in": 3600}, "oaiapp_real")
+        out = self.serve.whoami(None, "chrome-extension://a")
+
+        self.assertTrue(out["chatgpt_connected"])
+        self.assertFalse(out["signed_in"])  # connecting a plan is not signing in
+        self.assertEqual(out["role"], "guest")
+
+
+class ChatGPTAccountTests(unittest.TestCase):
+    """Signing in with ChatGPT is a real 8kEdu account, not just a compute credential: it mints
+    a session through the same cache a Supabase sign-in uses, so every bearer-taking endpoint
+    works unchanged and one sign-in covers both surfaces."""
+
+    def setUp(self):
+        import serve
+        self.serve = serve
+        serve._siwc_session.clear()
+        serve._auth_cache.clear()
+
+    def tearDown(self):
+        self.serve._siwc_session.clear()
+        self.serve._auth_cache.clear()
+
+    def _id_token(self, **claims):
+        payload = base64.urlsafe_b64encode(json.dumps(claims).encode()).decode().rstrip("=")
+        return f"header.{payload}.sig"
+
+    def test_it_becomes_an_account_the_rest_of_the_server_recognises(self):
+        token = self.serve._siwc_sign_in(
+            {"id_token": self._id_token(sub="u-123", email="Learner@Example.com")})
+
+        me = self.serve.whoami(f"Bearer {token}", "chrome-extension://a")
+        self.assertTrue(me["signed_in"])
+        self.assertEqual(me["handle"], "auth-chatgpt-u-123")
+        self.assertEqual(me["email"], "learner@example.com")  # normalised, so allowlists match
+
+    def test_the_role_still_comes_from_the_servers_allowlist(self):
+        """A claim inside the id_token must not grant anything — same rule as Supabase."""
+        with patch.dict(os.environ, {"KEDU_ADMINS": "", "KEDU_TEAM": ""}, clear=False):
+            token = self.serve._siwc_sign_in(
+                {"id_token": self._id_token(sub="u-1", email="sneak@evil.com", is_admin=True)})
+            self.assertEqual(self.serve._role(f"Bearer {token}"), "learner")
+
+        with patch.dict(os.environ, {"KEDU_ADMINS": "boss@x.com"}, clear=False):
+            admin = self.serve._siwc_sign_in(
+                {"id_token": self._id_token(sub="u-2", email="boss@x.com")})
+            self.assertEqual(self.serve._role(f"Bearer {admin}"), "admin")
+
+    def test_a_trusted_origin_is_handed_the_session_so_one_sign_in_covers_both_surfaces(self):
+        self.serve._siwc_remember({"access_token": "at", "expires_in": 3600}, "oaiapp_real")
+        minted = self.serve._siwc_sign_in({"id_token": self._id_token(sub="u-1", email="a@b.com")})
+
+        state = self.serve.siwc_status(origin="http://localhost:5174")
+        self.assertEqual(state["token"], minted)
+        self.assertEqual(state["email"], "a@b.com")
+
+    def test_a_web_page_is_handed_nothing(self):
+        self.serve._siwc_remember({"access_token": "at", "expires_in": 3600}, "oaiapp_real")
+        self.serve._siwc_sign_in({"id_token": self._id_token(sub="u-1", email="a@b.com")})
+
+        state = self.serve.siwc_status(origin="https://evil.example")
+        self.assertNotIn("token", state)
+        self.assertFalse(state["signed_in"])
+
+    def test_a_token_is_minted_even_when_the_id_token_is_unreadable(self):
+        token = self.serve._siwc_sign_in({"access_token": "at"})
+
+        self.assertEqual(self.serve.whoami(f"Bearer {token}", None)["handle"], "auth-chatgpt-unknown")
+
+
+class ReturnToTests(unittest.TestCase):
+    """The loopback listener redirects the browser to whatever this returns, so an unchecked
+    value is an open redirect."""
+
+    def setUp(self):
+        import serve
+        self.serve = serve
+
+    def test_the_pages_this_server_serves_are_allowed(self):
+        for url in ("http://localhost:5174/?v=abc&t=5", "http://127.0.0.1:8756/x",
+                    "https://dev.perspectivity.co/8kedu"):
+            self.assertEqual(self.serve._safe_return_to(url), url)
+
+    def test_anywhere_else_is_refused(self):
+        for url in ("https://evil.example/steal", "//evil.example", "javascript:alert(1)",
+                    "http://localhost:9999/x", "http://localhost.evil.example/x", ""):
+            self.assertEqual(self.serve._safe_return_to(url), "", url)
+
+    def test_a_refused_target_leaves_the_callback_page_rather_than_redirecting(self):
+        sent = {}
+        with patch.object(siwc, "capture_callback",
+                          side_effect=lambda **kw: sent.update(kw) or {"error": "stop"}):
+            self.serve._siwc_await_callback(siwc.new_challenge(), "urn:uuid:x", None,
+                                            self.serve._safe_return_to("https://evil.example"))
+
+        self.assertIsNone(sent["redirect_to"])

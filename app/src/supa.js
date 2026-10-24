@@ -64,6 +64,25 @@ export async function restore() {
 // Saving a generated widget writes to a store every visitor reads, so it takes a team
 // account. There is no sign-up here on purpose — accounts are provisioned in the Supabase
 // dashboard; guests keep full use of the app, their widgets just aren't kept.
+// One sign-in for the whole product. Google because it works both locally and on the hosted
+// dashboard — Sign in with ChatGPT cannot, since its redirect must be HTTP loopback, so that
+// stays a compute credential under "your own" rather than a second way to have an account.
+export async function signInGoogle(redirectTo) {
+  const c = await client()
+  if (!c) return { error: 'accounts are not configured on this server' }
+  const { error } = await c.auth.signInWithOAuth({
+    provider: 'google',
+    options: { redirectTo: redirectTo || window.location.href },
+  })
+  // Supabase reports a disabled provider here rather than on the redirect, so say what to do.
+  if (error) {
+    return /provider/i.test(error.message)
+      ? { error: 'Google sign-in is not enabled on this Supabase project (Authentication → Providers → Google)' }
+      : { error: error.message }
+  }
+  return { pending: true }  // the browser is navigating to Google
+}
+
 export async function signInEmail(email, password) {
   const c = await client()
   if (!c) return { error: 'accounts are not configured on this server' }
