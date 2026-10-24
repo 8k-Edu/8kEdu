@@ -7,6 +7,7 @@ import { Timeline } from './Timeline.jsx'
 import { conceptKey, hasTimelineDuration, latestPlayerDuration, mergeConcepts, resolveTimelineDuration } from './timeline.js'
 import { buildRefinementRequest, nextRefinementRevision, widgetInstanceKey } from './refinement.js'
 import { RightRail, useRailOpen } from './RightRail.jsx'
+import { ALLOW, SOURCES, emptyHint, enginesFor } from './engines.js'
 import {
   CATALOG, KIND_COLOR, P, Pill, Stamp, SurfaceBar, formatTimelineTime, go, mono, useNarrow, useTheme,
 } from './surface.jsx'
@@ -496,7 +497,21 @@ function AccountControl({ T, identity, onIdentity, flags, onFlags }) {
   )
 }
 
-function CloudControl({ T, identity, cloud, setCloud, enableCloud, billing, refreshBilling, onIdentity }) {
+function CloudControl({ T, identity, cloud, setCloud, enableCloud, billing, refreshBilling, onIdentity,
+                       source, catalogue, engineId, modelId, onChoose }) {
+  const available = useMemo(() => enginesFor(source, catalogue), [source, catalogue])
+  const chosen = useMemo(() => available.find(e => e.id === engineId) || null, [available, engineId])
+  const chosenModels = chosen?.models || []
+  // Switching source must not leave the other source's engine selected, or the request would
+  // name an engine this source cannot route.
+  const pickSource = (next) => {
+    const first = enginesFor(next, catalogue).find(e => e.available !== false)
+    onChoose({ source: next, engine: first?.id || '', model: first?.model || '' })
+  }
+  const pickEngine = (id) => {
+    const e = available.find(x => x.id === id)
+    onChoose({ source, engine: id, model: e?.models?.[0] || e?.model || '' })
+  }
   const [open, setOpen] = useState(false)
   const [key, setKey] = useState('')
   const [saving, setSaving] = useState(false)
@@ -545,9 +560,33 @@ function CloudControl({ T, identity, cloud, setCloud, enableCloud, billing, refr
   return (
     <span style={{ position: 'relative', display: 'inline-flex', alignItems: 'center', gap: 6 }}>
       <span style={{ display: 'inline-flex', border: `1px solid ${T.line}`, borderRadius: 999, overflow: 'hidden', fontSize: 11.5 }}>
-        <button onClick={() => setCloud(false)} style={{ background: cloud ? 'transparent' : T.acc, color: cloud ? T.muted : T.accText, border: 'none', padding: '4px 10px', cursor: 'pointer' }}>🖥 local</button>
-        <button onClick={enableCloud} style={{ background: cloud ? T.acc : 'transparent', color: cloud ? T.accText : T.muted, border: 'none', padding: '4px 10px', cursor: 'pointer' }}>☁ cloud</button>
+        {SOURCES.map(src => (
+          <button key={src.id} title={src.hint}
+            onClick={() => { if (src.id === 'kedu') enableCloud(); pickSource(src.id) }}
+            style={{ background: source === src.id ? T.acc : 'transparent', color: source === src.id ? T.accText : T.muted, border: 'none', padding: '4px 10px', cursor: 'pointer', whiteSpace: 'nowrap' }}>
+            {src.label}
+          </button>
+        ))}
       </span>
+      <select value={engineId} onChange={e => pickEngine(e.target.value)}
+        style={{ fontSize: 11.5, color: T.muted, background: 'transparent', border: `1px solid ${T.line}`, borderRadius: 999, padding: '3px 8px', maxWidth: 190 }}>
+        {available.length
+          ? available.map(e => (
+            <option key={e.id} value={e.id} disabled={e.available === false} style={{ color: '#000' }}>
+              {e.available === false ? `${e.label} (not running)` : e.label}
+            </option>))
+          : <option value="" style={{ color: '#000' }}>nothing available</option>}
+      </select>
+      {!!chosenModels.length && (
+        <select value={modelId} onChange={e => onChoose({ source, engine: engineId, model: e.target.value })}
+          style={{ fontSize: 11.5, color: T.muted, background: 'transparent', border: `1px solid ${T.line}`, borderRadius: 999, padding: '3px 8px', maxWidth: 210 }}>
+          {chosenModels.map(m => (
+            <option key={m} value={m} style={{ color: '#000' }}>{String(m).replace(/^.*\//, '')}</option>))}
+        </select>
+      )}
+      {!available.length && (
+        <span style={{ fontSize: 11, color: T.muted, maxWidth: 230 }}>{emptyHint(source)}</span>
+      )}
       {cloud && (
         <button onClick={() => setOpen(o => !o)} title="cloud inference settings"
           style={{ fontSize: 11.5, color: broke ? '#f85149' : T.acc, border: `1px solid ${broke ? '#f85149' : T.line}`, borderRadius: 999, padding: '4px 10px', cursor: 'pointer', background: 'transparent', whiteSpace: 'nowrap' }}>
@@ -685,6 +724,11 @@ export function Lecture({ videoId, role }) {
   const [featureFlags, setFeatureFlags] = useState(null)
   const [cloud, setCloud] = useState(false)
   const [billing, setBilling] = useState(null)
+  // Shared with the browser extension through /api/prefs — see app/src/engines.js.
+  const [source, setSource] = useState('local')
+  const [catalogue, setCatalogue] = useState([])
+  const [engineId, setEngineId] = useState('')
+  const [modelId, setModelId] = useState('')
   const requestHeaders = useMemo(() => ({
     'Content-Type': 'application/json',
     ...(identity?.token ? { Authorization: `Bearer ${identity.token}` } : {}),
@@ -713,6 +757,37 @@ export function Lecture({ videoId, role }) {
     fetch(P + '/api/info').then(r => r.json()).then(setEngine).catch(() => setEngine(null))
     jsonOr(P + '/api/flags', null).then(setFeatureFlags)
   }, [])
+
+  useEffect(() => {
+    let alive = true
+    Promise.all([jsonOr(P + '/api/engines', { engines: [] }), jsonOr(P + '/api/prefs', {})])
+      .then(([cat, prefs]) => {
+        if (!alive) return
+        setCatalogue(cat.engines || [])
+        if (prefs.source) setSource(prefs.source)
+        if (prefs.engine) setEngineId(prefs.engine)
+        if (prefs.model) setModelId(prefs.model)
+      })
+    return () => { alive = false }
+  }, [])
+
+  // The 8kEdu source is the metered one, so the existing cloud flag follows it.
+  useEffect(() => { setCloud(source === 'kedu') }, [source])
+
+  const chooseEngine = useCallback((next) => {
+    setSource(next.source); setEngineId(next.engine); setModelId(next.model)
+    fetch(P + '/api/prefs', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(next),
+    }).catch(() => {})
+  }, [])
+
+  // An explicit engine beats the cloud flag on the server, so sending it is what lets this page
+  // reach siwc / byok / ollama at all — the flag alone could only say "metered or not".
+  const engineBody = useMemo(
+    () => (engineId ? { engine: engineId, model: modelId } : { cloud }),
+    [engineId, modelId, cloud])
+  const chosen = useMemo(
+    () => catalogue.find(e => e.id === engineId) || null, [catalogue, engineId])
 
   useEffect(() => {
     const remix = specFromHash()
@@ -785,7 +860,7 @@ export function Lecture({ videoId, role }) {
       const r = await fetch(P + '/api/region', {
         method: 'POST',
         headers: requestHeaders,
-        body: JSON.stringify({ text: around, time, ...rect, video: videoId, cloud }),
+        body: JSON.stringify({ text: around, time, ...rect, video: videoId, cloud, ...engineBody }),
       })
       const spec = await r.json()
       if (applyBilling(spec)) return
@@ -823,7 +898,7 @@ export function Lecture({ videoId, role }) {
       const r = await fetch(P + '/api/widget', {
         method: 'POST',
         headers: requestHeaders,
-        body: JSON.stringify({ text: around || question, time, ask: question, video: videoId, cloud }),
+        body: JSON.stringify({ text: around || question, time, ask: question, video: videoId, cloud, ...engineBody }),
       })
       const spec = await r.json()
       if (applyBilling(spec)) return
@@ -851,7 +926,7 @@ export function Lecture({ videoId, role }) {
       const r = await fetch(P + '/api/widget', {
         method: 'POST',
         headers: requestHeaders,
-        body: JSON.stringify({ text, time: at, ask: intent, video: videoId, cloud }),
+        body: JSON.stringify({ text, time: at, ask: intent, video: videoId, cloud, ...engineBody }),
       })
       const spec = await r.json()
       if (applyBilling(spec)) return false
@@ -884,7 +959,7 @@ export function Lecture({ videoId, role }) {
         method: 'POST', headers: requestHeaders,
         body: JSON.stringify(buildRefinementRequest({
           spec: cur, liveParams: liveParams.current, instruction,
-          text: around || cur.title || '', time, video: videoId, cloud,
+          text: around || cur.title || '', time, video: videoId, cloud, ...engineBody,
           replaces: cur.id, replacesKey: conceptKey(cur),
         })),
       })
@@ -936,7 +1011,8 @@ export function Lecture({ videoId, role }) {
   const controls = (
     <span style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', justifyContent: 'flex-end', minWidth: 0 }}>
       <AccountControl T={T} identity={identity} onIdentity={setIdentity} flags={featureFlags} onFlags={setFeatureFlags} />
-      <CloudControl T={T} identity={identity} cloud={cloud} setCloud={setCloud} enableCloud={enableCloud} billing={billing} refreshBilling={refreshBilling} onIdentity={setIdentity} />
+      <CloudControl T={T} identity={identity} cloud={cloud} setCloud={setCloud} enableCloud={enableCloud} billing={billing} refreshBilling={refreshBilling} onIdentity={setIdentity}
+        source={source} catalogue={catalogue} engineId={engineId} modelId={modelId} onChoose={chooseEngine} />
       {roleCfg && (
         <span style={{ fontSize: 11.5, color: '#d2a8ff', border: '1px solid #8957e555', borderRadius: 999, padding: '3px 10px', whiteSpace: 'nowrap' }}>
           {roleCfg.icon} {roleCfg.label}
@@ -956,9 +1032,11 @@ export function Lecture({ videoId, role }) {
         </button>
       ))}
       <span style={{ fontSize: 11.5, color: T.muted, border: `1px solid ${T.line}`, borderRadius: 999, padding: '3px 10px', whiteSpace: 'nowrap' }}>
-        {engine
-          ? <>{engine.mode === 'local' ? '🖥 local' : '🔑 byok'} · {String(engine.model).replace('mlx-community/', '').slice(0, 34)}</>
-          : '⚪ engine offline'}
+        {chosen
+          ? <>{SOURCES.find(x => x.id === source)?.label} · {String(modelId || chosen.model || '').replace('mlx-community/', '').slice(0, 34)}</>
+          : engine
+            ? <>🖥 local · {String(engine.model).replace('mlx-community/', '').slice(0, 34)}</>
+            : '⚪ engine offline'}
       </span>
     </span>
   )
