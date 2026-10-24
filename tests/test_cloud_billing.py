@@ -34,8 +34,69 @@ class CloudKeyTests(unittest.TestCase):
 
         self.assertTrue(result["ok"])
         self.assertTrue(result["has_own_key"])
-        self.assertEqual(serve._byok_keys["auth-guest"], key)
+        self.assertEqual(serve._byok_keys["auth-guest"], {"openrouter": key})
         self.assertNotIn(key, repr(result))
+
+
+class ProviderKeyTests(unittest.TestCase):
+    """One learner may hold several providers' keys at once, and none of them may ever leave
+    the process — the endpoints report which providers are held, never the keys."""
+
+    def setUp(self):
+        serve._byok_keys.clear()
+
+    def tearDown(self):
+        serve._byok_keys.clear()
+
+    def _set(self, provider, key):
+        with patch.object(serve, "_db", FakeBillingDB()), \
+                patch.object(serve, "_authenticated_handle", return_value="auth-guest"):
+            return serve.set_key(serve.ProviderKeyReq(provider=provider, key=key), "Bearer t")
+
+    def _list(self):
+        with patch.object(serve, "_authenticated_handle", return_value="auth-guest"):
+            return serve.list_keys("Bearer t")
+
+    def test_several_providers_are_held_side_by_side(self):
+        self.assertTrue(self._set("openai", "sk-live-openai")["ok"])
+        self.assertTrue(self._set("gemini", "AIzaTestKey")["ok"])
+
+        self.assertEqual(sorted(serve._byok_keys["auth-guest"]), ["gemini", "openai"])
+        self.assertEqual(self._list()["held"], ["gemini", "openai"])
+
+    def test_a_listing_names_providers_and_never_keys(self):
+        self._set("openai", "sk-live-openai")
+        listed = self._list()
+
+        self.assertIn("openai", listed["held"])
+        self.assertNotIn("sk-live-openai", repr(listed))
+
+    def test_clearing_one_provider_leaves_the_others(self):
+        self._set("openai", "sk-live-openai")
+        self._set("gemini", "AIzaTestKey")
+        self._set("openai", "")
+
+        self.assertEqual(self._list()["held"], ["gemini"])
+
+    def test_a_wrong_looking_key_is_refused_before_it_is_stored(self):
+        result = self._set("openai", "not-a-key")
+
+        self.assertFalse(result["ok"])
+        self.assertEqual(serve._keys_for("auth-guest"), {})
+
+    def test_an_unknown_provider_is_refused(self):
+        self.assertFalse(self._set("hal9000", "sk-whatever")["ok"])
+
+    def test_a_byok_engine_appears_only_for_the_learner_holding_that_key(self):
+        self._set("openai", "sk-live-openai")
+        with patch.object(serve, "_discover_models", return_value=[]):
+            with patch.object(serve, "_authenticated_handle", return_value="auth-guest"):
+                mine = [e["id"] for e in serve.engines("Bearer t")["engines"]]
+            with patch.object(serve, "_authenticated_handle", return_value="auth-other"):
+                theirs = [e["id"] for e in serve.engines("Bearer other")["engines"]]
+
+        self.assertIn("byok:openai", mine)
+        self.assertNotIn("byok:openai", theirs)
 
 
 class CreditReservationTests(unittest.TestCase):

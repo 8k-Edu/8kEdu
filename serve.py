@@ -28,10 +28,14 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
+import urllib.error
+
+import siwc
 from agent import flags, widget_store
 
-from analyze import (BACKEND_CHOICES, OpenAIBackend, compose_system, detect_genre, extract_json,
-                     make_backend, openrouter_backend, resolve_frame, valid)
+from analyze import (BACKEND_CHOICES, OpenAIBackend, ResponsesBackend, compose_system,
+                     detect_genre, extract_json, make_backend, openrouter_backend,
+                     resolve_frame, valid)
 
 app = FastAPI()
 app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
@@ -43,8 +47,47 @@ WIDGET_MAX_PX = int(os.environ.get("KEDU_MAX_PX", "768"))
 _frames_cache: dict[str, list] = {}
 backend = None  # set in main()
 info = {"backend": "?", "model": "?", "mode": "?"}
-_byok_keys: dict[str, str] = {}
+# handle -> {provider: key}. Memory only: a learner's own key is never written to disk, never
+# logged, and never returned by any endpoint — only whether one is held.
+_byok_keys: dict[str, dict[str, str]] = {}
 _byok_lock = threading.Lock()
+
+BYOK_PROVIDERS = {
+    "openrouter": {"label": "your OpenRouter key", "prefix": "sk-or-",
+                   "base_url": "https://openrouter.ai/api/v1",
+                   "model": "google/gemini-2.5-flash"},
+    "openai": {"label": "your OpenAI key", "prefix": "sk-",
+               "base_url": "https://api.openai.com/v1", "model": "gpt-5"},
+    "gemini": {"label": "your Gemini key", "prefix": "",
+               "base_url": "https://generativelanguage.googleapis.com/v1beta/openai/",
+               "model": "gemini-3-pro-preview"},
+    # Anthropic's OpenAI-compatible layer is documented as a capability-testing shim rather
+    # than a production surface, so Claude through OpenRouter is the steadier route.
+    "anthropic": {"label": "your Anthropic key", "prefix": "sk-ant-",
+                  "base_url": "https://api.anthropic.com/v1/",
+                  "model": "claude-sonnet-4-5-20250929"},
+}
+
+
+_byok_models: dict[str, dict[str, str]] = {}
+
+
+def _keys_for(handle: str) -> dict[str, str]:
+    with _byok_lock:
+        return dict(_byok_keys.get(handle) or {})
+
+
+def _store_key(handle: str, provider: str, key: str) -> None:
+    """An empty key clears that provider. Keys live only as long as the process does, so a
+    restart asks the learner again rather than leaving a credential on disk."""
+    with _byok_lock:
+        held = _byok_keys.setdefault(handle, {})
+        if key:
+            held[provider] = key
+        else:
+            held.pop(provider, None)
+        if not held:
+            _byok_keys.pop(handle, None)
 _auth_cache: dict[str, dict] = {}
 _auth_lock = threading.Lock()
 _AUTH_TTL_MAX = 300  # recheck with Supabase at least this often, whatever the JWT claims
@@ -75,6 +118,231 @@ def _public_cloud_cfg() -> dict:
         cfg = dict(_cloud_cfg)
     return {"configured": bool(cfg.get("base_url")),
             "base_url": cfg.get("base_url", ""), "model": cfg.get("model", "")}
+
+
+# --- Sign in with ChatGPT (BYOS) -----------------------------------------------------------
+# A learner spends their own ChatGPT plan instead of anyone's API credits. The OAuth has to
+# live here rather than in the extension: the redirect must be HTTP loopback on 127.0.0.1,
+# and chrome.identity can only redirect to chromiumapp.org. See siwc.py.
+_SIWC_FILE = DATA / ".siwc.json"
+_siwc_lock = threading.Lock()
+_siwc_refresh_lock = threading.Lock()  # a rotated refresh token makes a concurrent second refresh fail
+_siwc_session: dict = {}   # tokens — memory only, like BYOK keys
+_siwc_pending: dict = {}   # the one in-flight sign-in
+
+# A tunnelled server would hand this plan to everyone who can reach it, and the loopback
+# redirect cannot complete off-machine anyway, so a non-local deploy must set KEDU_SIWC=0.
+BYO_ENABLED = os.environ.get("KEDU_BYO", "1") != "0"
+BYO_LOCAL_ORIGINS = {f"http://{host}:{port}"
+                      for host in ("localhost", "127.0.0.1")
+                      for port in ("5173", "5174", "8756")}
+
+
+def _byo_origin_ok(origin: str | None) -> bool:
+    """CORS here is allow_origins=["*"], so without this any page the learner happens to be
+    visiting could drive their paid plan. An installed extension is already trusted code;
+    an arbitrary web origin is not. A missing Origin is a non-browser caller (curl, tests),
+    which a hostile page cannot forge.
+    """
+    if not origin:
+        return True
+    return origin.startswith("chrome-extension://") or origin in BYO_LOCAL_ORIGINS
+
+
+LOCAL_HANDLE = "_this-machine"
+
+
+def _byo_handle(authorization: str | None, origin: str | None) -> str:
+    """Who owns a bring-your-own credential. An 8kEdu account when there is one, otherwise the
+    person at this machine — requiring a sign-up before you may use your own key or your own
+    subscription is the double sign-in this is meant to remove. The Origin check is what
+    stands in for the account, so it is not optional on this path.
+    """
+    try:
+        return _authenticated_handle(authorization)
+    except CloudUnavailable:
+        if BYO_ENABLED and _byo_origin_ok(origin):
+            return LOCAL_HANDLE
+        # Not "cloud requires signing in": nothing here is the metered cloud, and naming the
+        # wrong cause is what made the earlier gate messages so confusing.
+        raise CloudUnavailable(
+            "this page may not use the credentials held by your local 8kEdu server") from None
+
+
+def _siwc_registration() -> dict:
+    """client_id and ext_agent_host_id identify this install, not the learner — no secret."""
+    try:
+        return json.loads(_SIWC_FILE.read_text())
+    except (OSError, ValueError):
+        return {}
+
+
+def _siwc_save_registration(host_id: str, client_id: str) -> None:
+    try:
+        _SIWC_FILE.parent.mkdir(parents=True, exist_ok=True)
+        _SIWC_FILE.write_text(json.dumps({"ext_agent_host_id": host_id, "client_id": client_id}))
+    except OSError:
+        pass  # a read-only data dir only costs a re-registration next time
+
+
+def _siwc_token() -> str:
+    """Current access token, refreshed once if it is about to expire. Raises rather than
+    returning a stale token so a failed refresh surfaces as signed-out, not as a 401."""
+    with _siwc_lock:
+        session = dict(_siwc_session)
+    if not session.get("access_token"):
+        raise CloudUnavailable("not signed in to ChatGPT")
+    if session.get("expires_at", 0) > time.time() + 60:
+        return session["access_token"]
+    if not session.get("refresh_token"):
+        return session["access_token"]
+    with _siwc_refresh_lock:
+        with _siwc_lock:  # another caller may have refreshed while we waited
+            current = dict(_siwc_session)
+        if not current.get("access_token"):
+            raise CloudUnavailable("not signed in to ChatGPT")
+        if current.get("expires_at", 0) > time.time() + 60:
+            return current["access_token"]
+        try:
+            fresh = siwc.refresh(current["refresh_token"], current["client_id"])
+        except siwc.SiwcError as error:
+            with _siwc_lock:
+                _siwc_session.clear()
+            raise CloudUnavailable(f"ChatGPT sign-in expired — sign in again ({error})") from None
+        _siwc_remember(fresh, current["client_id"])
+        return fresh["access_token"]
+
+
+def _siwc_remember(tokens: dict, client_id: str) -> None:
+    with _siwc_lock:
+        _siwc_session.update({
+            "access_token": tokens["access_token"],
+            "refresh_token": tokens.get("refresh_token", _siwc_session.get("refresh_token", "")),
+            "expires_at": time.time() + float(tokens.get("expires_in", 3600)),
+            "client_id": client_id,
+        })
+
+
+def _siwc_models() -> list[str]:
+    """Cached for the session: /api/engines and /api/siwc/status are both polled, and neither
+    should mean a round trip to OpenAI."""
+    with _siwc_lock:
+        cached = _siwc_session.get("models")
+    if cached is not None:
+        return cached
+    try:
+        models = [m.get("slug") or m.get("id") for m in siwc.list_models(_siwc_token())]
+    except Exception:  # noqa: BLE001 - a picker with no list is better than a broken page
+        return []
+    with _siwc_lock:
+        _siwc_session["models"] = models
+    return models
+
+
+def _siwc_default_model(models: list[str]) -> str:
+    """Prefer the slug measured to actually read a lecture frame — a model that accepts the
+    image but misreads it is the worst way this fails."""
+    if siwc.VISION_DEFAULT in models or not models:
+        return siwc.VISION_DEFAULT
+    return models[0]
+
+
+def _siwc_await_callback(challenge: dict, host_id: str, issued: str | None) -> None:
+    """Runs while the learner authorizes in their browser; the extension polls /status."""
+    try:
+        back = siwc.capture_callback()
+        if back.get("error"):
+            raise siwc.SiwcError(f"{back['error']} {back.get('error_description', '')}".strip())
+        if back.get("state") != challenge["state"]:
+            raise siwc.SiwcError("state mismatch — refusing the callback")
+        client_id = back.get("client_id") or issued
+        if not client_id:
+            raise siwc.SiwcError("registration incomplete: no client_id returned")
+        tokens = siwc.exchange(back["code"], challenge, client_id)
+        _siwc_save_registration(host_id, client_id)
+        _siwc_remember(tokens, client_id)
+        with _siwc_lock:
+            _siwc_pending.clear()
+    except Exception as error:  # noqa: BLE001 - reported through /status, never raised here
+        with _siwc_lock:
+            _siwc_pending.clear()
+            _siwc_pending["error"] = str(error)
+
+
+@app.post("/api/siwc/start")
+def siwc_start(origin: str | None = Header(default=None)):
+    """Begin the loopback OAuth and hand back the URL for the extension to open."""
+    if not BYO_ENABLED:
+        return {"ok": False, "error": "ChatGPT sign-in is off on this server (KEDU_SIWC=0)"}
+    if not _byo_origin_ok(origin):
+        return {"ok": False, "error": "refused: this page may not start a ChatGPT sign-in"}
+    with _siwc_lock:
+        live = dict(_siwc_pending)
+    # The listener we started is itself holding 1455, so a learner who abandoned the auth tab
+    # and clicked again must get that sign-in back rather than "port busy" for five minutes.
+    if live.get("url") and not live.get("error"):
+        return {"ok": True, "url": live["url"], "resumed": True}
+    if not siwc.port_is_free():
+        return {"ok": False, "error": f"port {siwc.PORT} is busy — close whatever holds it"}
+
+    registration = _siwc_registration()
+    host_id = registration.get("ext_agent_host_id") or siwc.new_host_id()
+    issued = registration.get("client_id")
+    challenge = siwc.new_challenge()
+    url = siwc.authorize_url(challenge, host_id, issued)
+    with _siwc_lock:
+        _siwc_pending.clear()
+        _siwc_pending.update({"started_at": time.time(), "url": url})
+    threading.Thread(target=_siwc_await_callback, args=(challenge, host_id, issued),
+                     daemon=True).start()
+    return {"ok": True, "url": url}
+
+
+@app.get("/api/siwc/status")
+def siwc_status(origin: str | None = Header(default=None)):
+    """Whether this machine holds a ChatGPT session — never the token itself."""
+    if not BYO_ENABLED:
+        return {"enabled": False, "signed_in": False}
+    if not _byo_origin_ok(origin):
+        return {"enabled": False, "signed_in": False, "error": "refused"}
+    with _siwc_lock:
+        signed_in = bool(_siwc_session.get("access_token"))
+        pending = dict(_siwc_pending)
+        chosen = _siwc_session.get("model", "")
+    out = {"enabled": True, "signed_in": signed_in,
+           "pending": bool(pending.get("started_at")) and not pending.get("error"),
+           "error": pending.get("error", "")}
+    if signed_in:
+        models = _siwc_models()
+        out["models"] = models
+        out["model"] = chosen or _siwc_default_model(models)
+    return out
+
+
+class SiwcModelReq(BaseModel):
+    model: str = ""
+
+
+@app.post("/api/siwc/model")
+def siwc_model(req: SiwcModelReq, origin: str | None = Header(default=None)):
+    if not _byo_origin_ok(origin):
+        return {"ok": False, "error": "refused"}
+    with _siwc_lock:
+        if not _siwc_session.get("access_token"):
+            return {"ok": False, "error": "not signed in to ChatGPT"}
+        _siwc_session["model"] = req.model
+    return {"ok": True, "model": req.model}
+
+
+@app.post("/api/siwc/signout")
+def siwc_signout(origin: str | None = Header(default=None)):
+    if not _byo_origin_ok(origin):
+        return {"ok": False, "error": "refused"}
+    with _siwc_lock:
+        _siwc_session.clear()
+        _siwc_pending.clear()
+    return {"ok": True}
+
 
 # R4 — frame-level cache. Identical (video, frame, genre, ask) across users → no VLM call.
 try:
@@ -290,6 +558,8 @@ class Ask(BaseModel):
     ask: str = ""
     video: str = DEFAULT_VIDEO
     cloud: bool = False
+    engine: str = ""         # explicit engine beats the cloud flag; see _resolve_engine
+    model: str = ""
     replaces: str = ""       # id of the saved widget this refinement supersedes
     replaces_key: str = ""   # pipeline concepts carry no id — see mergeConcepts in timeline.js
     current_spec: dict | None = None
@@ -477,8 +747,7 @@ def _cloud_ctx(handle: str):
     if not _db:
         raise CloudUnavailable("billing offline")
     mdl = os.environ.get("OPENROUTER_MODEL", "google/gemini-2.5-flash")
-    with _byok_lock:
-        key = _byok_keys.get(handle)
+    key = _keys_for(handle).get("openrouter")
     if key:
         return openrouter_backend(key, mdl), False, mdl
     platform = os.environ.get("OPENROUTER_API_KEY")
@@ -490,6 +759,7 @@ def _cloud_ctx(handle: str):
 
 
 LMSTUDIO_URL = os.environ.get("KEDU_LMSTUDIO_URL", "http://127.0.0.1:1234/v1")
+OLLAMA_URL = os.environ.get("KEDU_OLLAMA_URL", "http://127.0.0.1:11434/v1")
 
 
 def _discover_models(base_url: str, api_key: str = "") -> list[str]:
@@ -556,10 +826,12 @@ def engine_catalogue() -> list[dict]:
     if os.environ.get("KEDU_BASE_URL"):
         out[0]["models"] = _discover_models(os.environ["KEDU_BASE_URL"], os.environ.get("KEDU_API_KEY", ""))
 
-    lm = _discover_models(LMSTUDIO_URL)
-    out.append({"id": "lmstudio", "label": "LM Studio · on this machine", "models": lm,
-                "model": lm[0] if lm else "", "metered": False, "auth": False,
-                "available": bool(lm)})
+    for engine_id, label, url in (("lmstudio", "LM Studio", LMSTUDIO_URL),
+                                  ("ollama", "Ollama", OLLAMA_URL)):
+        found = _discover_models(url)
+        out.append({"id": engine_id, "label": f"{label} · on this machine", "models": found,
+                    "model": found[0] if found else "", "metered": False, "auth": False,
+                    "available": bool(found)})
 
     cfg = _public_cloud_cfg()
     if cfg["configured"]:
@@ -569,6 +841,14 @@ def engine_catalogue() -> list[dict]:
                     "model": cfg["model"],
                     "models": _discover_models(cfg["base_url"], key),
                     "metered": False, "auth": True})
+    with _siwc_lock:
+        siwc_live = bool(_siwc_session.get("access_token"))
+        siwc_chosen = _siwc_session.get("model", "")
+    if BYO_ENABLED and siwc_live:
+        models = _siwc_models()
+        out.append({"id": "siwc", "label": "your ChatGPT plan",
+                    "model": siwc_chosen or _siwc_default_model(models),
+                    "models": models, "metered": False, "auth": False})
     if os.environ.get("OPENROUTER_API_KEY"):
         out.append({"id": "openrouter", "label": "OpenRouter · metered",
                     "model": os.environ.get("OPENROUTER_MODEL", "google/gemini-2.5-flash"),
@@ -579,8 +859,23 @@ def engine_catalogue() -> list[dict]:
 
 
 @app.get("/api/engines")
-def engines():
-    return {"engines": engine_catalogue()}
+def engines(authorization: str | None = Header(default=None),
+            origin: str | None = Header(default=None)):
+    out = engine_catalogue()
+    try:
+        handle = _byo_handle(authorization, origin)
+    except CloudUnavailable:
+        return {"engines": out}
+    # A learner's own key is theirs alone, so these entries only appear for whoever set them.
+    for pid in sorted(_keys_for(handle)):
+        provider = BYOK_PROVIDERS[pid]
+        with _byok_lock:
+            saved = (_byok_models.get(handle) or {}).get(pid)
+        out.append({"id": f"byok:{pid}", "label": provider["label"],
+                    "model": saved or provider["model"],
+                    "models": _discover_models(provider["base_url"], _keys_for(handle)[pid]),
+                    "metered": False, "auth": True, "available": True})
+    return {"engines": out}
 
 
 def _signed_in(authorization: str | None, what: str) -> str:
@@ -592,14 +887,16 @@ def _signed_in(authorization: str | None, what: str) -> str:
         raise CloudUnavailable(f"{what} needs you to sign in — pick the server default to stay unauthenticated") from None
 
 
-def _resolve_engine(engine: str, model: str, authorization: str | None):
+def _resolve_engine(engine: str, model: str, authorization: str | None,
+                    origin: str | None = None):
     """(backend, metered, model_name) for an explicitly chosen engine.
     Paying and self-hosted engines keep exactly the gate the cloud toggle already applies."""
     if engine in ("", "default"):
         return backend, False, (model or info.get("model"))
-    if engine == "lmstudio":
+    if engine in ("lmstudio", "ollama"):
+        url = LMSTUDIO_URL if engine == "lmstudio" else OLLAMA_URL
         chosen = model or "local-model"
-        return OpenAIBackend(LMSTUDIO_URL, "lm-studio", chosen), False, chosen
+        return OpenAIBackend(url, engine, chosen), False, chosen
     if engine == "endpoint":
         with _cloud_cfg_lock:
             cfg = dict(_cloud_cfg)
@@ -608,6 +905,38 @@ def _resolve_engine(engine: str, model: str, authorization: str | None):
         _signed_in(authorization, "the custom endpoint")
         chosen = model or cfg.get("model") or "default"
         return OpenAIBackend(cfg["base_url"], cfg.get("api_key") or "none", chosen), False, chosen
+    if engine.startswith("byok:"):
+        pid = engine.split(":", 1)[1]
+        provider = BYOK_PROVIDERS.get(pid)
+        if not provider:
+            raise CloudUnavailable(f"unknown provider {pid!r}")
+        # Your own key, like your own subscription, needs no 8kEdu account.
+        try:
+            handle = _byo_handle(authorization, origin)
+        except CloudUnavailable:
+            raise CloudUnavailable(f"{provider['label']} needs you to sign in") from None
+        key = _keys_for(handle).get(pid)
+        if not key:
+            raise CloudUnavailable(f"no {provider['label']} is set — add one in the extension")
+        with _byok_lock:
+            saved = (_byok_models.get(handle) or {}).get(pid)
+        chosen = model or saved or provider["model"]
+        # The learner is paying their provider directly, so nothing here is metered.
+        return OpenAIBackend(provider["base_url"], key, chosen), False, chosen
+    if engine == "siwc":
+        # No Supabase handle: requiring one would defeat the point of spending your own
+        # subscription. The Origin check is what stands in for it, because any page the
+        # learner is visiting can otherwise reach this server.
+        if not BYO_ENABLED:
+            raise CloudUnavailable("ChatGPT sign-in is off on this server (KEDU_SIWC=0)")
+        if not _byo_origin_ok(origin):
+            raise CloudUnavailable("refused: this page may not spend your ChatGPT plan")
+        with _siwc_lock:
+            if not _siwc_session.get("access_token"):
+                raise CloudUnavailable("not signed in to ChatGPT — sign in from the extension")
+            chosen = model or _siwc_session.get("model") or siwc.VISION_DEFAULT
+        # The learner's own plan pays for this, so nothing here is metered.
+        return ResponsesBackend(_siwc_token, chosen), False, chosen
     if engine == "openrouter":
         handle = _signed_in(authorization, "OpenRouter")
         key = os.environ.get("OPENROUTER_API_KEY")
@@ -618,6 +947,22 @@ def _resolve_engine(engine: str, model: str, authorization: str | None):
         chosen = model or os.environ.get("OPENROUTER_MODEL", "google/gemini-2.5-flash")
         return openrouter_backend(key, chosen), True, chosen
     raise CloudUnavailable(f"unknown engine {engine!r}")
+
+
+
+def _ask_failure(e: Exception) -> dict | None:
+    """A readable answer for the failures a learner can actually act on, instead of a 500.
+
+    Deliberately does not set `need_credits`/`cloud`: those drive the metered-cloud sign-in UI,
+    and showing it for a BYOS problem is the "cloud requires signing in" confusion again.
+    """
+    if isinstance(e, CloudUnavailable):
+        return {"error": e.reason, "signin": True}
+    if isinstance(e, urllib.error.HTTPError) and e.code == 429:
+        return {"error": "your ChatGPT plan hit its usage limit — wait, or pick another engine"}
+    if isinstance(e, (siwc.SiwcError, urllib.error.URLError)):
+        return {"error": f"ChatGPT could not answer: {e}"[:200]}
+    return None
 
 
 def _with_billing(obj: dict, cloud: bool, model: str, credits_left):
@@ -631,7 +976,8 @@ def _with_billing(obj: dict, cloud: bool, model: str, credits_left):
 
 
 @app.post("/api/widget")
-def make_widget(req: Ask, authorization: str | None = Header(default=None)):
+def make_widget(req: Ask, authorization: str | None = Header(default=None),
+                origin: str | None = Header(default=None)):
     t_start = time.perf_counter()
     fr = nearest_frame(req.video, req.time)
     if fr is None:
@@ -652,7 +998,14 @@ def make_widget(req: Ask, authorization: str | None = Header(default=None)):
         )
     handle = _handle()
     use, metered, model_name = backend, False, info.get("model")
-    if req.cloud:
+    if req.engine or req.model:
+        try:
+            use, metered, model_name = _resolve_engine(req.engine, req.model, authorization, origin)
+            if metered:
+                handle = _authenticated_handle(authorization)
+        except CloudUnavailable as e:
+            return {"error": e.reason, "need_credits": True, "cloud": True}
+    elif req.cloud:
         try:
             handle = _authenticated_handle(authorization)
             use, metered, model_name = _cloud_ctx(handle)
@@ -782,10 +1135,13 @@ class RegionAsk(BaseModel):
     ask: str = ""
     video: str = DEFAULT_VIDEO
     cloud: bool = False
+    engine: str = ""
+    model: str = ""
 
 
 @app.post("/api/region")
-def make_region_widget(req: RegionAsk, authorization: str | None = Header(default=None)):
+def make_region_widget(req: RegionAsk, authorization: str | None = Header(default=None),
+                       origin: str | None = Header(default=None)):
     """Click-the-whiteboard: crop what the student pointed at, make THAT alive."""
     from PIL import Image
 
@@ -795,7 +1151,14 @@ def make_region_widget(req: RegionAsk, authorization: str | None = Header(defaul
         return _no_manifest(req.video, req.time, "region")
     handle = _handle()
     use, metered, model_name = backend, False, info.get("model")
-    if req.cloud:
+    if req.engine or req.model:
+        try:
+            use, metered, model_name = _resolve_engine(req.engine, req.model, authorization, origin)
+            if metered:
+                handle = _authenticated_handle(authorization)
+        except CloudUnavailable as e:
+            return {"error": e.reason, "need_credits": True, "cloud": True}
+    elif req.cloud:
         try:
             handle = _authenticated_handle(authorization)
             use, metered, model_name = _cloud_ctx(handle)
@@ -865,6 +1228,9 @@ def make_region_widget(req: RegionAsk, authorization: str | None = Header(defaul
         ev.update(spec_valid=False, error=str(e)[:200],
                   t_backend_ask_ms=_ms(t0), t_total_ms=_ms(t_start))
         _fire_event(ev)
+        readable = _ask_failure(e)
+        if readable:
+            return readable
         raise
     ev["t_backend_ask_ms"] = _ms(t0)
 
@@ -956,7 +1322,8 @@ def _capture_region(img, req: FrameAsk):
 
 
 @app.post("/api/frame-widget")
-def make_frame_widget(req: FrameAsk, authorization: str | None = Header(default=None)):
+def make_frame_widget(req: FrameAsk, authorization: str | None = Header(default=None),
+                      origin: str | None = Header(default=None)):
     """Widget from a frame the caller captured itself — the browser extension's path, where the
     learner's own player is the only place that frame exists. Unlike /api/region there is no
     server-side keyframe to crop, so the image rides along with the request and the video needs
@@ -973,7 +1340,7 @@ def make_frame_widget(req: FrameAsk, authorization: str | None = Header(default=
     use, metered, model_name = backend, False, info.get("model")
     if req.engine or req.model:
         try:
-            use, metered, model_name = _resolve_engine(req.engine, req.model, authorization)
+            use, metered, model_name = _resolve_engine(req.engine, req.model, authorization, origin)
             if metered:
                 handle = _authenticated_handle(authorization)
         except CloudUnavailable as e:
@@ -1037,6 +1404,9 @@ def make_frame_widget(req: FrameAsk, authorization: str | None = Header(default=
         ev.update(spec_valid=False, error=str(e)[:200],
                   t_backend_ask_ms=_ms(t0), t_total_ms=_ms(t_start))
         _fire_event(ev)
+        readable = _ask_failure(e)
+        if readable:
+            return readable
         raise
     ev["t_backend_ask_ms"] = _ms(t0)
 
@@ -1277,7 +1647,8 @@ def billing(authorization: str | None = Header(default=None)):
                 "authenticated": False, "error": error.reason}
     b = _db.user_billing(h)
     with _byok_lock:
-        b["has_own_key"] = bool(_byok_keys.get(h))
+        b["has_own_key"] = bool((_byok_keys.get(h) or {}).get("openrouter"))
+    b["providers"] = sorted(_keys_for(h))
     cfg = _public_cloud_cfg()
     b["cloud_endpoint"] = cfg
     b["is_admin"] = bool(ident.get("is_admin"))
@@ -1299,14 +1670,93 @@ def set_openrouter_key(req: KeyReq, authorization: str | None = Header(default=N
     key = req.key.strip()
     if key and not key.startswith("sk-or-"):
         return {"ok": False, "error": "OpenRouter keys start with sk-or-"}
-    with _byok_lock:
-        if key:
-            _byok_keys[h] = key
-        else:
-            _byok_keys.pop(h, None)
+    _store_key(h, "openrouter", key)
     result = _db.user_billing(h)
     result["has_own_key"] = bool(key)
     return {"ok": True, **result}
+
+
+class ProviderKeyReq(BaseModel):
+    provider: str
+    key: str = ""
+    model: str = ""
+
+
+@app.get("/api/keys")
+def list_keys(authorization: str | None = Header(default=None),
+              origin: str | None = Header(default=None)):
+    """Which providers this learner has a key for — never the keys themselves."""
+    try:
+        handle = _byo_handle(authorization, origin)
+    except CloudUnavailable as error:
+        return {"providers": [], "held": [], "error": error.reason}
+    held = _keys_for(handle)
+    return {"held": sorted(held), "providers": [
+        {"id": pid, "label": p["label"], "model": p["model"], "held": pid in held}
+        for pid, p in BYOK_PROVIDERS.items()]}
+
+
+@app.post("/api/keys")
+def set_key(req: ProviderKeyReq, authorization: str | None = Header(default=None),
+            origin: str | None = Header(default=None)):
+    """Hold or clear one provider's key for this learner, in memory only."""
+    provider = BYOK_PROVIDERS.get(req.provider)
+    if not provider:
+        return {"ok": False, "error": f"unknown provider {req.provider!r}"}
+    try:
+        handle = _byo_handle(authorization, origin)
+    except CloudUnavailable as error:
+        return {"ok": False, "error": error.reason}
+    key = req.key.strip()
+    if key and provider["prefix"] and not key.startswith(provider["prefix"]):
+        return {"ok": False, "error": f"{provider['label']} should start with {provider['prefix']}"}
+    _store_key(handle, req.provider, key)
+    if req.model:
+        with _byok_lock:
+            _byok_models.setdefault(handle, {})[req.provider] = req.model
+    return {"ok": True, "held": sorted(_keys_for(handle))}
+
+
+# The dashboard and the extension are two faces of the same local server, so the choice of
+# engine belongs to the server rather than to either surface's own storage. Memory-only, like
+# the keys and the ChatGPT session: a restart asks again rather than leaving state behind.
+_prefs: dict[str, dict] = {}
+PREF_FIELDS = ("source", "engine", "model")
+
+
+class PrefsReq(BaseModel):
+    source: str = ""
+    engine: str = ""
+    model: str = ""
+
+
+@app.get("/api/prefs")
+def get_prefs(authorization: str | None = Header(default=None),
+              origin: str | None = Header(default=None)):
+    try:
+        handle = _byo_handle(authorization, origin)
+    except CloudUnavailable:
+        return {"source": "", "engine": "", "model": ""}
+    with _byok_lock:
+        held = dict(_prefs.get(handle) or {})
+    return {field: held.get(field, "") for field in PREF_FIELDS}
+
+
+@app.post("/api/prefs")
+def set_prefs(req: PrefsReq, authorization: str | None = Header(default=None),
+              origin: str | None = Header(default=None)):
+    try:
+        handle = _byo_handle(authorization, origin)
+    except CloudUnavailable as error:
+        return {"ok": False, "error": error.reason}
+    # Only an engine this server would actually accept, so one surface cannot strand the other
+    # on an id that fails at request time.
+    known = {e["id"] for e in engines(authorization, origin)["engines"]}
+    if req.engine and req.engine not in known:
+        return {"ok": False, "error": f"unknown engine {req.engine!r}"}
+    with _byok_lock:
+        _prefs[handle] = {field: getattr(req, field) for field in PREF_FIELDS}
+    return {"ok": True, **_prefs[handle]}
 
 
 class LoginReq(BaseModel):

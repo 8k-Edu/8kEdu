@@ -44,3 +44,7 @@ data/8kedu-contain-demo/
 
 # admin-set custom cloud endpoint (holds a key)
 data/.cloud_endpoint.json
+
+# SIWC probe registration (client id + host id)
+scripts/.siwc.json
+data/.siwc.json
