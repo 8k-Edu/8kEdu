@@ -1,42 +1,105 @@
-const MODES = {
-  local: { api: 'http://localhost:8756', app: 'http://localhost:5174' },
-  cloud: { api: 'https://dev.perspectivity.co/8kedu', app: 'https://dev.perspectivity.co/8kedu' },
+// Where the thinking happens is one choice with three answers, and each answer carries its own
+// sign-in. Local and "your own" both run through the local server: Sign in with ChatGPT needs a
+// loopback redirect, and your API keys are held in that process — only 8kEdu talks to a remote.
+const KEDU = { api: 'https://dev.perspectivity.co/8kedu', app: 'https://dev.perspectivity.co/8kedu' }
+const OWN = { api: 'http://localhost:8756', app: 'http://localhost:5174' }
+const CHIP = { local: 'local', cloud: 'your own', kedu: '8kEdu' }
+const SOURCES = CHIP
+const ALLOW = {
+  local: (id) => ['default', 'lmstudio', 'ollama'].includes(id),
+  cloud: (id) => id === 'siwc' || id.startsWith('byok:'),
+  kedu: (id) => ['default', 'openrouter'].includes(id),
 }
 const CREDIT_FULL = 20
 
 const $ = (sel) => document.querySelector(sel)
 const api = $('#api')
 const app = $('#app')
-const modeOf = (url) => (/localhost|127\.0\.0\.1/.test(url) ? 'local' : 'cloud')
+const base = () => api.value.replace(/\/$/, '')
 
-function paint(mode) {
-  for (const b of document.querySelectorAll('#modes button')) b.classList.toggle('on', b.dataset.mode === mode)
-  $('#plan').textContent = mode
+let source = 'local'
+let catalogue = []
+let picks = {}  // per source, so switching never sends another source's engine
+// Local and "your own" are the same machine, so they share one address that Advanced can edit;
+// only 8kEdu points elsewhere. Overwriting this on every tab switch would discard that override.
+let own = { ...OWN }
+
+const addressFor = (name) => (name === 'kedu' ? KEDU : own)
+
+function paint() {
+  for (const b of document.querySelectorAll('#sources button')) {
+    b.classList.toggle('on', b.dataset.source === source)
+  }
+  for (const name of Object.keys(CHIP)) $(`#pane-${name}`).hidden = name !== source
+  $('#plan').textContent = CHIP[source]
   $('#dash').href = app.value + '/?view=explore'
 }
 
-async function load() {
-  const s = { ...MODES.cloud, ...(await chrome.storage.local.get(['api', 'app', 'token', 'handle'])) }
-  api.value = s.api
-  app.value = s.app
-  paint(modeOf(s.api))
-  if (s.token) {
-    const who = s.handle ? s.handle.slice(0, 18) : 'your account'
-    $('#who').textContent = who
-    $('#whoSub').textContent = 'widgets save to your dashboard'
-    $('#avatar').textContent = who[0].toUpperCase()
-  }
-  billing(s)
+async function pick(name) {
+  source = name
+  const preset = addressFor(name)
+  api.value = preset.api
+  app.value = preset.app
+  await chrome.storage.local.set({ source, api: preset.api, app: preset.app })
+  paint()
+  await check()
+  await loadEngines()
+  if (name === 'cloud') byoRefresh()
+  if (name === 'kedu') billing()
 }
 
-// Credits only mean anything on the metered cloud path; a self-hosted endpoint is unmetered
-// and a missing billing service is not an error worth showing here.
-async function billing(s) {
-  if (!s.token) return
+async function load() {
+  const saved = await chrome.storage.local.get(
+    ['source', 'api', 'app', 'ownApi', 'ownApp', 'token', 'handle', 'picks'])
+  source = CHIP[saved.source] ? saved.source : 'local'
+  picks = saved.picks || {}
+  // An older install only stored api/app; treat those as this machine's address.
+  own = {
+    api: saved.ownApi || (saved.api && saved.api !== KEDU.api ? saved.api : OWN.api),
+    app: saved.ownApp || (saved.app && saved.app !== KEDU.app ? saved.app : OWN.app),
+  }
+  const preset = addressFor(source)
+  api.value = saved.api || preset.api
+  app.value = saved.app || preset.app
+  paint()
+  paintAccount(saved)
+}
+
+// Mirrors whatever the dashboard currently shows, including a local guest — the two surfaces
+// disagreeing about who you are is worse than either answer on its own.
+function paintAccount(saved) {
+  const who = saved.handle ? saved.handle.slice(0, 18) : ''
+  if (saved.token) {
+    $('#who').textContent = who || 'your account'
+    $('#whoSub').textContent = 'widgets save to your dashboard'
+  } else if (who) {
+    $('#who').textContent = who
+    $('#whoSub').textContent = 'guest — widgets are not kept'
+  } else {
+    $('#who').textContent = 'Not signed in'
+    $('#whoSub').textContent = 'widgets save as guest'
+  }
+  $('#avatar').textContent = (who || 'G')[0].toUpperCase()
+  $('#keduSignIn').hidden = !!saved.token
+  $('#keduSignIn').textContent = who && !saved.token
+    ? 'Sign in properly on the dashboard'
+    : 'Sign in on the dashboard'
+}
+
+// The dashboard may sign in while this popup is open.
+chrome.storage.onChanged.addListener((changes) => {
+  if (changes.token || changes.handle) {
+    chrome.storage.local.get(['token', 'handle'], paintAccount)
+  }
+})
+
+// Credits only mean anything on the metered 8kEdu path; a self-hosted endpoint is unmetered and
+// a missing billing service is not an error worth showing here.
+async function billing() {
+  const { token } = await chrome.storage.local.get(['token'])
+  if (!token) return
   try {
-    const r = await fetch(s.api.replace(/\/$/, '') + '/api/billing', {
-      headers: { Authorization: `Bearer ${s.token}` },
-    })
+    const r = await fetch(base() + '/api/billing', { headers: { Authorization: `Bearer ${token}` } })
     const b = await r.json()
     if (typeof b.credits !== 'number') return
     $('#credits').hidden = false
@@ -45,58 +108,71 @@ async function billing(s) {
   } catch { /* offline is not a billing state */ }
 }
 
-async function save() {
-  await chrome.storage.local.set({
-    api: api.value.replace(/\/$/, ''),
-    app: app.value.replace(/\/$/, ''),
-  })
-  paint(modeOf(api.value))
+async function authHeaders() {
+  const { token } = await chrome.storage.local.get(['token'])
+  return token ? { Authorization: `Bearer ${token}` } : {}
 }
 
-let catalogue = []
-let serverModel = ''
-
-// Which engine answers is a per-request choice the server routes; the popup only ever sends an
-// id from this list, never a url.
 async function loadEngines() {
   const engine = $('#engine')
   const model = $('#model')
-  const saved = await chrome.storage.local.get(['engine', 'model'])
   engine.innerHTML = '<option value="">loading…</option>'
   try {
-    const r = await fetch(api.value.replace(/\/$/, '') + '/api/engines')
-    catalogue = (await r.json()).engines || []
+    const r = await fetch(base() + '/api/engines', { headers: await authHeaders() })
+    catalogue = ((await r.json()).engines || []).filter((e) => ALLOW[source](e.id))
   } catch { catalogue = [] }
-  // An older server has no /api/engines, so it can only answer with whatever it was started
-  // on. Say that plainly rather than leaving an empty box that reads as broken.
+
   if (!catalogue.length) {
-    engine.innerHTML = '<option value="">server default (no picker)</option>'
+    engine.innerHTML = `<option value="">${emptyLabel()}</option>`
     engine.disabled = true
-    model.innerHTML = `<option value="">${serverModel || 'unknown'}</option>`
+    model.innerHTML = '<option value=""></option>'
     model.disabled = true
-    $('#engineNote').textContent = 'This server answers on one fixed model. Your local server can route to Spark, LM Studio and OpenRouter.'
-    $('#useLocal').hidden = modeOf(api.value) === 'local'
+    $('#engineNote').textContent = emptyHint()
+    $('#engineNote').className = 'warnText'
+    // Nothing usable here, so clear what background.js reads — otherwise the previous source's
+    // engine stays staged and the next request carries it to a server that has never heard of it.
+    picks[source] = { engine: '', model: '' }
+    chrome.storage.local.set({ picks, engine: '', model: '' })
     return
   }
-  $('#useLocal').hidden = true
   engine.disabled = false
   engine.innerHTML = ''
-  const { token } = await chrome.storage.local.get(['token'])
   for (const e of catalogue) {
     const o = document.createElement('option')
     o.value = e.id
-    // A gate the learner only discovers after a failed generation is a gate in the wrong place.
-    const tags = [!e.available && 'offline', e.auth && !token && 'sign-in required'].filter(Boolean)
-    o.textContent = e.label + (tags.length ? ` · ${tags.join(' · ')}` : '')
-    o.disabled = !e.available
+    o.textContent = e.available === false ? `${e.label} (not running)` : e.label
+    o.disabled = e.available === false
     engine.appendChild(o)
   }
-  engine.value = catalogue.some(e => e.id === saved.engine) ? saved.engine : catalogue[0].id
-  fillModels(saved.model)
+  let want = picks[source]?.engine
+  if (source !== 'kedu') {
+    try {
+      const shared = await (await fetch(base() + '/api/prefs')).json()
+      if (shared.source === source && shared.engine) {
+        want = shared.engine
+        picks[source] = { engine: shared.engine, model: shared.model || '' }
+      }
+    } catch { /* an older server has no shared prefs */ }
+  }
+  const usable = catalogue.find((e) => e.id === want && e.available !== false)
+  engine.value = (usable || catalogue.find((e) => e.available !== false) || catalogue[0]).id
+  fillModels(picks[source]?.model || '')
+}
+
+function emptyLabel() {
+  if (source === 'local') return 'no local model found'
+  if (source === 'cloud') return 'nothing connected yet'
+  return 'unreachable'
+}
+
+function emptyHint() {
+  if (source === 'local') return 'Start LM Studio or Ollama, then reopen this popup.'
+  if (source === 'cloud') return 'Connect ChatGPT or add an API key above.'
+  return 'Could not reach the 8kEdu server.'
 }
 
 function fillModels(preferred) {
-  const e = catalogue.find(x => x.id === $('#engine').value)
+  const e = catalogue.find((x) => x.id === $('#engine').value)
   const model = $('#model')
   model.innerHTML = ''
   const list = e?.models || []
@@ -105,43 +181,178 @@ function fillModels(preferred) {
     model.disabled = true
   } else {
     model.disabled = false
-    for (const id of list) {
+    for (const m of list) {
       const o = document.createElement('option')
-      o.value = id
-      o.textContent = id
+      o.value = m
+      o.textContent = m.replace(/^.*\//, '')
       model.appendChild(o)
     }
     model.value = list.includes(preferred) ? preferred : (list.includes(e.model) ? e.model : list[0])
   }
   const bits = []
-  if (e?.auth) bits.push('needs sign-in — the server default does not')
-  if (e?.metered) bits.push('spends credits per generation')
+  if (e?.metered) bits.push('uses your 8kEdu credits')
+  if (e?.id === 'siwc') bits.push('billed to your ChatGPT plan')
+  if (e?.id?.startsWith('byok:')) bits.push('billed to your own key')
   if (e?.id === 'openrouter') bits.push('only models that accept images are listed')
   $('#engineNote').textContent = bits.join(' · ')
-  $('#engineNote').className = e?.auth ? 'warnText' : 'faint'
-  chrome.storage.local.set({ engine: $('#engine').value, model: model.value })
+  $('#engineNote').className = 'faint'
+  remember()
 }
 
-$('#useLocal').addEventListener('click', async () => {
-  api.value = MODES.local.api
-  app.value = MODES.local.app
-  await save()
-  await check()
-  loadEngines()
+// background.js reads the flat engine/model, so the active pick is mirrored there while the
+// per-source map keeps the others from leaking across a tab switch.
+function remember() {
+  picks[source] = { engine: $('#engine').value, model: $('#model').value }
+  chrome.storage.local.set({ picks, engine: $('#engine').value, model: $('#model').value })
+  // The dashboard is the same server's other face, so the choice is stored there rather than in
+  // either surface's own storage — otherwise the two disagree about which engine is in use.
+  if (source !== 'kedu') {
+    fetch(base() + '/api/prefs', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ source, engine: $('#engine').value, model: $('#model').value }),
+    }).catch(() => {})
+  }
+  if (source === 'cloud' && $('#engine').value === 'siwc') {
+    fetch(base() + '/api/siwc/model', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ model: $('#model').value }),
+    }).catch(() => {})
+  }
+}
+
+// --- your own: ChatGPT plan and API keys ---------------------------------------------------
+let siwcPoll = null
+
+async function siwcStatus() {
+  try {
+    const r = await fetch(base() + '/api/siwc/status')
+    if (!r.ok) throw new Error(`HTTP ${r.status}`)
+    return await r.json()
+  } catch {
+    return { enabled: false, signed_in: false }
+  }
+}
+
+async function byoRefresh() {
+  const state = await siwcStatus()
+  const on = !!state.signed_in
+  $('#siwcBtn').classList.toggle('on', on)
+  $('#siwcLabel').textContent = on ? 'ChatGPT connected' : 'Sign in with ChatGPT'
+  $('#siwcHint').textContent = on ? (state.model || 'your ChatGPT plan') : 'use your ChatGPT plan'
+  $('#siwcAction').textContent = on ? 'sign out' : 'connect'
+  $('#siwcBtn').disabled = state.enabled === false
+
+  if (state.enabled === false) {
+    $('#sourceNote').textContent = 'Your own plan and keys run through your local 8kEdu server — start it on port 8756.'
+    $('#sourceNote').className = 'warnText'
+  } else if (state.pending) {
+    $('#sourceNote').textContent = 'waiting for you to authorize in the browser…'
+    $('#sourceNote').className = 'faint'
+  } else {
+    $('#sourceNote').textContent = state.error || ''
+    $('#sourceNote').className = state.error ? 'warnText' : 'faint'
+  }
+  await keysRefresh()
+}
+
+async function keysRefresh() {
+  const select = $('#keyProvider')
+  try {
+    const r = await fetch(base() + '/api/keys', { headers: await authHeaders() })
+    const held = await r.json()
+    if (!select.options.length) {
+      for (const p of held.providers || []) {
+        const o = document.createElement('option')
+        o.value = p.id
+        o.textContent = p.label
+        select.appendChild(o)
+      }
+    }
+    const names = (held.held || [])
+    $('#keyBtn').classList.toggle('on', names.length > 0)
+    $('#keyHint').textContent = names.length
+      ? `${names.join(', ')} connected`
+      : 'OpenAI, Anthropic, Gemini, OpenRouter'
+    $('#keyAction').textContent = names.length ? 'change' : 'add'
+  } catch { /* an older server has no key store */ }
+}
+
+async function siwcSignIn() {
+  $('#sourceNote').textContent = 'starting…'
+  $('#sourceNote').className = 'faint'
+  let started
+  try {
+    started = await (await fetch(base() + '/api/siwc/start', { method: 'POST' })).json()
+  } catch (error) {
+    $('#sourceNote').textContent = `could not reach the server — ${error.message}`
+    $('#sourceNote').className = 'warnText'
+    return
+  }
+  if (!started.ok) {
+    $('#sourceNote').textContent = started.error
+    $('#sourceNote').className = 'warnText'
+    return
+  }
+  chrome.tabs.create({ url: started.url })
+  clearInterval(siwcPoll)
+  const until = Date.now() + 300000
+  siwcPoll = setInterval(async () => {
+    const state = await siwcStatus()
+    if (state.signed_in || state.error || Date.now() > until) {
+      clearInterval(siwcPoll)
+      await byoRefresh()
+      if (state.signed_in) loadEngines()
+    }
+  }, 1500)
+}
+
+$('#siwcBtn').addEventListener('click', async () => {
+  if ((await siwcStatus()).signed_in) {
+    await fetch(base() + '/api/siwc/signout', { method: 'POST' })
+    await byoRefresh()
+    loadEngines()
+  } else {
+    siwcSignIn()
+  }
 })
 
-$('#engine').addEventListener('change', () => fillModels(''))
-$('#model').addEventListener('change', () => chrome.storage.local.set({ model: $('#model').value }))
+$('#keyBtn').addEventListener('click', () => { $('#keyForm').hidden = !$('#keyForm').hidden })
+$('#keyCancel').addEventListener('click', () => { $('#keyForm').hidden = true; $('#keyValue').value = '' })
+
+$('#keySave').addEventListener('click', async () => {
+  const body = { provider: $('#keyProvider').value, key: $('#keyValue').value.trim() }
+  $('#keyValue').value = ''  // never leave a key sitting in the DOM
+  try {
+    const r = await fetch(base() + '/api/keys', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...(await authHeaders()) },
+      body: JSON.stringify(body),
+    })
+    const out = await r.json()
+    $('#keyNote').textContent = out.ok ? 'saved for this session' : out.error
+    $('#keyNote').className = out.ok ? 'faint' : 'warnText'
+    if (out.ok) { $('#keyForm').hidden = true; await keysRefresh(); loadEngines() }
+  } catch (error) {
+    $('#keyNote').textContent = `could not save — ${error.message}`
+    $('#keyNote').className = 'warnText'
+  }
+})
+
+$('#keduSignIn').addEventListener('click', () => {
+  chrome.tabs.create({ url: app.value.replace(/\/$/, '') + '/?view=explore' })
+  window.close()
+})
 
 async function check() {
   const status = $('#status')
   status.textContent = 'checking…'
   status.className = 'mono faint'
   try {
-    const res = await fetch(api.value.replace(/\/$/, '') + '/api/info')
+    const res = await fetch(base() + '/api/info')
     if (!res.ok) throw new Error(`HTTP ${res.status}`)
     const info = await res.json()
-    serverModel = info.model
     status.textContent = String(info.model).replace(/^.*\//, '').slice(0, 28)
     status.className = 'mono good'
     status.title = `${info.backend} · ${info.model}`
@@ -165,15 +376,8 @@ async function onTab(act) {
   window.close()
 }
 
-for (const b of document.querySelectorAll('#modes button')) {
-  b.addEventListener('click', async () => {
-    const preset = MODES[b.dataset.mode]
-    api.value = preset.api
-    app.value = preset.app
-    await save()
-    await check()
-    loadEngines()
-  })
+for (const b of document.querySelectorAll('#sources button')) {
+  b.addEventListener('click', () => pick(b.dataset.source))
 }
 for (const b of document.querySelectorAll('[data-act]')) {
   b.addEventListener('click', () => onTab(b.dataset.act))
@@ -184,7 +388,18 @@ for (const b of document.querySelectorAll('[data-open]')) {
     window.close()
   })
 }
-$('#save').addEventListener('click', async () => { await save(); await check(); loadEngines() })
+$('#engine').addEventListener('change', () => fillModels(''))
+$('#model').addEventListener('change', remember)
+$('#save').addEventListener('click', async () => {
+  const edited = { api: base(), app: app.value.replace(/\/$/, '') }
+  if (source !== 'kedu') own = { ...edited }
+  await chrome.storage.local.set({ ...edited, ownApi: own.api, ownApp: own.app })
+  await check()
+  loadEngines()
+})
 $('#check').addEventListener('click', check)
 
-load().then(check).then(loadEngines)
+load()
+  .then(check)
+  .then(loadEngines)
+  .then(() => { if (source === 'cloud') byoRefresh(); if (source === 'kedu') billing() })

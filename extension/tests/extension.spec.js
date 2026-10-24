@@ -9,7 +9,7 @@ let worker
 let page
 
 test.beforeEach(async () => {
-  api = await stubApi()
+  api = await stubApi({ status: { enabled: true, signed_in: false } })
   ;({ context, worker } = await launch(api.origin))
   page = await context.newPage()
   await page.goto(WATCH)
@@ -127,11 +127,173 @@ test('a tiny drag is rejected rather than sent as a region', async () => {
   expect(api.received.some((r) => r.path === '/api/frame-widget')).toBe(false)
 })
 
+const openPopup = async (ctx, w) => {
+  const popup = await ctx.newPage()
+  await popup.goto(`chrome-extension://${w.url().split('/')[2]}/src/popup.html`)
+  return popup
+}
+
 test('the popup reports the backend it can reach', async () => {
-  const popup = await context.newPage()
-  const id = worker.url().split('/')[2]
-  await popup.goto(`chrome-extension://${id}/src/popup.html`)
+  const popup = await openPopup(context, worker)
 
   await expect(popup.locator('#status')).toContainText('stub')
-  await expect(popup.locator('#modes button.on')).toHaveText('local')
+  await expect(popup.locator('#sources button.on')).toHaveText('local')
+})
+
+// One choice with three answers, each owning its own sign-in. The pane that is not chosen must
+// be gone, not merely styled away, or its controls read as a second place to sign in.
+test('each source shows only its own pane', async () => {
+  const popup = await openPopup(context, worker)
+
+  await expect(popup.locator('#pane-local')).toBeVisible()
+  await expect(popup.locator('#pane-cloud')).toBeHidden()
+  await expect(popup.locator('#pane-kedu')).toBeHidden()
+
+  await popup.click('#sources button[data-source="cloud"]')
+  await expect(popup.locator('#pane-cloud')).toBeVisible()
+  await expect(popup.locator('#pane-local')).toBeHidden()
+  await expect(popup.locator('#siwcLabel')).toHaveText('Sign in with ChatGPT')
+
+  await popup.click('#sources button[data-source="kedu"]')
+  await expect(popup.locator('#pane-kedu')).toBeVisible()
+  await expect(popup.locator('#pane-cloud')).toBeHidden()
+})
+
+test('the engine list is filtered to the chosen source', async () => {
+  const popup = await openPopup(context, worker)
+
+  const ids = async () => popup.locator('#engine option').evaluateAll((o) => o.map((x) => x.value))
+  // Ollama is listed but disabled when it is not running, so the learner can see it exists.
+  await expect.poll(ids).toEqual(['default', 'lmstudio', 'ollama'])
+  await expect(popup.locator('#engine option[value="ollama"]')).toBeDisabled()
+
+  await popup.click('#sources button[data-source="cloud"]')
+  await expect.poll(ids).toEqual(['siwc', 'byok:openai'])
+
+  // The 8kEdu source deliberately points at the real remote, which the stub is not, so what
+  // matters here is that none of the local server's engines survive the switch.
+  await popup.click('#sources button[data-source="kedu"]')
+  await expect.poll(async () => (await ids()).some((id) => id.startsWith('byok:') || id === 'siwc'))
+    .toBe(false)
+})
+
+// Switching sources must not leave another source's engine in the flat keys background.js reads,
+// or a request meant for the 8kEdu server would carry `siwc`, which only the local server has.
+test('switching sources never leaves another source engine staged', async () => {
+  const popup = await openPopup(context, worker)
+  const staged = () => popup.evaluate(() => chrome.storage.local.get(['engine', 'source']))
+
+  await popup.click('#sources button[data-source="cloud"]')
+  await expect.poll(async () => (await staged()).engine).toBe('siwc')
+
+  await popup.click('#sources button[data-source="kedu"]')
+  await expect.poll(async () => (await staged()).engine).not.toBe('siwc')
+  expect((await staged()).source).toBe('kedu')
+})
+
+test('a local source with nothing running says what to start', async () => {
+  const bare = await stubApi({ engines: { engines: [] } })
+  const { context: ctx, worker: w } = await launch(bare.origin)
+  try {
+    const popup = await openPopup(ctx, w)
+
+    await expect(popup.locator('#engineNote')).toContainText('LM Studio or Ollama')
+  } finally {
+    await ctx.close()
+    bare.close()
+  }
+})
+
+test('your own, with a server that has no BYOS, points at the local server', async () => {
+  const old = await stubApi()  // no siwc routes at all, as an older server answers
+  const { context: ctx, worker: w } = await launch(old.origin)
+  try {
+    const popup = await openPopup(ctx, w)
+    await popup.click('#sources button[data-source="cloud"]')
+
+    await expect(popup.locator('#sourceNote')).toContainText('local 8kEdu server')
+    await expect(popup.locator('#siwcBtn')).toBeDisabled()
+  } finally {
+    await ctx.close()
+    old.close()
+  }
+})
+
+test('a connected ChatGPT reads as connected, with sign-out as the action', async () => {
+  const live = await stubApi({
+    status: { enabled: true, signed_in: true, model: 'gpt-6.1-sol' },
+    engines: { engines: [{ id: 'siwc', label: 'your ChatGPT plan', model: 'gpt-6.1-sol', models: ['gpt-6.1-sol'] }] },
+  })
+  const { context: ctx, worker: w } = await launch(live.origin)
+  try {
+    const popup = await openPopup(ctx, w)
+    await popup.click('#sources button[data-source="cloud"]')
+
+    await expect(popup.locator('#siwcLabel')).toHaveText('ChatGPT connected')
+    await expect(popup.locator('#siwcAction')).toHaveText('sign out')
+  } finally {
+    await ctx.close()
+    live.close()
+  }
+})
+
+test('a saved key is never echoed back into the field', async () => {
+  const popup = await openPopup(context, worker)
+  await popup.click('#sources button[data-source="cloud"]')
+  await popup.click('#keyBtn')
+  await popup.fill('#keyValue', 'sk-live-should-not-persist')
+  await popup.click('#keySave')
+
+  await expect(popup.locator('#keyValue')).toHaveValue('')
+  const body = api.received.find((r) => r.path === '/api/keys' && r.method === 'POST')?.body
+  expect(body.key).toBe('sk-live-should-not-persist')
+})
+
+// The dashboard and the extension must tell one story about who you are. app/src/supa.js has two
+// identities — a real Supabase session, and a local guest used when anonymous sign-in is off —
+// and reading only the first is what makes the popup say "not signed in" next to a signed-in tab.
+const onDashboard = async (ctx, seed) => {
+  await ctx.route('http://localhost:5174/**', (route) =>
+    route.fulfill({ contentType: 'text/html', body: '<!doctype html><title>8kEdu</title><p>dash' }))
+  const page = await ctx.newPage()
+  await page.addInitScript(seed)
+  await page.goto('http://localhost:5174/?view=explore')
+  return page
+}
+
+const stored = async (w) => w.evaluate(() => chrome.storage.local.get(['token', 'handle', 'mode']))
+
+test('a real dashboard session reaches the extension', async () => {
+  await onDashboard(context, () => {
+    localStorage.setItem('sb-proj-auth-token', JSON.stringify({
+      access_token: 'jwt-from-dashboard', user: { id: 'user-abc' },
+    }))
+  })
+
+  await expect.poll(async () => (await stored(worker)).token).toBe('jwt-from-dashboard')
+  expect((await stored(worker)).handle).toBe('user-abc')
+})
+
+test('a dashboard guest reaches the extension too, without pretending to be a credential', async () => {
+  await onDashboard(context, () => {
+    localStorage.setItem('8kedu-guest-id', 'guest-f41c')
+  })
+
+  await expect.poll(async () => (await stored(worker)).handle).toBe('guest-f41c')
+  const held = await stored(worker)
+  expect(held.token).toBe('')      // a guest id is not a bearer token
+  expect(held.mode).toBe('local')
+})
+
+test('the popup shows a guest as a guest rather than as nobody', async () => {
+  await onDashboard(context, () => {
+    localStorage.setItem('8kedu-guest-id', 'guest-f41c')
+  })
+  await expect.poll(async () => (await stored(worker)).handle).toBe('guest-f41c')
+
+  const popup = await openPopup(context, worker)
+  await popup.click('#sources button[data-source="kedu"]')
+
+  await expect(popup.locator('#who')).toHaveText('guest-f41c')
+  await expect(popup.locator('#whoSub')).toContainText('not kept')
 })

@@ -1,0 +1,35 @@
+import { test } from '@playwright/test'
+import { launch, stubApi } from './harness.js'
+
+// A design tool, not an assertion: run it with SHOT_DIR=/some/dir to re-render the popup's
+// states when the layout changes. Skipped otherwise so a plain test run stays about behaviour.
+const OUT = process.env.SHOT_DIR
+test.skip(!OUT, 'set SHOT_DIR to render popup screenshots')
+
+const shot = async (name, siwc) => {
+  const api = await stubApi(siwc)
+  const { context, worker } = await launch(api.origin)
+  const popup = await context.newPage()
+  await popup.setViewportSize({ width: 312, height: 980 })
+  await popup.goto(`chrome-extension://${worker.url().split('/')[2]}/src/popup.html`)
+  if (siwc.__tab) await popup.click(`#sources button[data-source="${siwc.__tab}"]`)
+  await popup.waitForTimeout(900)
+  await popup.screenshot({ path: `${OUT}/${name}.png`, fullPage: true })
+  await context.close()
+  api.close()
+}
+
+// The real server only lists siwc/byok once something is connected, so a signed-out shot must
+// show an empty catalogue or it would not be the empty state at all.
+const BASE = { status: { enabled: true, signed_in: false } }
+const NOTHING = { ...BASE, engines: { engines: [] } }
+const CONNECTED = {
+  status: { enabled: true, signed_in: true, model: 'gpt-6.1-sol' },
+  keys: { held: ['openai'], providers: [{ id: 'openai', label: 'your OpenAI key' }] },
+}
+
+test('local', async () => shot('1-local', { ...BASE, __tab: 'local' }))
+test('cloud empty', async () => shot('2-cloud-empty', { ...NOTHING, __tab: 'cloud' }))
+test('cloud connected', async () => shot('3-cloud-connected', { ...CONNECTED, __tab: 'cloud' }))
+test('kedu', async () => shot('4-kedu', { ...BASE, __tab: 'kedu' }))
+test('local empty', async () => shot('5-local-empty', { ...BASE, engines: { engines: [] }, __tab: 'local' }))

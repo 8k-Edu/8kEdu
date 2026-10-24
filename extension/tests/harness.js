@@ -49,7 +49,7 @@ const FIXTURE = `<!doctype html><meta charset="utf-8"><title>Fixture — YouTube
 </script>
 </body>`
 
-export async function stubApi() {
+export async function stubApi(siwc = {}) {
   const received = []
   const server = http.createServer((req, res) => {
     let body = ''
@@ -67,6 +67,23 @@ export async function stubApi() {
           { start: 5, end: 8, text: 'projects back to vocabulary size' },
           { start: 900, end: 903, text: 'a passage from far away in the lecture' },
         ] }))
+      } else if (url.pathname === '/api/engines') {
+        res.end(JSON.stringify(siwc.engines ?? { engines: [
+          { id: 'default', label: 'server default · stub', model: 'stub-model', models: [] },
+          { id: 'lmstudio', label: 'LM Studio · on this machine', model: 'local-model', models: ['local-model'] },
+          { id: 'ollama', label: 'Ollama · on this machine', model: '', models: [], available: false },
+          { id: 'siwc', label: 'your ChatGPT plan', model: 'gpt-6.1-sol', models: ['gpt-6.1-sol'] },
+          { id: 'byok:openai', label: 'your OpenAI key', model: 'gpt-5', models: [] },
+          { id: 'openrouter', label: 'OpenRouter · metered', model: 'google/gemini-2.5-flash', models: [], metered: true },
+        ] }))
+      } else if (url.pathname === '/api/keys') {
+        res.end(JSON.stringify(req.method === 'POST' ? { ok: true, held: ['openai'] } : (siwc.keys ?? {
+          held: [], providers: [{ id: 'openai', label: 'your OpenAI key' }],
+        })))
+      } else if (url.pathname.startsWith('/api/siwc/')) {
+        // No entry means a server built before BYOS existed, which 404s these.
+        const reply = siwc[url.pathname.split('/').pop()]
+        if (reply) { res.end(JSON.stringify(reply)) } else { res.statusCode = 404; res.end('{}') }
       } else if (url.pathname === '/api/info') {
         res.end(JSON.stringify({ backend: 'stub', model: 'stub-model', mode: 'local', cloud: false }))
       } else {

@@ -85,7 +85,9 @@ const HANDLERS = {
     return true
   },
   async session(msg) {
-    await chrome.storage.local.set({ token: msg.token || '', handle: msg.handle || '' })
+    await chrome.storage.local.set({
+      token: msg.token || '', handle: msg.handle || '', mode: msg.mode || '',
+    })
     return true
   },
   settings,
