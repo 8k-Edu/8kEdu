@@ -1,4 +1,6 @@
 #kedu-bar {
+  position: relative;  /* stay above YouTube's own stacking contexts, never behind the title */
+  z-index: 1;
   display: flex;
   align-items: center;
   gap: 8px;

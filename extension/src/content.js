@@ -184,6 +184,19 @@ function startPointing() {
   })
 }
 
+// The player's own ancestors are absolutely positioned (#player-container), so a bar inserted
+// next to the player is laid out inside that box and overlaps the title beneath it. These hosts
+// are in normal flow under the player, in both the default and theater layouts.
+const BAR_HOSTS = ['#above-the-fold', 'ytd-watch-metadata', '#below', '#primary-inner']
+
+function barHost() {
+  for (const sel of BAR_HOSTS) {
+    const host = document.querySelector(sel)
+    if (host) return host
+  }
+  return null
+}
+
 function mountBar() {
   const player = playerEl()
   if (!player || document.querySelector('#kedu-bar')) return
@@ -195,7 +208,12 @@ function mountBar() {
     <button id="kedu-point" type="button">point at the screen</button>
     <button id="kedu-open" type="button">dashboard</button>
     <span id="kedu-status"></span>`
-  player.parentElement?.insertBefore(bar, player.nextSibling)
+  const host = barHost()
+  if (host) {
+    host.insertBefore(bar, host.firstChild)
+  } else {
+    player.parentElement?.insertBefore(bar, player.nextSibling)
+  }
   bar.querySelector('#kedu-make').addEventListener('click', () => mint(null))
   bar.querySelector('#kedu-point').addEventListener('click', startPointing)
   bar.querySelector('#kedu-open').addEventListener('click', async () => {

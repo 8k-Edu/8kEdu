@@ -44,7 +44,7 @@ async function pick(name) {
   paint()
   await check()
   await loadEngines()
-  if (name === 'cloud') byoRefresh()
+  byoRefresh()
   if (name === 'kedu') billing()
 }
 
@@ -80,10 +80,24 @@ function paintAccount(saved) {
     $('#whoSub').textContent = 'widgets save as guest'
   }
   $('#avatar').textContent = (who || 'G')[0].toUpperCase()
-  $('#keduSignIn').hidden = !!saved.token
-  $('#keduSignIn').textContent = who && !saved.token
-    ? 'Sign in properly on the dashboard'
-    : 'Sign in on the dashboard'
+  $('#signOut').hidden = !saved.token
+  showRole()
+}
+
+// The server decides the role; the extension only reports it, so the two surfaces cannot
+// disagree about what you are allowed to do. There is no sign-in form here on purpose —
+// one account, reached on the dashboard.
+async function showRole() {
+  try {
+    const r = await fetch(base() + '/api/me', { headers: await authHeaders() })
+    if (!r.ok) return
+    const me = await r.json()
+    if (!me.signed_in) return
+    $('#who').textContent = (me.email || me.handle || '').split('@')[0].slice(0, 18)
+    $('#whoSub').textContent = me.role === 'learner'
+      ? 'widgets save to your dashboard'
+      : `${me.role} · widgets save to your dashboard`
+  } catch { /* an older server has no /api/me */ }
 }
 
 // The dashboard may sign in while this popup is open.
@@ -97,7 +111,12 @@ chrome.storage.onChanged.addListener((changes) => {
 // a missing billing service is not an error worth showing here.
 async function billing() {
   const { token } = await chrome.storage.local.get(['token'])
-  if (!token) return
+  if (!token) {
+    $('#keduNote').textContent = 'Runs on 8kEdu\u2019s own servers and spends credits — sign in at the top first.'
+    return
+  }
+  $('#keduNote').textContent = 'Runs on 8kEdu\u2019s own servers and spends credits from your account.'
+
   try {
     const r = await fetch(base() + '/api/billing', { headers: { Authorization: `Bearer ${token}` } })
     const b = await r.json()
@@ -238,21 +257,35 @@ async function siwcStatus() {
 async function byoRefresh() {
   const state = await siwcStatus()
   const on = !!state.signed_in
+  // One sign-in covers both surfaces: the server holds the session, so adopting it here means
+  // the learner never signs in twice for the same account.
+  if (on && state.token) {
+    await chrome.storage.local.set({ token: state.token, handle: state.email || 'chatgpt' })
+    chrome.storage.local.get(['token', 'handle'], paintAccount)
+  }
   $('#siwcBtn').classList.toggle('on', on)
   $('#siwcLabel').textContent = on ? 'ChatGPT connected' : 'Sign in with ChatGPT'
-  $('#siwcHint').textContent = on ? (state.model || 'your ChatGPT plan') : 'use your ChatGPT plan'
+  $('#siwcHint').textContent = on
+    ? (state.email || state.model || 'your ChatGPT plan')
+    : 'signs you in and connects your plan'
   $('#siwcAction').textContent = on ? 'sign out' : 'connect'
   $('#siwcBtn').disabled = state.enabled === false
+  $('#siwcBtn').classList.toggle('primary', !on)
+  $('#signInRow').hidden = on
+  $('#planNote').textContent = on
+    ? 'Your ChatGPT plan is connected — pick it as the engine below.'
+    : 'Sign in with ChatGPT at the top to use your plan, or add a key.'
 
+  const note = $('#siwcNote')
   if (state.enabled === false) {
-    $('#sourceNote').textContent = 'Your own plan and keys run through your local 8kEdu server — start it on port 8756.'
-    $('#sourceNote').className = 'warnText'
+    note.textContent = 'Needs your local 8kEdu server — start it on port 8756.'
+    note.className = 'warnText'
   } else if (state.pending) {
-    $('#sourceNote').textContent = 'waiting for you to authorize in the browser…'
-    $('#sourceNote').className = 'faint'
+    note.textContent = 'waiting for you to authorize in the browser…'
+    note.className = 'faint'
   } else {
-    $('#sourceNote').textContent = state.error || ''
-    $('#sourceNote').className = state.error ? 'warnText' : 'faint'
+    note.textContent = state.error || ''
+    note.className = state.error ? 'warnText' : 'faint'
   }
   await keysRefresh()
 }
@@ -340,9 +373,12 @@ $('#keySave').addEventListener('click', async () => {
   }
 })
 
-$('#keduSignIn').addEventListener('click', () => {
-  chrome.tabs.create({ url: app.value.replace(/\/$/, '') + '/?view=explore' })
-  window.close()
+$('#signOut').addEventListener('click', async () => {
+  await fetch(base() + '/api/siwc/signout', { method: 'POST' }).catch(() => {})
+  await chrome.storage.local.set({ token: '', handle: '', mode: '' })
+  chrome.storage.local.get(['token', 'handle'], paintAccount)
+  await byoRefresh()
+  loadEngines()
 })
 
 async function check() {
@@ -402,4 +438,5 @@ $('#check').addEventListener('click', check)
 load()
   .then(check)
   .then(loadEngines)
-  .then(() => { if (source === 'cloud') byoRefresh(); if (source === 'kedu') billing() })
+  .then(byoRefresh)
+  .then(() => { if (source === 'kedu') billing() })

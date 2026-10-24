@@ -18,8 +18,19 @@ export const SPEC = {
 const FIXTURE = `<!doctype html><meta charset="utf-8"><title>Fixture — YouTube</title>
 <body style="margin:0;background:#111">
 <div id="page">
-  <div id="movie_player" class="html5-video-player" style="position:relative;width:640px;height:360px">
-    <video class="html5-main-video" style="width:100%;height:100%"></video>
+  <!-- YouTube's real shape: the player sits inside an ABSOLUTELY positioned container, which is
+       why a bar inserted beside the player overlaps the title instead of pushing it down. -->
+  <div id="player-full-bleed-container" style="position:relative;height:360px">
+    <div id="player-container" style="position:absolute;inset:0">
+      <ytd-player id="ytd-player"><div id="container">
+        <div id="movie_player" class="html5-video-player" style="position:relative;width:640px;height:360px">
+          <video class="html5-main-video" style="width:100%;height:100%"></video>
+        </div>
+      </div></ytd-player>
+    </div>
+  </div>
+  <div id="above-the-fold">
+    <h1 id="fixture-title" style="margin:0;color:#fff">When the Bubble Bursts</h1>
   </div>
 </div>
 <script>

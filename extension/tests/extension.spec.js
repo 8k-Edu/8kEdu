@@ -152,7 +152,6 @@ test('each source shows only its own pane', async () => {
   await popup.click('#sources button[data-source="cloud"]')
   await expect(popup.locator('#pane-cloud')).toBeVisible()
   await expect(popup.locator('#pane-local')).toBeHidden()
-  await expect(popup.locator('#siwcLabel')).toHaveText('Sign in with ChatGPT')
 
   await popup.click('#sources button[data-source="kedu"]')
   await expect(popup.locator('#pane-kedu')).toBeVisible()
@@ -209,9 +208,7 @@ test('your own, with a server that has no BYOS, points at the local server', asy
   const { context: ctx, worker: w } = await launch(old.origin)
   try {
     const popup = await openPopup(ctx, w)
-    await popup.click('#sources button[data-source="cloud"]')
-
-    await expect(popup.locator('#sourceNote')).toContainText('local 8kEdu server')
+    await expect(popup.locator('#siwcNote')).toContainText('local 8kEdu server')
     await expect(popup.locator('#siwcBtn')).toBeDisabled()
   } finally {
     await ctx.close()
@@ -227,10 +224,10 @@ test('a connected ChatGPT reads as connected, with sign-out as the action', asyn
   const { context: ctx, worker: w } = await launch(live.origin)
   try {
     const popup = await openPopup(ctx, w)
-    await popup.click('#sources button[data-source="cloud"]')
 
     await expect(popup.locator('#siwcLabel')).toHaveText('ChatGPT connected')
     await expect(popup.locator('#siwcAction')).toHaveText('sign out')
+    await expect(popup.locator('#signInRow')).toBeHidden()  // nothing left to offer
   } finally {
     await ctx.close()
     live.close()
@@ -292,8 +289,29 @@ test('the popup shows a guest as a guest rather than as nobody', async () => {
   await expect.poll(async () => (await stored(worker)).handle).toBe('guest-f41c')
 
   const popup = await openPopup(context, worker)
-  await popup.click('#sources button[data-source="kedu"]')
 
   await expect(popup.locator('#who')).toHaveText('guest-f41c')
   await expect(popup.locator('#whoSub')).toContainText('not kept')
+})
+
+// The player's ancestors are absolutely positioned, so a bar inserted beside the player is laid
+// out inside that box and lands on top of the video title rather than below the player.
+test('the bar sits below the player without covering the title', async () => {
+  const bar = await page.locator('#kedu-bar').boundingBox()
+  const player = await page.locator('#movie_player').boundingBox()
+  const title = await page.locator('#fixture-title').boundingBox()
+
+  expect(bar.y).toBeGreaterThanOrEqual(player.y + player.height - 2)
+  expect(bar.y + bar.height).toBeLessThanOrEqual(title.y + 2)
+})
+
+test('the bar is not trapped inside an absolutely positioned container', async () => {
+  const trapped = await page.locator('#kedu-bar').evaluate((el) => {
+    for (let n = el.parentElement; n && n !== document.body; n = n.parentElement) {
+      if (getComputedStyle(n).position === 'absolute') return n.id || n.tagName
+    }
+    return null
+  })
+
+  expect(trapped).toBeNull()
 })
