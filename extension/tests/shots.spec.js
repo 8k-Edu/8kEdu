@@ -33,3 +33,18 @@ test('cloud empty', async () => shot('2-cloud-empty', { ...NOTHING, __tab: 'clou
 test('cloud connected', async () => shot('3-cloud-connected', { ...CONNECTED, __tab: 'cloud' }))
 test('kedu', async () => shot('4-kedu', { ...BASE, __tab: 'kedu' }))
 test('local empty', async () => shot('5-local-empty', { ...BASE, engines: { engines: [] }, __tab: 'local' }))
+
+// The lab header, which the extension popup has to stay consistent with.
+test('lab header', async () => {
+  const { chromium } = await import('@playwright/test')
+  const browser = await chromium.launch()
+  const page = await browser.newPage({ viewport: { width: 1280, height: 520 } })
+  await page.goto('http://localhost:5174/?v=kCc8FmEb1nY&t=5')
+  await page.waitForTimeout(3500)
+  await page.screenshot({ path: `${OUT}/6-lab-header.png`, clip: { x: 0, y: 0, width: 1280, height: 64 } })
+
+  await page.locator('button', { hasText: '▾' }).last().click()
+  await page.waitForTimeout(600)
+  await page.screenshot({ path: `${OUT}/7-lab-engine-panel.png`, clip: { x: 0, y: 0, width: 1280, height: 480 } })
+  await browser.close()
+})

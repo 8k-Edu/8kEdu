@@ -415,8 +415,9 @@ function AskBox({ T, ask, onClose, onCreate, busy }) {
 const ccInput = (T) => ({ background: T.quote, border: `1px solid ${T.line}`, borderRadius: 6, color: T.text, padding: '6px 8px', fontSize: 12.5, outline: 'none', width: '100%', boxSizing: 'border-box' })
 
 const pillStyle = (T) => ({
-  fontSize: 11.5, border: `1px solid ${T.line}`, borderRadius: 999, padding: '4px 10px',
-  cursor: 'pointer', background: 'transparent', whiteSpace: 'nowrap',
+  fontSize: 13, fontWeight: 500, border: `1px solid ${T.line}`, borderRadius: 999,
+  padding: '7px 13px', cursor: 'pointer', background: 'transparent', whiteSpace: 'nowrap',
+  lineHeight: 1.2,
 })
 
 // Which edge a popover hangs from depends on where its control sits: the account control is
@@ -621,79 +622,101 @@ function CloudControl({ T, identity, cloud, setCloud, enableCloud, billing, refr
     } finally { setSaving(false) }
   }
   const label = ep?.configured ? `⚡ ${ep.model || 'custom'}` : billing?.has_own_key ? '🔑 your key' : `◈ ${credits ?? '…'} credits`
+  const srcLabel = SOURCES.find(x => x.id === source)?.label || '🖥 local'
+  const shortModel = String(modelId || chosen?.model || '')
+    .replace('mlx-community/', '').replace(/^.*\//, '').slice(0, 26)
+  // A source with nothing behind it still generates widgets — the server falls back to its own
+  // backend — but the learner is not getting what the label says, so say so in amber.
+  const unready = !available.length
+  const summary = unready
+    ? `${srcLabel} · not connected`
+    : `${srcLabel}${shortModel ? ` · ${shortModel}` : ''}`
+  const tone = broke ? '#f85149' : unready ? '#d29922' : null
+
   return (
-    <span style={{ position: 'relative', display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-      <span style={{ display: 'inline-flex', border: `1px solid ${T.line}`, borderRadius: 999, overflow: 'hidden', fontSize: 11.5 }}>
-        {SOURCES.map(src => (
-          <button key={src.id} title={src.hint}
-            onClick={() => { if (src.id === 'kedu') enableCloud(); pickSource(src.id) }}
-            style={{ background: source === src.id ? T.acc : 'transparent', color: source === src.id ? T.accText : T.muted, border: 'none', padding: '4px 10px', cursor: 'pointer', whiteSpace: 'nowrap' }}>
-            {src.label}
-          </button>
-        ))}
-      </span>
-      <select value={engineId} onChange={e => pickEngine(e.target.value)}
-        style={{ fontSize: 11.5, color: T.muted, background: 'transparent', border: `1px solid ${T.line}`, borderRadius: 999, padding: '3px 8px', maxWidth: 190 }}>
-        {available.length
-          ? available.map(e => (
-            <option key={e.id} value={e.id} disabled={e.available === false} style={{ color: '#000' }}>
-              {e.available === false ? `${e.label} (not running)` : e.label}
-            </option>))
-          : <option value="" style={{ color: '#000' }}>nothing available</option>}
-      </select>
-      {!!chosenModels.length && (
-        <select value={modelId} onChange={e => onChoose({ source, engine: engineId, model: e.target.value })}
-          style={{ fontSize: 11.5, color: T.muted, background: 'transparent', border: `1px solid ${T.line}`, borderRadius: 999, padding: '3px 8px', maxWidth: 210 }}>
-          {chosenModels.map(m => (
-            <option key={m} value={m} style={{ color: '#000' }}>{String(m).replace(/^.*\//, '')}</option>))}
-        </select>
-      )}
-      {!available.length && (
-        <span style={{ fontSize: 11, color: T.muted, maxWidth: 230 }}>{emptyHint(source)}</span>
-      )}
-      {cloud && (
-        <button onClick={() => setOpen(o => !o)} title="cloud inference settings"
-          style={{ fontSize: 11.5, color: broke ? '#f85149' : T.acc, border: `1px solid ${broke ? '#f85149' : T.line}`, borderRadius: 999, padding: '4px 10px', cursor: 'pointer', background: 'transparent', whiteSpace: 'nowrap' }}>
-          {authed ? label : '◈ needs the account'} ▾
-        </button>
-      )}
-      {open && cloud && (
-        <div style={{ position: 'absolute', right: 0, top: '135%', zIndex: 30, width: 288, background: T.panel, border: `1px solid ${T.line}`, borderRadius: 10, padding: 12, display: 'flex', flexDirection: 'column', gap: 9, boxShadow: '0 10px 30px #000a' }}>
-          {!authed ? (
-            <div style={{ fontSize: 11.5, color: T.muted, lineHeight: 1.45 }}>
-              8kEdu credits need the account — sign in with the control to the left. Running on
-              your own machine or your own key needs no account at all.
-            </div>
-          ) : (
+    <span style={{ position: 'relative', display: 'inline-flex', alignItems: 'center' }}>
+      {/* One control for one decision. The source, the engine and the model used to be three
+          pills side by side, plus a fourth that only restated them. */}
+      <button onClick={() => setOpen(o => !o)} title="Where widgets are made"
+        style={{ ...pillStyle(T), color: tone || T.text, borderColor: tone || T.line,
+                 display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+        {summary} <span style={{ color: T.faint }}>▾</span>
+      </button>
+      {open && (
+        <div style={{ ...panelStyle(T), width: 'min(320px, calc(100vw - 24px))' }}>
+          <div style={{ fontSize: 10.5, fontWeight: 700, letterSpacing: '.08em', textTransform: 'uppercase', color: T.faint }}>
+            Where widgets are made
+          </div>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+            {SOURCES.map(src => (
+              <button key={src.id}
+                onClick={() => { if (src.id === 'kedu') enableCloud(); pickSource(src.id) }}
+                style={{ display: 'flex', alignItems: 'center', gap: 9, textAlign: 'left', width: '100%',
+                         background: source === src.id ? T.acc : 'transparent',
+                         color: source === src.id ? T.accText : T.text,
+                         border: `1px solid ${source === src.id ? T.acc : T.line}`,
+                         borderRadius: 8, padding: '8px 10px', fontSize: 13, cursor: 'pointer' }}>
+                <span style={{ fontWeight: 600 }}>{src.label}</span>
+                <span style={{ marginLeft: 'auto', fontSize: 11, opacity: .75 }}>{src.hint}</span>
+              </button>
+            ))}
+          </div>
+
+          {available.length ? (
             <>
-              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11.5, color: T.muted }}><span>Account</span><span style={{ fontFamily: mono }}>{identity?.handle || '…'}</span></div>
-              {ep?.configured && <div style={{ fontSize: 11, color: T.acc }}>Inference → {ep.model || 'custom'} <span style={{ color: T.faint }}>({ep.base_url})</span></div>}
-              {!ep?.configured && <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12, color: T.muted }}><span>Credits</span><b style={{ color: broke ? '#f85149' : T.acc }}>{credits ?? '…'}</b></div>}
+              <label style={{ fontSize: 11.5, color: T.muted }}>Engine</label>
+              <select value={engineId} onChange={e => pickEngine(e.target.value)} style={ccInput(T)}>
+                {available.map(e => (
+                  <option key={e.id} value={e.id} disabled={e.available === false}>
+                    {e.available === false ? `${e.label} (not running)` : e.label}
+                  </option>))}
+              </select>
+              {!!chosenModels.length && (
+                <>
+                  <label style={{ fontSize: 11.5, color: T.muted }}>Model</label>
+                  <select value={modelId} style={ccInput(T)}
+                    onChange={e => onChoose({ source, engine: engineId, model: e.target.value })}>
+                    {chosenModels.map(m => (
+                      <option key={m} value={m}>{String(m).replace(/^.*\//, '')}</option>))}
+                  </select>
+                </>
+              )}
+            </>
+          ) : (
+            <div style={{ fontSize: 11.5, color: '#d29922', lineHeight: 1.45 }}>{emptyHint(source)}</div>
+          )}
+
+          {source === 'kedu' && !authed && (
+            <div style={hint(T)}>
+              8kEdu credits need the account — sign in with the control to the left. Your own
+              machine or your own key needs no account at all.
+            </div>
+          )}
+          {source === 'kedu' && authed && (
+            <>
+              <div style={{ height: 1, background: T.line, margin: '2px 0' }} />
+              {ep?.configured
+                ? <div style={{ fontSize: 11, color: T.acc }}>Inference → {ep.model || 'custom'} <span style={{ color: T.faint }}>({ep.base_url})</span></div>
+                : <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12, color: T.muted }}><span>Credits</span><b style={{ color: broke ? '#f85149' : T.acc }}>{credits ?? '…'}</b></div>}
               {billing?.is_admin && (
                 <>
-                  <div style={{ height: 1, background: T.line, margin: '2px 0' }} />
-                  <div style={{ fontSize: 11.5, color: T.muted }}>Custom inference endpoint <span style={{ color: T.faint }}>(OpenAI-compatible, e.g. DGX)</span></div>
+                  <div style={{ fontSize: 11.5, color: T.muted }}>Custom inference endpoint <span style={{ color: T.faint }}>(OpenAI-compatible)</span></div>
                   <input value={epUrl} onChange={e => setEpUrl(e.target.value)} placeholder="https://dgx.local:8000/v1" style={ccInput(T)} />
                   <input value={epModel} onChange={e => setEpModel(e.target.value)} placeholder="model name" style={ccInput(T)} />
                   <input value={epKey} onChange={e => setEpKey(e.target.value)} type="password" placeholder="api key (optional)" style={ccInput(T)} />
                   {epErr && <div style={{ fontSize: 11, color: '#f85149' }}>{epErr}</div>}
                   <div style={{ display: 'flex', gap: 6 }}>
-                    <button onClick={() => saveEndpoint(false)} disabled={saving || !epUrl} style={{ flex: 1, background: T.acc, color: T.accText, border: 'none', borderRadius: 6, padding: '6px', fontSize: 12, cursor: epUrl ? 'pointer' : 'default', opacity: epUrl ? 1 : .5 }}>{saving ? 'saving…' : 'use this endpoint'}</button>
+                    <button onClick={() => saveEndpoint(false)} disabled={saving || !epUrl} style={{ flex: 1, background: T.acc, color: T.accText, border: 'none', borderRadius: 6, padding: 6, fontSize: 12, cursor: epUrl ? 'pointer' : 'default', opacity: epUrl ? 1 : .5 }}>{saving ? 'saving…' : 'use this endpoint'}</button>
                     {ep?.configured && <button onClick={() => saveEndpoint(true)} style={{ background: 'transparent', color: T.muted, border: `1px solid ${T.line}`, borderRadius: 6, padding: '6px 8px', fontSize: 12, cursor: 'pointer' }}>clear</button>}
                   </div>
-                  <div style={{ fontSize: 10.5, color: T.faint, lineHeight: 1.45 }}>Server-wide: drives both live widgets and video processing. Applies to everyone until cleared.</div>
-                  <div style={{ height: 1, background: T.line, margin: '2px 0' }} />
+                  <div style={hint(T)}>Server-wide: drives live widgets and video processing for everyone until cleared.</div>
                 </>
               )}
-              <div style={{ fontSize: 11.5, color: T.muted }}>Your OpenRouter key {billing?.has_own_key ? '· set (unmetered)' : '· optional → unmetered'}</div>
-              <input value={key} onChange={e => setKey(e.target.value)} type="password" placeholder="sk-or-v1-…" style={ccInput(T)} />
-              {keyError && <div style={{ fontSize: 11, color: '#f85149' }}>{keyError}</div>}
-              <div style={{ display: 'flex', gap: 6 }}>
-                <button onClick={() => saveKey(key)} disabled={saving || !key} style={{ flex: 1, background: T.acc, color: T.accText, border: 'none', borderRadius: 6, padding: '6px', fontSize: 12, cursor: key ? 'pointer' : 'default', opacity: key ? 1 : .5 }}>{saving ? 'saving…' : 'save key'}</button>
-                {billing?.has_own_key && <button onClick={() => saveKey('')} style={{ background: 'transparent', color: T.muted, border: `1px solid ${T.line}`, borderRadius: 6, padding: '6px 8px', fontSize: 12, cursor: 'pointer' }}>clear</button>}
-              </div>
-              <div style={{ fontSize: 10.5, color: T.faint, lineHeight: 1.45 }}>Default cloud runs on OpenRouter — 1 credit per generation. A custom endpoint or your own key is unmetered. Keys stay in this server session only. Local is always free.</div>
+              <div style={hint(T)}>8kEdu runs on OpenRouter — 1 credit per generation. Your own key or machine is unmetered.</div>
             </>
+          )}
+          {source === 'cloud' && !unready && (
+            <div style={hint(T)}>Billed to your own ChatGPT plan or API key, not to 8kEdu credits.</div>
           )}
         </div>
       )}
@@ -856,9 +879,18 @@ export function Lecture({ videoId, role }) {
   const engineBody = useMemo(
     () => (engineId ? { engine: engineId, model: modelId } : { cloud }),
     [engineId, modelId, cloud])
-  const chosen = useMemo(
-    () => catalogue.find(e => e.id === engineId) || null, [catalogue, engineId])
-
+  // The assistant's chip used to read off /api/info's backend mode, so it said "cloud" while
+  // the header said "your own". One choice, one wording, wherever it is shown.
+  const engineSummary = useMemo(() => {
+    const label = (SOURCES.find(x => x.id === source)?.label || '').replace(/^\S+\s/, '')
+    if (!label) return null
+    // A model saved from an earlier session outlives its engine, so naming it when the engine
+    // is gone would promise something this request will not use.
+    const picked = enginesFor(source, catalogue).find(x => x.id === engineId)
+    if (!picked) return `${label} · not connected`
+    const name = String(modelId || picked.model || '').replace(/^.*\//, '').slice(0, 22)
+    return name ? `${label} · ${name}` : label
+  }, [source, engineId, modelId, catalogue])
   useEffect(() => {
     const remix = specFromHash()
     if (remix) { setSelected(remix); setFollowVideo(false) }
@@ -1079,7 +1111,7 @@ export function Lecture({ videoId, role }) {
   const Widget = active ? WIDGETS[active.widget] : null
 
   const controls = (
-    <span style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', justifyContent: 'flex-end', minWidth: 0 }}>
+    <span style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap', justifyContent: 'flex-end', minWidth: 0 }}>
       <AccountControl T={T} identity={identity} onIdentity={setIdentity} flags={featureFlags} onFlags={setFeatureFlags} me={me} refreshMe={refreshMe} />
       <CloudControl T={T} identity={identity} cloud={cloud} setCloud={setCloud} enableCloud={enableCloud} billing={billing} refreshBilling={refreshBilling} onIdentity={setIdentity}
         source={source} catalogue={catalogue} engineId={engineId} modelId={modelId} onChoose={chooseEngine} />
@@ -1097,17 +1129,10 @@ export function Lecture({ videoId, role }) {
         </span>
       ) : (
         <button onClick={processVideo} title="Re-download this lecture's keyframes and regenerate its widgets"
-          style={{ fontSize: 11.5, color: T.muted, background: 'transparent', border: `1px solid ${T.line}`, borderRadius: 999, padding: '3px 10px', whiteSpace: 'nowrap', cursor: 'pointer' }}>
+          style={{ ...pillStyle(T), color: T.muted }}>
           ⚡ Reprocess
         </button>
       ))}
-      <span style={{ fontSize: 11.5, color: T.muted, border: `1px solid ${T.line}`, borderRadius: 999, padding: '3px 10px', whiteSpace: 'nowrap' }}>
-        {chosen
-          ? <>{SOURCES.find(x => x.id === source)?.label} · {String(modelId || chosen.model || '').replace('mlx-community/', '').slice(0, 34)}</>
-          : engine
-            ? <>🖥 local · {String(engine.model).replace('mlx-community/', '').slice(0, 34)}</>
-            : '⚪ engine offline'}
-      </span>
     </span>
   )
 
@@ -1318,7 +1343,7 @@ export function Lecture({ videoId, role }) {
       <RightRail T={T} videoId={videoId} cues={cues} concepts={concepts} onSeek={seek}
         onMint={mintFromPassage} onGenerate={askGlobal} suggestions={suggestions}
         hidden={touchMode} showMoments={false}
-        engine={engine ? (engine.mode === 'local' ? 'local' : 'cloud') : null} />
+        engine={engineSummary} />
     </div>
     </div>
   )
