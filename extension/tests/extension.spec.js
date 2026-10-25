@@ -315,3 +315,47 @@ test('the bar is not trapped inside an absolutely positioned container', async (
 
   expect(trapped).toBeNull()
 })
+
+// The loopback callback page is a dead end: the sign-in is already finished by the time it
+// renders, so leaving the learner staring at it is the bug. The background owns the tab because
+// opening it closes the popup, taking any popup-side waiting with it.
+test('the sign-in tab closes itself and hands back the session', async () => {
+  const live = await stubApi({
+    start: { ok: true, url: 'http://127.0.0.1:1455/auth/callback?code=ac_x&state=s' },
+    status: { enabled: true, signed_in: false },
+    statusAfter: { enabled: true, signed_in: true, token: 'kedu-chatgpt-xyz', email: 'me@example.com' },
+  })
+  const { context: ctx, worker: w } = await launch(live.origin)
+  try {
+    await ctx.route('http://127.0.0.1:1455/**', (route) =>
+      route.fulfill({ contentType: 'text/html', body: '<h3>8kEdu: signed in.</h3>' }))
+
+    const popup = await openPopup(ctx, w)
+    const before = ctx.pages().length
+    const opened = ctx.waitForEvent('page')
+    await popup.click('#siwcBtn')
+    const authTab = await opened
+
+    // it is closed for them, rather than left open on a page that says nothing useful
+    await authTab.waitForEvent('close', { timeout: 10000 })
+    expect(ctx.pages().length).toBe(before)
+
+    const held = await w.evaluate(() => chrome.storage.local.get(['token', 'handle', 'siwcAuthTab']))
+    expect(held.token).toBe('kedu-chatgpt-xyz')
+    expect(held.handle).toBe('me@example.com')
+    expect(held.siwcAuthTab).toBeUndefined()  // the pending flow is cleared, not left behind
+  } finally {
+    await ctx.close()
+    live.close()
+  }
+})
+
+test('a callback this extension did not start is left alone', async () => {
+  await context.route('http://127.0.0.1:1455/**', (route) =>
+    route.fulfill({ contentType: 'text/html', body: '<h3>someone else</h3>' }))
+  const stray = await context.newPage()
+  await stray.goto('http://127.0.0.1:1455/auth/callback?code=other')
+  await stray.waitForTimeout(1200)
+
+  expect(stray.isClosed()).toBe(false)
+})

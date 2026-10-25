@@ -1,18 +1,26 @@
 {
   "manifest_version": 3,
-  "name": "8kEdu — lectures you can touch",
+  "name": "8kEdu \u2014 lectures you can touch",
   "version": "0.1.0",
   "description": "Turn any YouTube lecture into live, editable widgets. Point at the screen and that moment comes alive.",
-  "permissions": ["storage", "sidePanel"],
+  "permissions": [
+    "storage",
+    "sidePanel"
+  ],
   "host_permissions": [
     "https://www.youtube.com/*",
     "https://dev.perspectivity.co/*",
     "http://localhost:8756/*",
     "http://localhost:5173/*",
-    "http://localhost:5174/*"
+    "http://localhost:5174/*",
+    "http://127.0.0.1:1455/*"
   ],
-  "background": { "service_worker": "src/background.js" },
-  "side_panel": { "default_path": "src/panel.html" },
+  "background": {
+    "service_worker": "src/background.js"
+  },
+  "side_panel": {
+    "default_path": "src/panel.html"
+  },
   "icons": {
     "16": "icons/icon16.png",
     "32": "icons/icon32.png",
@@ -21,7 +29,7 @@
   },
   "action": {
     "default_popup": "src/popup.html",
-    "default_title": "8kEdu — make this lecture touchable",
+    "default_title": "8kEdu \u2014 make this lecture touchable",
     "default_icon": {
       "16": "icons/icon16.png",
       "32": "icons/icon32.png",
@@ -30,15 +38,25 @@
   },
   "content_scripts": [
     {
-      "matches": ["https://www.youtube.com/*"],
-      "js": ["src/page.js"],
+      "matches": [
+        "https://www.youtube.com/*"
+      ],
+      "js": [
+        "src/page.js"
+      ],
       "world": "MAIN",
       "run_at": "document_start"
     },
     {
-      "matches": ["https://www.youtube.com/*"],
-      "js": ["src/content.js"],
-      "css": ["src/content.css"],
+      "matches": [
+        "https://www.youtube.com/*"
+      ],
+      "js": [
+        "src/content.js"
+      ],
+      "css": [
+        "src/content.css"
+      ],
       "run_at": "document_idle"
     },
     {
@@ -47,7 +65,9 @@
         "http://localhost:5173/*",
         "http://localhost:5174/*"
       ],
-      "js": ["src/handoff.js"],
+      "js": [
+        "src/handoff.js"
+      ],
       "run_at": "document_idle"
     }
   ],

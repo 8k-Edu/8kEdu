@@ -62,6 +62,7 @@ const FIXTURE = `<!doctype html><meta charset="utf-8"><title>Fixture — YouTube
 
 export async function stubApi(siwc = {}) {
   const received = []
+  let started = false
   const server = http.createServer((req, res) => {
     let body = ''
     req.on('data', (c) => { body += c })
@@ -93,7 +94,14 @@ export async function stubApi(siwc = {}) {
         })))
       } else if (url.pathname.startsWith('/api/siwc/')) {
         // No entry means a server built before BYOS existed, which 404s these.
-        const reply = siwc[url.pathname.split('/').pop()]
+        const leaf = url.pathname.split('/').pop()
+        if (leaf === 'signout') { res.end('{"ok":true}'); return }
+        if (leaf === 'start') started = true
+        // A real sign-in is not signed in until it finishes, and the popup hides its own
+        // button once it is — a stub that starts signed in can never be clicked.
+        const reply = leaf === 'status' && started && siwc.statusAfter
+          ? siwc.statusAfter
+          : siwc[leaf]
         if (reply) { res.end(JSON.stringify(reply)) } else { res.statusCode = 404; res.end('{}') }
       } else if (url.pathname === '/api/info') {
         res.end(JSON.stringify({ backend: 'stub', model: 'stub-model', mode: 'local', cloud: false }))

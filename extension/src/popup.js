@@ -242,8 +242,6 @@ function remember() {
 }
 
 // --- your own: ChatGPT plan and API keys ---------------------------------------------------
-let siwcPoll = null
-
 async function siwcStatus() {
   try {
     const r = await fetch(base() + '/api/siwc/status')
@@ -312,33 +310,18 @@ async function keysRefresh() {
   } catch { /* an older server has no key store */ }
 }
 
+// Opening the auth tab closes this popup, so the background runs the flow: it owns the tab,
+// closes the dead callback page, and returns the learner to the tab they were on.
 async function siwcSignIn() {
-  $('#sourceNote').textContent = 'starting…'
-  $('#sourceNote').className = 'faint'
-  let started
-  try {
-    started = await (await fetch(base() + '/api/siwc/start', { method: 'POST' })).json()
-  } catch (error) {
-    $('#sourceNote').textContent = `could not reach the server — ${error.message}`
-    $('#sourceNote').className = 'warnText'
-    return
+  const note = $('#siwcNote')
+  note.textContent = 'opening ChatGPT…'
+  note.className = 'faint'
+  const [tab] = await chrome.tabs.query({ active: true, currentWindow: true })
+  const started = await chrome.runtime.sendMessage({ kind: 'siwcSignIn', returnTabId: tab?.id })
+  if (!started?.ok) {
+    note.textContent = started?.error || 'could not start the sign-in'
+    note.className = 'warnText'
   }
-  if (!started.ok) {
-    $('#sourceNote').textContent = started.error
-    $('#sourceNote').className = 'warnText'
-    return
-  }
-  chrome.tabs.create({ url: started.url })
-  clearInterval(siwcPoll)
-  const until = Date.now() + 300000
-  siwcPoll = setInterval(async () => {
-    const state = await siwcStatus()
-    if (state.signed_in || state.error || Date.now() > until) {
-      clearInterval(siwcPoll)
-      await byoRefresh()
-      if (state.signed_in) loadEngines()
-    }
-  }, 1500)
 }
 
 $('#siwcBtn').addEventListener('click', async () => {

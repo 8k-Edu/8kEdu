@@ -136,7 +136,13 @@ def capture_callback(timeout: float = 300, redirect_to: str | None = None) -> di
                 self.send_response(200)
                 self.send_header("Content-Type", "text/html")
                 self.end_headers()
-                self.wfile.write(b"<h3>8kEdu: signed in. You can close this tab.</h3>")
+                # Normally unseen: the dashboard passes a return_to and the extension closes
+                # this tab itself. It is the fallback for a caller that does neither.
+                self.wfile.write(
+                    b"<!doctype html><meta charset=utf-8>"
+                    b"<body style='font:15px system-ui;padding:40px'>"
+                    b"<h3>8kEdu: signed in.</h3>"
+                    b"<p>You can close this tab and go back to what you were doing.</p>")
             done.set()
 
         def log_message(self, *_args):

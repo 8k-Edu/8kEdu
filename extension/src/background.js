@@ -103,7 +103,57 @@ const HANDLERS = {
     await chrome.tabs.create({ url: app + msg.path })
     return true
   },
+  // Sign-in runs here rather than in the popup: clicking it opens a tab, which closes the
+  // popup, so anything the popup was waiting on dies with it.
+  async siwcSignIn(msg, sender) {
+    const { api } = await settings()
+    let started
+    try {
+      started = await (await fetch(api + '/api/siwc/start', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({}),
+      })).json()
+    } catch (error) {
+      return { ok: false, error: `could not reach the server — ${error.message}` }
+    }
+    if (!started.ok) return started
+
+    const [active] = await chrome.tabs.query({ active: true, currentWindow: true })
+    // Open blank, record the tab, *then* navigate — otherwise the callback can arrive before
+    // siwcAuthTab is written and the listener dismisses its own sign-in as somebody else's.
+    const tab = await chrome.tabs.create({ url: 'about:blank' })
+    await chrome.storage.local.set({
+      siwcAuthTab: tab.id,
+      siwcReturnTab: msg.returnTabId ?? sender.tab?.id ?? active?.id ?? null,
+    })
+    await chrome.tabs.update(tab.id, { url: started.url })
+    return { ok: true }
+  },
 }
+
+// The loopback callback is a dead end for the learner — the sign-in is already finished by the
+// time it renders. Close it and put them back on the tab they started from.
+const CALLBACK = 'http://127.0.0.1:1455/auth/callback'
+
+chrome.tabs.onUpdated.addListener(async (tabId, changeInfo) => {
+  if (!changeInfo.url || !changeInfo.url.startsWith(CALLBACK)) return
+  const { siwcAuthTab, siwcReturnTab, api } = await chrome.storage.local.get(
+    ['siwcAuthTab', 'siwcReturnTab', 'api'])
+  if (siwcAuthTab !== tabId) return  // not a sign-in this extension started
+
+  // The server exchanged the code before serving this page, so the session is ready to adopt.
+  try {
+    const state = await (await fetch((api || DEFAULTS.api) + '/api/siwc/status')).json()
+    if (state.signed_in && state.token) {
+      await chrome.storage.local.set({ token: state.token, handle: state.email || 'chatgpt' })
+    }
+  } catch { /* the popup will pick it up on next open */ }
+
+  await chrome.storage.local.remove(['siwcAuthTab', 'siwcReturnTab'])
+  await chrome.tabs.remove(tabId).catch(() => {})
+  if (siwcReturnTab != null) await chrome.tabs.update(siwcReturnTab, { active: true }).catch(() => {})
+})
 
 chrome.runtime.onMessage.addListener((msg, sender, respond) => {
   const handler = HANDLERS[msg?.kind]
