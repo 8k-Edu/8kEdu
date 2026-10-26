@@ -1517,12 +1517,29 @@ def make_frame_widget(req: FrameAsk, authorization: str | None = Header(default=
     return _with_billing(out, req.cloud, model_name, credits_left)
 
 
+def _attribution(owner: str, caller: str) -> dict:
+    """Enough to tell your own moments from everyone else's, and no more.
+
+    The raw owner is a Supabase uuid or an email, so it stays server-side — a public timeline
+    has no business naming the people on it. When sharing arrives, a display name belongs here
+    only for owners who have chosen to publish one.
+    """
+    if owner and owner == caller:
+        return {"mine": True, "by": "you"}
+    if owner == widget_store.GUEST_OWNER:
+        return {"mine": False, "by": "a guest"}
+    return {"mine": False, "by": "another learner"}
+
+
 @app.get("/api/saved-widgets")
-def saved_widgets(video: str = DEFAULT_VIDEO):
+def saved_widgets(video: str = DEFAULT_VIDEO,
+                  authorization: str | None = Header(default=None)):
     """Everything generated for this video, for the timeline to merge with concepts.json.
     Public, so it carries only what the widget kit renders — never who saved it."""
+    caller = _owner_for(authorization)
     try:
-        return [{k: v for k, v in row.items() if k != "owner"}
+        return [{**{k: v for k, v in row.items() if k != "owner"},
+                 **_attribution(row.get("owner", ""), caller)}
                 for row in widget_store.load(video)]
     except widget_store.BadVideoId as e:
         return JSONResponse(status_code=400, content={"error": str(e)})

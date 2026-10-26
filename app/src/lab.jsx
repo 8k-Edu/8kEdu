@@ -30,8 +30,12 @@ const settledWithin = (promise, ms, fallback) =>
 const fetchBaseConcepts = (videoId, signal) => jsonArray(P + `/${videoId}/concepts.json`, { signal })
 // Bounded: a backend that accepts the connection and never answers must not strand the
 // caller waiting on both fetches before it can decide whether to auto-process.
-const fetchSavedWidgets = (videoId, signal) => settledWithin(
-  jsonArray(P + `/api/saved-widgets?video=${encodeURIComponent(videoId)}`, { signal }), 8000, [])
+// The token decides which rows come back marked as yours; without it everything reads as
+// somebody else's, so the Moments filter would always be empty.
+const fetchSavedWidgets = (videoId, signal, token) => settledWithin(
+  jsonArray(P + `/api/saved-widgets?video=${encodeURIComponent(videoId)}`, {
+    signal, headers: token ? { Authorization: `Bearer ${token}` } : {},
+  }), 8000, [])
 const generatedHere = (concepts) => concepts.filter(c => c.user_made)
 
 const TYPE_ICON = {
@@ -905,7 +909,7 @@ export function Lecture({ videoId, role }) {
     const { signal } = controller
     setConcepts([])
     const base = fetchBaseConcepts(videoId, signal)
-    const saved = fetchSavedWidgets(videoId, signal)
+    const saved = fetchSavedWidgets(videoId, signal, identity?.token)
     // The pipeline's concepts land on their own: a slow or rolled-back /api/saved-widgets
     // must never hold the timeline back.
     base.then(cs => { if (!signal.aborted) setConcepts(cur => mergeConcepts(cs, generatedHere(cur))) })
@@ -920,6 +924,16 @@ export function Lecture({ videoId, role }) {
     jsonOr(P + `/${videoId}/metadata.json`, null, { signal }).then(v => { if (!signal.aborted) setMetadata(v) })
     return () => controller.abort()
   }, [videoId])
+
+  // Signing in changes which rows come back marked as yours, so attribution is refetched on
+  // its own — nothing else about the lecture changed, so the transcript and chapters stay put.
+  useEffect(() => {
+    if (!videoId) return undefined
+    let alive = true
+    fetchSavedWidgets(videoId, undefined, identity?.token)
+      .then(ss => { if (alive && ss.length) setConcepts(cur => mergeConcepts(cur, ss)) })
+    return () => { alive = false }
+  }, [videoId, identity?.token])
 
   const pinnedUntil = useRef(0)
   useEffect(() => {
@@ -1096,7 +1110,7 @@ export function Lecture({ videoId, role }) {
         setProc(s)
         if (s.state === 'done') {
           clearInterval(poll)
-          const [cs, ss] = await Promise.all([fetchBaseConcepts(videoId), fetchSavedWidgets(videoId)])
+          const [cs, ss] = await Promise.all([fetchBaseConcepts(videoId), fetchSavedWidgets(videoId, undefined, identity?.token)])
           setConcepts(cur => mergeConcepts(cs, [...ss, ...generatedHere(cur)]))
           if (cs.length || ss.length) setAnalyzed(true)
           jsonArray(P + `/${videoId}/transcript.json`).then(setCues)
@@ -1342,7 +1356,7 @@ export function Lecture({ videoId, role }) {
     </div>
       <RightRail T={T} videoId={videoId} cues={cues} concepts={concepts} onSeek={seek}
         onMint={mintFromPassage} onGenerate={askGlobal} suggestions={suggestions}
-        hidden={touchMode} showMoments={false}
+        hidden={touchMode}
         engine={engineSummary} />
     </div>
     </div>

@@ -48,3 +48,18 @@ test('lab header', async () => {
   await page.screenshot({ path: `${OUT}/7-lab-engine-panel.png`, clip: { x: 0, y: 0, width: 1280, height: 480 } })
   await browser.close()
 })
+
+test('lab moments tab', async () => {
+  const { chromium } = await import('@playwright/test')
+  const browser = await chromium.launch()
+  const page = await browser.newPage({ viewport: { width: 1280, height: 760 } })
+  await page.goto('http://localhost:5174/?v=kCc8FmEb1nY&t=5')
+  await page.waitForTimeout(4000)
+  await page.getByRole('button', { name: /^Moments/ }).first().click()
+  await page.waitForTimeout(800)
+  await page.screenshot({ path: `${OUT}/8-moments.png`, clip: { x: 880, y: 0, width: 400, height: 620 } })
+  await page.getByRole('button', { name: /^Yours/ }).click()
+  await page.waitForTimeout(400)
+  await page.screenshot({ path: `${OUT}/9-moments-yours.png`, clip: { x: 880, y: 0, width: 400, height: 420 } })
+  await browser.close()
+})

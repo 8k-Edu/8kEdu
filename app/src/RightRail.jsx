@@ -253,11 +253,49 @@ function Similar({ T, concepts, index }) {
   )
 }
 
+// Who made a moment comes from the server as `mine`/`by` — never a raw owner id, so a public
+// timeline cannot be read as a list of the people on it. See _attribution in serve.py.
+const MOMENT_FILTERS = [
+  { id: 'all', label: 'All' },
+  { id: 'mine', label: 'Yours' },
+  { id: 'others', label: 'Others' },
+]
+
 function Moments({ T, concepts, onSeek }) {
-  if (!concepts?.length) return <div style={{ padding: 16, fontSize: 13, color: T.faint }}>no moments yet</div>
+  const [filter, setFilter] = useState('all')
+  const all = concepts || []
+  const made = all.filter(c => c.user_made || c.by)
+  const counts = {
+    all: all.length,
+    mine: made.filter(c => c.mine).length,
+    others: made.filter(c => c.by && !c.mine).length,
+  }
+  const shown = filter === 'all' ? all
+    : filter === 'mine' ? made.filter(c => c.mine)
+      : made.filter(c => c.by && !c.mine)
+
   return (
     <div style={{ padding: 8 }}>
-      {concepts.map((c, i) => (
+      <div style={{ display: 'flex', gap: 6, padding: '2px 4px 10px' }}>
+        {MOMENT_FILTERS.map(f => (
+          <button key={f.id} onClick={() => setFilter(f.id)} style={{
+            fontSize: 11.5, padding: '4px 10px', borderRadius: 999, cursor: 'pointer',
+            background: filter === f.id ? T.acc : 'transparent',
+            color: filter === f.id ? T.accText : T.muted,
+            border: `1px solid ${filter === f.id ? T.acc : T.line}`,
+          }}>{f.label} {counts[f.id]}</button>
+        ))}
+      </div>
+      {!shown.length && (
+        <div style={{ padding: 12, fontSize: 12.5, color: T.faint, lineHeight: 1.5 }}>
+          {filter === 'mine'
+            ? 'Nothing of yours on this lecture yet — drag a box over the video to make one.'
+            : filter === 'others'
+              ? 'No moments from anyone else yet. Shared timelines are coming.'
+              : 'no moments yet'}
+        </div>
+      )}
+      {shown.map((c, i) => (
         <button key={`${c.widget}@${Math.round(c.time)}-${i}`} onClick={() => onSeek?.(c.time)} style={{
           display: 'flex', gap: 10, alignItems: 'center', width: '100%', textAlign: 'left',
           background: 'none', border: 'none', cursor: 'pointer', padding: '8px 8px', borderRadius: 8,
@@ -266,6 +304,12 @@ function Moments({ T, concepts, onSeek }) {
           <span style={{ fontSize: 13, color: T.sub, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
             {c.title}
           </span>
+          {c.by && (
+            <span title={c.mine ? 'you made this' : `made by ${c.by}`} style={{
+              marginLeft: 'auto', flexShrink: 0, fontSize: 10.5, padding: '2px 7px', borderRadius: 999,
+              color: c.mine ? T.acc : T.faint, border: `1px solid ${c.mine ? T.acc + '55' : T.line}`,
+            }}>{c.by}</span>
+          )}
         </button>
       ))}
     </div>

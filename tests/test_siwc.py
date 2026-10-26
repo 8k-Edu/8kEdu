@@ -886,3 +886,52 @@ class ReturnToTests(unittest.TestCase):
                                             self.serve._safe_return_to("https://evil.example"))
 
         self.assertIsNone(sent["redirect_to"])
+
+
+class MomentAttributionTests(unittest.TestCase):
+    """A learner should be able to tell their own moments from everyone else's — without the
+    timeline becoming a list of who was here. The raw owner is a Supabase uuid or an email and
+    must not leave the server."""
+
+    def setUp(self):
+        import serve
+        self.serve = serve
+        from agent import widget_store
+        self.store = widget_store
+
+    def _rows(self, caller):
+        rows = [
+            {"id": "a", "title": "Mine", "time": 1, "widget": "softmax", "owner": "auth-me"},
+            {"id": "b", "title": "Theirs", "time": 2, "widget": "softmax", "owner": "auth-you"},
+            {"id": "c", "title": "Guest's", "time": 3, "widget": "softmax",
+             "owner": self.store.GUEST_OWNER},
+        ]
+        with patch.object(self.serve.widget_store, "load", return_value=rows), \
+                patch.object(self.serve, "_owner_for", return_value=caller):
+            return self.serve.saved_widgets("vid", None)
+
+    def test_your_own_moments_are_marked_and_nobody_else_is_named(self):
+        out = self._rows("auth-me")
+
+        self.assertEqual([r["mine"] for r in out], [True, False, False])
+        self.assertEqual([r["by"] for r in out], ["you", "another learner", "a guest"])
+
+    def test_the_owner_never_leaves_the_server(self):
+        blob = repr(self._rows("auth-me"))
+
+        self.assertNotIn("auth-me", blob)
+        self.assertNotIn("auth-you", blob)
+        for row in self._rows("auth-me"):
+            self.assertNotIn("owner", row)
+
+    def test_a_signed_out_caller_owns_the_guest_rows(self):
+        out = self._rows(self.store.GUEST_OWNER)
+
+        self.assertEqual([r["mine"] for r in out], [False, False, True])
+
+    def test_the_widget_spec_still_comes_through_intact(self):
+        out = self._rows("auth-me")
+
+        self.assertEqual(out[0]["title"], "Mine")
+        self.assertEqual(out[0]["widget"], "softmax")
+        self.assertEqual(out[0]["time"], 1)
