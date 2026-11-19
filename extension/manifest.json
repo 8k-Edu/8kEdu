@@ -5,7 +5,8 @@
   "description": "Turn any YouTube lecture into live, editable widgets. Point at the screen and that moment comes alive.",
   "permissions": [
     "storage",
-    "sidePanel"
+    "sidePanel",
+    "scripting"
   ],
   "host_permissions": [
     "https://www.youtube.com/*",

@@ -14,6 +14,15 @@ const clock = (s) => {
   return `${m >= 60 ? `${Math.floor(m / 60)}:${String(m % 60).padStart(2, '0')}` : m}:${String(t % 60).padStart(2, '0')}`
 }
 
+// The worker answers {ok, result}: `ok` is the bus saying the handler ran, not the handler
+// saying it succeeded. Reading the envelope instead of the result is how a failure reads as a
+// success, so every caller goes through here.
+async function askWorker(message) {
+  const reply = await chrome.runtime.sendMessage(message).catch(() => null)
+  if (!reply?.ok) return { ok: false, error: reply?.error || 'the extension worker did not answer' }
+  return reply.result
+}
+
 async function activeTab() {
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true })
   return tab?.id
@@ -31,16 +40,37 @@ const json = (url, init) => fetch(url, init).then(r => (r.ok ? r.json() : null))
 
 // Capturing reads the player element, which only exists where the content script runs. On any
 // other tab the two frame actions cannot work, so say so rather than failing silently.
-function setReachable(ok) {
+// Two different problems used to read the same way. A tab that is on YouTube but whose content
+// script went away — which is what reloading the extension does to every open tab — is not the
+// same as a tab that was never YouTube, and telling someone to open YouTube while they are
+// looking at YouTube is worse than saying nothing.
+function setReachable(ok, onYouTube = false) {
   $('#notice').hidden = ok
   for (const b of document.querySelectorAll('.act[data-act]')) b.disabled = !ok
+  if (ok) return
+  const stranded = onYouTube
+  $('#noticeTitle').textContent = stranded
+    ? 'This tab needs a reload.'
+    : 'Not on a YouTube tab.'
+  $('#noticeBody').textContent = stranded
+    ? 'The extension was updated after this tab was opened, so its player hook is gone.'
+    : 'Capturing a frame reads the player directly, so the lecture has to be open on YouTube.'
+  $('#reloadTab').hidden = !stranded
+  $('#toYouTube').hidden = stranded
   $('#toYouTube').disabled = !state.video
 }
 
 async function loadLecture() {
-  const live = await tab({ kind: 'state' })
+  let live = await tab({ kind: 'state' })
+  let onYouTube = false
+  if (!live) {
+    // The worker can see the tab's URL and re-inject, which the panel cannot do for itself.
+    const probe = await askWorker({ kind: 'reachable' })
+    onYouTube = Boolean(probe?.onYouTube)
+    if (onYouTube) live = await tab({ kind: 'state' })
+  }
   if (live?.video) state = { ...state, ...live }
-  setReachable(Boolean(live))
+  setReachable(Boolean(live), onYouTube)
   if (!state.video) return
 
   $('#thumb').src = `https://i.ytimg.com/vi/${state.video}/mqdefault.jpg`
@@ -228,6 +258,12 @@ $('#rOpen').addEventListener('click', () => openDashboard('lab', shownSpec))
 
 $('#toYouTube').addEventListener('click', () => {
   if (state.video) chrome.tabs.create({ url: `https://www.youtube.com/watch?v=${state.video}` })
+})
+
+$('#reloadTab').addEventListener('click', async () => {
+  const id = await activeTab()
+  if (id !== undefined) await chrome.tabs.reload(id)
+  setTimeout(loadLecture, 1500)
 })
 
 $('#ask').addEventListener('submit', (e) => {

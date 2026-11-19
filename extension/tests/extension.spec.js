@@ -383,3 +383,70 @@ test('sign-in keeps talking to the local server on every source', async () => {
     own.close()
   }
 })
+
+// Reloading the extension strands every YouTube tab already open: the old content script is
+// gone and a new one only arrives on navigation. The panel asked that tab, got silence, and told
+// the learner to open YouTube — while they were looking at YouTube.
+const openPanel = async (ctx, w) => {
+  const panel = await ctx.newPage()
+  await panel.goto(`chrome-extension://${w.url().split('/')[2]}/src/panel.html`)
+  await panel.waitForTimeout(600)
+  return panel
+}
+
+test('a stranded YouTube tab is told to reload, not told to open YouTube', async () => {
+  const panel = await openPanel(context, worker)
+
+  await panel.evaluate(() => setReachable(false, true))
+
+  await expect(panel.locator('#noticeTitle')).toHaveText('This tab needs a reload.')
+  await expect(panel.locator('#reloadTab')).toBeVisible()
+  await expect(panel.locator('#toYouTube')).toBeHidden()
+})
+
+test('a tab that is genuinely not YouTube is still told to open one', async () => {
+  const panel = await openPanel(context, worker)
+
+  await panel.evaluate(() => setReachable(false, false))
+
+  await expect(panel.locator('#noticeTitle')).toHaveText('Not on a YouTube tab.')
+  await expect(panel.locator('#toYouTube')).toBeVisible()
+  await expect(panel.locator('#reloadTab')).toBeHidden()
+})
+
+test('a reachable tab shows no notice at all', async () => {
+  const panel = await openPanel(context, worker)
+
+  await panel.evaluate(() => setReachable(true))
+
+  await expect(panel.locator('#notice')).toBeHidden()
+})
+
+// The worker is what can read a tab's URL and re-inject; the panel cannot do either for itself.
+test('the panel can ask the worker whether the front tab is reachable', async () => {
+  const panel = await openPanel(context, worker)
+
+  const probe = await panel.evaluate(() => askWorker({ kind: 'reachable' }))
+
+  expect(probe).toHaveProperty('onYouTube')
+  expect(probe).toHaveProperty('alive')
+})
+
+// The worker replies {ok, result}: `ok` means the handler ran, not that it succeeded. Reading
+// the envelope instead of the result turns a refused sign-in into a silent no-op.
+test('a refused sign-in surfaces its reason instead of looking like success', async () => {
+  const broken = await stubApi({
+    status: { enabled: true, signed_in: false },
+    start: { ok: false, error: 'port 1455 is busy' },
+  })
+  const { context: ctx, worker: w } = await launch(broken.origin)
+  try {
+    const popup = await openPopup(ctx, w)
+    await popup.click('#siwcBtn')
+
+    await expect(popup.locator('#siwcNote')).toContainText('port 1455 is busy')
+  } finally {
+    await ctx.close()
+    broken.close()
+  }
+})

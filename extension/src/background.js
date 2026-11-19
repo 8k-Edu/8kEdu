@@ -101,6 +101,14 @@ const HANDLERS = {
     return true
   },
   settings,
+  async reachable(msg) {
+    const [tab] = await chrome.tabs.query({ active: true, currentWindow: true })
+    const onYouTube = /^https:\/\/(www\.)?youtube\.com\/watch/.test(tab?.url || '')
+    if (!tab?.id) return { onYouTube: false, alive: false }
+    const alive = await chrome.tabs.sendMessage(tab.id, { kind: 'state' }).catch(() => null)
+    if (!alive && onYouTube) await reviveOpenTabs()
+    return { onYouTube, alive: Boolean(alive), tabId: tab.id }
+  },
   async panel(msg, sender) {
     const tabId = sender.tab?.id
     if (tabId === undefined) return false
@@ -141,6 +149,34 @@ const HANDLERS = {
     return { ok: true }
   },
 }
+
+// Reloading or updating the extension strands every YouTube tab that was already open: the old
+// content script is gone and a new one is only injected on navigation. Until the learner thinks
+// to reload, the panel asks a tab that cannot answer — which read as "not a YouTube tab".
+const CONTENT_SCRIPTS = ['src/page.js', 'src/content.js']
+
+async function reviveOpenTabs() {
+  let tabs = []
+  try {
+    tabs = await chrome.tabs.query({ url: 'https://www.youtube.com/*' })
+  } catch { return }
+  for (const tab of tabs) {
+    if (tab.id === undefined) continue
+    try {
+      // Already alive? Then this is a fresh install next to a working tab; leave it be.
+      const alive = await chrome.tabs.sendMessage(tab.id, { kind: 'state' }).catch(() => null)
+      if (alive) continue
+      await chrome.scripting.insertCSS({ target: { tabId: tab.id }, files: ['src/content.css'] })
+      await chrome.scripting.executeScript({
+        target: { tabId: tab.id }, files: ['src/page.js'], world: 'MAIN',
+      })
+      await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ['src/content.js'] })
+    } catch { /* a tab we cannot touch is not worth failing the rest for */ }
+  }
+}
+
+chrome.runtime.onInstalled.addListener(reviveOpenTabs)
+chrome.runtime.onStartup.addListener(reviveOpenTabs)
 
 // The loopback callback is a dead end for the learner — the sign-in is already finished by the
 // time it renders. Close it and put them back on the tab they started from.

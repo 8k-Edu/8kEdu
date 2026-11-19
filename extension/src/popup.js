@@ -12,6 +12,15 @@ const ALLOW = {
 }
 const CREDIT_FULL = 20
 
+// The worker answers {ok, result}: `ok` is the bus saying the handler ran, not the handler
+// saying it succeeded. Reading the envelope instead of the result is how a failure reads as a
+// success, so every caller goes through here.
+async function askWorker(message) {
+  const reply = await chrome.runtime.sendMessage(message).catch(() => null)
+  if (!reply?.ok) return { ok: false, error: reply?.error || 'the extension worker did not answer' }
+  return reply.result
+}
+
 const $ = (sel) => document.querySelector(sel)
 const api = $('#api')
 const app = $('#app')
@@ -322,7 +331,7 @@ async function siwcSignIn() {
   note.textContent = 'opening ChatGPT…'
   note.className = 'faint'
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true })
-  const started = await chrome.runtime.sendMessage({ kind: 'siwcSignIn', returnTabId: tab?.id })
+  const started = await askWorker({ kind: 'siwcSignIn', returnTabId: tab?.id })
   if (!started?.ok) {
     note.textContent = started?.error || 'could not start the sign-in'
     note.className = 'warnText'
