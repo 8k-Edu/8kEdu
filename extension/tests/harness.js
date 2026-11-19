@@ -125,9 +125,11 @@ export async function launch(api) {
   })
   let [worker] = context.serviceWorkers()
   if (!worker) worker = await context.waitForEvent('serviceworker')
+  // ownApi is where the account, keys and prefs live — seeded too, or those calls escape the
+  // stub and hit a real server on localhost:8756.
   await worker.evaluate(
     (settings) => chrome.storage.local.set(settings),
-    { api, app: api },
+    { api, app: api, ownApi: api, ownApp: api },
   )
   await context.route('https://www.youtube.com/watch*', (route) =>
     route.fulfill({ contentType: 'text/html', body: FIXTURE }))

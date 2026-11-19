@@ -16,6 +16,11 @@ const $ = (sel) => document.querySelector(sel)
 const api = $('#api')
 const app = $('#app')
 const base = () => api.value.replace(/\/$/, '')
+// Where widgets are made is a separate question from who you are. The ChatGPT session, your
+// API keys and this machine's prefs are all held by the local server — asking the 8kEdu server
+// for them just because that source is selected is how sign-in reported "start your local
+// server" while it was running.
+const ownBase = () => (own.api || OWN.api).replace(/\/$/, '')
 
 let source = 'local'
 let catalogue = []
@@ -89,7 +94,7 @@ function paintAccount(saved) {
 // one account, reached on the dashboard.
 async function showRole() {
   try {
-    const r = await fetch(base() + '/api/me', { headers: await authHeaders() })
+    const r = await fetch(ownBase() + '/api/me', { headers: await authHeaders() })
     if (!r.ok) return
     const me = await r.json()
     if (!me.signed_in) return
@@ -164,9 +169,9 @@ async function loadEngines() {
     engine.appendChild(o)
   }
   let want = picks[source]?.engine
-  if (source !== 'kedu') {
+  {
     try {
-      const shared = await (await fetch(base() + '/api/prefs')).json()
+      const shared = await (await fetch(ownBase() + '/api/prefs')).json()
       if (shared.source === source && shared.engine) {
         want = shared.engine
         picks[source] = { engine: shared.engine, model: shared.model || '' }
@@ -225,15 +230,15 @@ function remember() {
   chrome.storage.local.set({ picks, engine: $('#engine').value, model: $('#model').value })
   // The dashboard is the same server's other face, so the choice is stored there rather than in
   // either surface's own storage — otherwise the two disagree about which engine is in use.
-  if (source !== 'kedu') {
-    fetch(base() + '/api/prefs', {
+  {
+    fetch(ownBase() + '/api/prefs', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ source, engine: $('#engine').value, model: $('#model').value }),
     }).catch(() => {})
   }
   if (source === 'cloud' && $('#engine').value === 'siwc') {
-    fetch(base() + '/api/siwc/model', {
+    fetch(ownBase() + '/api/siwc/model', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ model: $('#model').value }),
@@ -244,7 +249,7 @@ function remember() {
 // --- your own: ChatGPT plan and API keys ---------------------------------------------------
 async function siwcStatus() {
   try {
-    const r = await fetch(base() + '/api/siwc/status')
+    const r = await fetch(ownBase() + '/api/siwc/status')
     if (!r.ok) throw new Error(`HTTP ${r.status}`)
     return await r.json()
   } catch {
@@ -276,7 +281,7 @@ async function byoRefresh() {
 
   const note = $('#siwcNote')
   if (state.enabled === false) {
-    note.textContent = 'Needs your local 8kEdu server — start it on port 8756.'
+    note.textContent = `Can't reach your local 8kEdu server at ${ownBase()}.`
     note.className = 'warnText'
   } else if (state.pending) {
     note.textContent = 'waiting for you to authorize in the browser…'
@@ -291,7 +296,7 @@ async function byoRefresh() {
 async function keysRefresh() {
   const select = $('#keyProvider')
   try {
-    const r = await fetch(base() + '/api/keys', { headers: await authHeaders() })
+    const r = await fetch(ownBase() + '/api/keys', { headers: await authHeaders() })
     const held = await r.json()
     if (!select.options.length) {
       for (const p of held.providers || []) {
@@ -326,7 +331,7 @@ async function siwcSignIn() {
 
 $('#siwcBtn').addEventListener('click', async () => {
   if ((await siwcStatus()).signed_in) {
-    await fetch(base() + '/api/siwc/signout', { method: 'POST' })
+    await fetch(ownBase() + '/api/siwc/signout', { method: 'POST' })
     await byoRefresh()
     loadEngines()
   } else {
@@ -341,7 +346,7 @@ $('#keySave').addEventListener('click', async () => {
   const body = { provider: $('#keyProvider').value, key: $('#keyValue').value.trim() }
   $('#keyValue').value = ''  // never leave a key sitting in the DOM
   try {
-    const r = await fetch(base() + '/api/keys', {
+    const r = await fetch(ownBase() + '/api/keys', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', ...(await authHeaders()) },
       body: JSON.stringify(body),
@@ -357,7 +362,7 @@ $('#keySave').addEventListener('click', async () => {
 })
 
 $('#signOut').addEventListener('click', async () => {
-  await fetch(base() + '/api/siwc/signout', { method: 'POST' }).catch(() => {})
+  await fetch(ownBase() + '/api/siwc/signout', { method: 'POST' }).catch(() => {})
   await chrome.storage.local.set({ token: '', handle: '', mode: '' })
   chrome.storage.local.get(['token', 'handle'], paintAccount)
   await byoRefresh()

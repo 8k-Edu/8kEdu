@@ -5,6 +5,16 @@ const DEFAULTS = {
   app: 'https://dev.perspectivity.co/8kedu',
 }
 
+// Sign-in and the credentials it unlocks always run against the local server: the OAuth
+// redirect is loopback-only, and the session lives in that process. Which server *makes
+// widgets* is a different setting entirely.
+const LOCAL_API = 'http://localhost:8756'
+
+async function ownApi() {
+  const { ownApi: saved } = await chrome.storage.local.get(['ownApi'])
+  return (saved || LOCAL_API).replace(/\/$/, '')
+}
+
 async function settings() {
   return { ...DEFAULTS, ...(await chrome.storage.local.get(['api', 'app', 'token', 'engine', 'model'])) }
 }
@@ -106,10 +116,10 @@ const HANDLERS = {
   // Sign-in runs here rather than in the popup: clicking it opens a tab, which closes the
   // popup, so anything the popup was waiting on dies with it.
   async siwcSignIn(msg, sender) {
-    const { api } = await settings()
+    const home = await ownApi()
     let started
     try {
-      started = await (await fetch(api + '/api/siwc/start', {
+      started = await (await fetch(home + '/api/siwc/start', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({}),
@@ -138,13 +148,13 @@ const CALLBACK = 'http://127.0.0.1:1455/auth/callback'
 
 chrome.tabs.onUpdated.addListener(async (tabId, changeInfo) => {
   if (!changeInfo.url || !changeInfo.url.startsWith(CALLBACK)) return
-  const { siwcAuthTab, siwcReturnTab, api } = await chrome.storage.local.get(
-    ['siwcAuthTab', 'siwcReturnTab', 'api'])
+  const { siwcAuthTab, siwcReturnTab } = await chrome.storage.local.get(
+    ['siwcAuthTab', 'siwcReturnTab'])
   if (siwcAuthTab !== tabId) return  // not a sign-in this extension started
 
   // The server exchanged the code before serving this page, so the session is ready to adopt.
   try {
-    const state = await (await fetch((api || DEFAULTS.api) + '/api/siwc/status')).json()
+    const state = await (await fetch((await ownApi()) + '/api/siwc/status')).json()
     if (state.signed_in && state.token) {
       await chrome.storage.local.set({ token: state.token, handle: state.email || 'chatgpt' })
     }

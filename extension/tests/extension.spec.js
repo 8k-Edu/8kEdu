@@ -359,3 +359,27 @@ test('a callback this extension did not start is left alone', async () => {
 
   expect(stray.isClosed()).toBe(false)
 })
+
+// Who you are and where widgets are made are separate questions. The ChatGPT session, API keys
+// and prefs live on the local server, so selecting the 8kEdu source must not make the popup ask
+// a remote server for them — that is what reported "start your local server" while it was running.
+test('sign-in keeps talking to the local server on every source', async () => {
+  const own = await stubApi({ status: { enabled: true, signed_in: false } })
+  const { context: ctx, worker: w } = await launch(own.origin)
+  try {
+    // the 8kEdu source points somewhere this stub is not
+    await w.evaluate((home) => chrome.storage.local.set({ ownApi: home, source: 'kedu' }), own.origin)
+    const popup = await openPopup(ctx, w)
+    await popup.click('#sources button[data-source="kedu"]')
+    await popup.waitForTimeout(800)
+
+    // it found the local server, so it offers sign-in rather than complaining it is missing
+    await expect(popup.locator('#siwcLabel')).toHaveText('Sign in with ChatGPT')
+    await expect(popup.locator('#siwcBtn')).toBeEnabled()
+    const asked = own.received.filter((r) => r.path === '/api/siwc/status')
+    expect(asked.length).toBeGreaterThan(0)
+  } finally {
+    await ctx.close()
+    own.close()
+  }
+})
