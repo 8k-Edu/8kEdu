@@ -32,6 +32,7 @@ import urllib.error
 import urllib.parse
 
 import siwc
+import transcripts
 from agent import flags, widget_store
 
 from analyze import (BACKEND_CHOICES, OpenAIBackend, ResponsesBackend, compose_system,
@@ -1057,6 +1058,9 @@ def _with_billing(obj: dict, cloud: bool, model: str, credits_left):
 def make_widget(req: Ask, authorization: str | None = Header(default=None),
                 origin: str | None = Header(default=None)):
     t_start = time.perf_counter()
+    _collect_transcript(req.video)
+    if not req.text.strip():
+        req.text = _window_around(req.video, req.time)
     fr = nearest_frame(req.video, req.time)
     if fr is None:
         return _no_manifest(req.video, req.time, "widget")
@@ -1224,6 +1228,9 @@ def make_region_widget(req: RegionAsk, authorization: str | None = Header(defaul
     from PIL import Image
 
     t_start = time.perf_counter()
+    _collect_transcript(req.video)
+    if not req.text.strip():
+        req.text = _window_around(req.video, req.time)
     fr = nearest_frame(req.video, req.time)
     if fr is None:
         return _no_manifest(req.video, req.time, "region")
@@ -1409,6 +1416,9 @@ def make_frame_widget(req: FrameAsk, authorization: str | None = Header(default=
     t_start = time.perf_counter()
     if not re.fullmatch(r"[A-Za-z0-9_-]{11}", req.video):
         return JSONResponse(status_code=400, content={"error": "not a YouTube video id"})
+    _collect_transcript(req.video)
+    if not req.text.strip():
+        req.text = _window_around(req.video, req.time)
     try:
         img = _decode_capture(req.image)
     except Exception:
@@ -1556,16 +1566,95 @@ class TranscriptPost(BaseModel):
     cues: list[dict]
 
 
+def _transcript_path(video: str) -> Path:
+    return DATA / video / "transcript.json"
+
+
+def _store_transcript(video: str, found: dict) -> None:
+    """Disk first — every existing reader goes through the file — then Postgres, so another
+    machine never has to spend the service's bandwidth on this video again."""
+    path = _transcript_path(video)
+    if not path.exists():
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(json.dumps(found["cues"], indent=1))
+        except OSError as error:
+            print(f"! could not write {path}: {error}")
+    if not _db:
+        return
+    try:
+        _db.put_transcript(video, found["cues"], provenance="grabber",
+                           language=found.get("language", ""), title=found.get("title", ""),
+                           channel=found.get("channel", ""),
+                           grabber_source=found.get("source", ""))
+    except Exception as error:  # noqa: BLE001 - collection must not depend on the database
+        print(f"! transcript not stored for {video}: {str(error)[:120]}")
+
+
+def _window_around(video: str, time_s: float, span: float = 35.0) -> str:
+    """What the teacher was saying around this moment. The lab usually sends this, but on a
+    lecture nobody has processed it loads an empty transcript and sends nothing — so the first
+    question on a fresh video would otherwise reach the model with no context at all."""
+    try:
+        cues = json.loads(_transcript_path(video).read_text())
+    except (OSError, ValueError):
+        return ""
+    near = [c.get("text", "") for c in cues
+            if abs(float(c.get("start", 0)) - time_s) < span]
+    return " ".join(t for t in near if t)[:1000]
+
+
+def _ensure_transcript(video: str) -> list[dict]:
+    """Cues for a video: disk, then the database, then the grabber service.
+
+    Returns [] rather than raising — a missing transcript degrades the answer, it does not
+    break the request that wanted one.
+    """
+    if not re.fullmatch(r"[A-Za-z0-9_-]{11}", video or ""):
+        return []
+    try:
+        return json.loads(_transcript_path(video).read_text())
+    except (OSError, ValueError):
+        pass
+    if _db:
+        try:
+            held = _db.get_transcript(video)
+        except Exception:  # noqa: BLE001 - an unreachable database is not an error here
+            held = None
+        if held:
+            _store_transcript(video, {"cues": held})
+            return held
+    if not transcripts.claim(video):
+        return []
+    try:
+        found = transcripts.fetch(video)
+    except transcripts.Unavailable as error:
+        print(f"! no transcript for {video}: {error}")
+        return []
+    finally:
+        transcripts.release(video)
+    _store_transcript(video, found)
+    return found["cues"]
+
+
+def _collect_transcript(video: str) -> None:
+    """Fire-and-forget: a learner making a widget should never wait on, or be failed by, a
+    transcript they did not ask for."""
+    if _transcript_path(video).exists() or not transcripts.VIDEO_ID.fullmatch(video or ""):
+        return
+    threading.Thread(target=_ensure_transcript, args=(video,), daemon=True).start()
+
+
 @app.get("/api/transcript")
 def get_transcript(video: str):
     """Cues for a video, whether ingest.py wrote them or an extension contributed them."""
     if not re.fullmatch(r"[A-Za-z0-9_-]{11}", video):
         return JSONResponse(status_code=400, content={"error": "not a YouTube video id"})
-    try:
-        return {"video": video, "cues": json.loads((DATA / video / "transcript.json").read_text())}
-    except OSError:
-        return JSONResponse(status_code=404,
-                            content={"error": "no transcript for this video yet", "video": video})
+    cues = _ensure_transcript(video)
+    if cues:
+        return {"video": video, "cues": cues}
+    return JSONResponse(status_code=404,
+                        content={"error": "no transcript for this video yet", "video": video})
 
 
 @app.post("/api/transcript")

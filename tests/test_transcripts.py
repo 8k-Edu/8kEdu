@@ -1,0 +1,305 @@
+import json
+import threading
+import time
+import unittest
+import urllib.error
+from pathlib import Path
+from unittest.mock import patch
+
+import transcripts
+
+
+class CueMappingTests(unittest.TestCase):
+    def test_segments_become_cues(self):
+        cues = transcripts.cues_from([
+            {"start": 0.18, "end": 1.68, "text": "- This is liquid helium."},
+            {"start": 1.68, "end": 5.55, "text": "It's at negative 269 degrees."},
+        ])
+
+        self.assertEqual(cues, [
+            {"start": 0.18, "end": 1.68, "text": "- This is liquid helium."},
+            {"start": 1.68, "end": 5.55, "text": "It's at negative 269 degrees."},
+        ])
+
+    def test_unusable_segments_are_dropped_not_fatal(self):
+        cues = transcripts.cues_from([
+            {"start": 1, "text": "   "},          # blank after stripping
+            {"start": "x", "text": "bad start"},  # unparseable
+            {"text": "no start at all"},
+            {"start": 2, "text": "keeps this one"},
+        ])
+
+        self.assertEqual([c["text"] for c in cues], ["keeps this one"])
+
+    def test_a_cue_never_ends_before_it_starts(self):
+        """end is derived from the next segment's start, so a malformed pair can arrive
+        reversed — a negative window would break any search over it."""
+        cues = transcripts.cues_from([{"start": 10, "end": 4, "text": "reversed"}])
+
+        self.assertEqual(cues[0]["end"], 10)
+
+    def test_a_missing_end_falls_back_to_the_start(self):
+        self.assertEqual(transcripts.cues_from([{"start": 7, "text": "x"}])[0]["end"], 7)
+
+    def test_long_text_and_long_transcripts_are_capped(self):
+        many = [{"start": i, "text": "x" * 900} for i in range(transcripts.MAX_CUES + 50)]
+        cues = transcripts.cues_from(many)
+
+        self.assertEqual(len(cues), transcripts.MAX_CUES)
+        self.assertEqual(len(cues[0]["text"]), transcripts.MAX_CUE_CHARS)
+
+    def test_nothing_at_all_is_not_a_crash(self):
+        self.assertEqual(transcripts.cues_from(None), [])
+
+
+class FetchTests(unittest.TestCase):
+    def setUp(self):
+        transcripts._in_flight.clear()
+        transcripts._no_captions.clear()
+
+    tearDown = setUp
+
+    def _reply(self, payload):
+        import contextlib
+        import io
+        return contextlib.closing(io.BytesIO(json.dumps(payload).encode()))
+
+    def test_only_the_id_is_sent_even_though_the_service_accepts_urls(self):
+        """A caller may hold a full URL; passing one on would let a crafted link steer what
+        this server asks for."""
+        seen = {}
+
+        def capture(req, *a, **k):
+            seen["url"] = req.full_url
+            return self._reply({"segments": [{"start": 0, "text": "hi"}]})
+
+        with patch.object(transcripts.urllib.request, "urlopen", capture):
+            transcripts.fetch("KfODG5REyss")
+
+        self.assertIn("url=KfODG5REyss", seen["url"])
+        self.assertNotIn("youtube.com", seen["url"])
+
+    def test_an_invalid_id_never_reaches_the_network(self):
+        with patch.object(transcripts.urllib.request, "urlopen") as net:
+            for bad in ("", "short", "../../etc/passwd", "https://evil.example/x"):
+                with self.assertRaises(transcripts.Unavailable):
+                    transcripts.fetch(bad)
+        net.assert_not_called()
+
+    def test_a_video_without_captions_is_remembered_so_we_stop_asking(self):
+        """Live fetches cost the service real proxy bandwidth."""
+        import io
+        err = urllib.error.HTTPError("u", 502, "Bad Gateway", {}, io.BytesIO(b""))
+        with patch.object(transcripts.urllib.request, "urlopen", side_effect=err):
+            with self.assertRaises(transcripts.Unavailable):
+                transcripts.fetch("KfODG5REyss")
+
+        self.assertFalse(transcripts.claim("KfODG5REyss"))
+
+    def test_an_empty_transcript_also_counts_as_absent(self):
+        with patch.object(transcripts.urllib.request, "urlopen",
+                          lambda *a, **k: self._reply({"segments": []})):
+            with self.assertRaises(transcripts.Unavailable):
+                transcripts.fetch("KfODG5REyss")
+
+        self.assertFalse(transcripts.claim("KfODG5REyss"))
+
+    def test_a_timeout_is_reported_not_raised_raw(self):
+        with patch.object(transcripts.urllib.request, "urlopen",
+                          side_effect=TimeoutError("timed out")):
+            with self.assertRaises(transcripts.Unavailable):
+                transcripts.fetch("KfODG5REyss")
+
+    def test_metadata_comes_back_with_the_cues(self):
+        with patch.object(transcripts.urllib.request, "urlopen",
+                          lambda *a, **k: self._reply({
+                              "video_id": "KfODG5REyss", "title": "T", "channel": "C",
+                              "language": "en", "source": "cache",
+                              "segments": [{"start": 0, "end": 1, "text": "hi"}]})):
+            found = transcripts.fetch("KfODG5REyss")
+
+        self.assertEqual(found["title"], "T")
+        self.assertEqual(found["source"], "cache")
+        self.assertEqual(len(found["cues"]), 1)
+
+    def test_an_api_key_rides_along_when_configured(self):
+        import os
+        seen = {}
+
+        def capture(req, *a, **k):
+            seen.update(req.headers)
+            return self._reply({"segments": [{"start": 0, "text": "hi"}]})
+
+        with patch.dict(os.environ, {"KEDU_TRANSCRIPT_KEY": "secret-key"}, clear=False):
+            with patch.object(transcripts.urllib.request, "urlopen", capture):
+                transcripts.fetch("KfODG5REyss")
+
+        self.assertEqual(seen.get("X-api-key"), "secret-key")
+
+
+class ClaimTests(unittest.TestCase):
+    def setUp(self):
+        transcripts._in_flight.clear()
+        transcripts._no_captions.clear()
+
+    tearDown = setUp
+
+    def test_two_widgets_on_one_lecture_make_one_fetch(self):
+        self.assertTrue(transcripts.claim("KfODG5REyss"))
+        self.assertFalse(transcripts.claim("KfODG5REyss"))
+
+    def test_releasing_lets_a_later_request_try_again(self):
+        transcripts.claim("KfODG5REyss")
+        transcripts.release("KfODG5REyss")
+
+        self.assertTrue(transcripts.claim("KfODG5REyss"))
+
+    def test_concurrent_claims_elect_exactly_one_winner(self):
+        wins = []
+        threads = [threading.Thread(target=lambda: wins.append(transcripts.claim("KfODG5REyss")))
+                   for _ in range(8)]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join()
+
+        self.assertEqual(wins.count(True), 1)
+
+
+if __name__ == "__main__":
+    unittest.main()
+
+
+class ServeLookupTests(unittest.TestCase):
+    """Order matters: disk, then the database, then the service. Each step exists to avoid
+    spending the service's proxy bandwidth on a video someone already paid to fetch."""
+
+    def setUp(self):
+        import serve
+        self.serve = serve
+        transcripts._in_flight.clear()
+        transcripts._no_captions.clear()
+
+    tearDown = setUp
+
+    def _tmp(self):
+        import tempfile
+        return Path(tempfile.mkdtemp())
+
+    def test_disk_wins_and_nothing_else_is_asked(self):
+        root = self._tmp()
+        (root / "KfODG5REyss").mkdir()
+        (root / "KfODG5REyss" / "transcript.json").write_text(
+            json.dumps([{"start": 0, "end": 1, "text": "on disk"}]))
+
+        with patch.object(self.serve, "DATA", root), \
+                patch.object(transcripts, "fetch") as remote:
+            cues = self.serve._ensure_transcript("KfODG5REyss")
+
+        self.assertEqual(cues[0]["text"], "on disk")
+        remote.assert_not_called()
+
+    def test_the_database_is_tried_before_the_service(self):
+        root = self._tmp()
+
+        class DB:
+            @staticmethod
+            def get_transcript(_v):
+                return [{"start": 0, "end": 1, "text": "from the db"}]
+
+            @staticmethod
+            def put_transcript(*a, **k):
+                return True
+
+        with patch.object(self.serve, "DATA", root), \
+                patch.object(self.serve, "_db", DB()), \
+                patch.object(transcripts, "fetch") as remote:
+            cues = self.serve._ensure_transcript("KfODG5REyss")
+
+        self.assertEqual(cues[0]["text"], "from the db")
+        remote.assert_not_called()
+        # a database hit is written to disk, so the next read never leaves the machine
+        self.assertTrue((root / "KfODG5REyss" / "transcript.json").exists())
+
+    def test_the_service_is_the_last_resort_and_its_result_is_kept(self):
+        root = self._tmp()
+        found = {"video_id": "KfODG5REyss", "title": "T", "channel": "C", "language": "en",
+                 "source": "cache", "cues": [{"start": 0, "end": 1, "text": "collected"}]}
+
+        with patch.object(self.serve, "DATA", root), \
+                patch.object(self.serve, "_db", None), \
+                patch.object(transcripts, "fetch", return_value=found):
+            cues = self.serve._ensure_transcript("KfODG5REyss")
+
+        self.assertEqual(cues[0]["text"], "collected")
+        self.assertTrue((root / "KfODG5REyss" / "transcript.json").exists())
+
+    def test_an_unreachable_database_does_not_stop_collection(self):
+        """Their Supabase can be down; a transcript still has to be gettable."""
+        root = self._tmp()
+
+        class Broken:
+            @staticmethod
+            def get_transcript(_v):
+                raise RuntimeError("tenant not found")
+
+            @staticmethod
+            def put_transcript(*a, **k):
+                raise RuntimeError("tenant not found")
+
+        found = {"cues": [{"start": 0, "end": 1, "text": "still works"}]}
+        with patch.object(self.serve, "DATA", root), \
+                patch.object(self.serve, "_db", Broken()), \
+                patch.object(transcripts, "fetch", return_value=found):
+            cues = self.serve._ensure_transcript("KfODG5REyss")
+
+        self.assertEqual(cues[0]["text"], "still works")
+
+    def test_an_ingest_transcript_is_never_replaced(self):
+        root = self._tmp()
+        (root / "KfODG5REyss").mkdir()
+        original = [{"start": 0, "end": 1, "text": "deduped and chaptered"}]
+        (root / "KfODG5REyss" / "transcript.json").write_text(json.dumps(original))
+
+        with patch.object(self.serve, "DATA", root), patch.object(self.serve, "_db", None):
+            self.serve._store_transcript("KfODG5REyss", {"cues": [{"start": 0, "text": "newer"}]})
+
+        kept = json.loads((root / "KfODG5REyss" / "transcript.json").read_text())
+        self.assertEqual(kept, original)
+
+    def test_a_bad_id_is_refused_before_anything_is_touched(self):
+        with patch.object(transcripts, "fetch") as remote:
+            self.assertEqual(self.serve._ensure_transcript("../../etc/passwd"), [])
+        remote.assert_not_called()
+
+    def test_collection_never_delays_the_request_that_triggered_it(self):
+        """A learner making a widget must not wait on a transcript they did not ask for."""
+        root = self._tmp()
+        held = threading.Event()
+
+        with patch.object(self.serve, "DATA", root), \
+                patch.object(transcripts, "fetch", side_effect=lambda v: held.wait(10)):
+            started = time.perf_counter()
+            self.serve._collect_transcript("KfODG5REyss")
+            elapsed = time.perf_counter() - started
+        held.set()
+
+        self.assertLess(elapsed, 0.5)
+
+    def test_the_context_window_is_filled_from_what_was_collected(self):
+        root = self._tmp()
+        (root / "KfODG5REyss").mkdir()
+        (root / "KfODG5REyss" / "transcript.json").write_text(json.dumps([
+            {"start": 10, "end": 12, "text": "near the moment"},
+            {"start": 900, "end": 902, "text": "far away"},
+        ]))
+
+        with patch.object(self.serve, "DATA", root):
+            window = self.serve._window_around("KfODG5REyss", 11)
+
+        self.assertIn("near the moment", window)
+        self.assertNotIn("far away", window)
+
+    def test_no_transcript_means_an_empty_window_not_an_error(self):
+        with patch.object(self.serve, "DATA", self._tmp()):
+            self.assertEqual(self.serve._window_around("KfODG5REyss", 11), "")

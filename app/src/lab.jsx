@@ -28,6 +28,16 @@ const settledWithin = (promise, ms, fallback) =>
   Promise.race([promise, new Promise(resolve => setTimeout(() => resolve(fallback), ms))])
 
 const fetchBaseConcepts = (videoId, signal) => jsonArray(P + `/${videoId}/concepts.json`, { signal })
+// The static file only exists for a lecture ingest.py has processed. /api/transcript also
+// collects one on demand, and without cues the assistant has nothing to ground an answer in —
+// `grounded` is simply whether this array has anything in it.
+async function fetchCues(videoId, signal) {
+  const onDisk = await jsonArray(P + `/${videoId}/transcript.json`, { signal })
+  if (onDisk.length) return onDisk
+  const collected = await jsonOr(
+    P + `/api/transcript?video=${encodeURIComponent(videoId)}`, null, { signal })
+  return Array.isArray(collected?.cues) ? collected.cues : []
+}
 // Bounded: a backend that accepts the connection and never answers must not strand the
 // caller waiting on both fetches before it can decide whether to auto-process.
 // The token decides which rows come back marked as yours; without it everything reads as
@@ -919,7 +929,7 @@ export function Lecture({ videoId, role }) {
       if (cs.length || ss.length) setAnalyzed(true)
       else autoProcess()
     })
-    jsonArray(P + `/${videoId}/transcript.json`, { signal }).then(v => { if (!signal.aborted) setCues(v) })
+    fetchCues(videoId, signal).then(v => { if (!signal.aborted) setCues(v) })
     jsonArray(P + `/${videoId}/chapters.json`, { signal }).then(v => { if (!signal.aborted) setChapters(v) })
     jsonOr(P + `/${videoId}/metadata.json`, null, { signal }).then(v => { if (!signal.aborted) setMetadata(v) })
     return () => controller.abort()
