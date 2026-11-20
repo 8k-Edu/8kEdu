@@ -168,6 +168,32 @@ function ConceptResult({ T, node }) {
   )
 }
 
+// The model is asked for "- " lines, so render those as a list rather than as one run-on
+// paragraph with stray hyphens in it.
+function AnswerText({ T, text }) {
+  const blocks = []
+  for (const line of String(text).split('\n')) {
+    const row = line.trim()
+    if (!row) continue
+    const bullet = /^[-*•]\s+/.test(row)
+    const body = bullet ? row.replace(/^[-*•]\s+/, '') : row
+    const last = blocks[blocks.length - 1]
+    if (bullet && last?.list) last.items.push(body)
+    else if (bullet) blocks.push({ list: true, items: [body] })
+    else blocks.push({ list: false, text: body })
+  }
+  const base = { fontSize: 13.5, lineHeight: 1.65, color: T.text }
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+      {blocks.map((block, i) => (block.list
+        ? <ul key={i} style={{ ...base, margin: 0, paddingLeft: 18, display: 'flex', flexDirection: 'column', gap: 5 }}>
+            {block.items.map((item, j) => <li key={j}>{item}</li>)}
+          </ul>
+        : <p key={i} style={{ ...base, margin: 0 }}>{block.text}</p>))}
+    </div>
+  )
+}
+
 function Thread({ T, turns, onSeek, onMint, onGenerate, busy, endRef }) {
   return (
     <div style={{ padding: 16, display: 'flex', flexDirection: 'column', gap: 22 }}>
@@ -177,6 +203,10 @@ function Thread({ T, turns, onSeek, onMint, onGenerate, busy, endRef }) {
             padding: '11px 14px', fontSize: 14, lineHeight: 1.6, color: T.text }}>
             {turn.q}
           </div>
+          {turn.thinking && (
+            <div style={{ fontSize: 13, color: T.faint, lineHeight: 1.6 }}>reading the transcript…</div>
+          )}
+          {turn.answer && <AnswerText T={T} text={turn.answer} />}
           {turn.empty && (
             <div style={{ fontSize: 13, color: T.faint, lineHeight: 1.6 }}>{turn.empty}</div>
           )}
@@ -340,7 +370,7 @@ function Moments({ T, concepts, onSeek }) {
 // and the thing it is about stay on screen together. `hidden` veils it for the region drag
 // without unmounting — a thread the learner built must survive reaching for the video.
 export function RightRail({ T, videoId, cues, concepts, onSeek, onMint, onGenerate, suggestions,
-  at, onPullTranscript,
+  at, onPullTranscript, onAsk,
   hidden, engine, showMoments = true }) {
   const narrow = useNarrow(1100)
   const [open, setOpen] = useRailOpen()
@@ -388,13 +418,30 @@ export function RightRail({ T, videoId, cues, concepts, onSeek, onMint, onGenera
     setTurns(prev => prev.map(t => (t.loading ? { ...t, loading: false, nodes: rankConcepts(index, t.q) } : t)))
   }, [index])
 
-  const ask = (text) => {
+  const ask = async (text) => {
     const asked = (text ?? q).trim()
     if (!asked) return
     setQ('')
     if (grounded) {
+      // The hits are jump links, not the answer — a question like "summarize this" shares no
+      // words with the lecture, and treating that as "no match" is what made the assistant
+      // look broken while the transcript sat right there.
       const hits = searchTranscript(cues, asked, 6)
-      setTurns(prev => [...prev, { q: asked, hits, empty: hits.length ? null : "nothing in the transcript matches those words — try the teacher's own vocabulary." }])
+      if (!onAsk) {
+        setTurns(prev => [...prev, { q: asked, hits, empty: hits.length ? null : "nothing in the transcript matches those words — try the teacher's own vocabulary." }])
+        return
+      }
+      const mark = {}
+      setTurns(prev => [...prev, { q: asked, hits, thinking: true, mark }])
+      const settle = (patch) =>
+        setTurns(prev => prev.map(t => (t.mark === mark ? { ...t, thinking: false, ...patch } : t)))
+      try {
+        const answer = await onAsk(asked)
+        settle(answer ? { answer } : { empty: 'the model returned nothing — try again' })
+      } catch (error) {
+        settle({ empty: error?.message || 'the model backend is offline — serve.py is not running',
+                 needTranscript: Boolean(error?.needTranscript) })
+      }
       return
     }
     setTurns(prev => [...prev, index

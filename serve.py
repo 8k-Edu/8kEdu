@@ -642,6 +642,7 @@ class Ask(BaseModel):
     replaces: str = ""       # id of the saved widget this refinement supersedes
     replaces_key: str = ""   # pipeline concepts carry no id — see mergeConcepts in timeline.js
     current_spec: dict | None = None
+    answer: bool = False     # a question wants prose; a selected passage wants a widget
 
 
 def frames_for(video: str) -> list[dict]:
@@ -673,6 +674,42 @@ def _clock(t) -> str:
     return f"{seconds // 60}:{seconds % 60:02d}"
 
 
+# Roughly 6k tokens of transcript — comfortable for every router model we ship, and enough to
+# hold an hour-long lecture whole. A longer one is centred on the playhead instead.
+TRANSCRIPT_BUDGET = 24000
+
+
+def _transcript_lines(cues: list[dict], at: float) -> str:
+    """The lecture as timestamped lines, with the student's position marked.
+
+    This used to send only the cues within 35s of the playhead, which made "summarize this
+    video" summarize about a minute of it — confidently, and with no sign that the rest was
+    never read. Questions are rarely about the current sentence, so the whole transcript goes
+    unless it cannot fit.
+    """
+    stamped = [f"[{_clock(c.get('start', 0))}] {c.get('text', '')}" for c in cues]
+    # The marker is what keeps "what is he saying now" answerable once the window is gone.
+    # Strictly after: a cue that starts exactly at the playhead is the one being spoken, so the
+    # marker belongs below it, not above.
+    here = next((i for i, c in enumerate(cues) if float(c.get("start", 0)) > at), len(cues))
+    stamped.insert(here, f">>> the student is here, at {_clock(at)} <<<")
+
+    whole = "\n".join(stamped)
+    if len(whole) <= TRANSCRIPT_BUDGET:
+        return whole
+    # Too long to send whole: keep the budget centred on where they actually are.
+    lo = hi = here
+    size = len(stamped[here])
+    while size < TRANSCRIPT_BUDGET and (lo > 0 or hi < len(stamped) - 1):
+        if lo > 0:
+            lo -= 1
+            size += len(stamped[lo]) + 1
+        if hi < len(stamped) - 1 and size < TRANSCRIPT_BUDGET:
+            hi += 1
+            size += len(stamped[hi]) + 1
+    return "\n".join(stamped[lo:hi + 1])
+
+
 def _transcript_answer(req, use, model_name):
     """Answer a question from the transcript alone.
 
@@ -685,21 +722,20 @@ def _transcript_answer(req, use, model_name):
     cues = _ensure_transcript(req.video)  # bounded: collects now rather than in the background
     if not cues:
         return None
-    near = [c for c in cues if abs(float(c.get("start", 0)) - req.time) < 35]
-    # Timestamps in the passage, and the moment named outright: without them "what is on the
-    # current timestamp" has nothing to resolve against and the model answers that the
-    # transcript does not mention one.
-    lines = "\n".join(f"[{_clock(c.get('start', 0))}] {c.get('text', '')}" for c in near)
-    if not lines.strip():
-        lines = "\n".join(f"[{_clock(c.get('start', 0))}] {c.get('text', '')}"
-                           for c in cues[:400])
+    lines = _transcript_lines(cues, req.time)
     if not lines.strip():
         return None
     question = (req.ask or req.text or "").strip() or "What is being taught here?"
     prompt = (f"The student is watching this lecture and is at {_clock(req.time)} right now.\n\n"
-              f"What the teacher is saying around that moment:\n{lines[:4000]}\n\n"
+              f"The lecture transcript:\n{lines}\n\n"
               f'Their question: "{question[:500]}"\n\n'
-              "Answer only from this passage. If it does not say, say so.\n"
+              "Answer only from this transcript. If it does not say, say so.\n"
+              # Sending the whole lecture fixed "summarize this video", but it also let "what is
+              # he saying now" drift into summarizing everything. The marker needs to be named
+              # as the anchor, or it is just another line of text.
+              "If they ask about now, here, or this part, answer from the lines right around "
+              f"the >>> marker at {_clock(req.time)} and ignore the rest. Otherwise use the "
+              "whole transcript.\n"
               "Keep it short. Put each item of a list on its own line starting with \"- \". "
               "No headings, no bold.")
     try:
@@ -1169,6 +1205,18 @@ def make_widget(req: Ask, authorization: str | None = Header(default=None),
         except CloudUnavailable as e:
             bill = _db.user_billing(handle) if (_db and handle != _handle()) else {"credits": 0, "has_own_key": False}
             return {"error": e.reason, "need_credits": True, "cloud": True, **bill}
+
+    if req.answer:
+        # A question, not a passage. An ingested lecture has keyframes, so without this the
+        # widget path below would answer "summarize this" with a slider — and a widget is
+        # never the right reply to a question, so this never falls through to it.
+        if not hasattr(use, "ask_text"):
+            return {"error": f"{model_name or 'this engine'} can't answer questions — "
+                             "pick another engine in settings"}
+        if not _ensure_transcript(req.video):
+            return {"error": "no transcript for this lecture yet", "need_transcript": True}
+        answered = _transcript_answer(req, use, model_name)
+        return answered or {"error": "the model returned nothing — try again"}
 
     fr = nearest_frame(req.video, req.time)
     if fr is None:

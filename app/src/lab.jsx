@@ -1059,6 +1059,24 @@ export function Lecture({ videoId, role }) {
     }
   }
 
+  // Asking is not minting. The assistant used to answer by grepping the cues for the words the
+  // student typed, so "can you summarize this video" matched nothing and the model was never
+  // called at all. This sends the question to the engine the header names.
+  const askAssistant = async (question) => {
+    const r = await fetch(P + '/api/widget', {
+      method: 'POST',
+      headers: requestHeaders,
+      body: JSON.stringify({ video: videoId, time, ask: question, text: '', answer: true, cloud, ...engineBody }),
+    })
+    const spec = await r.json()
+    if (spec.error) {
+      const err = new Error(spec.error)
+      err.needTranscript = Boolean(spec.need_transcript)
+      throw err
+    }
+    return spec.answer || ''
+  }
+
   const mintFromPassage = async ({ text, time: at, ask: intent }) => {
     setBusy(true)
     try {
@@ -1378,7 +1396,7 @@ export function Lecture({ videoId, role }) {
       )}
     </div>
       <RightRail T={T} videoId={videoId} cues={cues} concepts={concepts} onSeek={seek}
-        onMint={mintFromPassage} onGenerate={askGlobal} suggestions={suggestions}
+        onMint={mintFromPassage} onGenerate={askGlobal} onAsk={askAssistant} suggestions={suggestions}
         at={time} onPullTranscript={pullTranscript}
         hidden={touchMode}
         engine={engineSummary} />

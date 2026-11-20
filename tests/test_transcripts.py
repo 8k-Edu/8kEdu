@@ -353,7 +353,16 @@ class TranscriptAnswerTests(unittest.TestCase):
             self.serve._transcript_answer(req, backend, "a-model")
 
         self.assertIn("near the question", backend.prompt)
-        self.assertNotIn("far from it", backend.prompt)
+        self.assertIn("10:00", backend.prompt)
+        # This used to assert the far cue was absent, which is how "summarize this video"
+        # came to summarize one minute of an eight-minute lecture. The whole transcript goes
+        # now; the moment is carried by the marker instead of by cutting everything else.
+        self.assertIn("far from it", backend.prompt)
+        self.assertIn("the student is here, at 10:00", backend.prompt)
+        near, far = backend.prompt.index("near the question"), backend.prompt.index("far from it")
+        marker = backend.prompt.index("the student is here")
+        self.assertLess(near, marker)
+        self.assertLess(marker, far)
 
     def test_no_transcript_means_no_answer_rather_than_a_guess(self):
         import tempfile
