@@ -271,3 +271,18 @@ footer a { color: var(--acc); text-decoration: none; font-size: 12.5px; font-wei
 #planNote { margin: 0 0 8px; font-size: 11px; line-height: 1.45; }
 
 #keduNote { margin: 0 0 8px; font-size: 11px; line-height: 1.45; }
+
+/* The popup is a scrolling column, so settings sit below the fold — the gear jumps to them. */
+#gear {
+  flex: none;
+  border: 0;
+  background: none;
+  color: var(--mut);
+  font-size: 19px;
+  line-height: 1;
+  padding: 4px 6px;
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+#gear:hover { background: var(--sunk); color: var(--ink); }

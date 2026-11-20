@@ -523,3 +523,62 @@ test('the panel carries the toolbar settings', async () => {
   await expect(panel.locator('#panelState')).toContainText('panel:')
   await expect(panel.locator('#closePanel')).toBeVisible()
 })
+
+// "your own" means a ChatGPT plan OR an API key. The panel offered only the plan, so the same
+// source meant two different things depending on which surface you opened.
+test('both surfaces offer the same things under "your own"', async () => {
+  const live = await stubApi({
+    status: { enabled: true, signed_in: false },
+    keys: { held: [], providers: [{ id: 'openai', label: 'your OpenAI key' }] },
+  })
+  const { context: ctx, worker: w } = await launch(live.origin)
+  try {
+    const panel = await openPanel(ctx, w)
+    await panel.click('#gear')
+    await panel.click('#sources button[data-source="cloud"]')
+    await expect(panel.locator('#keyBtn')).toBeVisible()
+    await expect(panel.locator('#siwcBtn')).toBeVisible()
+
+    const popup = await openPopup(ctx, w)
+    await popup.click('#sources button[data-source="cloud"]')
+    await expect(popup.locator('#keyBtn')).toBeVisible()
+    await expect(popup.locator('#siwcBtn')).toBeVisible()
+  } finally {
+    await ctx.close()
+    live.close()
+  }
+})
+
+test('the key row belongs to "your own" alone', async () => {
+  const panel = await openPanel(context, worker)
+  await panel.click('#gear')
+
+  await panel.click('#sources button[data-source="local"]')
+  await expect(panel.locator('#byoRow')).toBeHidden()
+
+  await panel.click('#sources button[data-source="cloud"]')
+  await expect(panel.locator('#byoRow')).toBeVisible()
+})
+
+// The popup is one scrolling column, so settings sit below the fold with no way to reach them.
+test('the popup gear reaches the settings section', async () => {
+  const popup = await openPopup(context, worker)
+
+  await expect(popup.locator('#gear')).toBeVisible()
+  await popup.click('#gear')
+
+  await expect(popup.locator('#settings')).toBeInViewport()
+})
+
+// data.model is the backend this server runs on; under another source the engine is something
+// else, so naming it there reads as if that source were running it.
+test('the server line does not name the local model on another source', async () => {
+  const panel = await openPanel(context, worker)
+  await panel.click('#gear')
+
+  await panel.click('#sources button[data-source="local"]')
+  await expect(panel.locator('#status')).toContainText('stub')
+
+  await panel.click('#sources button[data-source="cloud"]')
+  await expect(panel.locator('#status')).toHaveText('reachable')
+})

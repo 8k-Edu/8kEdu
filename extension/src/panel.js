@@ -371,7 +371,8 @@ function paintMode() {
 }
 
 function paintEngineChip(online) {
-  $('#engineChip').textContent = online ? ((engineModel || 'ready').slice(0, 20)) : 'offline'
+  const shown = engineModel || (source === 'local' ? serverModel : '') || 'ready'
+  $('#engineChip').textContent = online ? String(shown).replace(/^.*\//, '').slice(0, 20) : 'offline'
   $('#engineChip').classList.toggle('good', online)
   $('#engineChip').classList.toggle('bad', !online)
 }
@@ -402,7 +403,11 @@ async function checkServer() {
     return paintEngineChip(false)
   }
   serverModel = data.model
-  status.textContent = String(data.model).replace(/^.*\//, '').slice(0, 28)
+  // data.model is the backend this server runs on. Under "your own" or 8kEdu the engine is
+  // something else entirely, so naming it here reads as if that source were running it.
+  status.textContent = source === 'local'
+    ? String(data.model).replace(/^.*\//, '').slice(0, 28)
+    : 'reachable'
   status.className = 'mono good'
   status.title = `${data.backend} · ${data.model}`
   paintEngineChip(true)
@@ -411,6 +416,8 @@ async function checkServer() {
 // Which engine answers is a per-request choice the server routes; the panel only ever sends an
 // id from this list, never a url.
 async function loadEngines() {
+  $('#byoRow').hidden = source !== 'cloud'
+  if (source === 'cloud') keysRefresh()
   const engine = $('#engine')
   const model = $('#model')
   const saved = await read()
@@ -542,6 +549,45 @@ chrome.storage.onChanged.addListener(async (changes, area) => {
   paintMode()
   await paintSignIn()
   await loadEngines()
+})
+
+
+// Keys are held by the local server, whatever source is selected — same contract as the popup.
+async function keysRefresh() {
+  const select = $('#keyProvider')
+  try {
+    const held = await json(`${ownBase()}/api/keys`)
+    if (!select.options.length) {
+      for (const provider of held?.providers || []) {
+        const o = document.createElement('option')
+        o.value = provider.id
+        o.textContent = provider.label
+        select.appendChild(o)
+      }
+    }
+    const names = held?.held || []
+    $('#keyBtn').classList.toggle('on', names.length > 0)
+    $('#keyHint').textContent = names.length
+      ? `${names.join(', ')} connected`
+      : 'OpenAI, Anthropic, Gemini, OpenRouter'
+    $('#keyAction').textContent = names.length ? 'change' : 'add'
+  } catch { /* an older server has no key store */ }
+}
+
+$('#keyBtn').addEventListener('click', () => { $('#keyForm').hidden = !$('#keyForm').hidden })
+$('#keyCancel').addEventListener('click', () => { $('#keyForm').hidden = true; $('#keyValue').value = '' })
+
+$('#keySave').addEventListener('click', async () => {
+  const body = { provider: $('#keyProvider').value, key: $('#keyValue').value.trim() }
+  $('#keyValue').value = ''  // never leave a key sitting in the DOM
+  const out = await json(`${ownBase()}/api/keys`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  })
+  $('#keyNote').textContent = out?.ok ? 'saved for this session' : (out?.error || 'could not save')
+  $('#keyNote').className = out?.ok ? 'faint' : 'warn'
+  if (out?.ok) { $('#keyForm').hidden = true; await keysRefresh(); loadEngines() }
 })
 
 async function paintSignIn() {

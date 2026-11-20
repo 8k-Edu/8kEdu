@@ -333,6 +333,13 @@ async function siwcSignIn() {
   }
 }
 
+$('#gear').addEventListener('click', () => {
+  // The popup is one scrolling column; settings live at the bottom of it.
+  $('#settings').scrollIntoView({ behavior: 'smooth', block: 'start' })
+  $('#settings').animate(
+    [{ background: 'var(--acc-soft)' }, { background: 'transparent' }], { duration: 900 })
+})
+
 $('#siwcBtn').addEventListener('click', async () => {
   if ((await siwcStatus()).signed_in) {
     await fetch(ownBase() + '/api/siwc/signout', { method: 'POST' })

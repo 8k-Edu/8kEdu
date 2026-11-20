@@ -131,6 +131,26 @@
             <button type="button" data-source="cloud">your own</button>
             <button type="button" data-source="kedu">8kEdu</button>
           </div>
+          <!-- "your own" means a ChatGPT plan or an API key; the popup offers both, so the
+               panel has to as well or the same source means different things in two places. -->
+          <div id="byoRow" hidden>
+            <button class="connect" id="keyBtn" type="button">
+              <span class="ico">⚿</span>
+              <span class="grow">API key
+                <small id="keyHint" class="faint">OpenAI, Anthropic, Gemini, OpenRouter</small></span>
+              <span id="keyAction" class="hint">add</span>
+            </button>
+            <div id="keyForm" hidden>
+              <select id="keyProvider"></select>
+              <input id="keyValue" type="password" placeholder="paste your key" spellcheck="false" />
+              <div class="row">
+                <button id="keySave" class="btn primary grow" type="button">save</button>
+                <button id="keyCancel" class="btn grow" type="button">cancel</button>
+              </div>
+              <p id="keyNote" class="faint">Held in memory by your local server only — never written to disk.</p>
+            </div>
+          </div>
+
           <label class="label" for="engine">Engine</label>
           <select id="engine"></select>
           <label class="label" for="model">Model</label>
