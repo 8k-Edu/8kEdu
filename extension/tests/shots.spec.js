@@ -63,3 +63,17 @@ test('lab moments tab', async () => {
   await page.screenshot({ path: `${OUT}/9-moments-yours.png`, clip: { x: 880, y: 0, width: 400, height: 420 } })
   await browser.close()
 })
+
+test('panel settings', async () => {
+  const api = await stubApi({ status: { enabled: true, signed_in: false } })
+  const { context, worker } = await launch(api.origin)
+  const panel = await context.newPage()
+  await panel.setViewportSize({ width: 400, height: 760 })
+  await panel.goto(`chrome-extension://${worker.url().split('/')[2]}/src/panel.html`)
+  await panel.waitForTimeout(900)
+  await panel.click('#settings')
+  await panel.waitForTimeout(700)
+  await panel.screenshot({ path: `${OUT}/11-panel-settings.png`, fullPage: true })
+  await context.close()
+  api.close()
+})

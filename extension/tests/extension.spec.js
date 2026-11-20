@@ -450,3 +450,46 @@ test('a refused sign-in surfaces its reason instead of looking like success', as
     broken.close()
   }
 })
+
+// The panel's gear was an <a href> to the dashboard. A side panel cannot navigate itself there,
+// so it did nothing, and there was no way to choose an engine without opening the popup.
+test('the panel gear opens settings and closes them again', async () => {
+  const panel = await openPanel(context, worker)
+
+  await expect(panel.locator('#pane-settings')).toBeHidden()
+  await panel.click('#settings')
+
+  await expect(panel.locator('#pane-settings')).toBeVisible()
+  await expect(panel.locator('#tabs')).toBeHidden()   // one view at a time
+
+  await panel.click('#settings')
+  await expect(panel.locator('#pane-settings')).toBeHidden()
+  await expect(panel.locator('#tabs')).toBeVisible()
+})
+
+test('the panel offers the same three sources, filtered the same way', async () => {
+  const panel = await openPanel(context, worker)
+  await panel.click('#settings')
+
+  const ids = async () => panel.locator('#sEngine option').evaluateAll(o => o.map(x => x.value))
+  await expect.poll(ids).toEqual(['default', 'lmstudio', 'ollama'])
+
+  await panel.click('#sSources button[data-source="cloud"]')
+  await expect.poll(ids).toEqual(['siwc', 'byok:openai'])
+})
+
+// Settings chosen here must reach the dashboard, which reads them from the server.
+test('a choice made in the panel is written to the shared prefs', async () => {
+  const panel = await openPanel(context, worker)
+  await panel.click('#settings')
+  await expect.poll(
+    () => panel.locator('#sEngine option').count()).toBeGreaterThan(1)
+
+  await panel.selectOption('#sEngine', 'lmstudio')
+
+  await expect.poll(() => api.received.filter(
+    r => r.path === '/api/prefs' && r.method === 'POST').length).toBeGreaterThan(0)
+  const sent = api.received.filter(r => r.path === '/api/prefs' && r.method === 'POST').pop()
+  expect(sent.body.engine).toBe('lmstudio')
+  expect(sent.body.source).toBe('local')
+})

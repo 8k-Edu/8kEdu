@@ -214,3 +214,47 @@ main { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .moment:hover { background: var(--sunk); }
 .moment .mt { font-size: 13px; font-weight: 600; }
 .moment .mk { grid-column: 2; font-size: 11px; color: var(--faint); }
+
+/* --- settings, opened from the header gear ------------------------------- */
+#settings {
+  border: 0;
+  background: none;
+  color: var(--mut);
+  font: inherit;
+  font-size: 15px;
+  cursor: pointer;
+  padding: 2px 4px;
+  border-radius: 6px;
+}
+
+#settings:hover { background: var(--sunk); color: var(--ink); }
+#settings[aria-expanded="true"] { background: var(--acc-soft); color: var(--acc); }
+
+.settings { padding: 12px 14px 16px; display: flex; flex-direction: column; gap: 2px; }
+.settings .label { display: block; margin: 12px 0 6px; }
+.settings .label:first-child { margin-top: 0; }
+
+.settings select {
+  width: 100%;
+  padding: 8px 9px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  background: var(--bg);
+  color: var(--ink);
+  font: inherit;
+  font-size: 12.5px;
+}
+
+.settings select:disabled { background: var(--sunk); color: var(--faint); }
+.act.block { width: 100%; margin-top: 6px; }
+.act.block em { font-style: normal; }
+#sNote { margin: 8px 0 0; font-size: 11px; line-height: 1.45; }
+.warn { color: var(--warn); }
+
+.settings .label {
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: .08em;
+  text-transform: uppercase;
+  color: var(--faint);
+}

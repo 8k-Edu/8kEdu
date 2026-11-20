@@ -285,14 +285,159 @@ chrome.storage.onChanged.addListener(async (changes) => {
   if (changes.spec || changes.video) loadLecture()
 })
 
+
+// Settings. The gear used to be a link to the dashboard, which a side panel cannot navigate to,
+// so it did nothing at all and there was no way to choose an engine from here.
+//
+// Same three sources as the popup and the lab — the table is repeated because MV3 ships these
+// unbundled; see app/src/engines.js and extension/src/popup.js.
+const ALLOW = {
+  local: (id) => ['default', 'lmstudio', 'ollama'].includes(id),
+  cloud: (id) => id === 'siwc' || id.startsWith('byok:'),
+  kedu: (id) => ['default', 'openrouter'].includes(id),
+}
+const SOURCE_HINT = {
+  local: 'Start LM Studio or Ollama, or run a local backend.',
+  cloud: 'Connect ChatGPT below, or add an API key in the popup.',
+  kedu: "Could not reach the 8kEdu server.",
+}
+// Account and credentials live on the local server whatever source is selected: the ChatGPT
+// redirect is loopback-only, so they cannot live anywhere else.
+const ownBase = () => (cfg.ownApi || 'http://localhost:8756').replace(/\/$/, '')
+
+let settingsOpen = false
+let catalogue = []
+let source = 'local'
+
+function paintSettings() {
+  for (const b of document.querySelectorAll('#sSources button')) {
+    b.classList.toggle('on', b.dataset.source === source)
+  }
+  const usable = catalogue.filter(e => ALLOW[source](e.id))
+  const engine = $('#sEngine')
+  const model = $('#sModel')
+  engine.innerHTML = ''
+  if (!usable.length) {
+    engine.innerHTML = '<option value="">nothing available</option>'
+    engine.disabled = true
+    model.innerHTML = '<option value=""></option>'
+    model.disabled = true
+    $('#sNote').textContent = SOURCE_HINT[source]
+    $('#sNote').className = 'warn'
+    return
+  }
+  engine.disabled = false
+  for (const e of usable) {
+    const o = document.createElement('option')
+    o.value = e.id
+    o.textContent = e.available === false ? `${e.label} (not running)` : e.label
+    o.disabled = e.available === false
+    engine.appendChild(o)
+  }
+  const want = cfg.engine
+  engine.value = usable.some(e => e.id === want && e.available !== false)
+    ? want
+    : (usable.find(e => e.available !== false) || usable[0]).id
+  const chosen = usable.find(e => e.id === engine.value)
+  const models = chosen?.models || []
+  model.innerHTML = ''
+  if (!models.length) {
+    model.innerHTML = `<option value="">${chosen?.model || 'server default'}</option>`
+    model.disabled = true
+  } else {
+    model.disabled = false
+    for (const m of models) {
+      const o = document.createElement('option')
+      o.value = m
+      o.textContent = m.replace(/^.*\//, '')
+      model.appendChild(o)
+    }
+    model.value = models.includes(cfg.model) ? cfg.model : (chosen.model || models[0])
+  }
+  $('#sNote').textContent = ''
+  $('#sNote').className = 'mut'
+}
+
+async function rememberChoice() {
+  const engine = $('#sEngine').value
+  const model = $('#sModel').value
+  cfg = { ...cfg, engine, model }
+  await chrome.storage.local.set({ source, engine, model })
+  engineModel = String(model || '').replace(/^.*\//, '')
+  if (engineModel) $('#engine').textContent = engineModel.slice(0, 20)
+  // The dashboard reads the same choice from the server, so the two never disagree.
+  fetch(ownBase() + '/api/prefs', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ source, engine, model }),
+  }).catch(() => {})
+}
+
+async function loadSettings() {
+  const held = await chrome.storage.local.get(['source', 'engine', 'model', 'ownApi'])
+  cfg = { ...cfg, ...held }
+  source = ALLOW[held.source] ? held.source : 'local'
+  const list = await json(`${cfg.api}/api/engines`)
+  catalogue = list?.engines || []
+  paintSettings()
+  const state = await json(`${ownBase()}/api/siwc/status`)
+  const on = Boolean(state?.signed_in)
+  $('#sSignInLabel').textContent = on ? 'ChatGPT connected' : 'Sign in with ChatGPT'
+  $('#sSignInHint').textContent = on
+    ? (state.email || 'connected — tap to sign out')
+    : 'signs you in and connects your plan'
+  $('#sSignIn').classList.toggle('on', on)
+}
+
+function showSettings(open) {
+  settingsOpen = open
+  $('#settings').setAttribute('aria-expanded', String(open))
+  $('#pane-settings').hidden = !open
+  $('#tabs').hidden = open
+  document.querySelector('main').hidden = open
+  if (open) loadSettings()
+}
+
+$('#settings').addEventListener('click', () => showSettings(!settingsOpen))
+for (const b of document.querySelectorAll('#sSources button')) {
+  b.addEventListener('click', () => {
+    // A new source rarely offers the old engine, so let paintSettings choose a usable one.
+    source = b.dataset.source
+    cfg = { ...cfg, engine: '', model: '' }
+    paintSettings()
+    rememberChoice()
+  })
+}
+$('#sEngine').addEventListener('change', () => {
+  // Record the pick before repainting: paintSettings re-reads cfg.engine, so repainting first
+  // would put the previous engine back and save that instead of what was just chosen.
+  cfg = { ...cfg, engine: $('#sEngine').value, model: '' }
+  paintSettings()
+  rememberChoice()
+})
+$('#sModel').addEventListener('change', rememberChoice)
+$('#sDash').addEventListener('click', () => chrome.tabs.create({ url: cfg.app }))
+$('#sSignIn').addEventListener('click', async () => {
+  const state = await json(`${ownBase()}/api/siwc/status`)
+  if (state?.signed_in) {
+    await fetch(ownBase() + '/api/siwc/signout', { method: 'POST' }).catch(() => {})
+    return loadSettings()
+  }
+  const [tab] = await chrome.tabs.query({ active: true, currentWindow: true })
+  const started = await askWorker({ kind: 'siwcSignIn', returnTabId: tab?.id })
+  if (!started?.ok) {
+    $('#sNote').textContent = started?.error || 'could not start the sign-in'
+    $('#sNote').className = 'warn'
+  }
+})
+
 async function boot() {
-  const stored = await chrome.storage.local.get(['api', 'app', 'video', 'spec'])
+  const stored = await chrome.storage.local.get(['api', 'app', 'ownApi', 'video', 'spec', 'engine', 'model', 'source'])
   cfg = { ...cfg, ...stored }
   state.video = cfg.video || ''
   // Remember the last widget without re-showing it, so Open the lab still lands on its moment
   // after the panel has been closed and reopened.
   shownSpec = stored.spec || null
-  $('#settings').href = cfg.app
   const info = await json(`${cfg.api}/api/info`)
   const picked = await chrome.storage.local.get(['model'])
   engineModel = (picked.model || info?.model || '').replace(/^.*\//, '')
