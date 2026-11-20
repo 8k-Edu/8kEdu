@@ -459,10 +459,12 @@ function fillModels(preferred, persist = false) {
     model.disabled = true
   } else {
     model.disabled = false
+    const labels = e?.model_labels || {}
     for (const id of list) {
       const o = document.createElement('option')
       o.value = id
-      o.textContent = id
+      // A one-model-at-a-time router marks the resident one; everything else 409s on a swap.
+      o.textContent = labels[id] || id
       model.appendChild(o)
     }
     model.value = list.includes(preferred) ? preferred : (list.includes(e.model) ? e.model : list[0])

@@ -368,17 +368,30 @@ class TranscriptAnswerTests(unittest.TestCase):
         with patch.object(self.serve, "DATA", root):
             self.assertIsNone(self.serve._transcript_answer(req, object(), "m"))
 
-    def test_a_model_failure_falls_back_rather_than_surfacing_raw(self):
-        root = self._with_transcript([{"start": 1, "end": 2, "text": "something"}])
-
+    def _broken(self, message):
         class Broken:
             @staticmethod
             def ask_text(_p, system=None):
-                raise RuntimeError("409 model swap is locked")
+                raise RuntimeError(message)
+        return Broken()
 
+    def test_a_model_failure_falls_back_rather_than_surfacing_raw(self):
+        root = self._with_transcript([{"start": 1, "end": 2, "text": "something"}])
         req = self.serve.Ask(text="", time=1, video="KfODG5REyss", ask="?")
         with patch.object(self.serve, "DATA", root):
-            self.assertIsNone(self.serve._transcript_answer(req, Broken(), "m"))
+            self.assertIsNone(self.serve._transcript_answer(req, self._broken("boom"), "m"))
+
+    def test_a_swap_refusal_is_surfaced_because_it_is_actionable(self):
+        """Falling through to "no keyframe manifest" would blame the wrong thing entirely."""
+        root = self._with_transcript([{"start": 1, "end": 2, "text": "something"}])
+        req = self.serve.Ask(text="", time=1, video="KfODG5REyss", ask="?")
+        with patch.object(self.serve, "DATA", root), \
+                patch.object(self.serve, "_loaded_model", return_value="loaded-one"):
+            out = self.serve._transcript_answer(
+                req, self._broken("Error code: 409 - Model swap is locked"), "asked-for")
+
+        self.assertTrue(out["model_locked"])
+        self.assertIn("loaded-one", out["error"])
 
     def test_the_endpoint_answers_instead_of_reporting_no_manifest(self):
         root = self._with_transcript([{"start": 1, "end": 2, "text": "helium came from sand"}])
@@ -426,3 +439,90 @@ class HaveTranscriptTests(unittest.TestCase):
 
     def test_a_bad_id_is_refused(self):
         self.assertFalse(self.serve.have_transcript("../../etc/passwd")["have"])
+
+
+class LoadedModelTests(unittest.TestCase):
+    """A router that serves one model at a time lists everything it *could* serve, and refuses
+    every id but the resident one. The picker has to show which that is, or a learner chooses
+    from a list where all but one choice fails."""
+
+    def setUp(self):
+        import serve
+        self.serve = serve
+
+    def _rows(self, payload):
+        import contextlib
+        import io
+        return patch.object(self.serve, "urlopen",
+                            lambda *a, **k: contextlib.closing(io.BytesIO(json.dumps(payload).encode())))
+
+    LISTING = {"data": [
+        {"id": "cosmos-reason2-8b", "name": "Small ≤10B · Cosmos"},
+        {"id": "qwen3-vl-30b-a3b-gguf", "name": "● LOADED 🔒 · Qwen · Qwen3-VL-30B (Q4_K_M)"},
+        {"id": "qwen3-vl-32b-instruct-gguf", "name": "Qwen · Qwen3-VL-32B"},
+    ]}
+
+    def test_the_resident_model_is_found_and_listed_first(self):
+        with self._rows(self.LISTING):
+            rows = self.serve._model_rows("http://router/v1")
+
+        self.assertEqual(rows[0]["id"], "qwen3-vl-30b-a3b-gguf")
+        self.assertTrue(rows[0]["loaded"])
+        self.assertFalse(any(r["loaded"] for r in rows[1:]))
+
+    def test_the_display_name_is_kept_so_the_picker_can_show_it(self):
+        with self._rows(self.LISTING):
+            rows = self.serve._model_rows("http://router/v1")
+
+        self.assertIn("LOADED", rows[0]["label"])
+
+    def test_a_provider_without_names_still_yields_ids(self):
+        with self._rows({"data": [{"id": "gpt-5"}, {"id": "gpt-4"}]}):
+            rows = self.serve._model_rows("http://router/v1")
+
+        self.assertEqual(sorted(r["id"] for r in rows), ["gpt-4", "gpt-5"])
+        self.assertFalse(any(r["loaded"] for r in rows))
+        self.assertEqual(rows[0]["label"], rows[0]["id"])  # label falls back to the id
+
+    def test_a_provider_that_will_not_answer_offers_nothing(self):
+        with patch.object(self.serve, "urlopen", side_effect=OSError("refused")):
+            self.assertEqual(self.serve._model_rows("http://router/v1"), [])
+            self.assertIsNone(self.serve._loaded_model("http://router/v1"))
+
+    def test_discover_models_keeps_its_old_shape(self):
+        """engine_catalogue and the byok entries still want plain ids."""
+        with self._rows(self.LISTING):
+            ids = self.serve._discover_models("http://router/v1")
+
+        self.assertTrue(all(isinstance(i, str) for i in ids))
+        self.assertIn("qwen3-vl-32b-instruct-gguf", ids)
+
+
+class SwapRefusedTests(unittest.TestCase):
+    """409 from a locked router reads as a generic server error. Name both models instead —
+    the learner can act on "X is loaded, you asked for Y"."""
+
+    def setUp(self):
+        import serve
+        self.serve = serve
+
+    def test_it_names_the_resident_and_the_requested_model(self):
+        with patch.object(self.serve, "_loaded_model", return_value="qwen3-vl-30b-a3b-gguf"):
+            msg = self.serve._swap_refused(
+                RuntimeError("Error code: 409 - {'message': 'Model swap is locked'}"),
+                "qwen3-vl-32b-instruct-gguf")
+
+        self.assertIn("qwen3-vl-30b-a3b-gguf", msg)
+        self.assertIn("qwen3-vl-32b-instruct-gguf", msg)
+
+    def test_an_unrelated_failure_is_left_alone(self):
+        self.assertIsNone(self.serve._swap_refused(RuntimeError("500 boom"), "x"))
+        self.assertIsNone(self.serve._swap_refused(RuntimeError("409 conflict elsewhere"), "x"))
+
+    def test_the_endpoint_reports_it_rather_than_a_raw_500(self):
+        with patch.object(self.serve, "_loaded_model", return_value="loaded-one"):
+            out = self.serve._ask_failure(
+                RuntimeError("Error code: 409 - Model swap is locked"), "asked-for")
+
+        self.assertTrue(out["model_locked"])
+        self.assertIn("loaded-one", out["error"])

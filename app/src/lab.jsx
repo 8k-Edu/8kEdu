@@ -691,7 +691,10 @@ function CloudControl({ T, identity, cloud, setCloud, enableCloud, billing, refr
                   <select value={modelId} style={ccInput(T)}
                     onChange={e => onChoose({ source, engine: engineId, model: e.target.value })}>
                     {chosenModels.map(m => (
-                      <option key={m} value={m}>{String(m).replace(/^.*\//, '')}</option>))}
+                      <option key={m} value={m}>
+                        {/* a one-model-at-a-time router marks the resident one */}
+                        {chosen?.model_labels?.[m] || String(m).replace(/^.*\//, '')}
+                      </option>))}
                   </select>
                 </>
               )}

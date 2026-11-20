@@ -692,7 +692,9 @@ def _transcript_answer(req, use, model_name):
         answer = use.ask_text(prompt, system="You answer a student's question about a lecture, briefly.")
     except Exception as error:  # noqa: BLE001 - fall back to the no-manifest message
         print(f"! transcript answer failed for {req.video}: {str(error)[:140]}")
-        return None
+        # A swap refusal is actionable; "no keyframe manifest" would blame the wrong thing.
+        swap = _swap_refused(error, model_name)
+        return {"error": swap, "model_locked": True} if swap else None
     answer = (answer or "").strip()
     return {"answer": answer, "time": req.time, "model": model_name,
             "grounded": "transcript"} if answer else None
@@ -871,16 +873,40 @@ LMSTUDIO_URL = os.environ.get("KEDU_LMSTUDIO_URL", "http://127.0.0.1:1234/v1")
 OLLAMA_URL = os.environ.get("KEDU_OLLAMA_URL", "http://127.0.0.1:11434/v1")
 
 
-def _discover_models(base_url: str, api_key: str = "") -> list[str]:
-    """Model ids a provider advertises. Best effort — a provider that will not answer simply
-    offers no list, and the caller can still name a model by hand."""
+# A router that serves one model at a time says so in the display name, e.g.
+# "● LOADED 🔒 · Qwen · Qwen3-VL-30B". Everything else it lists would 409 on a swap, so the
+# learner needs to see which one will actually answer rather than finding out by failing.
+LOADED_HINT = re.compile(r"loaded", re.I)
+
+
+def _model_rows(base_url: str, api_key: str = "") -> list[dict]:
+    """[{id, label, loaded}] a provider advertises, loaded first. Best effort — a provider that
+    will not answer simply offers no list, and the caller can still name a model by hand."""
     try:
         headers = {"Authorization": f"Bearer {api_key}"} if api_key else {}
         with urlopen(Request(base_url.rstrip("/") + "/models", headers=headers), timeout=6) as r:
-            ids = [m.get("id") for m in json.loads(r.read()).get("data", []) if m.get("id")]
-        return sorted(ids)
+            payload = json.loads(r.read())
     except Exception:
         return []
+    rows = []
+    for m in payload.get("data") or payload.get("models") or []:
+        ident = m.get("id") or m.get("slug")
+        if not ident:
+            continue
+        label = str(m.get("name") or m.get("display_name") or "").strip()
+        rows.append({"id": ident, "label": label or ident,
+                     "loaded": bool(label and LOADED_HINT.search(label))})
+    rows.sort(key=lambda r: (not r["loaded"], r["id"]))
+    return rows
+
+
+def _loaded_model(base_url: str, api_key: str = "") -> str | None:
+    """Which model this provider currently has resident, when it says."""
+    return next((r["id"] for r in _model_rows(base_url, api_key) if r["loaded"]), None)
+
+
+def _discover_models(base_url: str, api_key: str = "") -> list[str]:
+    return [r["id"] for r in _model_rows(base_url, api_key)]
 
 
 _or_models_cache: list[str] = []
@@ -933,7 +959,12 @@ def engine_catalogue() -> list[dict]:
     out = [{"id": "default", "label": _default_label(),
             "model": info.get("model"), "models": [], "metered": False, "auth": False}]
     if os.environ.get("KEDU_BASE_URL"):
-        out[0]["models"] = _discover_models(os.environ["KEDU_BASE_URL"], os.environ.get("KEDU_API_KEY", ""))
+        rows = _model_rows(os.environ["KEDU_BASE_URL"], os.environ.get("KEDU_API_KEY", ""))
+        out[0]["models"] = [r["id"] for r in rows]
+        # A router that serves one model at a time refuses every other id it lists, so the
+        # picker has to show which one is resident rather than offering 27 that will 409.
+        out[0]["model_labels"] = {r["id"]: r["label"] for r in rows if r["label"] != r["id"]}
+        out[0]["loaded"] = next((r["id"] for r in rows if r["loaded"]), "")
 
     for engine_id, label, url in (("lmstudio", "LM Studio", LMSTUDIO_URL),
                                   ("ollama", "Ollama", OLLAMA_URL)):
@@ -1059,12 +1090,26 @@ def _resolve_engine(engine: str, model: str, authorization: str | None,
 
 
 
-def _ask_failure(e: Exception) -> dict | None:
+def _swap_refused(error: Exception, asked: str) -> str | None:
+    """A one-model-at-a-time router answers 409 when asked for anything else. Say which model
+    is resident and which was asked for — the raw body reads as a generic server error."""
+    text = str(error)
+    if "409" not in text or "swap" not in text.lower():
+        return None
+    loaded = _loaded_model(os.environ.get("KEDU_BASE_URL", ""), os.environ.get("KEDU_API_KEY", ""))
+    return (f"the model server has {loaded or 'another model'} loaded and will not swap to "
+            f"{asked or 'the configured model'} — pick the loaded one, or free the server")
+
+
+def _ask_failure(e: Exception, asked: str = "") -> dict | None:
     """A readable answer for the failures a learner can actually act on, instead of a 500.
 
     Deliberately does not set `need_credits`/`cloud`: those drive the metered-cloud sign-in UI,
     and showing it for a BYOS problem is the "cloud requires signing in" confusion again.
     """
+    swap = _swap_refused(e, asked)
+    if swap:
+        return {"error": swap, "model_locked": True}
     if isinstance(e, CloudUnavailable):
         return {"error": e.reason, "signin": True}
     if isinstance(e, urllib.error.HTTPError) and e.code == 429:
@@ -1345,7 +1390,7 @@ def make_region_widget(req: RegionAsk, authorization: str | None = Header(defaul
         ev.update(spec_valid=False, error=str(e)[:200],
                   t_backend_ask_ms=_ms(t0), t_total_ms=_ms(t_start))
         _fire_event(ev)
-        readable = _ask_failure(e)
+        readable = _ask_failure(e, model_name)
         if readable:
             return readable
         raise
@@ -1524,7 +1569,7 @@ def make_frame_widget(req: FrameAsk, authorization: str | None = Header(default=
         ev.update(spec_valid=False, error=str(e)[:200],
                   t_backend_ask_ms=_ms(t0), t_total_ms=_ms(t_start))
         _fire_event(ev)
-        readable = _ask_failure(e)
+        readable = _ask_failure(e, model_name)
         if readable:
             return readable
         raise

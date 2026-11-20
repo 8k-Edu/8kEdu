@@ -207,10 +207,12 @@ function fillModels(preferred) {
     model.disabled = true
   } else {
     model.disabled = false
+    const labels = e?.model_labels || {}
     for (const m of list) {
       const o = document.createElement('option')
       o.value = m
-      o.textContent = m.replace(/^.*\//, '')
+      // A one-model-at-a-time router marks the resident one; everything else 409s on a swap.
+      o.textContent = labels[m] || m.replace(/^.*\//, '')
       model.appendChild(o)
     }
     model.value = list.includes(preferred) ? preferred : (list.includes(e.model) ? e.model : list[0])

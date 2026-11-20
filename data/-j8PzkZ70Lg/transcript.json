@@ -1,0 +1,2357 @@
+[
+ {
+  "start": 0.24,
+  "end": 4.88,
+  "text": "[Submit subtitle corrections at criblate.com] This is the first video in a trilogy aimed at demystifying the Laplace transform,"
+ },
+ {
+  "start": 4.88,
+  "end": 8.4,
+  "text": "a powerful tool for studying differential equations."
+ },
+ {
+  "start": 8.4,
+  "end": 12.96,
+  "text": "Although we won't dig into the Laplace transform itself until the next two chapters,"
+ },
+ {
+  "start": 12.96,
+  "end": 17.37,
+  "text": "everything that we cover here sets up the mental frameworks and the prerequisite"
+ },
+ {
+  "start": 17.37,
+  "end": 21.68,
+  "text": "knowledge that make understanding that transform as easy as I know how."
+ },
+ {
+  "start": 21.68,
+  "end": 24.4,
+  "text": "This video is a lot more than just preamble, though."
+ },
+ {
+  "start": 24.4,
+  "end": 27.9,
+  "text": "It's a very fun lesson in its own right about how one of the most"
+ },
+ {
+  "start": 27.9,
+  "end": 31.3,
+  "text": "famous equations in all of math is enables a bizarre trick for"
+ },
+ {
+  "start": 31.3,
+  "end": 35.65,
+  "text": "solving an equation that is used ubiquitously throughout physics."
+ },
+ {
+  "start": 35.65,
+  "end": 41.0,
+  "text": "The main characters throughout this chapter and the next two are exponential functions,"
+ },
+ {
+  "start": 41.0,
+  "end": 44.19,
+  "text": "and I'm always going to be writing these as e^(st)."
+ },
+ {
+  "start": 44.19,
+  "end": 49.23,
+  "text": "Here we think of t as being time and then s as just some number determining which"
+ },
+ {
+  "start": 49.23,
+  "end": 52.21,
+  "text": "specific exponential we're talking about."
+ },
+ {
+  "start": 52.21,
+  "end": 57.11,
+  "text": "One of the big aims of this video is to motivate using physics why it's useful to"
+ },
+ {
+  "start": 57.11,
+  "end": 62.82,
+  "text": "give s the freedom to take on not only real number values, but complex ones as well."
+ },
+ {
+  "start": 62.82,
+  "end": 67.38,
+  "text": "But wait a minute, what does it even mean to shove a complex number into an exponent?"
+ },
+ {
+  "start": 67.38,
+  "end": 70.26,
+  "text": "Here I imagine there's a bit of a divide in the audience."
+ },
+ {
+  "start": 70.26,
+  "end": 74.33,
+  "text": "You see, there's some regular viewers of math videos online for whom the"
+ },
+ {
+  "start": 74.33,
+  "end": 78.74,
+  "text": "specific case of plugging in \u03c0 times i is a little bit cliched by this point."
+ },
+ {
+  "start": 78.74,
+  "end": 83.32,
+  "text": "It is amply covered by many videos on YouTube, but on the other hand,"
+ },
+ {
+  "start": 83.32,
+  "end": 87.64,
+  "text": "most students find this to be an understandably baffling notion."
+ },
+ {
+  "start": 87.64,
+  "end": 90.82,
+  "text": "Given how absolutely fundamental this is to everything that follows,"
+ },
+ {
+  "start": 90.82,
+  "end": 94.7,
+  "text": "even if you fall into that first camp, I hope you'll agree that it's worth kicking"
+ },
+ {
+  "start": 94.7,
+  "end": 98.67,
+  "text": "things off here by reviewing a very beautiful and visual way to understand what this"
+ },
+ {
+  "start": 98.67,
+  "end": 100.04,
+  "text": "idea is all about."
+ },
+ {
+  "start": 100.04,
+  "end": 103.36,
+  "text": "The nice part is that what follows doubles as a gentle warm"
+ },
+ {
+  "start": 103.36,
+  "end": 111.97,
+  "text": "up for visualizing and thinking about differential equations."
+ },
+ {
+  "start": 111.97,
+  "end": 115.57,
+  "text": "You start with the fact that e to the t is its own derivative."
+ },
+ {
+  "start": 115.57,
+  "end": 118.84,
+  "text": "And really, you should think of this as what defines the number e."
+ },
+ {
+  "start": 118.84,
+  "end": 123.26,
+  "text": "Exponentials with other bases will have derivatives that are proportional to themselves,"
+ },
+ {
+  "start": 123.26,
+  "end": 127.09,
+  "text": "but e is the special number such that that proportionality constant is 1."
+ },
+ {
+  "start": 127.09,
+  "end": 131.37,
+  "text": "Now, very often in a calculus class, you visualize derivatives as slopes of graphs."
+ },
+ {
+  "start": 131.37,
+  "end": 133.45,
+  "text": "That's all well and good, but it's not the only way."
+ },
+ {
+  "start": 133.45,
+  "end": 136.24,
+  "text": "You should get in the habit of flexing your mind a bit more."
+ },
+ {
+  "start": 136.24,
+  "end": 138.94,
+  "text": "For example, let's say you think of this as telling you the"
+ },
+ {
+  "start": 138.94,
+  "end": 142.16,
+  "text": "position of some point on the number line as a function of time."
+ },
+ {
+  "start": 142.16,
+  "end": 146.12,
+  "text": "Then what the derivative expression is telling you is that at every"
+ },
+ {
+  "start": 146.12,
+  "end": 150.4,
+  "text": "moment the velocity vector must look identical to the position vector."
+ },
+ {
+  "start": 150.4,
+  "end": 153.88,
+  "text": "And more specifically, because you know that e^0 equals 1,"
+ },
+ {
+  "start": 153.88,
+  "end": 157.48,
+  "text": "anything to the 0 is 1, you also have an initial condition."
+ },
+ {
+  "start": 157.48,
+  "end": 159.76,
+  "text": "It's telling you you start at the number 1."
+ },
+ {
+  "start": 159.76,
+  "end": 164.36,
+  "text": "So at the very first moment, the velocity is also 1, meaning it's pointed to the right."
+ },
+ {
+  "start": 164.36,
+  "end": 168.36,
+  "text": "But the farther to the right the position gets, the faster it must move."
+ },
+ {
+  "start": 168.36,
+  "end": 172.48,
+  "text": "So even if you had never heard of the function e^t or exponential growth,"
+ },
+ {
+  "start": 172.48,
+  "end": 176.21,
+  "text": "this property alone is enough to give you a very visceral feeling"
+ },
+ {
+  "start": 176.21,
+  "end": 180.28,
+  "text": "for how it gives a value that grows and at an accelerating rate."
+ },
+ {
+  "start": 180.28,
+  "end": 184.52,
+  "text": "But what if there was some constant in that exponent like e^(2t)?"
+ },
+ {
+  "start": 184.52,
+  "end": 189.16,
+  "text": "Well, by the chain rule, the derivative is then two times the function itself."
+ },
+ {
+  "start": 189.16,
+  "end": 191.96,
+  "text": "And reading this dynamically, it's telling you the"
+ },
+ {
+  "start": 191.96,
+  "end": 195.31,
+  "text": "velocity vector is always two times the position vector."
+ },
+ {
+  "start": 195.31,
+  "end": 198.75,
+  "text": "Again, the farther to the right the position gets, the faster it must move."
+ },
+ {
+  "start": 198.75,
+  "end": 202.75,
+  "text": "But this time the feeling is that that growth gets out of hand all the more quickly."
+ },
+ {
+  "start": 202.75,
+  "end": 206.75,
+  "text": "What if that constant was negative, say negative 0.5?"
+ },
+ {
+  "start": 206.75,
+  "end": 210.03,
+  "text": "Well, once again, by the chain rule, the derivative of"
+ },
+ {
+  "start": 210.03,
+  "end": 213.55,
+  "text": "this function is minus 0.5 times the function itself."
+ },
+ {
+  "start": 213.55,
+  "end": 218.14,
+  "text": "So at every moment in time, that velocity vector looks like a 180 degree"
+ },
+ {
+  "start": 218.14,
+  "end": 222.81,
+  "text": "rotation of the position vector, but scaled down to be half its length."
+ },
+ {
+  "start": 222.81,
+  "end": 226.77,
+  "text": "This means you start moving to the left, but as you approach zero with a"
+ },
+ {
+  "start": 226.77,
+  "end": 230.89,
+  "text": "smaller position vector, that velocity must get proportionally smaller."
+ },
+ {
+  "start": 230.89,
+  "end": 234.01,
+  "text": "So it approaches zero, but at an ever slowing pace."
+ },
+ {
+  "start": 234.01,
+  "end": 236.73,
+  "text": "This, of course, is exponential decay."
+ },
+ {
+  "start": 236.73,
+  "end": 239.53,
+  "text": "But now for the fun part, why we're here in the first place."
+ },
+ {
+  "start": 239.53,
+  "end": 244.65,
+  "text": "What if that constant was an imaginary number i, the square root of negative one?"
+ },
+ {
+  "start": 244.65,
+  "end": 247.21,
+  "text": "Again, the chain rule tells us that the derivative of"
+ },
+ {
+  "start": 247.21,
+  "end": 250.55,
+  "text": "this function is going to be i times the function itself."
+ },
+ {
+  "start": 250.55,
+  "end": 254.25,
+  "text": "Geometrically multiplying by i acts like a 90 degree rotation,"
+ },
+ {
+  "start": 254.25,
+  "end": 259.11,
+  "text": "so this is telling you velocity always has to be perpendicular to position."
+ },
+ {
+  "start": 259.11,
+  "end": 263.14,
+  "text": "For anyone who's a little bit rusty or needs a quick review with complex numbers,"
+ },
+ {
+  "start": 263.14,
+  "end": 265.82,
+  "text": "let's say you have an arbitrary complex value a + bi,"
+ },
+ {
+  "start": 265.82,
+  "end": 267.91,
+  "text": "which you typically draw in the 2D plane."
+ },
+ {
+  "start": 267.91,
+  "end": 270.89,
+  "text": "Like this, the easiest way to think about multiplying"
+ },
+ {
+  "start": 270.89,
+  "end": 273.03,
+  "text": "by i is to go component-by-component."
+ },
+ {
+  "start": 273.03,
+  "end": 276.95,
+  "text": "a times i ends up on this vertical imaginary line."
+ },
+ {
+  "start": 276.95,
+  "end": 281.75,
+  "text": "And then bi times i is b(i^2), which is -b."
+ },
+ {
+  "start": 281.75,
+  "end": 284.87,
+  "text": "This is where you actually use the defining property of i."
+ },
+ {
+  "start": 284.87,
+  "end": 288.95,
+  "text": "You'll notice each of those two individual components is rotated 90 degrees."
+ },
+ {
+  "start": 288.95,
+  "end": 292.63,
+  "text": "So the sum as a whole also has to get rotated 90 degrees."
+ },
+ {
+  "start": 292.63,
+  "end": 294.95,
+  "text": "Looking back at the equation, where this time,"
+ },
+ {
+  "start": 294.95,
+  "end": 298.87,
+  "text": "evidently we must be thinking about position as being in the complex plane."
+ },
+ {
+  "start": 298.87,
+  "end": 302.42,
+  "text": "Even if you had never heard of raising e to an imaginary number,"
+ },
+ {
+  "start": 302.42,
+  "end": 306.14,
+  "text": "and even if it's not clear at first what that would actually mean,"
+ },
+ {
+  "start": 306.14,
+  "end": 310.41,
+  "text": "the expression is telling you that this value has to move in such a way that"
+ },
+ {
+  "start": 310.41,
+  "end": 314.58,
+  "text": "the velocity vector is always locked to be a 90 degree rotated copy of the"
+ },
+ {
+  "start": 314.58,
+  "end": 315.76,
+  "text": "position vector."
+ },
+ {
+  "start": 315.76,
+  "end": 320.24,
+  "text": "The only motion that satisfies this criterion is rotation around a circle,"
+ },
+ {
+  "start": 320.24,
+  "end": 324.12,
+  "text": "and you can be more specific because the initial position is 1,"
+ },
+ {
+  "start": 324.12,
+  "end": 326.96,
+  "text": "that velocity vector always has a unit length."
+ },
+ {
+  "start": 326.96,
+  "end": 329.15,
+  "text": "So this tells you how fast you have to move."
+ },
+ {
+  "start": 329.15,
+  "end": 332.36,
+  "text": "Your point wanders around that circle in such a way that"
+ },
+ {
+  "start": 332.36,
+  "end": 335.87,
+  "text": "it traces one unit of arc length for every unit of time."
+ },
+ {
+  "start": 335.87,
+  "end": 339.74,
+  "text": "For example, to get one of the most famous equations in all of math,"
+ },
+ {
+  "start": 339.74,
+  "end": 344.35,
+  "text": "if you wait for \u03c0 units of time, you end up precisely halfway around the circle."
+ },
+ {
+  "start": 344.35,
+  "end": 348.27,
+  "text": "This is why e^(\u03c0i) is -1."
+ },
+ {
+  "start": 348.27,
+  "end": 351.37,
+  "text": "One thing that's always worth emphasizing to any students initially"
+ },
+ {
+  "start": 351.37,
+  "end": 354.88,
+  "text": "confused by this expression is just how misleading the notation is."
+ },
+ {
+  "start": 354.88,
+  "end": 358.73,
+  "text": "When you input a complex value, the expression really has very little"
+ },
+ {
+  "start": 358.73,
+  "end": 361.53,
+  "text": "to do with repeated multiplication, and honestly,"
+ },
+ {
+  "start": 361.53,
+  "end": 365.44,
+  "text": "not that much to do with the number e. The computation that it refers"
+ },
+ {
+  "start": 365.44,
+  "end": 370.8,
+  "text": "to is plugging in the input into this infinite polynomial, the Taylor series for e^x."
+ },
+ {
+  "start": 370.8,
+  "end": 374.97,
+  "text": "It's actually very fun, I think, to take a moment to interpret the literal meaning"
+ },
+ {
+  "start": 374.97,
+  "end": 379.12,
+  "text": "of plugging in something like \u03c0 times i for each one of these polynomial terms."
+ },
+ {
+  "start": 379.12,
+  "end": 384.48,
+  "text": "As you take a higher power, each extra factor of i rotates you another 90 degrees,"
+ },
+ {
+  "start": 384.48,
+  "end": 387.48,
+  "text": "and then the \u03c0^n / (n!) terms initially grow,"
+ },
+ {
+  "start": 387.48,
+  "end": 390.95,
+  "text": "but then they shrink as that denominator takes over,"
+ },
+ {
+  "start": 390.95,
+  "end": 395.55,
+  "text": "and you end up with this spiraling sum that converges to minus one."
+ },
+ {
+  "start": 395.55,
+  "end": 399.86,
+  "text": "Now, that said, it is not at all obvious, just looking at this infinite polynomial,"
+ },
+ {
+  "start": 399.86,
+  "end": 402.88,
+  "text": "that if you change the value t in the expression e^(i*t),"
+ },
+ {
+  "start": 402.88,
+  "end": 405.71,
+  "text": "you're going to end up walking around a unit circle."
+ },
+ {
+  "start": 405.71,
+  "end": 408.87,
+  "text": "This is why focusing on the property of being its own derivative"
+ },
+ {
+  "start": 408.87,
+  "end": 412.65,
+  "text": "is a lot more helpful than focusing on the underlying computation."
+ },
+ {
+  "start": 412.65,
+  "end": 417.34,
+  "text": "In practice, people get used to using the expression e^x as a notational shorthand here,"
+ },
+ {
+  "start": 417.34,
+  "end": 419.69,
+  "text": "and really think nothing of it."
+ },
+ {
+  "start": 419.69,
+  "end": 423.87,
+  "text": "Throughout this lesson, I'm going to be pulling up a complex plane representing"
+ },
+ {
+  "start": 423.87,
+  "end": 427.52,
+  "text": "possible values for this number s. And for each point on this plane,"
+ },
+ {
+  "start": 427.52,
+  "end": 431.97,
+  "text": "I want you to be able to think about the corresponding exponential function e^(st)."
+ },
+ {
+  "start": 431.97,
+  "end": 435.36,
+  "text": "We were just talking through what happens when s is equal to i."
+ },
+ {
+  "start": 435.36,
+  "end": 439.17,
+  "text": "On the lower right I can show you how that output changes with time."
+ },
+ {
+  "start": 439.17,
+  "end": 443.61,
+  "text": "And then on the top right, I might show a graph where, in order to fit it on the screen,"
+ },
+ {
+  "start": 443.61,
+  "end": 447.57,
+  "text": "I'll typically only graph the real part of that output with respect to time."
+ },
+ {
+  "start": 447.57,
+  "end": 449.89,
+  "text": "In this case, it looks like a cosine wave."
+ },
+ {
+  "start": 449.89,
+  "end": 453.38,
+  "text": "If s is a different imaginary number, something like two i,"
+ },
+ {
+  "start": 453.38,
+  "end": 455.97,
+  "text": "it means you rotate at a different rate."
+ },
+ {
+  "start": 455.97,
+  "end": 457.69,
+  "text": "And on the one hand, this is obvious."
+ },
+ {
+  "start": 457.69,
+  "end": 461.45,
+  "text": "Throwing in a 2 in front of the time obviously moves you twice as fast."
+ },
+ {
+  "start": 461.45,
+  "end": 463.69,
+  "text": "But again, I think it's kind of fun to read what the"
+ },
+ {
+  "start": 463.69,
+  "end": 466.01,
+  "text": "derivative expression is telling you dynamically."
+ },
+ {
+  "start": 466.01,
+  "end": 470.3,
+  "text": "In this case, you can read it as saying the velocity is always a copy of"
+ },
+ {
+  "start": 470.3,
+  "end": 475.21,
+  "text": "the position vector rotated 90 degrees, but stretched to have a length of 2."
+ },
+ {
+  "start": 475.21,
+  "end": 479.79,
+  "text": "More generally, it's common to label this imaginary part with the Greek letter omega,"
+ },
+ {
+  "start": 479.79,
+  "end": 482.81,
+  "text": "which describes the angular frequency of the motion."
+ },
+ {
+  "start": 482.81,
+  "end": 485.38,
+  "text": "In other words, how many radians of arc length"
+ },
+ {
+  "start": 485.38,
+  "end": 488.81,
+  "text": "does it traverse around the circle per unit time?"
+ },
+ {
+  "start": 488.81,
+  "end": 490.65,
+  "text": "This is just the imaginary axis."
+ },
+ {
+  "start": 490.65,
+  "end": 494.01,
+  "text": "But what about when s has both a real and an imaginary part?"
+ },
+ {
+  "start": 494.01,
+  "end": 497.53,
+  "text": "Something like minus 0.5 plus i."
+ },
+ {
+  "start": 497.53,
+  "end": 500.07,
+  "text": "On the one hand, you can split up the exponential,"
+ },
+ {
+  "start": 500.07,
+  "end": 503.85,
+  "text": "and this part here is telling you that the magnitude decays over time."
+ },
+ {
+  "start": 503.85,
+  "end": 506.89,
+  "text": "And then this part is telling you that there's rotation."
+ },
+ {
+  "start": 506.89,
+  "end": 509.56,
+  "text": "That's all well and good, but for fun, another way that you"
+ },
+ {
+  "start": 509.56,
+  "end": 512.65,
+  "text": "can think about it is to continue with the previous intuition."
+ },
+ {
+  "start": 512.65,
+  "end": 516.32,
+  "text": "To understand what multiplication by any complex number looks like,"
+ },
+ {
+  "start": 516.32,
+  "end": 520.05,
+  "text": "you can ask what combination of rotation and stretching would place"
+ },
+ {
+  "start": 520.05,
+  "end": 523.45,
+  "text": "the vector at 1 onto this new value s. For this example here,"
+ },
+ {
+  "start": 523.45,
+  "end": 528.22,
+  "text": "that would look like rotating a little over 90 degrees and stretching it out a bit."
+ },
+ {
+  "start": 528.22,
+  "end": 531.13,
+  "text": "So the derivative expression is telling you this is always"
+ },
+ {
+  "start": 531.13,
+  "end": 534.3,
+  "text": "the relationship between the position and velocity vectors."
+ },
+ {
+  "start": 534.3,
+  "end": 537.24,
+  "text": "And I think geometrically, this gives you a very visceral"
+ },
+ {
+  "start": 537.24,
+  "end": 540.38,
+  "text": "way to see why the motion must be spiraling inwards."
+ },
+ {
+  "start": 540.38,
+  "end": 543.57,
+  "text": "You'll sometimes hear engineers refer to this as the S plane,"
+ },
+ {
+  "start": 543.57,
+  "end": 548.01,
+  "text": "and which essentially means you should think of each point on that plane as encoding"
+ },
+ {
+  "start": 548.01,
+  "end": 550.35,
+  "text": "the entire function e^(st)."
+ },
+ {
+  "start": 550.35,
+  "end": 552.96,
+  "text": "The imaginary part of s is always telling you how"
+ },
+ {
+  "start": 552.96,
+  "end": 556.11,
+  "text": "rapidly the function oscillates and in which direction."
+ },
+ {
+  "start": 556.11,
+  "end": 560.59,
+  "text": "And then the real part of s is telling you whether the magnitude grows or shrinks."
+ },
+ {
+  "start": 560.59,
+  "end": 563.47,
+  "text": "Positive real parts corresponding to exponential growth,"
+ },
+ {
+  "start": 563.47,
+  "end": 568.11,
+  "text": "negative real parts corresponding to exponential decay."
+ },
+ {
+  "start": 568.11,
+  "end": 572.71,
+  "text": "This key equation telling us that velocity is some modified version of position."
+ },
+ {
+  "start": 572.71,
+  "end": 575.67,
+  "text": "Is basically a differential equation."
+ },
+ {
+  "start": 575.67,
+  "end": 579.43,
+  "text": "And for you and me, having just seen how an intuition for reading"
+ },
+ {
+  "start": 579.43,
+  "end": 583.99,
+  "text": "off a differential equation like this can explain what complex exponents mean,"
+ },
+ {
+  "start": 583.99,
+  "end": 587.19,
+  "text": "at least if you want e^x to retain its core property."
+ },
+ {
+  "start": 587.19,
+  "end": 590.56,
+  "text": "Let's flip this around to get back to our core question and see"
+ },
+ {
+  "start": 590.56,
+  "end": 593.93,
+  "text": "how a different set of differential equations can motivate why"
+ },
+ {
+  "start": 593.93,
+  "end": 597.83,
+  "text": "you would ever care about complex exponents in the first place."
+ },
+ {
+  "start": 597.83,
+  "end": 601.56,
+  "text": "The easiest case to show you what I mean by this is a very central example"
+ },
+ {
+  "start": 601.56,
+  "end": 605.45,
+  "text": "used all throughout physics, where you imagine having a mass on a spring."
+ },
+ {
+  "start": 605.45,
+  "end": 610.01,
+  "text": "We're going to describe the position of this mass as x, which will change over time."
+ },
+ {
+  "start": 610.01,
+  "end": 613.53,
+  "text": "The value 0 is going to correspond to the equilibrium position."
+ },
+ {
+  "start": 613.53,
+  "end": 616.13,
+  "text": "The derivative of this position versus time function,"
+ },
+ {
+  "start": 616.13,
+  "end": 618.57,
+  "text": "of course, gives you the velocity of that mass."
+ },
+ {
+  "start": 618.57,
+  "end": 621.84,
+  "text": "And then the second derivative, the rate of change of the velocity,"
+ },
+ {
+  "start": 621.84,
+  "end": 623.61,
+  "text": "gives you its acceleration."
+ },
+ {
+  "start": 623.61,
+  "end": 628.19,
+  "text": "The key feature of this spring setup is that the more you pull that spring to one side,"
+ },
+ {
+  "start": 628.19,
+  "end": 633.03,
+  "text": "the more strongly it accelerates the mass towards that equilibrium position."
+ },
+ {
+  "start": 633.03,
+  "end": 638.09,
+  "text": "More specifically, we say that the force which is equal to mass times acceleration,"
+ },
+ {
+  "start": 638.09,
+  "end": 642.96,
+  "text": "that's Newton's second law, is often well approximated as k times the position."
+ },
+ {
+  "start": 642.96,
+  "end": 646.31,
+  "text": "K here is just some positive proportionality constant."
+ },
+ {
+  "start": 646.31,
+  "end": 647.99,
+  "text": "It tells you how strong the spring is."
+ },
+ {
+  "start": 647.99,
+  "end": 651.83,
+  "text": "And this whole equation is telling you force is proportional to position."
+ },
+ {
+  "start": 651.83,
+  "end": 654.64,
+  "text": "Now, the reason this example is used all throughout physics"
+ },
+ {
+  "start": 654.64,
+  "end": 657.3,
+  "text": "is because there are lots of other situations where you"
+ },
+ {
+  "start": 657.3,
+  "end": 660.49,
+  "text": "approximate a force and being proportional to some kind of offset."
+ },
+ {
+  "start": 660.49,
+  "end": 663.32,
+  "text": "Often it's not exactly that, but as a first order approximation,"
+ },
+ {
+  "start": 663.32,
+  "end": 666.33,
+  "text": "it really helps you model what's going to happen."
+ },
+ {
+  "start": 666.33,
+  "end": 669.69,
+  "text": "It's also common to include a term here proportional to the velocity."
+ },
+ {
+  "start": 669.69,
+  "end": 671.45,
+  "text": "We call it a damping term."
+ },
+ {
+  "start": 671.45,
+  "end": 675.13,
+  "text": "This Greek letter mu is representing another positive coefficient."
+ },
+ {
+  "start": 675.13,
+  "end": 679.01,
+  "text": "And the negative sign is telling you the faster this mass is moving,"
+ },
+ {
+  "start": 679.01,
+  "end": 681.05,
+  "text": "the stronger that damping force."
+ },
+ {
+  "start": 681.05,
+  "end": 684.29,
+  "text": "Maybe you think of it as friction, maybe you think of it as air resistance."
+ },
+ {
+  "start": 684.29,
+  "end": 687.05,
+  "text": "I remember as a physics student, always being bothered by the fact"
+ },
+ {
+  "start": 687.05,
+  "end": 689.89,
+  "text": "that neither friction nor air resistance actually behave like this."
+ },
+ {
+  "start": 689.89,
+  "end": 693.62,
+  "text": "But the better way to view it is that, again, this is a first order"
+ },
+ {
+  "start": 693.62,
+  "end": 698.45,
+  "text": "approximation of whatever the slowing forces might be on this mass."
+ },
+ {
+  "start": 698.45,
+  "end": 700.81,
+  "text": "The point is, we now have a differential equation."
+ },
+ {
+  "start": 700.81,
+  "end": 703.15,
+  "text": "The position over time is an unknown function,"
+ },
+ {
+  "start": 703.15,
+  "end": 705.65,
+  "text": "but we know it has to adhere to this constraint."
+ },
+ {
+  "start": 705.65,
+  "end": 708.28,
+  "text": "And your physical intuition probably tells you loosely"
+ },
+ {
+  "start": 708.28,
+  "end": 710.95,
+  "text": "what you expect the solution to look like here."
+ },
+ {
+  "start": 710.95,
+  "end": 713.49,
+  "text": "There's going to be some oscillation back and forth,"
+ },
+ {
+  "start": 713.49,
+  "end": 716.76,
+  "text": "and then as it loses energy to whatever those damping effects are,"
+ },
+ {
+  "start": 716.76,
+  "end": 719.51,
+  "text": "the amplitude of that oscillation is going to decay."
+ },
+ {
+  "start": 719.51,
+  "end": 722.19,
+  "text": "I'm going to go ahead and take this equation and move everything to"
+ },
+ {
+  "start": 722.19,
+  "end": 725.27,
+  "text": "one side of it so that we're setting a bunch of stuff equal to zero."
+ },
+ {
+  "start": 725.27,
+  "end": 727.69,
+  "text": "As a quick reminder, with differential equations,"
+ },
+ {
+  "start": 727.69,
+  "end": 730.55,
+  "text": "there's not one specific function that solves it, per se."
+ },
+ {
+  "start": 730.55,
+  "end": 733.66,
+  "text": "For different initial positions where this mass might be,"
+ },
+ {
+  "start": 733.66,
+  "end": 738.13,
+  "text": "you're going to get distinct functions that also solve the equation."
+ },
+ {
+  "start": 738.13,
+  "end": 741.82,
+  "text": "And that's actually only one out of two free parameters that we can change here,"
+ },
+ {
+  "start": 741.82,
+  "end": 745.33,
+  "text": "because all of these are solutions where the initial velocity is zero."
+ },
+ {
+  "start": 745.33,
+  "end": 749.81,
+  "text": "But you could also imagine that the mass starts out with some other non-zero velocity,"
+ },
+ {
+  "start": 749.81,
+  "end": 753.97,
+  "text": "and every one of these combinations of an initial position and initial velocity"
+ },
+ {
+  "start": 753.97,
+  "end": 757.73,
+  "text": "corresponds to a distinct function that also solves the equation."
+ },
+ {
+  "start": 757.73,
+  "end": 761.73,
+  "text": "So to solve this, really you're looking for a family of functions that solve it."
+ },
+ {
+  "start": 761.73,
+  "end": 765.09,
+  "text": "And preferably, you'd like some way to be able to narrow down which"
+ },
+ {
+  "start": 765.09,
+  "end": 769.4,
+  "text": "member of that family solves it for your specific initial conditions."
+ },
+ {
+  "start": 769.4,
+  "end": 770.76,
+  "text": "So how do you solve it?"
+ },
+ {
+  "start": 770.76,
+  "end": 775.33,
+  "text": "Well, there's this one very bizarre trick which I remember really bothered me when I was"
+ },
+ {
+  "start": 775.33,
+  "end": 779.74,
+  "text": "a calculus student who first saw it, which is where you simply guess that the answer"
+ },
+ {
+  "start": 779.74,
+  "end": 782.34,
+  "text": "looks like e^(st), where s is just some constant,"
+ },
+ {
+  "start": 782.34,
+  "end": 784.76,
+  "text": "something that you're going to solve for."
+ },
+ {
+  "start": 784.76,
+  "end": 787.86,
+  "text": "The reason this really bothered me is that guessing and checking like this"
+ },
+ {
+  "start": 787.86,
+  "end": 791.53,
+  "text": "sort of just feels like asking the student to know the answer ahead of time."
+ },
+ {
+  "start": 791.53,
+  "end": 794.75,
+  "text": "And also your physical intuition is telling you that an exponential"
+ },
+ {
+  "start": 794.75,
+  "end": 797.85,
+  "text": "is probably not really how this mass on a spring behaves."
+ },
+ {
+  "start": 797.85,
+  "end": 800.13,
+  "text": "And yes, this is, frankly, unsystematic."
+ },
+ {
+  "start": 800.13,
+  "end": 802.92,
+  "text": "But the point I want to make is that a desire to make this"
+ },
+ {
+  "start": 802.92,
+  "end": 805.8,
+  "text": "trick more systematic and more generalizable is going to be"
+ },
+ {
+  "start": 805.8,
+  "end": 808.97,
+  "text": "one of the things that leads you and me to the Laplace transform."
+ },
+ {
+  "start": 808.97,
+  "end": 812.09,
+  "text": "Right here, let's just run forward and see what it gives us."
+ },
+ {
+  "start": 812.09,
+  "end": 815.73,
+  "text": "If that position versus time really did look like e^(st),"
+ },
+ {
+  "start": 815.73,
+  "end": 818.36,
+  "text": "then when you take its derivative, you."
+ },
+ {
+  "start": 818.36,
+  "end": 821.99,
+  "text": "You get the same function, but by the chain rule, you multiply it by s,"
+ },
+ {
+  "start": 821.99,
+  "end": 825.41,
+  "text": "and then the second derivative again looks like the same function,"
+ },
+ {
+  "start": 825.41,
+  "end": 829.81,
+  "text": "but it's picked up another factor of s. And then all of the other constants just kind"
+ },
+ {
+  "start": 829.81,
+  "end": 831.48,
+  "text": "of come along for the ride."
+ },
+ {
+  "start": 831.48,
+  "end": 835.36,
+  "text": "What's very nice here is that you can factor out that e^(st),"
+ },
+ {
+  "start": 835.36,
+  "end": 840.36,
+  "text": "and now everything that depends on time is tied up in this term right here."
+ },
+ {
+  "start": 840.36,
+  "end": 844.05,
+  "text": "And moreover, exponentials will never equal zero."
+ },
+ {
+  "start": 844.05,
+  "end": 846.68,
+  "text": "So if this equation is going to be true, it means"
+ },
+ {
+  "start": 846.68,
+  "end": 849.49,
+  "text": "that this part right here has to equal zero."
+ },
+ {
+  "start": 849.49,
+  "end": 851.73,
+  "text": "So what you're left with is a piece of algebra."
+ },
+ {
+  "start": 851.73,
+  "end": 855.08,
+  "text": "Solve this quadratic equation, one that looks kind of like a"
+ },
+ {
+  "start": 855.08,
+  "end": 858.64,
+  "text": "mirror image of the original differential equation that we had."
+ },
+ {
+  "start": 858.64,
+  "end": 862.37,
+  "text": "The easiest case here is if we ignore that damping coefficient."
+ },
+ {
+  "start": 862.37,
+  "end": 867.79,
+  "text": "Basically setting mu equal to zero with a little bit of rearrangement and taking a square"
+ },
+ {
+  "start": 867.79,
+  "end": 872.9,
+  "text": "root, what you find is that s is going to be plus or minus the square root of -k/m."
+ },
+ {
+  "start": 872.9,
+  "end": 877.92,
+  "text": "Now, k and m are both positive numbers, so that means, whether you wanted it or not,"
+ },
+ {
+  "start": 877.92,
+  "end": 882.14,
+  "text": "i, the square root of negative one, has now entered the game."
+ },
+ {
+  "start": 882.14,
+  "end": 886.46,
+  "text": "This square root of k/m term is something that I'm going to give the suggestive"
+ },
+ {
+  "start": 886.46,
+  "end": 891.02,
+  "text": "shorthand name omega. And rolling back, remember what it is that s represents."
+ },
+ {
+  "start": 891.02,
+  "end": 896.33,
+  "text": "We were exploring the possibility that a solution to this equation looks like e^(st)."
+ },
+ {
+  "start": 896.33,
+  "end": 900.48,
+  "text": "If we plug in these values for s, you now know what that means."
+ },
+ {
+  "start": 900.48,
+  "end": 903.28,
+  "text": "Plugging in a purely imaginary term like this"
+ },
+ {
+  "start": 903.28,
+  "end": 906.56,
+  "text": "corresponds to oscillation in the complex plane."
+ },
+ {
+  "start": 906.56,
+  "end": 910.21,
+  "text": "Now, on the one hand, that is very weird because obviously our mass on"
+ },
+ {
+  "start": 910.21,
+  "end": 913.92,
+  "text": "a spring needs a real valued solution, not these complex functions."
+ },
+ {
+  "start": 913.92,
+  "end": 918.24,
+  "text": "But on the other hand, the idea of oscillating kind of matches what you want to find."
+ },
+ {
+  "start": 918.24,
+  "end": 920.16,
+  "text": "And it matches it quantitatively too."
+ },
+ {
+  "start": 920.16,
+  "end": 924.28,
+  "text": "Imagine that you increase that value k, meaning you have a stronger spring."
+ },
+ {
+  "start": 924.28,
+  "end": 925.88,
+  "text": "Well, then omega goes up."
+ },
+ {
+  "start": 925.88,
+  "end": 927.96,
+  "text": "So that corresponds to faster oscillation."
+ },
+ {
+  "start": 927.96,
+  "end": 929.92,
+  "text": "And your physical intuition backs that up."
+ },
+ {
+  "start": 929.92,
+  "end": 934.28,
+  "text": "A stronger spring probably would give you faster oscillation."
+ },
+ {
+  "start": 934.28,
+  "end": 938.84,
+  "text": "Even still, the result, frankly, feels bizarre, if not obviously nonsense."
+ },
+ {
+  "start": 938.84,
+  "end": 942.76,
+  "text": "I mean, the position of the mass on a spring is clearly a real number."
+ },
+ {
+  "start": 942.76,
+  "end": 947.47,
+  "text": "And if you zoom out, really what's going on here is that we found for the pure"
+ },
+ {
+  "start": 947.47,
+  "end": 950.42,
+  "text": "mathematical equation divorced from any physics,"
+ },
+ {
+  "start": 950.42,
+  "end": 955.31,
+  "text": "there exists a complex valued function that solves it, namely e^(i * omega * t)."
+ },
+ {
+  "start": 955.31,
+  "end": 959.89,
+  "text": "To connect this pure mathland answer to something that's actually physical,"
+ },
+ {
+  "start": 959.89,
+  "end": 963.79,
+  "text": "you need to squeeze out a real valued solution from this."
+ },
+ {
+  "start": 963.79,
+  "end": 967.31,
+  "text": "And the animation on screen kind of gives you one indication of how you could do this."
+ },
+ {
+  "start": 967.31,
+  "end": 970.44,
+  "text": "You could just ignore the imaginary part, only consider the"
+ },
+ {
+  "start": 970.44,
+  "end": 973.63,
+  "text": "real component of this solution that does actually work."
+ },
+ {
+  "start": 973.63,
+  "end": 977.41,
+  "text": "But a better way to think about it, which will line up with the overall"
+ },
+ {
+  "start": 977.41,
+  "end": 981.02,
+  "text": "story I want to tell here that navigates towards Laplace transforms"
+ },
+ {
+  "start": 981.02,
+  "end": 985.36,
+  "text": "is to add up the two distinct complex solutions that we just found."
+ },
+ {
+  "start": 985.36,
+  "end": 987.88,
+  "text": "When you add these rotating vectors tip to tail,"
+ },
+ {
+  "start": 987.88,
+  "end": 990.8,
+  "text": "the result stays constrained to the real number line."
+ },
+ {
+  "start": 990.8,
+  "end": 995.02,
+  "text": "And in fact, the way that it oscillates on that number line over time looks"
+ },
+ {
+  "start": 995.02,
+  "end": 999.29,
+  "text": "like the function two times the cosine of that same frequency term times T."
+ },
+ {
+  "start": 999.29,
+  "end": 1003.62,
+  "text": "Now, the reason that you're allowed to just add two different solutions like"
+ },
+ {
+  "start": 1003.62,
+  "end": 1008.28,
+  "text": "this to get another solution is based on a critical property of our equation."
+ },
+ {
+  "start": 1008.28,
+  "end": 1011.8,
+  "text": "It's what we call a linear equation, which means if you have two"
+ },
+ {
+  "start": 1011.8,
+  "end": 1015.76,
+  "text": "distinct functions that solve it, then when you add up those functions,"
+ },
+ {
+  "start": 1015.76,
+  "end": 1020.2,
+  "text": "that sum of the two functions also solves the differential equation."
+ },
+ {
+  "start": 1020.2,
+  "end": 1022.52,
+  "text": "And actually you have more flexibility than that."
+ },
+ {
+  "start": 1022.52,
+  "end": 1026.84,
+  "text": "If you scale each one of those functions by some constant and you add them up,"
+ },
+ {
+  "start": 1026.84,
+  "end": 1030.44,
+  "text": "that scaled sum is also a solution of the equation."
+ },
+ {
+  "start": 1030.44,
+  "end": 1032.96,
+  "text": "Remember, in solving an equation like this, we're not"
+ },
+ {
+  "start": 1032.96,
+  "end": 1035.77,
+  "text": "just looking for one function or even two functions."
+ },
+ {
+  "start": 1035.77,
+  "end": 1038.12,
+  "text": "We're looking for a family of a whole bunch of"
+ },
+ {
+  "start": 1038.12,
+  "end": 1041.21,
+  "text": "solutions that will depend on the initial conditions."
+ },
+ {
+  "start": 1041.21,
+  "end": 1044.46,
+  "text": "In this case, when we tried our admittedly random looking guess,"
+ },
+ {
+  "start": 1044.46,
+  "end": 1048.42,
+  "text": "and the math came back to us with two distinct functions because it's linear,"
+ },
+ {
+  "start": 1048.42,
+  "end": 1052.44,
+  "text": "you can scale each one of those functions by some constant, add them together,"
+ },
+ {
+  "start": 1052.44,
+  "end": 1054.89,
+  "text": "and get a valid solution to the equation."
+ },
+ {
+  "start": 1054.89,
+  "end": 1057.77,
+  "text": "And those scaling coefficients don't have to be real numbers."
+ },
+ {
+  "start": 1057.77,
+  "end": 1060.5,
+  "text": "Those could also be complex numbers, which in this case"
+ },
+ {
+  "start": 1060.5,
+  "end": 1064.33,
+  "text": "affects the initial angle of each of those rotating vectors."
+ },
+ {
+  "start": 1064.33,
+  "end": 1068.03,
+  "text": "The family of all possible functions you can get by tuning these two"
+ },
+ {
+  "start": 1068.03,
+  "end": 1072.57,
+  "text": "coefficients is the family of all possible solutions to the original equation."
+ },
+ {
+  "start": 1072.57,
+  "end": 1075.61,
+  "text": "And most of these solutions are complex valued functions."
+ },
+ {
+  "start": 1075.61,
+  "end": 1078.49,
+  "text": "But the real valued solutions are a special case of those."
+ },
+ {
+  "start": 1078.49,
+  "end": 1081.29,
+  "text": "And which one you want depends on the initial conditions."
+ },
+ {
+  "start": 1081.29,
+  "end": 1085.65,
+  "text": "For example, if the initial position is supposed to be 2 and the initial velocity is"
+ },
+ {
+  "start": 1085.65,
+  "end": 1090.01,
+  "text": "supposed to be 0, then you get a valid answer by setting both of these coefficients"
+ },
+ {
+  "start": 1090.01,
+  "end": 1094.58,
+  "text": "to be 1, basically meaning you're just adding the two solutions we found earlier."
+ },
+ {
+  "start": 1094.58,
+  "end": 1096.8,
+  "text": "If the initial position is something different,"
+ },
+ {
+  "start": 1096.8,
+  "end": 1101.62,
+  "text": "then you simply scale both those constants by the same amount."
+ },
+ {
+  "start": 1101.62,
+  "end": 1105.59,
+  "text": "Now, as presented so far, if this is supposed to be an example of why complex"
+ },
+ {
+  "start": 1105.59,
+  "end": 1110.02,
+  "text": "exponents are a natural and desirable thing, one of you could rightfully complain."
+ },
+ {
+  "start": 1110.02,
+  "end": 1112.1,
+  "text": "This is all just needlessly complicated!"
+ },
+ {
+  "start": 1112.1,
+  "end": 1116.07,
+  "text": "If the so-called strategy is to just guess some function with a free parameter,"
+ },
+ {
+  "start": 1116.07,
+  "end": 1120.48,
+  "text": "it's not like it's hard to guess for this situation that a cosine or a sine would solve"
+ },
+ {
+  "start": 1120.48,
+  "end": 1124.85,
+  "text": "the equation, and you could have that frequency term be the free parameter that you're"
+ },
+ {
+  "start": 1124.85,
+  "end": 1125.82,
+  "text": "solving for."
+ },
+ {
+  "start": 1125.82,
+  "end": 1128.54,
+  "text": "What you would find if you knew to make this guess,"
+ },
+ {
+  "start": 1128.54,
+  "end": 1131.9,
+  "text": "is that either cosine or sine can totally solve this equation,"
+ },
+ {
+  "start": 1131.9,
+  "end": 1136.11,
+  "text": "as long as you set that frequency to be the square root of k over m. And then,"
+ },
+ {
+  "start": 1136.11,
+  "end": 1138.83,
+  "text": "just as before, because this is a linear equation,"
+ },
+ {
+  "start": 1138.83,
+  "end": 1143.21,
+  "text": "you can get the full family of solutions by scaling both of these and adding them"
+ },
+ {
+  "start": 1143.21,
+  "end": 1143.9,
+  "text": "together."
+ },
+ {
+  "start": 1143.9,
+  "end": 1147.69,
+  "text": "And this is another valid way to describe the family of solutions."
+ },
+ {
+  "start": 1147.69,
+  "end": 1150.41,
+  "text": "Essentially, we're describing it with an alternate coordinate system."
+ },
+ {
+  "start": 1150.41,
+  "end": 1153.14,
+  "text": "And you could argue this is a way more sensible coordinate"
+ },
+ {
+  "start": 1153.14,
+  "end": 1155.69,
+  "text": "system to use when we care about real solutions."
+ },
+ {
+  "start": 1155.69,
+  "end": 1158.83,
+  "text": "Because in this case, all the real solutions are what you get"
+ },
+ {
+  "start": 1158.83,
+  "end": 1162.33,
+  "text": "simply by setting those scaling coefficients to be real numbers."
+ },
+ {
+  "start": 1162.33,
+  "end": 1164.13,
+  "text": "Isn't this just way more sensible?"
+ },
+ {
+  "start": 1164.13,
+  "end": 1166.65,
+  "text": "Why complicate things with complex numbers?"
+ },
+ {
+  "start": 1166.65,
+  "end": 1169.36,
+  "text": "The value of putting exponentials front and center makes"
+ },
+ {
+  "start": 1169.36,
+  "end": 1172.73,
+  "text": "itself clear as soon as we try to generalize things."
+ },
+ {
+  "start": 1172.73,
+  "end": 1176.22,
+  "text": "So far, when we solved for s, we got these two different values"
+ },
+ {
+  "start": 1176.22,
+  "end": 1180.07,
+  "text": "in the complex plane that are constrained to the imaginary line."
+ },
+ {
+  "start": 1180.07,
+  "end": 1183.15,
+  "text": "And as you change what the constants k and m look like,"
+ },
+ {
+  "start": 1183.15,
+  "end": 1186.9,
+  "text": "you end up with different imaginary values that for your solution,"
+ },
+ {
+  "start": 1186.9,
+  "end": 1190.71,
+  "text": "correspond to distinct frequencies in the oscillation that you get."
+ },
+ {
+  "start": 1190.71,
+  "end": 1194.57,
+  "text": "But think about what it means if we reintroduce that damping coefficient mu,"
+ },
+ {
+  "start": 1194.57,
+  "end": 1197.43,
+  "text": "setting it to something that's not equal to zero."
+ },
+ {
+  "start": 1197.43,
+  "end": 1201.59,
+  "text": "Well, in this case, solving the equation looks like applying the quadratic formula."
+ },
+ {
+  "start": 1201.59,
+  "end": 1204.78,
+  "text": "And you don't really need to dwell on the details of the algebra here."
+ },
+ {
+  "start": 1204.78,
+  "end": 1208.36,
+  "text": "I'm just going to go ahead and show you what it looks like if"
+ },
+ {
+  "start": 1208.36,
+  "end": 1212.0,
+  "text": "I increase the value of that coefficient mu, and we see where"
+ },
+ {
+  "start": 1212.0,
+  "end": 1216.3,
+  "text": "the two corresponding solutions for S land in the complex plane."
+ },
+ {
+  "start": 1216.3,
+  "end": 1219.01,
+  "text": "The salient feature is that they have not only"
+ },
+ {
+  "start": 1219.01,
+  "end": 1221.98,
+  "text": "an imaginary but also a negative real component."
+ },
+ {
+  "start": 1221.98,
+  "end": 1225.72,
+  "text": "And just a few minutes ago, we talked all about what it looks like if you"
+ },
+ {
+  "start": 1225.72,
+  "end": 1229.81,
+  "text": "want to exponentiate something with a negative real part and an imaginary part,"
+ },
+ {
+  "start": 1229.81,
+  "end": 1234.22,
+  "text": "it both does decays and oscillates, where the real part tells you how much it decays,"
+ },
+ {
+  "start": 1234.22,
+  "end": 1237.01,
+  "text": "the imaginary part tells you how much it oscillates."
+ },
+ {
+  "start": 1237.01,
+  "end": 1240.96,
+  "text": "In this case, what I'll do is graph for you the real component of that exponential,"
+ },
+ {
+  "start": 1240.96,
+  "end": 1243.97,
+  "text": "and it kind of matches what you would expect of the spring."
+ },
+ {
+  "start": 1243.97,
+  "end": 1247.82,
+  "text": "One thing that's actually pretty fun here is how if you increase that damping"
+ },
+ {
+  "start": 1247.82,
+  "end": 1251.92,
+  "text": "coefficient mu enough, eventually the solutions no longer have any imaginary part"
+ },
+ {
+  "start": 1251.92,
+  "end": 1256.24,
+  "text": "and they only have a real component, meaning the solution just looks like decay."
+ },
+ {
+  "start": 1256.24,
+  "end": 1259.36,
+  "text": "And when this happens, you call the spring overdamped."
+ },
+ {
+  "start": 1259.36,
+  "end": 1262.2,
+  "text": "This whole example is called the damped harmonic oscillator."
+ },
+ {
+  "start": 1262.2,
+  "end": 1264.93,
+  "text": "Like I said, it's very fundamental throughout physics,"
+ },
+ {
+  "start": 1264.93,
+  "end": 1268.88,
+  "text": "so just understanding it in its own right is a worthy enough task."
+ },
+ {
+  "start": 1268.88,
+  "end": 1272.08,
+  "text": "But how far does this dumb little trick actually take us?"
+ },
+ {
+  "start": 1272.08,
+  "end": 1276.03,
+  "text": "The straightforward way that you can generalize it is for any equation that looks"
+ },
+ {
+  "start": 1276.03,
+  "end": 1279.35,
+  "text": "like this, where you're taking a bunch of higher order derivatives,"
+ },
+ {
+  "start": 1279.35,
+  "end": 1282.42,
+  "text": "you're scaling each one by some constant, you add them all up,"
+ },
+ {
+  "start": 1282.42,
+  "end": 1284.68,
+  "text": "and you set the result equal to zero."
+ },
+ {
+  "start": 1284.68,
+  "end": 1288.36,
+  "text": "In that case, everything we just did works essentially the same way."
+ },
+ {
+  "start": 1288.36,
+  "end": 1293.49,
+  "text": "If you substitute e^(st) for x, then all of these derivative terms look just like that,"
+ },
+ {
+  "start": 1293.49,
+  "end": 1296.39,
+  "text": "but each one picks up an additional factor of s."
+ },
+ {
+  "start": 1296.39,
+  "end": 1299.63,
+  "text": "This lets you factor out all of the exponential parts,"
+ },
+ {
+  "start": 1299.63,
+  "end": 1304.52,
+  "text": "leaving you with a certain polynomial in s that you want to equal zero."
+ },
+ {
+  "start": 1304.52,
+  "end": 1308.54,
+  "text": "One of the most fundamental facts in algebra, literally called the"
+ },
+ {
+  "start": 1308.54,
+  "end": 1313.1,
+  "text": "fundamental theorem of algebra, is that polynomials can always be factored"
+ },
+ {
+  "start": 1313.1,
+  "end": 1316.94,
+  "text": "into linear terms like this, exposing n roots to the equation,"
+ },
+ {
+  "start": 1316.94,
+  "end": 1322.37,
+  "text": "as long as you give those roots the freedom to maybe take on complex number values."
+ },
+ {
+  "start": 1322.37,
+  "end": 1325.37,
+  "text": "So, for example, if this was some fifth degree equation,"
+ },
+ {
+  "start": 1325.37,
+  "end": 1328.77,
+  "text": "your solutions might look something like this in the S-plane."
+ },
+ {
+  "start": 1328.77,
+  "end": 1333.11,
+  "text": "Just like the oscillator example, this is basically the math telling you, hey,"
+ },
+ {
+  "start": 1333.11,
+  "end": 1337.85,
+  "text": "e^(st) can absolutely be a valid solution as long as you set s equal to one of these"
+ },
+ {
+  "start": 1337.85,
+  "end": 1338.83,
+  "text": "values."
+ },
+ {
+  "start": 1338.83,
+  "end": 1341.79,
+  "text": "And just as before, this is a linear equation."
+ },
+ {
+  "start": 1341.79,
+  "end": 1344.59,
+  "text": "So you can find the family of all solutions by scaling"
+ },
+ {
+  "start": 1344.59,
+  "end": 1347.95,
+  "text": "each one of these exponentials and adding them together."
+ },
+ {
+  "start": 1347.95,
+  "end": 1352.03,
+  "text": "All of these constants are like knobs and dials that you can tune to your heart's content."
+ },
+ {
+  "start": 1352.03,
+  "end": 1354.91,
+  "text": "They can be real or they can be complex, allowing them to"
+ },
+ {
+  "start": 1354.91,
+  "end": 1357.95,
+  "text": "influence both the amplitude and the phase of each term."
+ },
+ {
+  "start": 1357.95,
+  "end": 1361.15,
+  "text": "The specific values will depend on your initial conditions."
+ },
+ {
+  "start": 1361.15,
+  "end": 1364.56,
+  "text": "I am glossing over a certain nuance when it comes to repeated roots,"
+ },
+ {
+  "start": 1364.56,
+  "end": 1366.71,
+  "text": "but this is the general idea."
+ },
+ {
+  "start": 1366.71,
+  "end": 1371.35,
+  "text": "Unfortunately, most real world equations are not simple linear ones like this."
+ },
+ {
+  "start": 1371.35,
+  "end": 1375.2,
+  "text": "For example, the equation for a damped harmonic oscillator has actually come"
+ },
+ {
+  "start": 1375.2,
+  "end": 1379.43,
+  "text": "up on this channel before in a video about optics, but it came with a twist."
+ },
+ {
+  "start": 1379.43,
+  "end": 1383.48,
+  "text": "We were studying why light appears to slow down in a medium like glass,"
+ },
+ {
+  "start": 1383.48,
+  "end": 1384.95,
+  "text": "causing it to refract."
+ },
+ {
+  "start": 1384.95,
+  "end": 1389.01,
+  "text": "And the key question was to understand why this depends on the color of that light,"
+ },
+ {
+  "start": 1389.01,
+  "end": 1390.97,
+  "text": "giving the effect of a prism."
+ },
+ {
+  "start": 1390.97,
+  "end": 1393.54,
+  "text": "Now, I'm not going to recount all the details here,"
+ },
+ {
+  "start": 1393.54,
+  "end": 1396.25,
+  "text": "but what you need to know is that deep in that video,"
+ },
+ {
+  "start": 1396.25,
+  "end": 1399.17,
+  "text": "we were modeling charges inside the material, like glass,"
+ },
+ {
+  "start": 1399.17,
+  "end": 1401.45,
+  "text": "as little damped harmonic oscillators."
+ },
+ {
+  "start": 1401.45,
+  "end": 1404.65,
+  "text": "These little charges wiggling about some equilibrium position,"
+ },
+ {
+  "start": 1404.65,
+  "end": 1407.65,
+  "text": "were being influenced by an external force, in this case,"
+ },
+ {
+  "start": 1407.65,
+  "end": 1411.29,
+  "text": "an incoming light wave, which oscillated up and down as a sine wave."
+ },
+ {
+  "start": 1411.29,
+  "end": 1414.73,
+  "text": "And critically, the frequency of that incoming light would in general"
+ },
+ {
+  "start": 1414.73,
+  "end": 1419.02,
+  "text": "have nothing to do with the natural resonant frequency of the oscillator."
+ },
+ {
+  "start": 1419.02,
+  "end": 1421.33,
+  "text": "So, in short, we were studying the same equation,"
+ },
+ {
+  "start": 1421.33,
+  "end": 1424.94,
+  "text": "but with this added term that looks like a certain cosine expression."
+ },
+ {
+  "start": 1424.94,
+  "end": 1428.13,
+  "text": "Now, unlike the linear case, the family of solutions here does not"
+ },
+ {
+  "start": 1428.13,
+  "end": 1431.28,
+  "text": "look as simple as a linear combination of exponentials where you"
+ },
+ {
+  "start": 1431.28,
+  "end": 1434.78,
+  "text": "can freely tune all of those constants to your heart's content."
+ },
+ {
+  "start": 1434.78,
+  "end": 1439.26,
+  "text": "And this dumb trick of just guessing e^(st) certainly is not going to work."
+ },
+ {
+  "start": 1439.26,
+  "end": 1441.51,
+  "text": "However, everything that we've discussed here does"
+ },
+ {
+  "start": 1441.51,
+  "end": 1444.56,
+  "text": "actually bring you a lot closer than you might expect."
+ },
+ {
+  "start": 1444.56,
+  "end": 1447.79,
+  "text": "The solutions in this more complicated case do happen to"
+ },
+ {
+  "start": 1447.79,
+  "end": 1451.04,
+  "text": "look like a combination of four specific exponentials."
+ },
+ {
+  "start": 1451.04,
+  "end": 1455.2,
+  "text": "It's just that, unlike the linear case, you can't freely tune all of the coefficients."
+ },
+ {
+  "start": 1455.2,
+  "end": 1456.8,
+  "text": "It's a lot more constrained."
+ },
+ {
+  "start": 1456.8,
+  "end": 1461.15,
+  "text": "In fact, the whole substance of that prism example comes down to understanding"
+ },
+ {
+  "start": 1461.15,
+  "end": 1466.24,
+  "text": "exactly how big these coefficients are as a function of that incoming light frequency."
+ },
+ {
+  "start": 1466.24,
+  "end": 1469.58,
+  "text": "This is a surprisingly common outcome where the solutions to some"
+ },
+ {
+  "start": 1469.58,
+  "end": 1472.97,
+  "text": "differential equation that pops up in the real world looks like a"
+ },
+ {
+  "start": 1472.97,
+  "end": 1476.94,
+  "text": "certain combination of exponentials, but with particular coefficients."
+ },
+ {
+  "start": 1476.94,
+  "end": 1481.8,
+  "text": "This ubiquity of exponentials is why engineers benefit from an intuitive understanding"
+ },
+ {
+  "start": 1481.8,
+  "end": 1487.9,
+  "text": "of points on the S-plane and how they can encode growth, decay, and oscillation."
+ },
+ {
+  "start": 1487.9,
+  "end": 1493.34,
+  "text": "You can kind of think about these functions, e^(st) as being like the atoms of calculus."
+ },
+ {
+  "start": 1493.34,
+  "end": 1496.01,
+  "text": "What I mean by that is that complicated functions that"
+ },
+ {
+  "start": 1496.01,
+  "end": 1498.98,
+  "text": "describe our world can often be broken up into these parts."
+ },
+ {
+  "start": 1498.98,
+  "end": 1502.27,
+  "text": "And as long as you give s the freedom to take on complex values,"
+ },
+ {
+  "start": 1502.27,
+  "end": 1506.63,
+  "text": "and by breaking it up that way, they become simpler to understand and to study."
+ },
+ {
+  "start": 1506.63,
+  "end": 1510.75,
+  "text": "This becomes especially true if you allow for infinite combinations,"
+ },
+ {
+  "start": 1510.75,
+  "end": 1515.59,
+  "text": "potentially over a continuum of values for s rather than some discrete set."
+ },
+ {
+  "start": 1515.59,
+  "end": 1519.83,
+  "text": "We're going to go deep with that idea, and it is hard to overstate how powerful it is."
+ },
+ {
+  "start": 1519.83,
+  "end": 1523.21,
+  "text": "The key question is, given some unknown function and a differential"
+ },
+ {
+  "start": 1523.21,
+  "end": 1526.64,
+  "text": "equation describing it, even if you assume it can be broken up into"
+ },
+ {
+  "start": 1526.64,
+  "end": 1531.03,
+  "text": "exponential parts like this, how do you actually find what those parts are?"
+ },
+ {
+  "start": 1531.03,
+  "end": 1533.59,
+  "text": "Taking the forced harmonic oscillator, for example:"
+ },
+ {
+  "start": 1533.59,
+  "end": 1537.55,
+  "text": "How would you know that the solution is built out of four specific exponentials?"
+ },
+ {
+  "start": 1537.55,
+  "end": 1541.03,
+  "text": "How would you solve for the appropriate values of s in the exponents?"
+ },
+ {
+  "start": 1541.03,
+  "end": 1543.29,
+  "text": "And how would you solve for the corresponding"
+ },
+ {
+  "start": 1543.29,
+  "end": 1546.23,
+  "text": "coefficients for a particular initial condition?"
+ },
+ {
+  "start": 1546.23,
+  "end": 1550.0,
+  "text": "There is a tool for this job, and as you may have guessed by this point,"
+ },
+ {
+  "start": 1550.0,
+  "end": 1552.91,
+  "text": "it's something known as a Laplace Transform."
+ },
+ {
+  "start": 1552.91,
+  "end": 1555.96,
+  "text": "If you watched the earlier chapter about Fourier series,"
+ },
+ {
+  "start": 1555.96,
+  "end": 1559.76,
+  "text": "a lot of what I'm saying here is probably ringing all kinds of bells:"
+ },
+ {
+  "start": 1559.76,
+  "end": 1564.44,
+  "text": "Imaginary exponentials as describing a kind of rotation breaking up general functions"
+ },
+ {
+  "start": 1564.44,
+  "end": 1566.75,
+  "text": "as a sum of those rotating exponentials."
+ },
+ {
+  "start": 1566.75,
+  "end": 1568.91,
+  "text": "And there is absolutely a connection here."
+ },
+ {
+  "start": 1568.91,
+  "end": 1572.48,
+  "text": "A big part of the story I want to tell is how this Laplace transform"
+ },
+ {
+  "start": 1572.48,
+  "end": 1576.85,
+  "text": "we are building up to extends the notion of Fourier series and Fourier transforms,"
+ },
+ {
+  "start": 1576.85,
+  "end": 1580.35,
+  "text": "applying to a much more general family of functions."
+ },
+ {
+  "start": 1580.35,
+  "end": 1583.27,
+  "text": "We're going to go into much more detail in the next two chapters,"
+ },
+ {
+  "start": 1583.27,
+  "end": 1584.99,
+  "text": "but here's a high level preview."
+ },
+ {
+  "start": 1584.99,
+  "end": 1588.54,
+  "text": "When you use a Laplace transform to solve a differential equation,"
+ },
+ {
+  "start": 1588.54,
+  "end": 1594.27,
+  "text": "it actually ends up looking remarkably similar to that dumb trick of substituting e^(st)."
+ },
+ {
+  "start": 1594.27,
+  "end": 1597.94,
+  "text": "In the context of our dumb trick, the differential equation turned"
+ },
+ {
+  "start": 1597.94,
+  "end": 1601.55,
+  "text": "into algebra basically because the act of taking a derivative is"
+ },
+ {
+  "start": 1601.55,
+  "end": 1606.66,
+  "text": "the same as multiplication by s, at least for these specific functions."
+ },
+ {
+  "start": 1606.66,
+  "end": 1609.58,
+  "text": "That same thing happens when you use a Laplace transform,"
+ },
+ {
+  "start": 1609.58,
+  "end": 1612.02,
+  "text": "and it's for essentially the same reason too."
+ },
+ {
+  "start": 1612.02,
+  "end": 1616.88,
+  "text": "What that operation does is translate functions into a new language where"
+ },
+ {
+  "start": 1616.88,
+  "end": 1621.86,
+  "text": "these terms e^(st), the atoms of calculus, are the fundamental units."
+ },
+ {
+  "start": 1621.86,
+  "end": 1626.36,
+  "text": "Then again, the fact that differentiation in time looks like multiplication by"
+ },
+ {
+  "start": 1626.36,
+  "end": 1629.31,
+  "text": "s for these terms means that in this new language,"
+ },
+ {
+  "start": 1629.31,
+  "end": 1632.37,
+  "text": "derivatives start to look a lot like multiplication,"
+ },
+ {
+  "start": 1632.37,
+  "end": 1636.26,
+  "text": "and differential equations start to look like algebra."
+ },
+ {
+  "start": 1636.26,
+  "end": 1641.02,
+  "text": "To see how exactly this transform is defined, how you can visualize what it's doing,"
+ },
+ {
+  "start": 1641.02,
+  "end": 1644.41,
+  "text": "and how to use it to concretely solve a nonlinear equation,"
+ },
+ {
+  "start": 1644.41,
+  "end": 1647.62,
+  "text": "come join me in the next chapter."
+ },
+ {
+  "start": 1647.62,
+  "end": 1650.52,
+  "text": "At the time I'm publishing this, an early view for that next"
+ },
+ {
+  "start": 1650.52,
+  "end": 1653.57,
+  "text": "chapter is available on Patreon, and my plan is to incorporate"
+ },
+ {
+  "start": 1653.57,
+  "end": 1656.58,
+  "text": "the feedback and get a finalized version out by next week."
+ },
+ {
+  "start": 1656.58,
+  "end": 1659.58,
+  "text": "See you then."
+ }
+]
