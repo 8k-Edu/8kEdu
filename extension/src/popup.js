@@ -1,16 +1,7 @@
-// Where the thinking happens is one choice with three answers, and each answer carries its own
-// sign-in. Local and "your own" both run through the local server: Sign in with ChatGPT needs a
-// loopback redirect, and your API keys are held in that process — only 8kEdu talks to a remote.
-const KEDU = { api: 'https://dev.perspectivity.co/8kedu', app: 'https://dev.perspectivity.co/8kedu' }
-const OWN = { api: 'http://localhost:8756', app: 'http://localhost:5174' }
+// Shared with the side panel through config.js, so the two surfaces cannot drift.
+const { KEDU, OWN, SOURCES, ALLOW, CREDIT_FULL, trim, addressFor: addressIn, enginesFor,
+        ownBase: ownBaseOf } = window.KeduConfig
 const CHIP = { local: 'local', cloud: 'your own', kedu: '8kEdu' }
-const SOURCES = CHIP
-const ALLOW = {
-  local: (id) => ['default', 'lmstudio', 'ollama'].includes(id),
-  cloud: (id) => id === 'siwc' || id.startsWith('byok:'),
-  kedu: (id) => ['default', 'openrouter'].includes(id),
-}
-const CREDIT_FULL = 20
 
 // The worker answers {ok, result}: `ok` is the bus saying the handler ran, not the handler
 // saying it succeeded. Reading the envelope instead of the result is how a failure reads as a
@@ -24,12 +15,12 @@ async function askWorker(message) {
 const $ = (sel) => document.querySelector(sel)
 const api = $('#api')
 const app = $('#app')
-const base = () => api.value.replace(/\/$/, '')
+const base = () => trim(api.value)
 // Where widgets are made is a separate question from who you are. The ChatGPT session, your
 // API keys and this machine's prefs are all held by the local server — asking the 8kEdu server
 // for them just because that source is selected is how sign-in reported "start your local
 // server" while it was running.
-const ownBase = () => (own.api || OWN.api).replace(/\/$/, '')
+const ownBase = () => ownBaseOf(own)
 
 let source = 'local'
 let catalogue = []
@@ -38,7 +29,7 @@ let picks = {}  // per source, so switching never sends another source's engine
 // only 8kEdu points elsewhere. Overwriting this on every tab switch would discard that override.
 let own = { ...OWN }
 
-const addressFor = (name) => (name === 'kedu' ? KEDU : own)
+const addressFor = (name) => addressIn(name, own)
 
 function paint() {
   for (const b of document.querySelectorAll('#sources button')) {
@@ -64,7 +55,7 @@ async function pick(name) {
 
 async function load() {
   const saved = await chrome.storage.local.get(
-    ['source', 'api', 'app', 'ownApi', 'ownApp', 'token', 'handle', 'picks'])
+    ['source', 'api', 'app', 'ownApi', 'ownApp', 'token', 'handle', 'picks', 'panelOnClick'])
   source = CHIP[saved.source] ? saved.source : 'local'
   picks = saved.picks || {}
   // An older install only stored api/app; treat those as this machine's address.
@@ -76,6 +67,8 @@ async function load() {
   api.value = saved.api || preset.api
   app.value = saved.app || preset.app
   paint()
+  const onClick = $('#panelOnClick')
+  if (onClick) onClick.checked = Boolean(saved.panelOnClick)
   paintAccount(saved)
 }
 
@@ -152,7 +145,7 @@ async function loadEngines() {
   engine.innerHTML = '<option value="">loading…</option>'
   try {
     const r = await fetch(base() + '/api/engines', { headers: await authHeaders() })
-    catalogue = ((await r.json()).engines || []).filter((e) => ALLOW[source](e.id))
+    catalogue = enginesFor(source, (await r.json()).engines || [])
   } catch { catalogue = [] }
 
   if (!catalogue.length) {
@@ -399,14 +392,36 @@ async function check() {
 // the active tab and the popup closes to get out of the way.
 async function onTab(act) {
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true })
-  if (!tab?.id) return
-  if (act === 'panel') {
-    await chrome.sidePanel.setOptions({ tabId: tab.id, path: 'src/panel.html', enabled: true })
-    await chrome.sidePanel.open({ tabId: tab.id })
-  } else {
-    await chrome.tabs.sendMessage(tab.id, { kind: 'invoke', act }).catch(() => {})
+  if (act !== 'panel') {
+    await chrome.tabs.sendMessage(tab?.id, { kind: 'invoke', act }).catch(() => {})
+    window.close()
+    return
   }
-  window.close()
+  const reply = await chrome.runtime.sendMessage({ kind: 'panel', toggle: true, tabId: tab?.id })
+    .catch(() => null)
+  if (reply?.closed) {
+    $('#panelState').textContent = 'panel: closed ✓'
+  } else {
+    // The worker cannot carry this popup's user gesture, so an absent panel is opened right
+    // here — the click is the gesture.
+    if (!reply?.opened) {
+      await chrome.sidePanel.setOptions({ tabId: tab?.id, path: 'src/panel.html', enabled: true }).catch(() => {})
+      await chrome.sidePanel.open({ tabId: tab?.id }).catch(() => {})
+    }
+    $('#panelState').textContent = reply?.opened ? 'panel: opened by the worker' : 'panel: opened here'
+  }
+  // Show which branch the worker took for a beat — a silent toggle reads as broken.
+  await paintPanelState()
+  setTimeout(() => window.close(), 1100)
+}
+
+async function paintPanelState() {
+  const reply = await chrome.runtime.sendMessage({ kind: 'panel-state' }).catch(() => null)
+  const el = $('#panelState')
+  if (!el) return
+  if (!reply?.at) { el.textContent = 'panel: none — the worker has seen no panel'; return }
+  const age = Math.round((reply.now - reply.at) / 1000)
+  el.textContent = age < 35 ? `panel: live, beat ${age}s ago` : `panel: silent ${age}s`
 }
 
 for (const b of document.querySelectorAll('#sources button')) {
@@ -421,18 +436,23 @@ for (const b of document.querySelectorAll('[data-open]')) {
     window.close()
   })
 }
+$('#panelOnClick')?.addEventListener('change', (e) => {
+  chrome.storage.local.set({ panelOnClick: e.target.checked })
+})
 $('#engine').addEventListener('change', () => fillModels(''))
 $('#model').addEventListener('change', remember)
-$('#save').addEventListener('click', async () => {
-  const edited = { api: base(), app: app.value.replace(/\/$/, '') }
-  if (source !== 'kedu') own = { ...edited }
-  await chrome.storage.local.set({ ...edited, ownApi: own.api, ownApp: own.app })
-  await check()
-  loadEngines()
-})
-$('#check').addEventListener('click', check)
+for (const el of [api, app]) {
+  el.addEventListener('change', async () => {
+    const edited = { api: base(), app: trim(app.value) }
+    if (source !== 'kedu') own = { ...edited }
+    await chrome.storage.local.set({ ...edited, ownApi: own.api, ownApp: own.app })
+    await check()
+    loadEngines()
+  })
+}
 
 load()
+  .then(paintPanelState)
   .then(check)
   .then(loadEngines)
   .then(byoRefresh)

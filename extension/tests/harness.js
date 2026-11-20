@@ -29,8 +29,15 @@ const FIXTURE = `<!doctype html><meta charset="utf-8"><title>Fixture — YouTube
       </div></ytd-player>
     </div>
   </div>
-  <div id="above-the-fold">
-    <h1 id="fixture-title" style="margin:0;color:#fff">When the Bubble Bursts</h1>
+  <!-- As YouTube nests them: #above-the-fold lives inside #below, so a bar inserted as the
+       first row of #below lands under the player and above the title either way. -->
+  <div id="below">
+    <ytd-watch-metadata>
+      <div id="above-the-fold">
+        <h1 id="fixture-title" style="margin:0;color:#fff">When the Bubble Bursts</h1>
+      </div>
+    </ytd-watch-metadata>
+    <div id="owner">Channel</div><div id="title">A lecture</div>
   </div>
 </div>
 <script>
@@ -80,13 +87,15 @@ export async function stubApi(siwc = {}) {
           { start: 900, end: 903, text: 'a passage from far away in the lecture' },
         ] }))
       } else if (url.pathname === '/api/engines') {
+        // engine_catalogue() always sends `available`; a stub that omits it reads as offline
+        // to the panel, which tags and disables anything not explicitly available.
         res.end(JSON.stringify(siwc.engines ?? { engines: [
-          { id: 'default', label: 'server default · stub', model: 'stub-model', models: [] },
-          { id: 'lmstudio', label: 'LM Studio · on this machine', model: 'local-model', models: ['local-model'] },
+          { id: 'default', label: 'server default · stub', model: 'stub-model', models: [], available: true },
+          { id: 'lmstudio', label: 'LM Studio · on this machine', model: 'local-model', models: ['local-model'], available: true },
           { id: 'ollama', label: 'Ollama · on this machine', model: '', models: [], available: false },
-          { id: 'siwc', label: 'your ChatGPT plan', model: 'gpt-6.1-sol', models: ['gpt-6.1-sol'] },
-          { id: 'byok:openai', label: 'your OpenAI key', model: 'gpt-5', models: [] },
-          { id: 'openrouter', label: 'OpenRouter · metered', model: 'google/gemini-2.5-flash', models: [], metered: true },
+          { id: 'siwc', label: 'your ChatGPT plan', model: 'gpt-6.1-sol', models: ['gpt-6.1-sol'], available: true },
+          { id: 'byok:openai', label: 'your OpenAI key', model: 'gpt-5', models: [], available: true },
+          { id: 'openrouter', label: 'OpenRouter · metered', model: 'google/gemini-2.5-flash', models: [], metered: true, available: true },
         ] }))
       } else if (url.pathname === '/api/keys') {
         res.end(JSON.stringify(req.method === 'POST' ? { ok: true, held: ['openai'] } : (siwc.keys ?? {
@@ -105,6 +114,13 @@ export async function stubApi(siwc = {}) {
         if (reply) { res.end(JSON.stringify(reply)) } else { res.statusCode = 404; res.end('{}') }
       } else if (url.pathname === '/api/info') {
         res.end(JSON.stringify({ backend: 'stub', model: 'stub-model', mode: 'local', cloud: false }))
+      } else if (url.pathname === '/api/engines') {
+        res.end(JSON.stringify({ engines: [
+          { id: 'default', label: 'server default · stub', model: 'stub-model', models: ['stub-model'], metered: false, auth: false, available: true },
+          { id: 'openrouter', label: 'OpenRouter · metered', model: 'stub/vision', models: ['stub/vision-a', 'stub/vision-b'], metered: true, auth: true, available: true },
+        ] }))
+      } else if (url.pathname === '/api/billing') {
+        res.end(JSON.stringify({ credits: 12 }))
       } else {
         res.statusCode = 404
         res.end('{}')

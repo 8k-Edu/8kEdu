@@ -6,6 +6,10 @@ data/*/crops/
 data/*/captures/
 extension/test-results/
 extension/playwright-report/
+# agent-generated plans and specs — workflow artifacts, not project docs
+docs/superpowers/
+# web-ext dev profile — kept between runs, never used for browsing
+extension/.web-ext-profile/
 # server-owned runtime state, not source (see agent/widget_store.py, agent/flags.py)
 data/*/user_concepts*.json*
 data/flags.json*
@@ -25,6 +29,8 @@ dist/
 .agents/
 .claude/skills/*
 !.claude/skills/refactor/
+# personal Claude Code overrides (permissions, machine-specific settings)
+.claude/settings.local.json
 skills-lock.json
 
 # never commit env backups

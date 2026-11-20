@@ -116,7 +116,7 @@ KEDU_TEAM=@example.com                     # accounts allowed to change /api/fla
 ```
 
 > **How it works:** `serve.py`/`analyze.py` read `KEDU_BACKEND=openrouter` +
-> `OPENROUTER_API_KEY`; `agent/brain.py` (the claw-agent's reasoning) reads
+> `OPENROUTER_API_KEY`; `agent/brain.py` (the agent's reasoning) reads
 > `NEMOTRON_BASE_URL`/`NEMOTRON_MODEL`/`NEMOTRON_API_KEY`. Point all of them at
 > OpenRouter and there is zero local-model dependency. `.env` is gitignored — never
 > commit it.
@@ -197,7 +197,7 @@ WantedBy=multi-user.target
 ```
 
 (Optional) autonomous heartbeat `/etc/systemd/system/kedu-curator.service` — the
-claw-agent growing the library on cloud inference:
+agent growing the library on cloud inference:
 
 ```ini
 [Unit]

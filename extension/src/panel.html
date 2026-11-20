@@ -9,39 +9,16 @@
   <body>
     <header>
       <span class="brand"><img src="../icons/icon48.png" alt="" />8kEdu</span>
-      <span id="engine" class="chip">—</span>
-      <button id="settings" type="button" title="settings" aria-expanded="false">⚙</button>
+      <span id="engineChip" class="chip">—</span>
+      <button id="gear" class="rx" type="button" title="settings">⚙</button>
     </header>
 
     <nav class="seg" id="tabs">
       <button type="button" data-tab="lecture" class="on">Lecture</button>
       <button type="button" data-tab="assistant">Assistant</button>
       <button type="button" data-tab="moments">Moments<span id="momentCount" class="badge"></span></button>
+      <button type="button" data-tab="settings">Settings</button>
     </nav>
-
-    <section id="pane-settings" class="pane settings" hidden>
-      <div class="label">Where widgets are made</div>
-      <div class="seg" id="sSources">
-        <button type="button" data-source="local">local</button>
-        <button type="button" data-source="cloud">your own</button>
-        <button type="button" data-source="kedu">8kEdu</button>
-      </div>
-      <p id="sNote" class="mut"></p>
-
-      <label class="label" for="sEngine">Engine</label>
-      <select id="sEngine"></select>
-      <label class="label" for="sModel">Model</label>
-      <select id="sModel"></select>
-
-      <div class="label">Account</div>
-      <button id="sSignIn" class="act block" type="button">
-        <span class="ico">◍</span><span id="sSignInLabel" class="grow">Sign in with ChatGPT</span>
-        <em id="sSignInHint"></em>
-      </button>
-      <button id="sDash" class="act block" type="button">
-        <span class="ico">▦</span><span class="grow">Open the dashboard</span>
-      </button>
-    </section>
 
     <main>
       <section id="pane-lecture" class="pane">
@@ -117,7 +94,76 @@
       <section id="pane-moments" class="pane" hidden>
         <div id="moments" class="moments"></div>
       </section>
+
+      <section id="pane-settings" class="pane" hidden>
+        <div class="card set">
+          <div class="row">
+            <div id="avatar" class="avatar">G</div>
+            <div class="grow">
+              <div id="who" class="truncate">Not signed in</div>
+              <div id="whoSub" class="faint truncate">widgets save as guest</div>
+            </div>
+          </div>
+          <button id="siwcBtn" class="btn block" type="button">
+            <span id="siwcLabel">Sign in with ChatGPT</span>
+          </button>
+          <p id="siwcNote" class="faint"></p>
+          <div id="credits" class="credits" hidden>
+            <div class="row">
+              <span class="label grow">Credits</span>
+              <span id="creditCount" class="mono">—</span>
+            </div>
+            <div class="meter"><span id="meterFill"></span></div>
+          </div>
+        </div>
+
+        <div class="card set">
+          <div class="row">
+            <span class="label grow">Server</span>
+            <span id="status" class="mono faint">checking…</span>
+          </div>
+          <div class="seg modes" id="sources">
+            <button type="button" data-source="local">local</button>
+            <button type="button" data-source="cloud">your own</button>
+            <button type="button" data-source="kedu">8kEdu</button>
+          </div>
+          <label class="label" for="engine">Engine</label>
+          <select id="engine"></select>
+          <label class="label" for="model">Model</label>
+          <select id="model"></select>
+          <p id="engineNote" class="faint"></p>
+          <button id="useLocal" class="btn block" type="button" hidden>Use my local server instead</button>
+        </div>
+
+        <div class="card set">
+          <div class="label">Library</div>
+          <div class="links">
+            <button class="link" type="button" data-link="/?view=explore">Explore lectures</button>
+            <button class="link" type="button" data-link="/?view=graph">Concept graph</button>
+            <button class="link" type="button" data-link="/?view=community">Community remixes</button>
+            <button class="link" type="button" data-link="/">Open the dashboard</button>
+          </div>
+        </div>
+
+        <details class="card set" id="adv">
+          <summary>Advanced</summary>
+          <label for="api">Widget API</label>
+          <input id="api" type="url" spellcheck="false" />
+          <label for="app">Dashboard</label>
+          <input id="app" type="url" spellcheck="false" />
+        </details>
+
+        <div class="card set">
+          <div class="label">Panel</div>
+          <div id="panelState" class="faint"></div>
+        </div>
+      </section>
     </main>
+    <footer>
+      <label for="panelOnClick"><input id="panelOnClick" type="checkbox" />toolbar icon opens this panel</label>
+      <button id="closePanel" class="link" type="button">close</button>
+    </footer>
+    <script src="config.js"></script>
     <script src="panel.js"></script>
   </body>
 </html>

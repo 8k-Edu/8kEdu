@@ -24,10 +24,6 @@ export const KIND_COLOR = {
 // App.jsx carries the only offline titles we have; there is no per-video metadata file.
 export const CATALOG = [
   { id: 'kCc8FmEb1nY', title: "Let's build GPT: from scratch, in code, spelled out", channel: 'Andrej Karpathy', tag: 'AI & STEM' },
-  { id: '42L1q1Z4Ojc', title: 'Multi-Head Attention Explained Visually', channel: 'VisualAI', tag: 'AI & STEM' },
-  { id: '9-ODDKHRVkA', title: "The Best Scrambled Eggs You'll Ever Make", channel: 'Restaurant Technique', tag: 'How-To' },
-  { id: 'BV6i8MNZ-BI', title: 'How to Buy your First House [Noob vs Pro]', channel: 'Noob vs Pro', tag: 'Real estate' },
-  { id: '3FZipnSI_po', title: 'Japan Just Broke the Global Economy', channel: 'Andrei Jikh', tag: 'Fintech & markets' },
 ]
 
 export const useTheme = () => {

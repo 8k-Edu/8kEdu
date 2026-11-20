@@ -16,3 +16,10 @@ dependencies = [
     "uvicorn>=0.51.0",
     "yt-dlp>=2026.7.4",
 ]
+
+[dependency-groups]
+dev = ["pytest>=8"]  # `uv run pytest` — see AGENTS.md
+
+[tool.pytest.ini_options]
+pythonpath = ["."]  # tests import `agent`/`serve` from the repo root
+testpaths = ["tests"]

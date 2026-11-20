@@ -97,8 +97,9 @@ const windowAt = (list, t) =>
 
 async function mint(region) {
   // Chrome only opens a side panel while a user gesture is live, and the gesture is long gone
-  // by the time inference returns — so open it first, before anything awaits.
-  send({ kind: 'panel' })
+  // by the time inference returns — so attempt it before anything awaits.
+  const panelReply = await send({ kind: 'panel' })
+  const panelShown = Boolean(panelReply?.result?.opened || panelReply?.result?.closed)
   send({ kind: 'progress', stage: 'capturing' })
   const shot = await capture()
   if (shot.error) {
@@ -120,7 +121,9 @@ async function mint(region) {
   if (!reply?.ok) return status(reply?.error || 'the 8kEdu API is unreachable', true)
   const spec = reply.result
   if (spec?.error) return status(spec.error, true)
-  status(spec.widget ? `${spec.title || spec.widget} is ready` : 'answered')
+  status(spec.widget
+    ? `${spec.title || spec.widget} is ready${panelShown ? '' : ' — open the panel to see it'}`
+    : 'answered')
 }
 
 function status(text, bad = false) {
@@ -132,6 +135,13 @@ function status(text, bad = false) {
   status.timer = setTimeout(() => {
     if (el.textContent === text) el.textContent = ''
   }, 6000)
+}
+
+// theaterize replies false while the player is still building its controls, so retry briefly.
+function theaterize(mode = 'in', n = 4) {
+  askPage('theater', { mode }).then((done) => {
+    if (!done && n > 1) setTimeout(() => theaterize(mode, n - 1), 700)
+  })
 }
 
 function startPointing() {
@@ -187,7 +197,7 @@ function startPointing() {
 // The player's own ancestors are absolutely positioned (#player-container), so a bar inserted
 // next to the player is laid out inside that box and overlaps the title beneath it. These hosts
 // are in normal flow under the player, in both the default and theater layouts.
-const BAR_HOSTS = ['#above-the-fold', 'ytd-watch-metadata', '#below', '#primary-inner']
+const BAR_HOSTS = ['#below', '#above-the-fold', 'ytd-watch-metadata', '#primary-inner']
 
 function barHost() {
   for (const sel of BAR_HOSTS) {
@@ -198,8 +208,14 @@ function barHost() {
 }
 
 function mountBar() {
+  if (document.querySelector('#kedu-bar')) return
+  // The player's own containers are absolutely positioned for the video alone, so a bar placed
+  // beside the player paints over the metadata that follows it — the title. BAR_HOSTS are the
+  // normal document flow the title lives in; the bar becomes the first row of whichever exists.
+  const flow = barHost()
   const player = playerEl()
-  if (!player || document.querySelector('#kedu-bar')) return
+  const host = flow || player?.parentElement
+  if (!host) return
   const bar = document.createElement('div')
   bar.id = 'kedu-bar'
   bar.innerHTML = `
@@ -208,12 +224,8 @@ function mountBar() {
     <button id="kedu-point" type="button">point at the screen</button>
     <button id="kedu-open" type="button">dashboard</button>
     <span id="kedu-status"></span>`
-  const host = barHost()
-  if (host) {
-    host.insertBefore(bar, host.firstChild)
-  } else {
-    player.parentElement?.insertBefore(bar, player.nextSibling)
-  }
+  if (flow) flow.insertBefore(bar, flow.firstChild)
+  else host.insertBefore(bar, player.nextSibling)
   bar.querySelector('#kedu-make').addEventListener('click', () => mint(null))
   bar.querySelector('#kedu-point').addEventListener('click', startPointing)
   bar.querySelector('#kedu-open').addEventListener('click', async () => {
@@ -235,6 +247,11 @@ chrome.runtime.onMessage.addListener((msg, _sender, respond) => {
   if (msg?.kind === 'invoke') {
     if (msg.act === 'point') startPointing()
     else mint(null)
+    respond(true)
+    return false
+  }
+  if (msg?.kind === 'theater') {
+    theaterize(msg.mode)
     respond(true)
     return false
   }

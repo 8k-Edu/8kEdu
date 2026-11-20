@@ -135,6 +135,20 @@ class ExchangeTests(unittest.TestCase):
 
 
 class ListenerTests(unittest.TestCase):
+    """Binds a real socket, so it runs on a free port rather than 1455: anything else holding
+    the OAuth port — a sign-in still pending on a local server, a previous run's listener —
+    would fail this for reasons that have nothing to do with the listener's behaviour. That the
+    redirect really is 1455 is pinned by AuthorizeTests.
+    """
+
+    def setUp(self):
+        with socket.socket() as probe:
+            probe.bind(("127.0.0.1", 0))
+            free = probe.getsockname()[1]
+        self._port = patch.object(siwc, "PORT", free)
+        self._port.start()
+        self.addCleanup(self._port.stop)
+
     def test_the_listener_parses_a_callback_and_gives_the_port_back(self):
         for run in (1, 2):  # a second sign-in must be able to bind again
             got = {}

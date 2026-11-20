@@ -23,6 +23,8 @@ test.afterEach(async () => {
 
 test('the bar mounts under the player', async () => {
   await expect(page.locator('#kedu-bar')).toBeVisible()
+  // In the title's own flow, not inside the absolutely-positioned player container.
+  await expect(page.locator('#below > #kedu-bar')).toHaveCount(1)
   await expect(page.locator('#kedu-make')).toHaveText('make a widget')
   await expect(page.locator('#kedu-point')).toBeVisible()
 })
@@ -453,43 +455,71 @@ test('a refused sign-in surfaces its reason instead of looking like success', as
 
 // The panel's gear was an <a href> to the dashboard. A side panel cannot navigate itself there,
 // so it did nothing, and there was no way to choose an engine without opening the popup.
-test('the panel gear opens settings and closes them again', async () => {
+test('the panel gear opens settings', async () => {
   const panel = await openPanel(context, worker)
 
   await expect(panel.locator('#pane-settings')).toBeHidden()
-  await panel.click('#settings')
+  await panel.click('#gear')
 
   await expect(panel.locator('#pane-settings')).toBeVisible()
-  await expect(panel.locator('#tabs')).toBeHidden()   // one view at a time
-
-  await panel.click('#settings')
-  await expect(panel.locator('#pane-settings')).toBeHidden()
-  await expect(panel.locator('#tabs')).toBeVisible()
 })
 
 test('the panel offers the same three sources, filtered the same way', async () => {
   const panel = await openPanel(context, worker)
-  await panel.click('#settings')
+  await panel.click('#gear')
 
-  const ids = async () => panel.locator('#sEngine option').evaluateAll(o => o.map(x => x.value))
+  const ids = async () => panel.locator('#engine option').evaluateAll(o => o.map(x => x.value))
   await expect.poll(ids).toEqual(['default', 'lmstudio', 'ollama'])
 
-  await panel.click('#sSources button[data-source="cloud"]')
+  await panel.click('#sources button[data-source="cloud"]')
   await expect.poll(ids).toEqual(['siwc', 'byok:openai'])
 })
 
 // Settings chosen here must reach the dashboard, which reads them from the server.
 test('a choice made in the panel is written to the shared prefs', async () => {
   const panel = await openPanel(context, worker)
-  await panel.click('#settings')
+  await panel.click('#gear')
   await expect.poll(
-    () => panel.locator('#sEngine option').count()).toBeGreaterThan(1)
+    () => panel.locator('#engine option').count()).toBeGreaterThan(1)
 
-  await panel.selectOption('#sEngine', 'lmstudio')
+  await panel.selectOption('#engine', 'lmstudio')
 
   await expect.poll(() => api.received.filter(
     r => r.path === '/api/prefs' && r.method === 'POST').length).toBeGreaterThan(0)
   const sent = api.received.filter(r => r.path === '/api/prefs' && r.method === 'POST').pop()
   expect(sent.body.engine).toBe('lmstudio')
   expect(sent.body.source).toBe('local')
+})
+
+test('toggle closes a panel through its own channel', async () => {
+  const id = worker.url().split('/')[2]
+  const panel = await context.newPage()
+  await panel.goto(`chrome-extension://${id}/src/panel.html`)
+  await panel.waitForFunction(() => new Promise((r) => setTimeout(r, 300)))
+  await expect(panel.locator('header .brand')).toContainText('8kEdu')
+
+  const closed = new Promise((resolve) => panel.on('close', resolve))
+  // The toggle can close the page before the evaluate call resolves.
+  await panel.evaluate(() => chrome.runtime.sendMessage({ kind: 'panel', toggle: true })).catch(() => {})
+  await closed
+})
+
+test('the panel carries the toolbar settings', async () => {
+  const id = worker.url().split('/')[2]
+  const panel = await context.newPage()
+  await panel.goto(`chrome-extension://${id}/src/panel.html`)
+  await panel.click('#tabs button[data-tab="settings"]')
+
+  await expect(panel.locator('#pane-settings')).toBeVisible()
+  await expect(panel.locator('#status')).toContainText('stub')
+  await expect(panel.locator('#api')).toHaveValue(api.origin)
+  await expect(panel.locator('#sources button.on')).toHaveText('local')
+  await expect(panel.locator('#engine option').first()).toHaveText('server default · stub')
+  await expect(panel.locator('#engine')).toHaveValue('default')
+  await expect(panel.locator('#model option').first()).toHaveText('stub-model')
+  await expect(panel.locator('[data-link="/?view=explore"]')).toHaveText('Explore lectures')
+  await expect(panel.locator('[data-link="/?view=graph"]')).toHaveText('Concept graph')
+  await expect(panel.locator('[data-link="/?view=community"]')).toHaveText('Community remixes')
+  await expect(panel.locator('#panelState')).toContainText('panel:')
+  await expect(panel.locator('#closePanel')).toBeVisible()
 })

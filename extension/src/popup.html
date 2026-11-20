@@ -12,6 +12,10 @@
       <span id="plan" class="chip">local</span>
     </header>
 
+    <section class="group lead">
+      <button class="item" data-act="panel"><span class="ico">▤</span>Toggle panel</button>
+    </section>
+
     <section class="who" id="account">
       <div id="avatar" class="avatar">G</div>
       <div class="grow">
@@ -34,7 +38,15 @@
       <div class="label">This lecture</div>
       <button class="item" data-act="make"><span class="ico">✦</span>Make a widget<span class="hint">from this frame</span></button>
       <button class="item" data-act="point"><span class="ico">◎</span>Point at the screen<span class="hint">drag a box</span></button>
-      <button class="item" data-act="panel"><span class="ico">▤</span>Open the panel</button>
+    </section>
+
+    <section class="group">
+      <div class="label">Toolbar</div>
+      <label class="item" for="panelOnClick">
+        <span class="ico">▤</span>Toolbar icon opens the side panel
+        <input id="panelOnClick" type="checkbox" />
+      </label>
+      <div id="panelState" class="faint"></div>
     </section>
 
     <section class="group">
@@ -105,15 +117,12 @@
       <input id="api" type="url" spellcheck="false" />
       <label for="app">Dashboard</label>
       <input id="app" type="url" spellcheck="false" />
-      <div class="row">
-        <button id="save" class="btn primary grow" type="button">save</button>
-        <button id="check" class="btn grow" type="button">test</button>
-      </div>
     </details>
 
     <footer>
       <a id="dash" href="#" target="_blank">Open dashboard →</a>
     </footer>
+    <script src="config.js"></script>
     <script src="popup.js"></script>
   </body>
 </html>

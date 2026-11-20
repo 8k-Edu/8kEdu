@@ -29,6 +29,30 @@ function details() {
   }
 }
 
+// Clicking the size button toggles wide/default, so knowing the current layout matters. The
+// flag remembers theater this page initiated so exiting the panel restores the learner's own
+// layout instead of blindly un-theatering. A real click on the real button is the learner
+// changing their mind — the flag drops and the panel stops owning the layout.
+let panelTheater = false
+document.addEventListener('click', (e) => {
+  if (e.isTrusted && e.target?.closest?.('.ytp-size-button')) panelTheater = false
+}, true)
+function theater(mode) {
+  const btn = document.querySelector('.ytp-size-button')
+  if (!btn) return false
+  const up = document.querySelector('ytd-watch-flexy')?.hasAttribute('theater')
+  if (mode === 'out') {
+    if (panelTheater && up) btn.click()
+    panelTheater = false
+  } else if (up) {
+    panelTheater = false
+  } else {
+    btn.click()
+    panelTheater = true
+  }
+  return true
+}
+
 window.addEventListener('message', (e) => {
   if (e.source !== window || e.data?.tag !== TAG || e.data.dir !== 'req') return
   const reply = (payload) =>
@@ -38,5 +62,6 @@ window.addEventListener('message', (e) => {
     const player = document.querySelector('#movie_player')
     try { player?.seekTo?.(e.data.time, true) } catch { /* ignore */ }
     reply(true)
-  } else reply(null)
+  } else if (e.data.kind === 'theater') reply(theater(e.data.mode))
+  else reply(null)
 })

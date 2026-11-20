@@ -49,6 +49,7 @@ header .brand { flex: 1; font-size: 15px; }
 }
 
 .group { padding: 8px 8px 10px; border-top: 1px solid var(--line-soft); }
+.group.lead { border-top: 0; padding-top: 6px; }
 .group .label { padding: 2px 6px 6px; }
 
 .item {
@@ -170,6 +171,14 @@ details input {
   color: var(--ink);
   font: inherit;
   font-size: 12.5px;
+}
+
+.item input[type=checkbox] {
+  width: 15px;
+  height: 15px;
+  margin: 0 0 0 auto;
+  flex: none;
+  accent-color: var(--acc);
 }
 
 footer { padding: 10px 14px 14px; border-top: 1px solid var(--line-soft); }

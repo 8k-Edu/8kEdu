@@ -3,11 +3,7 @@
   "name": "8kEdu \u2014 lectures you can touch",
   "version": "0.1.0",
   "description": "Turn any YouTube lecture into live, editable widgets. Point at the screen and that moment comes alive.",
-  "permissions": [
-    "storage",
-    "sidePanel",
-    "scripting"
-  ],
+  "permissions": ["storage", "sidePanel", "scripting", "alarms"],
   "host_permissions": [
     "https://www.youtube.com/*",
     "https://dev.perspectivity.co/*",

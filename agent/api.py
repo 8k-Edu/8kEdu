@@ -214,7 +214,7 @@ class GraphBuild(BaseModel):
 
 class RecursionReplay(BaseModel):
     topic: str = "ai_stem"
-    target_video_id: str = "42L1q1Z4Ojc"
+    target_video_id: str = "kCc8FmEb1nY"
     add_to_graph: bool = True
 
 
@@ -270,7 +270,6 @@ def learn_propose(req: Propose):
         if not vids:
             return {"ok": False, "error": "no videos found"}
         titles = {v["id"]: v["title"] for v in vids}
-        # two real paths from the same search: a fast track and a deep dive
         fast = vids[:3]
         deep = vids[:6]
         p_fast = db.create_path(goal_id, "Fast track",
