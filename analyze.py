@@ -399,6 +399,17 @@ class OpenAIBackend:
             max_retries=0,
         )
 
+    def ask_text(self, prompt: str, system: str | None = None) -> str:
+        """No frame — for a question answered from the transcript alone, on a lecture whose
+        keyframes were never extracted."""
+        self.call_count += 1
+        resp = self.client.chat.completions.create(
+            model=self.model, temperature=0.2, max_tokens=KEDU_MAX_TOKENS,
+            messages=[{"role": "system", "content": system or ""},
+                      {"role": "user", "content": prompt}],
+        )
+        return (resp.choices[0].message.content or "").strip()
+
     def ask(self, frame: Path, context: str, max_px: int | None = None, system: str | None = None) -> str:
         img = base64.standard_b64encode(_jpeg_bytes(frame, max_px)).decode()
         messages = [
@@ -460,6 +471,12 @@ class ResponsesBackend:
         if isinstance(e, urllib.error.URLError):  # also covers socket timeouts
             return False
         return isinstance(e, siwc.SiwcError)
+
+    def ask_text(self, prompt: str, system: str | None = None) -> str:
+        self.call_count += 1
+        return self._siwc.stream_text(
+            self._token(), self.model, [{"type": "input_text", "text": prompt}],
+            instructions=system, timeout=float(os.environ.get("KEDU_SIWC_TIMEOUT", "180")))
 
     def ask(self, frame: Path, context: str, max_px: int | None = None, system: str | None = None) -> str:
         content = self._siwc.image_content(

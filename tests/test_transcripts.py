@@ -303,3 +303,126 @@ class ServeLookupTests(unittest.TestCase):
     def test_no_transcript_means_an_empty_window_not_an_error(self):
         with patch.object(self.serve, "DATA", self._tmp()):
             self.assertEqual(self.serve._window_around("KfODG5REyss", 11), "")
+
+
+class TranscriptAnswerTests(unittest.TestCase):
+    """A question is not a widget: it does not need the picture. Every backend's ask() takes a
+    frame, so on a lecture nobody has ingested a plain question used to die on "no keyframe
+    manifest" even with a perfectly good transcript already collected."""
+
+    def setUp(self):
+        import serve
+        self.serve = serve
+        transcripts._in_flight.clear()
+        transcripts._no_captions.clear()
+
+    tearDown = setUp
+
+    def _with_transcript(self, cues):
+        import tempfile
+        root = Path(tempfile.mkdtemp())
+        (root / "KfODG5REyss").mkdir()
+        (root / "KfODG5REyss" / "transcript.json").write_text(json.dumps(cues))
+        return root
+
+    class Backend:
+        def __init__(self):
+            self.prompt = None
+
+        def ask_text(self, prompt, system=None):
+            self.prompt = prompt
+            return "He explains how helium was sourced."
+
+    def test_a_question_is_answered_from_the_transcript(self):
+        root = self._with_transcript([{"start": 600, "end": 602, "text": "helium came from sand"}])
+        req = self.serve.Ask(text="", time=600, video="KfODG5REyss", ask="what is explained?")
+        with patch.object(self.serve, "DATA", root):
+            out = self.serve._transcript_answer(req, self.Backend(), "a-model")
+
+        self.assertEqual(out["grounded"], "transcript")
+        self.assertIn("helium", out["answer"])
+
+    def test_the_prompt_carries_the_moment_being_asked_about(self):
+        root = self._with_transcript([
+            {"start": 600, "end": 602, "text": "near the question"},
+            {"start": 3000, "end": 3002, "text": "far from it"},
+        ])
+        backend = self.Backend()
+        req = self.serve.Ask(text="", time=600, video="KfODG5REyss", ask="what is this?")
+        with patch.object(self.serve, "DATA", root):
+            self.serve._transcript_answer(req, backend, "a-model")
+
+        self.assertIn("near the question", backend.prompt)
+        self.assertNotIn("far from it", backend.prompt)
+
+    def test_no_transcript_means_no_answer_rather_than_a_guess(self):
+        import tempfile
+        with patch.object(self.serve, "DATA", Path(tempfile.mkdtemp())), \
+                patch.object(transcripts, "fetch", side_effect=transcripts.Unavailable("none")):
+            req = self.serve.Ask(text="", time=1, video="KfODG5REyss", ask="?")
+            self.assertIsNone(self.serve._transcript_answer(req, self.Backend(), "m"))
+
+    def test_a_backend_that_cannot_answer_without_a_frame_is_skipped(self):
+        root = self._with_transcript([{"start": 1, "end": 2, "text": "something"}])
+        req = self.serve.Ask(text="", time=1, video="KfODG5REyss", ask="?")
+        with patch.object(self.serve, "DATA", root):
+            self.assertIsNone(self.serve._transcript_answer(req, object(), "m"))
+
+    def test_a_model_failure_falls_back_rather_than_surfacing_raw(self):
+        root = self._with_transcript([{"start": 1, "end": 2, "text": "something"}])
+
+        class Broken:
+            @staticmethod
+            def ask_text(_p, system=None):
+                raise RuntimeError("409 model swap is locked")
+
+        req = self.serve.Ask(text="", time=1, video="KfODG5REyss", ask="?")
+        with patch.object(self.serve, "DATA", root):
+            self.assertIsNone(self.serve._transcript_answer(req, Broken(), "m"))
+
+    def test_the_endpoint_answers_instead_of_reporting_no_manifest(self):
+        root = self._with_transcript([{"start": 1, "end": 2, "text": "helium came from sand"}])
+        with patch.object(self.serve, "DATA", root), \
+                patch.object(self.serve, "nearest_frame", return_value=None), \
+                patch.object(self.serve, "backend", self.Backend()), \
+                patch.object(self.serve, "_fire_event"):
+            out = self.serve.make_widget(
+                self.serve.Ask(text="", time=1, video="KfODG5REyss", ask="what?"), None, None)
+
+        self.assertEqual(out.get("grounded"), "transcript")
+        self.assertNotIn("error", out)
+
+
+class HaveTranscriptTests(unittest.TestCase):
+    """The assistant asks this on open to decide whether to offer a fetch — so it must not
+    perform one. A live fetch costs the grabber service real proxy bandwidth."""
+
+    def setUp(self):
+        import serve
+        self.serve = serve
+
+    def test_it_reports_what_is_on_disk_without_fetching(self):
+        import tempfile
+        root = Path(tempfile.mkdtemp())
+        (root / "KfODG5REyss").mkdir()
+        (root / "KfODG5REyss" / "transcript.json").write_text(json.dumps([{"start": 0, "text": "x"}]))
+
+        with patch.object(self.serve, "DATA", root), patch.object(transcripts, "fetch") as remote:
+            out = self.serve.have_transcript("KfODG5REyss")
+
+        self.assertTrue(out["have"])
+        self.assertEqual(out["cues"], 1)
+        remote.assert_not_called()
+
+    def test_a_missing_transcript_is_reported_not_collected(self):
+        import tempfile
+        with patch.object(self.serve, "DATA", Path(tempfile.mkdtemp())), \
+                patch.object(self.serve, "_db", None), \
+                patch.object(transcripts, "fetch") as remote:
+            out = self.serve.have_transcript("KfODG5REyss")
+
+        self.assertFalse(out["have"])
+        remote.assert_not_called()
+
+    def test_a_bad_id_is_refused(self):
+        self.assertFalse(self.serve.have_transcript("../../etc/passwd")["have"])

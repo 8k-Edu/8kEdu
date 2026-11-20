@@ -188,6 +188,11 @@ const HANDLERS = {
     // reliable tab of its own — can find the content script even when focus moved.
     if (sender.tab?.id !== undefined) await chrome.storage.session.set({ lectureTab: sender.tab.id }).catch(() => {})
     await chrome.storage.local.set({ video: msg.video })
+    // Opening a lecture is the moment to get its transcript: the assistant has nothing to
+    // ground an answer in without one, so asking now means the first question already has
+    // context. The lookup is disk → database → service, so a lecture anyone has already
+    // fetched costs nothing.
+    get(`/api/transcript?video=${encodeURIComponent(msg.video)}`).catch(() => {})
     return true
   },
   async where() {

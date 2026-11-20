@@ -1017,6 +1017,16 @@ export function Lecture({ videoId, role }) {
     ...(upcoming ? [`preview: ${upcoming.title.slice(0, 36)}…`] : []),
   ]
 
+  // The assistant has nothing to ground an answer in without cues. /api/transcript collects
+  // one on a miss, so this is the learner asking for that fetch rather than it happening
+  // silently — a live fetch costs the grabber service real bandwidth.
+  const pullTranscript = useCallback(async () => {
+    const got = await jsonOr(
+      P + `/api/transcript?video=${encodeURIComponent(videoId)}`, null)
+    if (Array.isArray(got?.cues) && got.cues.length) setCues(got.cues)
+    else setToast('no transcript available for this lecture')
+  }, [videoId])
+
   const askGlobal = async (question) => {
     setBusy(true)
     try {
@@ -1366,6 +1376,7 @@ export function Lecture({ videoId, role }) {
     </div>
       <RightRail T={T} videoId={videoId} cues={cues} concepts={concepts} onSeek={seek}
         onMint={mintFromPassage} onGenerate={askGlobal} suggestions={suggestions}
+        at={time} onPullTranscript={pullTranscript}
         hidden={touchMode}
         engine={engineSummary} />
     </div>

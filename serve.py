@@ -668,6 +668,36 @@ def nearest_frame(video: str, t: float) -> dict | None:
     return min(frames, key=lambda f: abs(f["time"] - t)) if frames else None
 
 
+def _transcript_answer(req, use, model_name):
+    """Answer a question from the transcript alone.
+
+    A lecture nobody has ingested has no keyframes, and every backend's ask() needs a frame —
+    so a plain question used to die on "this video hasn't been processed yet" even once its
+    transcript had been collected. A question is not a widget: it does not need the picture.
+    """
+    if not hasattr(use, "ask_text"):
+        return None
+    cues = _ensure_transcript(req.video)  # bounded: collects now rather than in the background
+    if not cues:
+        return None
+    window = _window_around(req.video, req.time) or " ".join(
+        c.get("text", "") for c in cues[:400])[:4000]
+    if not window.strip():
+        return None
+    question = (req.ask or req.text or "").strip() or "What is being taught here?"
+    prompt = (f'From this lecture transcript:\n"""{window[:4000]}"""\n\n'
+              f'Answer the student: "{question[:500]}"\n\n'
+              "Answer only from the transcript. If it does not say, say so.")
+    try:
+        answer = use.ask_text(prompt, system="You answer a student's question about a lecture, briefly.")
+    except Exception as error:  # noqa: BLE001 - fall back to the no-manifest message
+        print(f"! transcript answer failed for {req.video}: {str(error)[:140]}")
+        return None
+    answer = (answer or "").strip()
+    return {"answer": answer, "time": req.time, "model": model_name,
+            "grounded": "transcript"} if answer else None
+
+
 def _no_manifest(video: str, t: float, kind: str) -> dict:
     """Fire an event so widget_events records these misses too; every other error path in
     the handlers does the same. Otherwise 'no manifest anywhere' is invisible to /agent/perf."""
@@ -1061,23 +1091,6 @@ def make_widget(req: Ask, authorization: str | None = Header(default=None),
     _collect_transcript(req.video)
     if not req.text.strip():
         req.text = _window_around(req.video, req.time)
-    fr = nearest_frame(req.video, req.time)
-    if fr is None:
-        return _no_manifest(req.video, req.time, "widget")
-    source = None
-    if req.current_spec is not None:
-        source, source_error = _bounded_refinement_source(req.current_spec)
-        if source_error:
-            return {"error": source_error}
-        context = _refinement_context(req, source)
-    else:
-        context = (
-            f'Teacher is saying: "{req.text[:1200]}"\n\n'
-            f'The student selected that passage and asked for an interactive widget'
-            + (f': "{req.ask[:300]}"' if req.ask else ".")
-            + "\nHonor the student's request if it maps to an available widget type."
-            + "\nEmit the concept spec JSON."
-        )
     handle = _handle()
     use, metered, model_name = backend, False, info.get("model")
     if req.engine or req.model:
@@ -1095,6 +1108,25 @@ def make_widget(req: Ask, authorization: str | None = Header(default=None),
             bill = _db.user_billing(handle) if (_db and handle != _handle()) else {"credits": 0, "has_own_key": False}
             return {"error": e.reason, "need_credits": True, "cloud": True, **bill}
 
+    fr = nearest_frame(req.video, req.time)
+    if fr is None:
+        # No keyframes, but a question still has a transcript to work from.
+        answered = _transcript_answer(req, use, model_name)
+        return answered or _no_manifest(req.video, req.time, "widget")
+    source = None
+    if req.current_spec is not None:
+        source, source_error = _bounded_refinement_source(req.current_spec)
+        if source_error:
+            return {"error": source_error}
+        context = _refinement_context(req, source)
+    else:
+        context = (
+            f'Teacher is saying: "{req.text[:1200]}"\n\n'
+            f'The student selected that passage and asked for an interactive widget'
+            + (f': "{req.ask[:300]}"' if req.ask else ".")
+            + "\nHonor the student's request if it maps to an available widget type."
+            + "\nEmit the concept spec JSON."
+        )
     ev = {"handle": handle, "video_id": req.video, "t_s": req.time,
           "frame_file": fr["file"], "kind": "widget", "model": model_name}
     owner = _owner_for(authorization)
@@ -1643,6 +1675,30 @@ def _collect_transcript(video: str) -> None:
     if _transcript_path(video).exists() or not transcripts.VIDEO_ID.fullmatch(video or ""):
         return
     threading.Thread(target=_ensure_transcript, args=(video,), daemon=True).start()
+
+
+@app.get("/api/transcript/have")
+def have_transcript(video: str):
+    """Whether this lecture's transcript is already held, without fetching one.
+
+    The assistant asks this on open so it can offer to pull the transcript rather than
+    silently spending a live fetch — those cost the grabber service real proxy bandwidth.
+    """
+    if not re.fullmatch(r"[A-Za-z0-9_-]{11}", video or ""):
+        return {"video": video, "have": False, "cues": 0}
+    try:
+        cues = json.loads(_transcript_path(video).read_text())
+        return {"video": video, "have": bool(cues), "cues": len(cues), "where": "disk"}
+    except (OSError, ValueError):
+        pass
+    if _db:
+        try:
+            held = _db.get_transcript(video)
+            if held:
+                return {"video": video, "have": True, "cues": len(held), "where": "database"}
+        except Exception:  # noqa: BLE001 - an unreachable database is not an answer
+            pass
+    return {"video": video, "have": False, "cues": 0}
 
 
 @app.get("/api/transcript")

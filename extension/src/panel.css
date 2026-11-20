@@ -295,3 +295,16 @@ header .rx:hover { color: var(--acc); }
 .moment:hover { background: var(--sunk); }
 .moment .mt { font-size: 13px; font-weight: 600; }
 .moment .mk { grid-column: 2; font-size: 11px; color: var(--faint); }
+
+/* The assistant says what it can see: which moment, and whether it has the transcript. */
+.ctx {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+  padding: 6px 14px 0;
+  font-size: 11.5px;
+}
+
+.ctx .mut { flex: 1; min-width: 0; }
+.ctx .btn { flex: none; padding: 4px 10px; font-size: 11.5px; }

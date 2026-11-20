@@ -160,10 +160,44 @@ function turn(question) {
   return el.querySelector('.a')
 }
 
+
+// What the assistant can actually see: which moment it is on, and whether this lecture's
+// transcript is held. Without one it has nothing to ground an answer in, so say so and offer
+// to fetch it rather than answering from nothing.
+let haveTranscript = false
+
+async function paintContext() {
+  const state_ = await tab({ kind: 'state' })
+  if (state_?.video) state = { ...state, ...state_ }
+  const at = clock(state.time || 0)
+  if (!state.video) {
+    $('#ctxState').textContent = 'no lecture in front'
+    $('#pullCtx').hidden = true
+    return
+  }
+  const held = await json(`${cfg.api}/api/transcript/have?video=${encodeURIComponent(state.video)}`)
+  haveTranscript = Boolean(held?.have)
+  $('#pullCtx').hidden = haveTranscript
+  $('#ctxState').textContent = haveTranscript
+    ? `at ${at} · transcript ready (${held.cues} lines)`
+    : `at ${at} · no transcript yet — answers will be guesswork`
+  $('#ctxState').className = haveTranscript ? 'mut' : 'warn'
+}
+
+$('#pullCtx').addEventListener('click', async () => {
+  $('#pullCtx').disabled = true
+  $('#ctxState').textContent = 'fetching the transcript…'
+  $('#ctxState').className = 'mut'
+  await json(`${cfg.api}/api/transcript?video=${encodeURIComponent(state.video)}`)
+  $('#pullCtx').disabled = false
+  await paintContext()
+})
+
 async function ask(question) {
   const slot = turn(question)
   const live = await tab({ kind: 'state' })
   if (live?.video) state = { ...state, ...live }
+  paintContext()
   const spec = await json(`${cfg.api}/api/widget`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -258,6 +292,7 @@ function openDashboard(where, spec) {
 }
 
 function showTab(name) {
+  if (name === 'assistant') setTimeout(paintContext, 0)
   for (const x of document.querySelectorAll('#tabs button')) x.classList.toggle('on', x.dataset.tab === name)
   for (const p of document.querySelectorAll('.pane')) p.hidden = p.id !== `pane-${name}`
 }
@@ -548,6 +583,7 @@ async function boot() {
   paintEngineChip(Boolean(serverModel))
   await loadEngines()
   paintSignIn()
+  paintContext()
   paintPanelState()
   // Theater on open: the watch page keeps comments out of the way while the panel is up. Icon
   // clicks open the panel with no background involvement, so this is the one place every open

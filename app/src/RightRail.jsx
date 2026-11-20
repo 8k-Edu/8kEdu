@@ -100,7 +100,7 @@ function Chips({ T, items, onPick, busy }) {
   )
 }
 
-function Landing({ T, grounded, suggestions, onPick, busy }) {
+function Landing({ T, grounded, suggestions, onPick, busy, onPullTranscript, pulling }) {
   return (
     <div style={{ padding: '24px 16px', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 16 }}>
       <div style={{ fontSize: 26, color: T.acc }}>✦</div>
@@ -116,8 +116,16 @@ function Landing({ T, grounded, suggestions, onPick, busy }) {
       <div style={{ fontSize: 12.5, color: T.faint, textAlign: 'center', lineHeight: 1.6 }}>
         {grounded
           ? 'Answers are passages from this lecture, cited by timestamp — or ask for a widget and one gets built.'
-          : 'No transcript here, so this searches every concept in the library.'}
+          : 'No transcript here, so this searches every concept in the library instead of this lecture.'}
       </div>
+      {!grounded && onPullTranscript && (
+        <button onClick={onPullTranscript} disabled={pulling}
+          style={{ background: T.acc, color: T.accText, border: 'none', borderRadius: 8,
+                   padding: '9px 14px', fontSize: 12.5, fontWeight: 600,
+                   cursor: pulling ? 'default' : 'pointer', opacity: pulling ? .6 : 1 }}>
+          {pulling ? 'fetching the transcript…' : 'Get context (pull transcript)'}
+        </button>
+      )}
     </div>
   )
 }
@@ -195,7 +203,13 @@ function Thread({ T, turns, onSeek, onMint, onGenerate, busy, endRef }) {
   )
 }
 
-function Composer({ T, value, onChange, onSubmit, placeholder, engine }) {
+const formatAt = (t) => {
+  const s = Math.max(0, Math.floor(t || 0))
+  const m = Math.floor(s / 60)
+  return `${m >= 60 ? `${Math.floor(m / 60)}:${String(m % 60).padStart(2, '0')}` : m}:${String(s % 60).padStart(2, '0')}`
+}
+
+function Composer({ T, value, onChange, onSubmit, placeholder, engine, at }) {
   return (
     <form onSubmit={e => { e.preventDefault(); onSubmit() }} style={{
       flexShrink: 0, margin: 12, border: `1px solid ${T.line}`, borderRadius: 12, background: T.quote,
@@ -204,6 +218,12 @@ function Composer({ T, value, onChange, onSubmit, placeholder, engine }) {
       <input value={value} onChange={e => onChange(e.target.value)} placeholder={placeholder}
         style={{ background: 'none', border: 'none', outline: 'none', color: T.text, fontSize: 14, padding: '2px 2px' }} />
       <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+        {at != null && (
+          <span title="the moment this question is asked at" style={{ fontFamily: mono, fontSize: 11, color: T.muted,
+            border: `1px solid ${T.line}`, borderRadius: 999, padding: '3px 10px' }}>
+            ⏱ {formatAt(at)}
+          </span>
+        )}
         {engine && (
           <span title="the engine answering right now" style={{ fontFamily: mono, fontSize: 11, color: T.muted,
             border: `1px solid ${T.line}`, borderRadius: 999, padding: '3px 10px' }}>
@@ -320,12 +340,14 @@ function Moments({ T, concepts, onSeek }) {
 // and the thing it is about stay on screen together. `hidden` veils it for the region drag
 // without unmounting — a thread the learner built must survive reaching for the video.
 export function RightRail({ T, videoId, cues, concepts, onSeek, onMint, onGenerate, suggestions,
+  at, onPullTranscript,
   hidden, engine, showMoments = true }) {
   const narrow = useNarrow(1100)
   const [open, setOpen] = useRailOpen()
   const [tab, setTab] = useState('assistant')
   const [q, setQ] = useState('')
   const [turns, setTurns] = useState([])
+  const [pulling, setPulling] = useState(false)
   const [busy, setBusy] = useState(false)
   const [slot, setSlot] = useState({ left: 0, width: 0 })
   const endRef = useRef(null)
@@ -457,14 +479,18 @@ export function RightRail({ T, videoId, cues, concepts, onSeek, onMint, onGenera
         {tab === 'assistant' && (turns.length
           ? <Thread T={T} turns={turns} onSeek={onSeek} onMint={mint} onGenerate={generate}
               busy={busy} endRef={endRef} />
-          : <Landing T={T} grounded={grounded} suggestions={suggestions} busy={busy}
+          : <Landing T={T} grounded={grounded} suggestions={suggestions} pulling={pulling}
+              onPullTranscript={onPullTranscript && (async () => {
+                setPulling(true)
+                try { await onPullTranscript() } finally { setPulling(false) }
+              })} busy={busy}
               onPick={(s) => ask(s)} />)}
         {tab === 'moments' && <Moments T={T} concepts={concepts} onSeek={onSeek} />}
         {tab === 'similar' && <Similar T={T} concepts={concepts} index={index} />}
       </div>
 
       {tab === 'assistant' && (
-        <Composer T={T} value={q} onChange={setQ} onSubmit={ask} engine={engine}
+        <Composer T={T} value={q} onChange={setQ} onSubmit={ask} engine={engine} at={at}
           placeholder={grounded ? 'Ask anything about this lecture…' : 'Which lecture covers attention?'} />
       )}
     </aside>
