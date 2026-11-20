@@ -132,11 +132,17 @@ The extension makes any YouTube lecture touchable without ingesting it first: a 
 reads the frame straight off the player, so nothing needs downloading. See
 [`extension/README.md`](extension/README.md) for how the pieces fit.
 
-1. Open `chrome://extensions` and turn on **Developer mode**.
-2. **Load unpacked** → select the `extension/` directory.
-3. Open any YouTube lecture — a bar appears under the player.
-4. Click the toolbar icon, choose **local**, and press **test connection**. It should name the
-   model the server is running.
+1. Start the widget API: `uv run serve.py --port 8756` (add `--backend <name>` to pin one).
+2. Open `chrome://extensions` and turn on **Developer mode**.
+3. **Load unpacked** → select the `extension/` directory.
+4. Open any YouTube lecture — a bar appears under the player.
+5. Click the toolbar icon. Under **Where widgets are made** pick a source — **local** runs on
+   your own machine, **your own** spends your ChatGPT plan or API key, **8kEdu** spends credits.
+   The Server line names the model it reached.
+
+The extension defaults the dashboard to `http://localhost:5174`, which is the `dev` branch's
+port. On any other branch Vite serves **5173** (see the table above), so set the dashboard URL
+under **Advanced** in the popup — otherwise "Open the dashboard" lands on a dead port.
 
 **Load unpacked is a first install only.** After changing anything, press the **⟳ reload** icon
 on the extension's card — loading it again just creates a duplicate. Content-script changes also
