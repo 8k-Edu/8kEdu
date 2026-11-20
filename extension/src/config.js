@@ -29,6 +29,11 @@ window.KeduConfig = (() => {
   const trim = (url) => String(url || '').replace(/\/$/, '')
   const modeOf = (url) => (/localhost|127\.0\.0\.1/.test(url) ? 'local' : 'cloud')
   const addressFor = (source, own) => (source === 'kedu' ? KEDU : (own || OWN))
+  // Which server answers for a source. "local" and "your own" are both this machine — the
+  // ChatGPT session and API keys live in that process, so asking 8kEdu for them returns
+  // nothing and the picker looks empty.
+  const apiFor = (source, own) => trim(addressFor(source, own).api)
+  const appFor = (source, own) => trim(addressFor(source, own).app)
   const enginesFor = (source, catalogue) => (catalogue || []).filter(e => ALLOW[source]?.(e.id))
 
   async function get(url, init) {
@@ -51,6 +56,8 @@ window.KeduConfig = (() => {
     trim,
     modeOf,
     addressFor,
+    apiFor,
+    appFor,
     enginesFor,
     // The account, API keys and this machine's prefs live on the local server whatever source
     // is selected — asking the 8kEdu server for them is how sign-in once reported "start your

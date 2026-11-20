@@ -1,6 +1,6 @@
 // Shared with the side panel through config.js, so the two surfaces cannot drift.
 const { KEDU, OWN, SOURCES, ALLOW, CREDIT_FULL, trim, addressFor: addressIn, enginesFor,
-        ownBase: ownBaseOf } = window.KeduConfig
+        ownBase: ownBaseOf, apiFor } = window.KeduConfig
 const CHIP = { local: 'local', cloud: 'your own', kedu: '8kEdu' }
 
 // The worker answers {ok, result}: `ok` is the bus saying the handler ran, not the handler
@@ -144,7 +144,7 @@ async function loadEngines() {
   const model = $('#model')
   engine.innerHTML = '<option value="">loading…</option>'
   try {
-    const r = await fetch(base() + '/api/engines', { headers: await authHeaders() })
+    const r = await fetch(apiFor(source, own) + '/api/engines', { headers: await authHeaders() })
     catalogue = enginesFor(source, (await r.json()).engines || [])
   } catch { catalogue = [] }
 
@@ -431,11 +431,19 @@ for (const b of document.querySelectorAll('[data-act]')) {
   b.addEventListener('click', () => onTab(b.dataset.act))
 }
 for (const b of document.querySelectorAll('[data-open]')) {
-  b.addEventListener('click', () => {
-    chrome.tabs.create({ url: app.value.replace(/\/$/, '') + b.dataset.open })
+  b.addEventListener('click', async () => {
+    const reply = await askWorker({ kind: 'dashboard', source })
+    chrome.tabs.create({ url: (reply?.url || trim(app.value)) + b.dataset.open })
     window.close()
   })
 }
+
+// Signing in is what makes "your own" usable, so land the learner on it rather than leaving
+// them on a source that now has the wrong answer.
+chrome.storage.onChanged.addListener(async (changes, area) => {
+  if (area !== 'local' || !changes.token?.newValue) return
+  await pick('cloud')
+})
 $('#panelOnClick')?.addEventListener('change', (e) => {
   chrome.storage.local.set({ panelOnClick: e.target.checked })
 })

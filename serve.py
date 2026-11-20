@@ -955,7 +955,7 @@ def engine_catalogue() -> list[dict]:
         siwc_chosen = _siwc_session.get("model", "")
     if BYO_ENABLED and siwc_live:
         models = _siwc_models()
-        out.append({"id": "siwc", "label": "your ChatGPT plan",
+        out.append({"id": "siwc", "label": "ChatGPT plan · BYOS",
                     "model": siwc_chosen or _siwc_default_model(models),
                     "models": models, "metered": False, "auth": False})
     if os.environ.get("OPENROUTER_API_KEY"):
@@ -980,7 +980,7 @@ def engines(authorization: str | None = Header(default=None),
         provider = BYOK_PROVIDERS[pid]
         with _byok_lock:
             saved = (_byok_models.get(handle) or {}).get(pid)
-        out.append({"id": f"byok:{pid}", "label": provider["label"],
+        out.append({"id": f"byok:{pid}", "label": f"{provider['label']} · BYOK",
                     "model": saved or provider["model"],
                     "models": _discover_models(provider["base_url"], _keys_for(handle)[pid]),
                     "metered": False, "auth": True, "available": True})

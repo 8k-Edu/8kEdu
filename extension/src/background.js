@@ -195,6 +195,16 @@ const HANDLERS = {
     get(`/api/transcript?video=${encodeURIComponent(msg.video)}`).catch(() => {})
     return true
   },
+  // Where the dashboard actually is right now. Vite's port comes from the branch (5174 on
+  // dev, 5173 elsewhere) and the hosted app is somewhere else entirely, so a hardcoded link
+  // lands on a dead port. Probed once per worker lifetime.
+  async dashboard(msg) {
+    if (msg?.source === 'kedu') return { url: 'https://dev.perspectivity.co/8kedu' }
+    const found = await defaultAddress()
+    if (found?.app) return { url: found.app }
+    const { ownApp, app } = await chrome.storage.local.get(['ownApp', 'app'])
+    return { url: ownApp || app || 'http://localhost:5174' }
+  },
   async where() {
     const { lectureTab } = await chrome.storage.session.get(['lectureTab'])
     return { tabId: lectureTab ?? null }

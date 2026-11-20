@@ -1,6 +1,6 @@
 const { MODES, OWN, SOURCES, CREDIT_FULL, trim, modeOf, read, write, info,
         engines: enginesCall, billing: billingCall, addressFor, enginesFor, EMPTY_HINT,
-        ownBase: ownBaseOf, siwcStatus } = window.KeduConfig
+        ownBase: ownBaseOf, siwcStatus, apiFor, appFor } = window.KeduConfig
 const $ = (sel) => document.querySelector(sel)
 const ARC = 157
 const BUCKET = 60 // a minute of lecture counts as covered if any moment lands in it
@@ -312,7 +312,11 @@ document.addEventListener('click', (e) => {
   }
   const link = e.target.closest('[data-link]')
   if (link) {
-    chrome.tabs.create({ url: cfg.app + link.dataset.link })
+    // Ask the worker where the dashboard is: Vite's port follows the branch, so a stored
+    // address goes stale the moment someone switches branches.
+    askWorker({ kind: 'dashboard', source }).then((reply) => {
+      chrome.tabs.create({ url: (reply?.url || cfg.app) + link.dataset.link })
+    })
     return
   }
   const open = e.target.closest('[data-open]')
@@ -411,14 +415,16 @@ async function loadEngines() {
   const model = $('#model')
   const saved = await read()
   engine.innerHTML = '<option value="">loading…</option>'
-  const { data } = await enginesCall(cfg.api)
+  const { data } = await enginesCall(apiFor(source, ownAddress()))
   catalogue = enginesFor(source, data?.engines || [])
   // An older server has no /api/engines, so it can only answer with whatever it was started
   // on. Say that plainly rather than leaving an empty box that reads as broken.
   if (!catalogue.length) {
-    engine.innerHTML = '<option value="">server default (no picker)</option>'
+    engine.innerHTML = `<option value="">${source === 'local' ? 'server default (no picker)' : 'nothing connected'}</option>`
     engine.disabled = true
-    model.innerHTML = `<option value="">${serverModel || 'unknown'}</option>`
+    // serverModel belongs to the local backend; showing it under "your own" or 8kEdu reads as
+    // if that source were running it.
+    model.innerHTML = `<option value="">${source === 'local' ? (serverModel || 'unknown') : '—'}</option>`
     model.disabled = true
     $('#engineNote').textContent = EMPTY_HINT[source] || 'This server answers on one fixed model.'
     $('#useLocal').hidden = source !== 'kedu'
@@ -522,6 +528,20 @@ for (const b of document.querySelectorAll('#sources button')) {
 
 // Signing in with ChatGPT is the account, not a per-source credential, and it always runs
 // against the local server: the OAuth redirect is loopback-only.
+
+// The worker stores the session when a ChatGPT sign-in completes, which is the only signal the
+// panel gets that it finished. Without this the picker keeps whatever it had, so a learner who
+// just signed in still sees "nothing connected".
+chrome.storage.onChanged.addListener(async (changes, area) => {
+  if (area !== 'local' || !changes.token || !changes.token.newValue) return
+  source = 'cloud'
+  cfg = { ...cfg, source, engine: '', model: '' }
+  await write({ source })
+  paintMode()
+  await paintSignIn()
+  await loadEngines()
+})
+
 async function paintSignIn() {
   const { data } = await siwcStatus(ownBase())
   const on = Boolean(data?.signed_in)
