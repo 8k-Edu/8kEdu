@@ -182,7 +182,7 @@ def _safe_return_to(url: str) -> str:
     except ValueError:
         return ""
     origin = f"{parsed.scheme}://{parsed.netloc}"
-    allowed = BYO_LOCAL_ORIGINS | {"https://dev.perspectivity.co"}
+    allowed = BYO_LOCAL_ORIGINS | {"https://dev.perspectivity.co", "https://8kedu.com"}
     return url if parsed.scheme in ("http", "https") and origin in allowed else ""
 
 

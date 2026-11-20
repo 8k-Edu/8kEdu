@@ -121,6 +121,12 @@ export async function stubApi(siwc = {}) {
         ] }))
       } else if (url.pathname === '/api/billing') {
         res.end(JSON.stringify({ credits: 12 }))
+      } else if (url.pathname === '/') {
+        // launch() seeds this origin as ownApp, so it stands in for the dashboard as well as
+        // the API. The worker probes the dashboard root to find which address is actually
+        // serving; a 404 here would send every "open the dashboard" link to the hosted site.
+        res.setHeader('Content-Type', 'text/html')
+        res.end('<!doctype html><title>8kEdu stub dashboard</title>')
       } else {
         res.statusCode = 404
         res.end('{}')

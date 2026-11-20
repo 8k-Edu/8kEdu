@@ -304,11 +304,17 @@ function showSpec(spec) {
   }
 }
 
+// Where the dashboard is right now, asked of the worker rather than read from cfg: the dev
+// server may have stopped, or the branch changed, since this panel opened — and when nothing
+// is serving locally the answer is the hosted site, not a dead port.
+const appBase = async () => (await askWorker({ kind: 'dashboard', source }))?.url || cfg.app
+
 // Opening the lab from a result should land on the frame the widget was made from, with that
 // widget already selected — otherwise the learner arrives at the top of a two-hour lecture.
-function openDashboard(where, spec) {
+async function openDashboard(where, spec) {
+  const base = await appBase()
   if (where === 'study') {
-    chrome.tabs.create({ url: `${cfg.app}/?view=study&v=${state.video}` })
+    chrome.tabs.create({ url: `${base}/?view=study&v=${state.video}` })
     return
   }
   // A spec's own timestamp beats the live playhead: off a YouTube tab there is no playhead at
@@ -316,7 +322,7 @@ function openDashboard(where, spec) {
   const at = Math.floor(Number(spec?.time) || state.time || 0)
   const query = `/?v=${state.video}${at > 0 ? `&t=${at}` : ''}`
   const hash = spec?.widget ? `#s=${encode(spec)}` : ''
-  chrome.tabs.create({ url: cfg.app + query + hash })
+  chrome.tabs.create({ url: base + query + hash })
 }
 
 function showTab(name) {
@@ -340,11 +346,7 @@ document.addEventListener('click', (e) => {
   }
   const link = e.target.closest('[data-link]')
   if (link) {
-    // Ask the worker where the dashboard is: Vite's port follows the branch, so a stored
-    // address goes stale the moment someone switches branches.
-    askWorker({ kind: 'dashboard', source }).then((reply) => {
-      chrome.tabs.create({ url: (reply?.url || cfg.app) + link.dataset.link })
-    })
+    appBase().then((base) => chrome.tabs.create({ url: base + link.dataset.link }))
     return
   }
   const open = e.target.closest('[data-open]')
@@ -673,6 +675,9 @@ async function boot() {
   paintMode()
   paintAccount(stored)
   source = SOURCES.some(x => x.id === stored.source) ? stored.source : 'local'
+  // The widget preview builds its iframe src from cfg.app synchronously, so the live address
+  // has to be in cfg before anything renders — a stale port shows an empty frame.
+  cfg.app = await appBase()
   paintMode()
   await checkServer()
   engineModel = (stored.model || serverModel || '').replace(/^.*\//, '')

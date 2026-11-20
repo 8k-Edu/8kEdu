@@ -1,6 +1,6 @@
 // Shared with the side panel through config.js, so the two surfaces cannot drift.
-const { KEDU, OWN, SOURCES, ALLOW, CREDIT_FULL, trim, addressFor: addressIn, enginesFor,
-        ownBase: ownBaseOf, apiFor } = window.KeduConfig
+const { OWN, SOURCES, ALLOW, CREDIT_FULL, trim, modeOf, addressFor: addressIn,
+        enginesFor, ownBase: ownBaseOf, apiFor } = window.KeduConfig
 const CHIP = { local: 'local', cloud: 'your own', kedu: '8kEdu' }
 
 // The worker answers {ok, result}: `ok` is the bus saying the handler ran, not the handler
@@ -37,7 +37,6 @@ function paint() {
   }
   for (const name of Object.keys(CHIP)) $(`#pane-${name}`).hidden = name !== source
   $('#plan').textContent = CHIP[source]
-  $('#dash').href = app.value + '/?view=explore'
 }
 
 async function pick(name) {
@@ -58,10 +57,13 @@ async function load() {
     ['source', 'api', 'app', 'ownApi', 'ownApp', 'token', 'handle', 'picks', 'panelOnClick'])
   source = CHIP[saved.source] ? saved.source : 'local'
   picks = saved.picks || {}
-  // An older install only stored api/app; treat those as this machine's address.
+  // An older install only stored api/app; treat those as this machine's address. The test is
+  // whether the address *is* local, not whether it differs from today's hosted constant — the
+  // hosted address has moved once already, and an install still holding the previous one would
+  // otherwise be adopted as "your own machine".
   own = {
-    api: saved.ownApi || (saved.api && saved.api !== KEDU.api ? saved.api : OWN.api),
-    app: saved.ownApp || (saved.app && saved.app !== KEDU.app ? saved.app : OWN.app),
+    api: saved.ownApi || (modeOf(saved.api || '') === 'local' ? saved.api : OWN.api),
+    app: saved.ownApp || (modeOf(saved.app || '') === 'local' ? saved.app : OWN.app),
   }
   const preset = addressFor(source)
   api.value = saved.api || preset.api
@@ -440,7 +442,8 @@ for (const b of document.querySelectorAll('[data-act]')) {
   b.addEventListener('click', () => onTab(b.dataset.act))
 }
 for (const b of document.querySelectorAll('[data-open]')) {
-  b.addEventListener('click', async () => {
+  b.addEventListener('click', async (e) => {
+    e.preventDefault()  // the footer link is an <a>, and its own navigation would win
     const reply = await askWorker({ kind: 'dashboard', source })
     chrome.tabs.create({ url: (reply?.url || trim(app.value)) + b.dataset.open })
     window.close()

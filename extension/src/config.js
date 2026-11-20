@@ -5,8 +5,10 @@ window.KeduConfig = (() => {
   // Where widgets are made is one choice with three answers. "local" and "your own" are the
   // same machine — Sign in with ChatGPT needs a loopback redirect and API keys are held in that
   // process — so only 8kEdu talks to a remote.
-  const OWN = { api: 'http://localhost:8756', app: 'http://localhost:5174' }
-  const KEDU = { api: 'https://dev.perspectivity.co/8kedu', app: 'https://dev.perspectivity.co/8kedu' }
+  const OWN = { api: 'http://localhost:8756', app: 'http://localhost:5173' }
+  // The hosted dashboard moved to its own domain; its API has not followed yet, so the two
+  // halves of this address genuinely point at different hosts.
+  const KEDU = { api: 'https://dev.perspectivity.co/8kedu', app: 'https://8kedu.com' }
   const MODES = { local: OWN, cloud: KEDU }  // the older two-way contract, still read on upgrade
   const SOURCES = [
     { id: 'local', label: 'local', hint: 'your own machine' },

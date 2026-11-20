@@ -2,7 +2,34 @@
 // content script's world can be refused; a service-worker fetch never is.
 const DEFAULTS = {
   api: 'https://dev.perspectivity.co/8kedu',
-  app: 'https://dev.perspectivity.co/8kedu',
+  app: 'https://8kedu.com',
+}
+
+// The dashboard has two homes and the link has to pick the live one: this machine if something
+// is serving there, otherwise the hosted site. Vite's port follows the branch (5173 here, 5174
+// on a dev checkout) and a stored address goes stale the moment someone switches branches or
+// stops the dev server, so the ports are probed on every ask rather than read out of storage.
+const HOSTED_APP = 'https://8kedu.com'
+const APP_PORTS = ['http://localhost:5173', 'http://localhost:5174']
+// Only a loopback address is worth probing. A stored remote one — an old install still holding
+// the previous hosted URL, which does still answer — would otherwise win the fallback and send
+// the learner somewhere they did not choose.
+const LOOPBACK = /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/
+
+async function appAddress(source) {
+  if (source === 'kedu') return HOSTED_APP
+  // The ports first, then a hand-set port if it is still answering. Checking the stored address
+  // first would hand a link to a stale 5174 — the old default — over the 5173 actually serving.
+  const { ownApp } = await chrome.storage.local.get(['ownApp'])
+  const own = String(ownApp || '').replace(/\/$/, '')
+  const tries = [...new Set([...APP_PORTS, ...(LOOPBACK.test(own) ? [own] : [])])]
+  for (const candidate of tries) {
+    try {
+      if ((await fetch(candidate + '/', { method: 'HEAD' })).ok) return candidate
+    } catch { /* not this one */ }
+  }
+  // Nothing local is serving, so the hosted dashboard is the only one that will open.
+  return HOSTED_APP
 }
 
 // Sign-in and the credentials it unlocks always run against the local server: the OAuth
@@ -195,15 +222,10 @@ const HANDLERS = {
     get(`/api/transcript?video=${encodeURIComponent(msg.video)}`).catch(() => {})
     return true
   },
-  // Where the dashboard actually is right now. Vite's port comes from the branch (5174 on
-  // dev, 5173 elsewhere) and the hosted app is somewhere else entirely, so a hardcoded link
-  // lands on a dead port. Probed once per worker lifetime.
+  // Where the dashboard actually is right now; every surface asks here rather than linking to
+  // its own stored copy of the address.
   async dashboard(msg) {
-    if (msg?.source === 'kedu') return { url: 'https://dev.perspectivity.co/8kedu' }
-    const found = await defaultAddress()
-    if (found?.app) return { url: found.app }
-    const { ownApp, app } = await chrome.storage.local.get(['ownApp', 'app'])
-    return { url: ownApp || app || 'http://localhost:5174' }
+    return { url: await appAddress(msg?.source) }
   },
   async where() {
     const { lectureTab } = await chrome.storage.session.get(['lectureTab'])
@@ -256,8 +278,9 @@ const HANDLERS = {
     return { at: panelBeatAt, now: Date.now() }
   },
   async open(msg) {
-    const { app } = await settings()
-    await chrome.tabs.create({ url: app + msg.path })
+    // The in-page "dashboard" button, which has no source of its own to pass.
+    const { source } = await chrome.storage.local.get(['source'])
+    await chrome.tabs.create({ url: (await appAddress(source)) + msg.path })
     return true
   },
   // Sign-in runs here rather than in the popup: clicking it opens a tab, which closes the
@@ -330,15 +353,9 @@ async function defaultAddress() {
     localDefault = null
     return localDefault
   }
-  // Vite picks its port from the branch — 5174 on dev, 5173 everywhere else — so find the one
-  // actually serving rather than guessing and leaving a dead "Open the dashboard".
-  let app = 'http://localhost:5174'
-  for (const candidate of ['http://localhost:5174', 'http://localhost:5173']) {
-    try {
-      if ((await fetch(candidate + '/', { method: 'HEAD' })).ok) { app = candidate; break }
-    } catch { /* try the next one */ }
-  }
-  localDefault = { api, app }
+  // Only the API: where the dashboard lives is resolved per click by appAddress(), so probing
+  // it here would be a fetch nobody reads and a cached answer that goes stale.
+  localDefault = { api }
   return localDefault
 }
 

@@ -142,6 +142,49 @@ test('the popup reports the backend it can reach', async () => {
   await expect(popup.locator('#sources button.on')).toHaveText('local')
 })
 
+// "Open dashboard" linked to whatever address was last stored, which is a dead port the moment
+// the dev server stops or the branch changes — and the popup froze it into an href when it
+// painted, so even a correct address went stale while the popup sat open. Every surface asks the
+// worker at click time now, and when nothing is serving locally the answer is the hosted site.
+// Whether this machine happens to be running a dev server is not the suite's business, so the
+// expected answer is computed the same way the worker computes it rather than hardcoded.
+const serving = (url) =>
+  fetch(url + '/', { method: 'HEAD' }).then((r) => r.ok, () => false)
+const liveDashboard = async (stub) => {
+  for (const port of ['http://localhost:5173', 'http://localhost:5174']) {
+    if (await serving(port)) return port
+  }
+  return stub  // launch() seeds the stub origin as ownApp, and it answers its own root
+}
+
+test('the dashboard link follows whichever server is actually serving', async () => {
+  expect(await worker.evaluate(() => appAddress('local')))
+    .toBe(await liveDashboard(api.origin))
+
+  // 8kEdu is the hosted dashboard by definition — no probe, and not the old /8kedu path.
+  expect(await worker.evaluate(() => appAddress('kedu'))).toBe('https://8kedu.com')
+
+  // The regression itself. The previous hosted address still answers, so probing a stored one
+  // would let it win the fallback and send the learner somewhere they never chose; only a
+  // loopback address is a candidate, which makes 8kEdu the one answer left here.
+  await worker.evaluate(() => chrome.storage.local.set(
+    { ownApp: 'https://dev.perspectivity.co/8kedu' }))
+  expect(await worker.evaluate(() => appAddress('local')))
+    .toBe(await liveDashboard('https://8kedu.com'))
+})
+
+// The popup's footer link is an <a>, so its own navigation has to be cancelled or the popup
+// follows the href instead of opening the resolved address in a tab.
+test('the footer link opens the dashboard in a tab, not in the popup', async () => {
+  const popup = await openPopup(context, worker)
+  const opened = context.waitForEvent('page')
+
+  await popup.click('#dash')
+
+  const tab = await opened
+  expect(tab.url()).toBe(`${await liveDashboard(api.origin)}/?view=explore`)
+})
+
 // One choice with three answers, each owning its own sign-in. The pane that is not chosen must
 // be gone, not merely styled away, or its controls read as a second place to sign in.
 test('each source shows only its own pane', async () => {

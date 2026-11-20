@@ -295,6 +295,15 @@ class ServeSiwcTests(unittest.TestCase):
         with self.assertRaises(self.serve.CloudUnavailable):
             self.serve._resolve_engine("siwc", "", None, "https://evil.example")
 
+    def test_the_hosted_dashboard_may_not_spend_the_plan_either(self):
+        """8kedu.com is where sign-in may land the browser, which is not the same as
+        being allowed to drive the plan. It is a remote origin served to anyone, while the plan
+        and the keys live in a process on this machine — so it stays out of the BYO gate."""
+        self._sign_in()
+        self.assertNotIn("https://8kedu.com", self.serve.BYO_LOCAL_ORIGINS)
+        with self.assertRaises(self.serve.CloudUnavailable):
+            self.serve._resolve_engine("siwc", "", None, "https://8kedu.com")
+
     def test_the_extension_may_spend_the_plan(self):
         self._sign_in()
         use, metered, model = self.serve._resolve_engine(
@@ -883,13 +892,18 @@ class ReturnToTests(unittest.TestCase):
         self.serve = serve
 
     def test_the_pages_this_server_serves_are_allowed(self):
-        for url in ("http://localhost:5174/?v=abc&t=5", "http://127.0.0.1:8756/x",
-                    "https://dev.perspectivity.co/8kedu"):
+        for url in ("http://localhost:5173/?v=abc&t=5", "http://localhost:5174/?v=abc&t=5",
+                    "http://127.0.0.1:8756/x", "https://dev.perspectivity.co/8kedu",
+                    # the hosted dashboard now has its own domain, and sign-in has to be able
+                    # to land back on it
+                    "https://8kedu.com/?v=abc"):
             self.assertEqual(self.serve._safe_return_to(url), url)
 
     def test_anywhere_else_is_refused(self):
         for url in ("https://evil.example/steal", "//evil.example", "javascript:alert(1)",
-                    "http://localhost:9999/x", "http://localhost.evil.example/x", ""):
+                    "http://localhost:9999/x", "http://localhost.evil.example/x",
+                    # near-misses on the new domain: a bare host match would let these through
+                    "https://8kedu.com.evil.example/x", "http://8kedu.com/x", ""):
             self.assertEqual(self.serve._safe_return_to(url), "", url)
 
     def test_a_refused_target_leaves_the_callback_page_rather_than_redirecting(self):
