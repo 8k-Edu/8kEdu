@@ -148,6 +148,34 @@ function renderMoments() {
   }
 }
 
+
+// Answers come back as plain text with "- " list items on their own lines. textContent would
+// collapse those into one run-on paragraph, and innerHTML would hand the model a way to put
+// markup on the page — so the lines are built as elements.
+function renderAnswer(slot, text) {
+  slot.textContent = ''
+  slot.classList.remove('mut')
+  const lines = String(text).split(/\r?\n/).map(l => l.trim()).filter(Boolean)
+  const items = lines.filter(l => /^[-•*]\s+/.test(l))
+  if (items.length >= 2 && items.length === lines.length) {
+    const ul = document.createElement('ul')
+    ul.className = 'answer-list'
+    for (const line of items) {
+      const li = document.createElement('li')
+      li.textContent = line.replace(/^[-•*]\s+/, '')
+      ul.appendChild(li)
+    }
+    slot.appendChild(ul)
+    return
+  }
+  for (const line of lines) {
+    const row = document.createElement('p')
+    row.className = /^[-•*]\s+/.test(line) ? 'answer-item' : 'answer-line'
+    row.textContent = line.replace(/^[-•*]\s+/, '')
+    slot.appendChild(row)
+  }
+}
+
 function turn(question) {
   const el = document.createElement('div')
   el.className = 'turn'
@@ -206,7 +234,7 @@ async function ask(question) {
   slot.classList.remove('mut')
   if (!spec) { slot.textContent = 'the 8kEdu API is unreachable'; return }
   if (spec.error) { slot.textContent = spec.error; return }
-  if (spec.answer) { slot.textContent = spec.answer; return }
+  if (spec.answer) { renderAnswer(slot, spec.answer); return }
 
   slot.textContent = `${spec.title || spec.widget} — `
   const stamp = document.createElement('button')

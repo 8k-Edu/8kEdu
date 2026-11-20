@@ -364,3 +364,11 @@ header .rx:hover { color: var(--acc); }
 }
 
 #gear:hover { background: var(--sunk); color: var(--ink); }
+
+/* A model's list comes back as "- " lines; rendering them as text makes one run-on block. */
+.answer-list { margin: 4px 0 0; padding-left: 18px; }
+.answer-list li { margin: 3px 0; line-height: 1.5; }
+.answer-line { margin: 0 0 7px; line-height: 1.55; }
+.answer-line:last-child { margin-bottom: 0; }
+.answer-item { margin: 3px 0 3px 14px; line-height: 1.5; position: relative; }
+.answer-item::before { content: '•'; position: absolute; left: -12px; color: var(--acc); }

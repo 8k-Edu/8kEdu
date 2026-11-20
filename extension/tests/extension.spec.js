@@ -582,3 +582,42 @@ test('the server line does not name the local model on another source', async ()
   await panel.click('#sources button[data-source="cloud"]')
   await expect(panel.locator('#status')).toHaveText('reachable')
 })
+
+// Answers arrive as plain text with "- " items on their own lines. textContent collapses those
+// into one run-on paragraph; innerHTML would let a model put markup on the page.
+test('a list answer renders as a list', async () => {
+  const panel = await openPanel(context, worker)
+
+  const items = await panel.evaluate(() => {
+    const slot = turn('keypoints')
+    renderAnswer(slot, '- first point\n- second point\n- third point')
+    return [...slot.querySelectorAll('li')].map(li => li.textContent)
+  })
+
+  expect(items).toEqual(['first point', 'second point', 'third point'])
+})
+
+test('prose keeps its line breaks instead of running together', async () => {
+  const panel = await openPanel(context, worker)
+
+  const lines = await panel.evaluate(() => {
+    const slot = turn('what is this about')
+    renderAnswer(slot, 'First sentence.\nSecond sentence.')
+    return [...slot.querySelectorAll('p')].map(p => p.textContent)
+  })
+
+  expect(lines).toEqual(['First sentence.', 'Second sentence.'])
+})
+
+test('a model cannot put markup on the page through an answer', async () => {
+  const panel = await openPanel(context, worker)
+
+  const result = await panel.evaluate(() => {
+    const slot = turn('q')
+    renderAnswer(slot, '<img src=x onerror="window.__xss=1">')
+    return { imgs: slot.querySelectorAll('img').length, text: slot.textContent }
+  })
+
+  expect(result.imgs).toBe(0)
+  expect(result.text).toContain('<img')
+})

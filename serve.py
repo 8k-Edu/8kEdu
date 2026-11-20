@@ -668,6 +668,11 @@ def nearest_frame(video: str, t: float) -> dict | None:
     return min(frames, key=lambda f: abs(f["time"] - t)) if frames else None
 
 
+def _clock(t) -> str:
+    seconds = max(0, int(float(t or 0)))
+    return f"{seconds // 60}:{seconds % 60:02d}"
+
+
 def _transcript_answer(req, use, model_name):
     """Answer a question from the transcript alone.
 
@@ -680,16 +685,28 @@ def _transcript_answer(req, use, model_name):
     cues = _ensure_transcript(req.video)  # bounded: collects now rather than in the background
     if not cues:
         return None
-    window = _window_around(req.video, req.time) or " ".join(
-        c.get("text", "") for c in cues[:400])[:4000]
-    if not window.strip():
+    near = [c for c in cues if abs(float(c.get("start", 0)) - req.time) < 35]
+    # Timestamps in the passage, and the moment named outright: without them "what is on the
+    # current timestamp" has nothing to resolve against and the model answers that the
+    # transcript does not mention one.
+    lines = "\n".join(f"[{_clock(c.get('start', 0))}] {c.get('text', '')}" for c in near)
+    if not lines.strip():
+        lines = "\n".join(f"[{_clock(c.get('start', 0))}] {c.get('text', '')}"
+                           for c in cues[:400])
+    if not lines.strip():
         return None
     question = (req.ask or req.text or "").strip() or "What is being taught here?"
-    prompt = (f'From this lecture transcript:\n"""{window[:4000]}"""\n\n'
-              f'Answer the student: "{question[:500]}"\n\n'
-              "Answer only from the transcript. If it does not say, say so.")
+    prompt = (f"The student is watching this lecture and is at {_clock(req.time)} right now.\n\n"
+              f"What the teacher is saying around that moment:\n{lines[:4000]}\n\n"
+              f'Their question: "{question[:500]}"\n\n'
+              "Answer only from this passage. If it does not say, say so.\n"
+              "Keep it short. Put each item of a list on its own line starting with \"- \". "
+              "No headings, no bold.")
     try:
-        answer = use.ask_text(prompt, system="You answer a student's question about a lecture, briefly.")
+        answer = use.ask_text(
+            prompt,
+            system="You answer a student's question about the lecture they are watching, briefly "
+                   "and in plain sentences.")
     except Exception as error:  # noqa: BLE001 - fall back to the no-manifest message
         print(f"! transcript answer failed for {req.video}: {str(error)[:140]}")
         # A swap refusal is actionable; "no keyframe manifest" would blame the wrong thing.

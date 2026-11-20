@@ -526,3 +526,56 @@ class SwapRefusedTests(unittest.TestCase):
 
         self.assertTrue(out["model_locked"])
         self.assertIn("loaded-one", out["error"])
+
+
+class PromptMomentTests(unittest.TestCase):
+    """"What is on the current timestamp" has nothing to resolve against unless the prompt says
+    which moment the student is at — the model answered that the transcript mentions no
+    timestamp, which was true of the prompt it was given."""
+
+    def setUp(self):
+        import serve
+        self.serve = serve
+
+    class Backend:
+        def __init__(self):
+            self.prompt = None
+
+        def ask_text(self, prompt, system=None):
+            self.prompt = prompt
+            return "- 4:35"
+
+    def _answer(self, cues, at):
+        import tempfile
+        root = Path(tempfile.mkdtemp())
+        (root / "vid00000000").mkdir()
+        (root / "vid00000000" / "transcript.json").write_text(json.dumps(cues))
+        backend = self.Backend()
+        req = self.serve.Ask(text="", time=at, video="vid00000000", ask="what am I at?")
+        with patch.object(self.serve, "DATA", root):
+            self.serve._transcript_answer(req, backend, "m")
+        return backend.prompt
+
+    def test_the_prompt_names_the_moment_in_clock_time(self):
+        prompt = self._answer([{"start": 275, "end": 277, "text": "layoffs"}], 275)
+
+        self.assertIn("4:35", prompt)
+
+    def test_the_passage_carries_timestamps_so_they_can_be_cited(self):
+        prompt = self._answer([
+            {"start": 270, "end": 272, "text": "before"},
+            {"start": 280, "end": 282, "text": "after"},
+        ], 275)
+
+        self.assertIn("[4:30] before", prompt)
+        self.assertIn("[4:40] after", prompt)
+
+    def test_it_asks_for_one_item_per_line(self):
+        prompt = self._answer([{"start": 1, "end": 2, "text": "x"}], 1)
+
+        self.assertIn("own line", prompt)
+
+    def test_clock_formats_minutes_and_seconds(self):
+        self.assertEqual(self.serve._clock(275), "4:35")
+        self.assertEqual(self.serve._clock(5), "0:05")
+        self.assertEqual(self.serve._clock(0), "0:00")
