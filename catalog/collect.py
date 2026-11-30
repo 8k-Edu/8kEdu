@@ -35,8 +35,17 @@ ABSENT_NIGHTS = 3
 # of the queue after this many tries.
 MAX_ATTEMPTS = 8
 RETRY_AFTER = timedelta(hours=18)
-# This many failures in a row means the proxy (or YouTube) is down tonight, not the videos.
+# This many proxy failures in a row means the proxy is down tonight, not the videos.
 BREAKER = 12
+# Caption-less videos do come in runs (wordless channels), so "no captions" needs a far longer
+# streak before it reads as YouTube refusing the proxy IP.
+ABSENT_BREAKER = 40
+# vpn_routes.sh at 02:00 and Perspectivity's pipeline at 03:00–05:30 share the proxy; nothing
+# runs in this window whatever --until says.
+BLACKOUT = ("01:50", "06:00")
+# Of each night's fetches, this share goes to due retries so failures get refetched during
+# the week rather than after all 53k pending ones.
+RETRY_SHARE = 5
 
 
 def classify(status: int | None) -> str:
@@ -65,11 +74,33 @@ def after(job: Job, outcome: str, night: date, now: datetime) -> dict:
             "nights": nights, "next_try": None if gave_up else now + RETRY_AFTER}
 
 
+def _at(hhmm: str, day: datetime) -> datetime:
+    hh, mm = map(int, hhmm.split(":"))
+    return day.replace(hour=hh, minute=mm, second=0, microsecond=0)
+
+
+def in_blackout(now: datetime) -> bool:
+    return _at(BLACKOUT[0], now) <= now < _at(BLACKOUT[1], now)
+
+
 def deadline(until: str, start: datetime) -> datetime:
-    """The next HH:MM after `start` — a 21:30 start with until=01:50 means tomorrow 01:50."""
-    hh, mm = map(int, until.split(":"))
-    end = start.replace(hour=hh, minute=mm, second=0, microsecond=0)
-    return end if end > start else end + timedelta(days=1)
+    """The next HH:MM after `start` — a 21:30 start with until=01:50 means tomorrow 01:50 —
+    but never past the next blackout."""
+    end = _at(until, start)
+    end = end if end > start else end + timedelta(days=1)
+    dark = _at(BLACKOUT[0], start)
+    dark = dark if dark > start else dark + timedelta(days=1)
+    return min(end, dark)
+
+
+def interleave(pending: list, retries: list, every: int = RETRY_SHARE) -> list:
+    """One due retry after every `every` pending jobs, the rest of either list after."""
+    out, r = [], iter(retries)
+    for i, job in enumerate(pending, 1):
+        out.append(job)
+        if i % every == 0 and (retry := next(r, None)) is not None:
+            out.append(retry)
+    return out + list(r)
 
 
 class Run:
@@ -79,16 +110,21 @@ class Run:
         self.workers, self.delay, self.end, self.timeout = workers, delay, end, timeout
         self.night = (datetime.now() - timedelta(hours=12)).date()  # 01:00 belongs to last night
         self.queue = self._due(limit)
-        self.streak, self.stop_reason = 0, ""
+        self.streak, self.absent_streak, self.stop_reason = 0, 0, ""
         self.tally: dict[str, int] = {}
 
     def _due(self, limit):
+        limit = limit or 1_000_000
+        jobs = {}
         with self.c.cursor() as cur:
-            cur.execute(
-                "select vid, attempts, nights from transcript_job"
-                " where state in ('pending', 'retry') and (next_try is null or next_try <= now())"
-                " order by state = 'retry', priority limit %s", (limit or 1_000_000,))
-            return [Job(r["vid"], r["attempts"], tuple(r["nights"] or ())) for r in cur.fetchall()]
+            for state in ("pending", "retry"):
+                cur.execute(
+                    "select vid, attempts, nights from transcript_job where state = %s"
+                    " and (next_try is null or next_try <= now()) order by priority limit %s",
+                    (state, limit))
+                jobs[state] = [Job(r["vid"], r["attempts"], tuple(r["nights"] or ()))
+                               for r in cur.fetchall()]
+        return interleave(jobs["pending"], jobs["retry"])[:limit]
 
     def _take(self) -> Job | None:
         with self.lock:
@@ -121,9 +157,13 @@ class Run:
                  found["bytes"] if found else None, found["source"] if found else None))
             self.c.commit()
             self.tally[outcome] = self.tally.get(outcome, 0) + 1
-            self.streak = 0 if outcome == DONE else self.streak + 1
+            self.streak = self.streak + 1 if outcome == TRANSIENT else 0
+            self.absent_streak = self.absent_streak + 1 if outcome == ABSENT else 0
             if self.streak >= BREAKER:
-                self.stop_reason = f"{BREAKER} failures in a row; proxy weather, resuming tomorrow"
+                self.stop_reason = f"{BREAKER} proxy failures in a row; resuming tomorrow"
+            elif self.absent_streak >= ABSENT_BREAKER:
+                self.stop_reason = (f"{ABSENT_BREAKER} caption-less in a row; YouTube is likely"
+                                    " refusing the proxy, resuming tomorrow")
 
     def _worker(self):
         while (job := self._take()) is not None:
@@ -162,6 +202,9 @@ def run(args) -> int:
             print("another collection run holds the lock; exiting")
             return 0
         start = datetime.now()
+        if in_blackout(start):
+            print(f"{start:%F %T} inside the {BLACKOUT[0]}–{BLACKOUT[1]} blackout; exiting")
+            return 0
         end = deadline(args.until, start)
         with store.connect() as c:
             r = Run(c, args.workers, args.delay, end, args.limit, args.timeout)

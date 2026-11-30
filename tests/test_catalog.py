@@ -128,3 +128,63 @@ def test_grabber_errors_carry_their_status(monkeypatch):
     with pytest.raises(transcripts.Unavailable) as e:
         transcripts.fetch("fNk_zzaMoSs")
     assert e.value.status == 401
+
+
+def test_deadline_never_runs_into_the_blackout():
+    # A late start must not roll --until to tomorrow and cross the 03:00 pipeline.
+    assert collect.deadline("01:50", datetime(2026, 12, 2, 0, 30)) == datetime(2026, 12, 2, 1, 50)
+    assert collect.deadline("04:00", datetime(2026, 12, 1, 22, 0)) == datetime(2026, 12, 2, 1, 50)
+    assert collect.in_blackout(datetime(2026, 12, 2, 2, 30))
+    assert not collect.in_blackout(datetime(2026, 12, 2, 6, 0))
+    assert not collect.in_blackout(datetime(2026, 12, 1, 21, 30))
+
+
+def test_due_retries_get_a_share_of_every_night():
+    out = collect.interleave(list("abcdefghij"), ["R1", "R2", "R3"], every=5)
+    assert out == list("abcde") + ["R1"] + list("fghij") + ["R2", "R3"]
+
+
+def test_tristan_channels_take_turns_within_a_tier():
+    rows = [{"source": "tristantube", "vid": f"w{i}", "rank": i, "channel_id": "wordless",
+             "tier": "A", "views": 10**8 - i} for i in range(5)]
+    rows += [{"source": "tristantube", "vid": f"t{i}", "rank": 10 + i, "channel_id": "talky",
+              "tier": "A", "views": 1000 - i} for i in range(5)]
+    order = [vid for vid, _ in sorted(importer.priorities(rows).items(), key=lambda kv: kv[1])]
+    assert order[:4] == ["w0", "t0", "w1", "t1"]
+
+
+class _Cursor:
+    def __enter__(self): return self
+    def __exit__(self, *a): return False
+    def execute(self, *a): pass
+
+
+class _Conn:
+    def cursor(self): return _Cursor()
+    def commit(self): pass
+
+
+def _run():
+    r = object.__new__(collect.Run)
+    r.c, r.lock, r.night = _Conn(), __import__("threading").Lock(), date(2026, 12, 1)
+    r.streak, r.absent_streak, r.stop_reason, r.tally = 0, 0, "", {}
+    return r
+
+
+def test_a_run_of_caption_less_videos_does_not_end_the_night():
+    r = _run()
+    for i in range(20):
+        r._record(collect.Job(f"v{i}"), collect.ABSENT, 502, "502", 10, None)
+    assert r.stop_reason == ""
+    for i in range(collect.ABSENT_BREAKER):
+        r._record(collect.Job(f"x{i}"), collect.ABSENT, 502, "502", 10, None)
+    assert "refusing the proxy" in r.stop_reason
+
+
+def test_proxy_failures_in_a_row_end_the_night():
+    r = _run()
+    for i in range(collect.BREAKER - 1):
+        r._record(collect.Job(f"v{i}"), collect.TRANSIENT, None, "timed out", 10, None)
+    assert r.stop_reason == ""
+    r._record(collect.Job("last"), collect.TRANSIENT, 503, "503", 10, None)
+    assert "proxy failures" in r.stop_reason

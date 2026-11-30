@@ -25,7 +25,7 @@ TRISTANTUBE = {
     "id": "tristantube",
     "name": "TristanTube",
     "url": "https://karpathy.ai/tristan-tube/",
-    "license": "link-back",
+    "license": "unspecified, attributed",
     "attribution": "Channels and blurbs from Tristan Hume's YouTube tier list (thume.ca)",
 }
 HACKERTUBE_ZIP = "https://hackertube.org/download/hackertube-data.zip"

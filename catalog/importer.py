@@ -35,15 +35,25 @@ def bucket(listing: dict) -> int:
 
 
 def priorities(listings: list[dict]) -> dict[str, int]:
-    """vid → priority. Within a bucket HackerTube keeps its own score order and Tristan's
-    channels go most-watched first; a video both list takes its better slot."""
+    """vid → priority. Within a bucket HackerTube keeps its own score order; Tristan's channels
+    take turns, each most-watched first, so a wordless channel (Primitive Technology, Kiwami
+    Japan) cannot fill a whole stretch of the night with caption-less videos.
+    A video both list takes its better slot."""
+    per_channel: dict[str, list[dict]] = {}
+    for listing in listings:
+        if listing["source"] != "hackertube":
+            per_channel.setdefault(listing.get("channel_id") or "", []).append(listing)
+    turn = {}
+    for rows in per_channel.values():
+        rows.sort(key=lambda l: (-(l.get("views") or 0), l["rank"]))
+        turn.update({l["vid"]: i for i, l in enumerate(rows)})
     ranked: dict[int, list[tuple]] = {}
     for listing in listings:
         b = bucket(listing)
         if listing["source"] == "hackertube":
             key = (0, listing["rank"])
         else:
-            key = (1, -(listing.get("views") or 0), listing["rank"])
+            key = (1, turn[listing["vid"]], -(listing.get("views") or 0), listing["rank"])
         ranked.setdefault(b, []).append((key, listing["vid"]))
     out: dict[str, int] = {}
     for b, rows in ranked.items():
@@ -107,7 +117,7 @@ def queue(c) -> int:
     """Seed or re-prioritise a job per video. History (attempts, state) is never touched."""
     with c.cursor() as cur:
         cur.execute(
-            "select l.source, l.vid, l.rank, l.shelf_life, l.content_type, ch.tier, v.views"
+            "select l.source, l.vid, l.rank, l.channel_id, l.shelf_life, l.content_type, ch.tier, v.views"
             " from catalog_listing l join catalog_video v using (vid)"
             " left join catalog_channel ch on ch.id = l.channel_id")
         prio = priorities([dict(r) for r in cur.fetchall()])
