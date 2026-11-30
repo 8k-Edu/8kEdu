@@ -1214,15 +1214,20 @@ def make_widget(req: Ask, authorization: str | None = Header(default=None),
             return {"error": f"{model_name or 'this engine'} can't answer questions — "
                              "pick another engine in settings"}
         if not _ensure_transcript(req.video):
-            return {"error": "no transcript for this lecture yet", "need_transcript": True}
+            return _no_transcript(req.video)
         answered = _transcript_answer(req, use, model_name)
         return answered or {"error": "the model returned nothing — try again"}
 
     fr = nearest_frame(req.video, req.time)
     if fr is None:
-        # No keyframes, but a question still has a transcript to work from.
+        # No keyframes, but a question still has a transcript to work from. Keyframes are only
+        # needed to draw a widget, so a missing transcript is what to report, not processing.
         answered = _transcript_answer(req, use, model_name)
-        return answered or _no_manifest(req.video, req.time, "widget")
+        if answered:
+            return answered
+        if (req.ask or "").strip() and req.video in _transcript_miss:
+            return _no_transcript(req.video)
+        return _no_manifest(req.video, req.time, "widget")
     source = None
     if req.current_spec is not None:
         source, source_error = _bounded_refinement_source(req.current_spec)
@@ -1767,16 +1772,30 @@ def _ensure_transcript(video: str) -> list[dict]:
             _store_transcript(video, {"cues": held})
             return held
     if not transcripts.claim(video):
+        _transcript_miss[video] = ("YouTube has no captions for it" if transcripts._recently_absent(video)
+                                   else "it is still being fetched — try again in a moment")
         return []
     try:
         found = transcripts.fetch(video)
     except transcripts.Unavailable as error:
         print(f"! no transcript for {video}: {error}")
+        _transcript_miss[video] = str(error)
         return []
     finally:
         transcripts.release(video)
+    _transcript_miss.pop(video, None)
     _store_transcript(video, found)
     return found["cues"]
+
+
+# Why the last fetch for a video came back empty. Without it every failure — a refused key, a
+# video with no captions — reached the learner as "this video hasn't been processed yet".
+_transcript_miss: dict[str, str] = {}
+
+
+def _no_transcript(video: str) -> dict:
+    why = _transcript_miss.get(video, "the transcript service had nothing for it")
+    return {"error": f"couldn't get this lecture's transcript: {why}", "need_transcript": True}
 
 
 def _collect_transcript(video: str) -> None:
@@ -1819,8 +1838,7 @@ def get_transcript(video: str):
     cues = _ensure_transcript(video)
     if cues:
         return {"video": video, "cues": cues}
-    return JSONResponse(status_code=404,
-                        content={"error": "no transcript for this video yet", "video": video})
+    return JSONResponse(status_code=404, content={**_no_transcript(video), "video": video})
 
 
 @app.post("/api/transcript")

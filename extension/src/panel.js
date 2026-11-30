@@ -216,9 +216,16 @@ $('#pullCtx').addEventListener('click', async () => {
   $('#pullCtx').disabled = true
   $('#ctxState').textContent = 'fetching the transcript…'
   $('#ctxState').className = 'mut'
-  await json(`${cfg.api}/api/transcript?video=${encodeURIComponent(state.video)}`)
+  // Read the body on a 404 too: it says why (no captions, a refused grabber key), and a bare
+  // repaint back to "no transcript yet" made the button look like it did nothing.
+  const res = await fetch(`${cfg.api}/api/transcript?video=${encodeURIComponent(state.video)}`)
+    .then(r => r.json()).catch(() => null)
   $('#pullCtx').disabled = false
   await paintContext()
+  if (!haveTranscript) {
+    $('#ctxState').textContent = res?.error || 'the 8kEdu API is unreachable'
+    $('#ctxState').className = 'warn'
+  }
 })
 
 async function ask(question) {
@@ -229,7 +236,9 @@ async function ask(question) {
   const spec = await json(`${cfg.api}/api/widget`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ video: state.video, time: state.time || 0, ask: question, text: '' }),
+    // answer: a typed question wants prose from the transcript. Without it the server read it
+    // as a widget request and, with no keyframes, blamed processing instead of the transcript.
+    body: JSON.stringify({ video: state.video, time: state.time || 0, ask: question, text: '', answer: true }),
   })
   slot.classList.remove('mut')
   if (!spec) { slot.textContent = 'the 8kEdu API is unreachable'; return }

@@ -98,9 +98,11 @@ def fetch(video: str) -> dict:
         raise Unavailable(f"not a YouTube video id: {video!r}")
     url = f"{service_url()}?{urllib.parse.urlencode({'url': video})}"
     headers = {"Accept": "application/json"}
-    key = os.environ.get("KEDU_TRANSCRIPT_KEY", "")
-    if key:
-        headers["X-API-Key"] = key
+    key = os.environ.get("KEDU_TRANSCRIPT_KEY", "").strip()
+    if not key:
+        raise Unavailable("KEDU_TRANSCRIPT_KEY is not set, so the transcript service refuses us")
+    # The service only reads the bearer header: X-API-Key alone is a 401 for every video.
+    headers["Authorization"] = f"Bearer {key}"
     try:
         with urllib.request.urlopen(urllib.request.Request(url, headers=headers),
                                     timeout=TIMEOUT) as response:
@@ -109,6 +111,8 @@ def fetch(video: str) -> dict:
         # 502 is the service saying this video has no captions, or YouTube refused it.
         if error.code == 502:
             _remember_absent(video)
+        if error.code in (401, 403):
+            raise Unavailable("the transcript service refused our key (KEDU_TRANSCRIPT_KEY)") from None
         raise Unavailable(f"{error.code} from the transcript service") from None
     except Exception as error:  # noqa: BLE001 - a collector must never be the thing that fails
         raise Unavailable(str(error)) from None

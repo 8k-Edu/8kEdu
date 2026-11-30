@@ -56,8 +56,13 @@ class FetchTests(unittest.TestCase):
     def setUp(self):
         transcripts._in_flight.clear()
         transcripts._no_captions.clear()
+        key = patch.dict("os.environ", {"KEDU_TRANSCRIPT_KEY": "secret-key"})
+        key.start()
+        self.addCleanup(key.stop)
 
-    tearDown = setUp
+    def tearDown(self):
+        transcripts._in_flight.clear()
+        transcripts._no_captions.clear()
 
     def _reply(self, payload):
         import contextlib
@@ -122,19 +127,35 @@ class FetchTests(unittest.TestCase):
         self.assertEqual(found["source"], "cache")
         self.assertEqual(len(found["cues"]), 1)
 
-    def test_an_api_key_rides_along_when_configured(self):
-        import os
+    def test_the_key_goes_in_the_bearer_header_the_service_reads(self):
         seen = {}
 
         def capture(req, *a, **k):
             seen.update(req.headers)
             return self._reply({"segments": [{"start": 0, "text": "hi"}]})
 
-        with patch.dict(os.environ, {"KEDU_TRANSCRIPT_KEY": "secret-key"}, clear=False):
-            with patch.object(transcripts.urllib.request, "urlopen", capture):
-                transcripts.fetch("KfODG5REyss")
+        with patch.object(transcripts.urllib.request, "urlopen", capture):
+            transcripts.fetch("KfODG5REyss")
 
-        self.assertEqual(seen.get("X-api-key"), "secret-key")
+        # X-API-Key alone was a 401 on every video, which surfaced as "not processed yet".
+        self.assertEqual(seen.get("Authorization"), "Bearer secret-key")
+
+    def test_no_key_says_so_instead_of_asking_and_being_refused(self):
+        with patch.dict("os.environ", {"KEDU_TRANSCRIPT_KEY": ""}):
+            with patch.object(transcripts.urllib.request, "urlopen") as net:
+                with self.assertRaises(transcripts.Unavailable) as e:
+                    transcripts.fetch("KfODG5REyss")
+        net.assert_not_called()
+        self.assertIn("KEDU_TRANSCRIPT_KEY", str(e.exception))
+
+    def test_a_refused_key_is_named_and_not_mistaken_for_missing_captions(self):
+        def refuse(*a, **k):
+            raise urllib.error.HTTPError("u", 401, "no", {}, None)
+        with patch.object(transcripts.urllib.request, "urlopen", refuse):
+            with self.assertRaises(transcripts.Unavailable) as e:
+                transcripts.fetch("KfODG5REyss")
+        self.assertIn("refused our key", str(e.exception))
+        self.assertTrue(transcripts.claim("KfODG5REyss"))
 
 
 class ClaimTests(unittest.TestCase):

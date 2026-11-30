@@ -104,6 +104,20 @@ class AnswerRequests(unittest.TestCase):
         self.assertTrue(out["need_transcript"])
         self.assertNotIn("keyframe", out["error"])
 
+    def test_a_refused_grabber_is_reported_not_blamed_on_keyframes(self):
+        """An older panel sends no answer flag, so the question takes the no-keyframe path."""
+        def refused(video):
+            serve._transcript_miss[video] = "the transcript service refused our key"
+            return []
+        with patch.object(serve, "_ensure_transcript", side_effect=refused), \
+             patch.object(serve, "nearest_frame", return_value=None), \
+             patch.object(serve, "backend", TextBackend()), \
+             patch.dict(serve.info, {"model": "test-model"}, clear=False):
+            out = serve.make_widget(serve.Ask(text="", video="KfODG5REyss", time=240, ask="what is this about?"))
+        serve._transcript_miss.clear()
+        self.assertIn("refused our key", out["error"])
+        self.assertNotIn("keyframe", out["error"])
+
     def test_a_passage_still_builds_a_widget(self):
         """answer defaults off, so selecting a passage is untouched by any of this."""
         self.assertFalse(serve.Ask(text="some passage", time=1.0).answer)
