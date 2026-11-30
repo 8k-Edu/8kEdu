@@ -225,6 +225,7 @@ export function SurfaceBar({ T, theme, setTheme, onExit, crumb, right }) {
     <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
       <button onClick={onExit} style={link}>← site</button>
       <button onClick={() => go('view=explore')} style={link}>explore</button>
+      <button onClick={() => go('view=library')} style={link}>library</button>
       {crumb && <span style={{ fontFamily: mono, fontSize: 12, color: T.faint }}>{crumb}</span>}
       <span style={{ marginLeft: 'auto', display: 'flex', gap: 10, alignItems: 'center' }}>
         {right}
