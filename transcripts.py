@@ -30,7 +30,11 @@ _no_captions: dict[str, float] = {}
 
 
 class Unavailable(RuntimeError):
-    pass
+    """`status` is the service's HTTP code, or None when it was never reached."""
+
+    def __init__(self, message: str, status: int | None = None):
+        super().__init__(message)
+        self.status = status
 
 
 def service_url() -> str:
@@ -88,8 +92,8 @@ def release(video: str) -> None:
         _in_flight.discard(video)
 
 
-def fetch(video: str) -> dict:
-    """{video_id, cues, title, channel, language, source} or raise Unavailable.
+def fetch(video: str, timeout: float = TIMEOUT) -> dict:
+    """{video_id, cues, title, channel, language, source, bytes} or raise Unavailable.
 
     Only the id is sent: the caller may hold a full URL, and passing one on would let a
     crafted link steer what this server asks for.
@@ -100,27 +104,30 @@ def fetch(video: str) -> dict:
     headers = {"Accept": "application/json"}
     key = os.environ.get("KEDU_TRANSCRIPT_KEY", "").strip()
     if not key:
-        raise Unavailable("KEDU_TRANSCRIPT_KEY is not set, so the transcript service refuses us")
+        # 401 so the nightly collector stops at once instead of burning the queue on it.
+        raise Unavailable("KEDU_TRANSCRIPT_KEY is not set, so the transcript service refuses us", 401)
     # The service only reads the bearer header: X-API-Key alone is a 401 for every video.
     headers["Authorization"] = f"Bearer {key}"
     try:
         with urllib.request.urlopen(urllib.request.Request(url, headers=headers),
-                                    timeout=TIMEOUT) as response:
-            payload = json.loads(response.read())
+                                    timeout=timeout) as response:
+            raw = response.read()
+        payload = json.loads(raw)
     except urllib.error.HTTPError as error:
         # 502 is the service saying this video has no captions, or YouTube refused it.
         if error.code == 502:
             _remember_absent(video)
         if error.code in (401, 403):
-            raise Unavailable("the transcript service refused our key (KEDU_TRANSCRIPT_KEY)") from None
-        raise Unavailable(f"{error.code} from the transcript service") from None
+            raise Unavailable("the transcript service refused our key (KEDU_TRANSCRIPT_KEY)",
+                              error.code) from None
+        raise Unavailable(f"{error.code} from the transcript service", error.code) from None
     except Exception as error:  # noqa: BLE001 - a collector must never be the thing that fails
         raise Unavailable(str(error)) from None
 
     cues = cues_from(payload.get("segments"))
     if not cues:
         _remember_absent(video)
-        raise Unavailable("no usable cues in the response")
+        raise Unavailable("no usable cues in the response", 200)
     return {
         "video_id": payload.get("video_id") or video,
         "cues": cues,
@@ -128,4 +135,5 @@ def fetch(video: str) -> dict:
         "channel": payload.get("channel") or "",
         "language": payload.get("language") or "",
         "source": payload.get("source") or "",
+        "bytes": len(raw),
     }
