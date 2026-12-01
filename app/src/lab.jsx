@@ -2,11 +2,12 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import QRCode from 'qrcode'
 import { WIDGETS } from './widgets.jsx'
 import { buildDeckHtml, buildMarkdown, buildNotebook, download } from './exporters.js'
-import { restore, signInEmail, signInGuest, signOut } from './supa.js'
+import { restore, signInEmail, signInGoogle, signInGuest, signOut } from './supa.js'
 import { Timeline } from './Timeline.jsx'
 import { conceptKey, hasTimelineDuration, latestPlayerDuration, mergeConcepts, resolveTimelineDuration } from './timeline.js'
 import { buildRefinementRequest, nextRefinementRevision, widgetInstanceKey } from './refinement.js'
 import { RightRail, useRailOpen } from './RightRail.jsx'
+import { ALLOW, SOURCES, emptyHint, enginesFor } from './engines.js'
 import {
   CATALOG, KIND_COLOR, P, Pill, Stamp, SurfaceBar, formatTimelineTime, go, mono, useNarrow, useTheme,
 } from './surface.jsx'
@@ -27,10 +28,24 @@ const settledWithin = (promise, ms, fallback) =>
   Promise.race([promise, new Promise(resolve => setTimeout(() => resolve(fallback), ms))])
 
 const fetchBaseConcepts = (videoId, signal) => jsonArray(P + `/${videoId}/concepts.json`, { signal })
+// The static file only exists for a lecture ingest.py has processed. /api/transcript also
+// collects one on demand, and without cues the assistant has nothing to ground an answer in —
+// `grounded` is simply whether this array has anything in it.
+async function fetchCues(videoId, signal) {
+  const onDisk = await jsonArray(P + `/${videoId}/transcript.json`, { signal })
+  if (onDisk.length) return onDisk
+  const collected = await jsonOr(
+    P + `/api/transcript?video=${encodeURIComponent(videoId)}`, null, { signal })
+  return Array.isArray(collected?.cues) ? collected.cues : []
+}
 // Bounded: a backend that accepts the connection and never answers must not strand the
 // caller waiting on both fetches before it can decide whether to auto-process.
-const fetchSavedWidgets = (videoId, signal) => settledWithin(
-  jsonArray(P + `/api/saved-widgets?video=${encodeURIComponent(videoId)}`, { signal }), 8000, [])
+// The token decides which rows come back marked as yours; without it everything reads as
+// somebody else's, so the Moments filter would always be empty.
+const fetchSavedWidgets = (videoId, signal, token) => settledWithin(
+  jsonArray(P + `/api/saved-widgets?video=${encodeURIComponent(videoId)}`, {
+    signal, headers: token ? { Authorization: `Bearer ${token}` } : {},
+  }), 8000, [])
 const generatedHere = (concepts) => concepts.filter(c => c.user_made)
 
 const TYPE_ICON = {
@@ -414,34 +429,76 @@ function AskBox({ T, ask, onClose, onCreate, busy }) {
 const ccInput = (T) => ({ background: T.quote, border: `1px solid ${T.line}`, borderRadius: 6, color: T.text, padding: '6px 8px', fontSize: 12.5, outline: 'none', width: '100%', boxSizing: 'border-box' })
 
 const pillStyle = (T) => ({
-  fontSize: 11.5, border: `1px solid ${T.line}`, borderRadius: 999, padding: '4px 10px',
-  cursor: 'pointer', background: 'transparent', whiteSpace: 'nowrap',
+  fontSize: 13, fontWeight: 500, border: `1px solid ${T.line}`, borderRadius: 999,
+  padding: '7px 13px', cursor: 'pointer', background: 'transparent', whiteSpace: 'nowrap',
+  lineHeight: 1.2,
 })
 
-const panelStyle = (T) => ({
-  position: 'absolute', right: 0, top: '135%', zIndex: 30, width: 268, background: T.panel,
+// Which edge a popover hangs from depends on where its control sits: the account control is
+// the leftmost in the header, so a right-anchored panel would run off the left of the screen.
+const panelStyle = (T, align = 'right') => ({
+  position: 'absolute', [align]: 0, top: '135%', zIndex: 30, background: T.panel,
+  width: 'min(268px, calc(100vw - 24px))',
   border: `1px solid ${T.line}`, borderRadius: 10, padding: 12, display: 'flex',
   flexDirection: 'column', gap: 9, boxShadow: '0 10px 30px #000a',
 })
 
 const hint = (T) => ({ fontSize: 11, color: T.faint, lineHeight: 1.45 })
 
-function AccountControl({ T, identity, onIdentity, flags, onFlags }) {
+// Sign in with ChatGPT runs in the local server because its redirect must be HTTP loopback on
+// 127.0.0.1. The server sends the browser back here when it is done, so the learner lands on
+// the moment they left rather than on a dead callback tab.
+async function startChatGPTSignIn() {
+  const started = await fetch(P + '/api/siwc/start', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ return_to: window.location.href }),
+  }).then(r => r.json()).catch(() => ({ ok: false, error: 'local 8kEdu server is not running' }))
+  if (!started.ok) return started
+  window.location.href = started.url
+  return { pending: true }
+}
+
+// A session the server already holds — after the redirect back, or in another tab.
+async function adoptChatGPTSession() {
+  const state = await fetch(P + '/api/siwc/status').then(r => r.ok ? r.json() : null).catch(() => null)
+  return state?.signed_in && state.token
+    ? { token: state.token, handle: state.email || 'chatgpt', mode: 'cloud', client: null }
+    : null
+}
+
+function AccountControl({ T, identity, onIdentity, flags, onFlags, me, refreshMe }) {
   const [open, setOpen] = useState(false)
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
+  const [withEmail, setWithEmail] = useState(false)
   const [busy, setBusy] = useState(false)
   const [note, setNote] = useState('')
-  const team = identity?.mode === 'cloud'
-  const signIn = async () => {
-    setBusy(true)
-    setNote('')
+  // One ladder — guest, learner, team, admin — derived from the single account on the server.
+  const role = me?.role || 'guest'
+  const signedIn = role !== 'guest'
+  const privileged = role === 'team' || role === 'admin'
+
+  const chatgpt = async () => {
+    setBusy(true); setNote('')
+    try {
+      const result = await startChatGPTSignIn()
+      if (result.error) setNote(result.error)
+    } finally { setBusy(false) }
+  }
+  const google = async () => {
+    setBusy(true); setNote('')
+    try {
+      const result = await signInGoogle()
+      if (result.error) setNote(result.error)
+    } finally { setBusy(false) }
+  }
+  const byEmail = async () => {
+    setBusy(true); setNote('')
     try {
       const result = await signInEmail(email.trim(), password)
       if (result.error) { setNote(result.error); return }
-      onIdentity(result.identity)
-      setOpen(false)
-      setPassword('')
+      onIdentity(result.identity); refreshMe(); setOpen(false); setPassword('')
     } finally { setBusy(false) }
   }
   const setGuestSaves = async (guest_saves) => {
@@ -454,70 +511,107 @@ function AccountControl({ T, identity, onIdentity, flags, onFlags }) {
     if (next.error) { setNote(next.error); return }
     onFlags(next)
   }
+  const badge = { guest: '🕶 guest', learner: '◕', team: '◕', admin: '★' }[role]
+  const name = me?.email || identity?.handle || ''
   return (
     <span style={{ position: 'relative', display: 'inline-flex', alignItems: 'center' }}>
-      <button onClick={() => setOpen(o => !o)} style={{ ...pillStyle(T), color: team ? T.acc : T.muted }}>
-        {team ? `◕ ${identity.handle}` : '🕶 guest'} ▾
+      <button onClick={() => setOpen(o => !o)} style={{ ...pillStyle(T), color: signedIn ? T.acc : T.muted }}>
+        {signedIn ? `${badge} ${String(name).split('@')[0].slice(0, 16)}` : badge} ▾
       </button>
-      {open && team && (
-        <div style={panelStyle(T)}>
-          <label style={{ display: 'flex', gap: 8, alignItems: 'center', fontSize: 12, color: T.text, cursor: 'pointer' }}>
-            <input type="checkbox" checked={!!flags?.guest_saves} onChange={e => setGuestSaves(e.target.checked)} />
-            guests can save widgets
-          </label>
+      {open && signedIn && (
+        <div style={panelStyle(T, 'left')}>
+          <div style={{ fontSize: 12, color: T.text }}>{name}</div>
           <div style={hint(T)}>
-            Off means only signed-in team members add to a video's timeline. Guests keep
-            generating widgets either way — theirs just stop being kept.
+            Signed in as <b>{role}</b>. Your widgets save under your own name, and 8kEdu credits
+            are available. Which engine runs them is a separate choice — local, your own key or
+            plan, or 8kEdu — and you can change it any time.
           </div>
+          {privileged && (
+            <label style={{ display: 'flex', gap: 8, alignItems: 'center', fontSize: 12, color: T.text, cursor: 'pointer' }}>
+              <input type="checkbox" checked={!!flags?.guest_saves} onChange={e => setGuestSaves(e.target.checked)} />
+              guests can save widgets
+            </label>
+          )}
+          {privileged && (
+            <div style={hint(T)}>
+              Off means only signed-in members add to a video’s timeline. Guests keep generating
+              widgets either way — theirs just stop being kept.
+            </div>
+          )}
           {note && <div style={{ fontSize: 11, color: '#f85149' }}>{note}</div>}
-          <button onClick={async () => { await signOut(); onIdentity(null); setOpen(false) }}
+          <button onClick={async () => { await signOut(); onIdentity(null); refreshMe(); setOpen(false) }}
             style={{ background: 'transparent', color: T.muted, border: `1px solid ${T.line}`, borderRadius: 6, padding: 6, fontSize: 12, cursor: 'pointer' }}>
             sign out
           </button>
         </div>
       )}
-      {open && !team && (
-        <div style={panelStyle(T)}>
+      {open && !signedIn && (
+        <div style={panelStyle(T, 'left')}>
           <div style={{ fontSize: 11.5, color: T.muted, lineHeight: 1.45 }}>
             {flags?.guest_saves
-              ? 'Widgets you make are kept on this video’s timeline for everyone. Sign in to keep yours under your own name, and to change that.'
+              ? 'Widgets you make are kept on this video’s timeline for everyone. Sign in to keep yours under your own name.'
               : 'Guest widgets aren’t being kept right now — sign in to save yours to the timeline.'}
           </div>
-          <input value={email} onChange={e => setEmail(e.target.value)} type="email" placeholder="you@example.com" style={ccInput(T)} />
-          <input value={password} onChange={e => setPassword(e.target.value)} type="password" placeholder="password" style={ccInput(T)} />
-          {note && <div style={{ fontSize: 11, color: '#f85149', lineHeight: 1.4 }}>{note}</div>}
-          <button onClick={signIn} disabled={busy || !email || !password}
-            style={{ background: T.acc, color: T.accText, border: 'none', borderRadius: 6, padding: 6, fontSize: 12, cursor: 'pointer', opacity: busy || !email || !password ? .5 : 1 }}>
-            {busy ? '…' : 'sign in'}
+          <button onClick={chatgpt} disabled={busy}
+            style={{ background: T.acc, color: T.accText, border: 'none', borderRadius: 6, padding: '8px 6px', fontSize: 12.5, fontWeight: 600, cursor: 'pointer', opacity: busy ? .5 : 1 }}>
+            {busy ? '…' : 'Continue with ChatGPT'}
           </button>
+          <div style={hint(T)}>
+            Signs you in and connects your ChatGPT plan in one step, then brings you back here.
+            Needs the local 8kEdu server — its sign-in redirect only works on this machine.
+          </div>
+          {!withEmail
+            ? <button onClick={() => setWithEmail(true)}
+                style={{ background: 'transparent', color: T.muted, border: 'none', fontSize: 11.5, cursor: 'pointer', textDecoration: 'underline' }}>
+                other ways to sign in
+              </button>
+            : (
+              <>
+                <button onClick={google} disabled={busy}
+                  style={{ background: 'transparent', color: T.acc, border: `1px solid ${T.line}`, borderRadius: 6, padding: 6, fontSize: 12, cursor: 'pointer', opacity: busy ? .5 : 1 }}>
+                  Continue with Google
+                </button>
+                <div style={hint(T)}>Use Google on the hosted dashboard, where the ChatGPT redirect cannot reach a local server.</div>
+                <input value={email} onChange={e => setEmail(e.target.value)} type="email" placeholder="you@example.com" style={ccInput(T)} />
+                <input value={password} onChange={e => setPassword(e.target.value)} type="password" placeholder="password" style={ccInput(T)} />
+                <button onClick={byEmail} disabled={busy || !email || !password}
+                  style={{ background: 'transparent', color: T.acc, border: `1px solid ${T.line}`, borderRadius: 6, padding: 6, fontSize: 12, cursor: 'pointer', opacity: busy || !email || !password ? .5 : 1 }}>
+                  {busy ? '…' : 'sign in'}
+                </button>
+              </>
+            )}
+          {note && <div style={{ fontSize: 11, color: '#f85149', lineHeight: 1.4 }}>{note}</div>}
         </div>
       )}
     </span>
   )
 }
 
-function CloudControl({ T, identity, cloud, setCloud, enableCloud, billing, refreshBilling, onIdentity }) {
+function CloudControl({ T, identity, cloud, setCloud, enableCloud, billing, refreshBilling, onIdentity,
+                       source, catalogue, engineId, modelId, onChoose }) {
+  const available = useMemo(() => enginesFor(source, catalogue), [source, catalogue])
+  const chosen = useMemo(() => available.find(e => e.id === engineId) || null, [available, engineId])
+  const chosenModels = chosen?.models || []
+  // Switching source must not leave the other source's engine selected, or the request would
+  // name an engine this source cannot route.
+  const pickSource = (next) => {
+    const first = enginesFor(next, catalogue).find(e => e.available !== false)
+    onChoose({ source: next, engine: first?.id || '', model: first?.model || '' })
+  }
+  const pickEngine = (id) => {
+    const e = available.find(x => x.id === id)
+    onChoose({ source, engine: id, model: e?.models?.[0] || e?.model || '' })
+  }
   const [open, setOpen] = useState(false)
   const [key, setKey] = useState('')
   const [saving, setSaving] = useState(false)
   const [keyError, setKeyError] = useState('')
-  const [user, setUser] = useState(''); const [pass, setPass] = useState(''); const [authErr, setAuthErr] = useState('')
   const [epUrl, setEpUrl] = useState(''); const [epModel, setEpModel] = useState(''); const [epKey, setEpKey] = useState(''); const [epErr, setEpErr] = useState('')
   const authed = !!identity?.token
   const ep = billing?.cloud_endpoint
   const credits = billing?.credits
   const broke = cloud && authed && !billing?.has_own_key && !ep?.configured && typeof credits === 'number' && credits <= 0
   useEffect(() => { if (cloud && !authed) setOpen(true) }, [cloud, authed])
-  const adminLogin = async () => {
-    setSaving(true); setAuthErr('')
-    try {
-      const r = await fetch(P + '/api/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ user: user.trim(), password: pass }) })
-      const d = await r.json()
-      if (!d.ok) { setAuthErr(d.error || 'login failed'); return }
-      onIdentity({ token: d.token, handle: d.handle, is_admin: d.is_admin, mode: 'cloud', client: null })
-      setPass(''); refreshBilling()
-    } finally { setSaving(false) }
-  }
   const saveKey = async (value) => {
     setSaving(true)
     try {
@@ -542,58 +636,104 @@ function CloudControl({ T, identity, cloud, setCloud, enableCloud, billing, refr
     } finally { setSaving(false) }
   }
   const label = ep?.configured ? `⚡ ${ep.model || 'custom'}` : billing?.has_own_key ? '🔑 your key' : `◈ ${credits ?? '…'} credits`
+  const srcLabel = SOURCES.find(x => x.id === source)?.label || '🖥 local'
+  const shortModel = String(modelId || chosen?.model || '')
+    .replace('mlx-community/', '').replace(/^.*\//, '').slice(0, 26)
+  // A source with nothing behind it still generates widgets — the server falls back to its own
+  // backend — but the learner is not getting what the label says, so say so in amber.
+  const unready = !available.length
+  const summary = unready
+    ? `${srcLabel} · not connected`
+    : `${srcLabel}${shortModel ? ` · ${shortModel}` : ''}`
+  const tone = broke ? '#f85149' : unready ? '#d29922' : null
+
   return (
-    <span style={{ position: 'relative', display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-      <span style={{ display: 'inline-flex', border: `1px solid ${T.line}`, borderRadius: 999, overflow: 'hidden', fontSize: 11.5 }}>
-        <button onClick={() => setCloud(false)} style={{ background: cloud ? 'transparent' : T.acc, color: cloud ? T.muted : T.accText, border: 'none', padding: '4px 10px', cursor: 'pointer' }}>🖥 local</button>
-        <button onClick={enableCloud} style={{ background: cloud ? T.acc : 'transparent', color: cloud ? T.accText : T.muted, border: 'none', padding: '4px 10px', cursor: 'pointer' }}>☁ cloud</button>
-      </span>
-      {cloud && (
-        <button onClick={() => setOpen(o => !o)} title="cloud inference settings"
-          style={{ fontSize: 11.5, color: broke ? '#f85149' : T.acc, border: `1px solid ${broke ? '#f85149' : T.line}`, borderRadius: 999, padding: '4px 10px', cursor: 'pointer', background: 'transparent', whiteSpace: 'nowrap' }}>
-          {authed ? label : '🔒 sign in'} ▾
-        </button>
-      )}
-      {open && cloud && (
-        <div style={{ position: 'absolute', right: 0, top: '135%', zIndex: 30, width: 288, background: T.panel, border: `1px solid ${T.line}`, borderRadius: 10, padding: 12, display: 'flex', flexDirection: 'column', gap: 9, boxShadow: '0 10px 30px #000a' }}>
-          {!authed ? (
+    <span style={{ position: 'relative', display: 'inline-flex', alignItems: 'center' }}>
+      {/* One control for one decision. The source, the engine and the model used to be three
+          pills side by side, plus a fourth that only restated them. */}
+      <button onClick={() => setOpen(o => !o)} title="Where widgets are made"
+        style={{ ...pillStyle(T), color: tone || T.text, borderColor: tone || T.line,
+                 display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+        {summary} <span style={{ color: T.faint }}>▾</span>
+      </button>
+      {open && (
+        <div style={{ ...panelStyle(T), width: 'min(320px, calc(100vw - 24px))' }}>
+          <div style={{ fontSize: 10.5, fontWeight: 700, letterSpacing: '.08em', textTransform: 'uppercase', color: T.faint }}>
+            Where widgets are made
+          </div>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+            {SOURCES.map(src => (
+              <button key={src.id}
+                onClick={() => { if (src.id === 'kedu') enableCloud(); pickSource(src.id) }}
+                style={{ display: 'flex', alignItems: 'center', gap: 9, textAlign: 'left', width: '100%',
+                         background: source === src.id ? T.acc : 'transparent',
+                         color: source === src.id ? T.accText : T.text,
+                         border: `1px solid ${source === src.id ? T.acc : T.line}`,
+                         borderRadius: 8, padding: '8px 10px', fontSize: 13, cursor: 'pointer' }}>
+                <span style={{ fontWeight: 600 }}>{src.label}</span>
+                <span style={{ marginLeft: 'auto', fontSize: 11, opacity: .75 }}>{src.hint}</span>
+              </button>
+            ))}
+          </div>
+
+          {available.length ? (
             <>
-              <div style={{ fontSize: 11.5, color: T.muted }}>Operator sign-in unlocks cloud generation.</div>
-              <input value={user} onChange={e => setUser(e.target.value)} placeholder="username" style={ccInput(T)} />
-              <input value={pass} onChange={e => setPass(e.target.value)} onKeyDown={e => e.key === 'Enter' && adminLogin()} type="password" placeholder="password" style={ccInput(T)} />
-              {authErr && <div style={{ fontSize: 11, color: '#f85149' }}>{authErr}</div>}
-              <button onClick={adminLogin} disabled={saving || !user || !pass} style={{ background: T.acc, color: T.accText, border: 'none', borderRadius: 6, padding: '6px', fontSize: 12, cursor: (user && pass) ? 'pointer' : 'default', opacity: (user && pass) ? 1 : .5 }}>{saving ? 'signing in…' : 'sign in'}</button>
+              <label style={{ fontSize: 11.5, color: T.muted }}>Engine</label>
+              <select value={engineId} onChange={e => pickEngine(e.target.value)} style={ccInput(T)}>
+                {available.map(e => (
+                  <option key={e.id} value={e.id} disabled={e.available === false}>
+                    {e.available === false ? `${e.label} (not running)` : e.label}
+                  </option>))}
+              </select>
+              {!!chosenModels.length && (
+                <>
+                  <label style={{ fontSize: 11.5, color: T.muted }}>Model</label>
+                  <select value={modelId} style={ccInput(T)}
+                    onChange={e => onChoose({ source, engine: engineId, model: e.target.value })}>
+                    {chosenModels.map(m => (
+                      <option key={m} value={m}>
+                        {/* a one-model-at-a-time router marks the resident one */}
+                        {chosen?.model_labels?.[m] || String(m).replace(/^.*\//, '')}
+                      </option>))}
+                  </select>
+                </>
+              )}
             </>
           ) : (
+            <div style={{ fontSize: 11.5, color: '#d29922', lineHeight: 1.45 }}>{emptyHint(source)}</div>
+          )}
+
+          {source === 'kedu' && !authed && (
+            <div style={hint(T)}>
+              8kEdu credits need the account — sign in with the control to the left. Your own
+              machine or your own key needs no account at all.
+            </div>
+          )}
+          {source === 'kedu' && authed && (
             <>
-              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11.5, color: T.muted }}><span>Account</span><span style={{ fontFamily: mono }}>{identity?.handle || '…'}</span></div>
-              {ep?.configured && <div style={{ fontSize: 11, color: T.acc }}>Inference → {ep.model || 'custom'} <span style={{ color: T.faint }}>({ep.base_url})</span></div>}
-              {!ep?.configured && <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12, color: T.muted }}><span>Credits</span><b style={{ color: broke ? '#f85149' : T.acc }}>{credits ?? '…'}</b></div>}
+              <div style={{ height: 1, background: T.line, margin: '2px 0' }} />
+              {ep?.configured
+                ? <div style={{ fontSize: 11, color: T.acc }}>Inference → {ep.model || 'custom'} <span style={{ color: T.faint }}>({ep.base_url})</span></div>
+                : <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12, color: T.muted }}><span>Credits</span><b style={{ color: broke ? '#f85149' : T.acc }}>{credits ?? '…'}</b></div>}
               {billing?.is_admin && (
                 <>
-                  <div style={{ height: 1, background: T.line, margin: '2px 0' }} />
-                  <div style={{ fontSize: 11.5, color: T.muted }}>Custom inference endpoint <span style={{ color: T.faint }}>(OpenAI-compatible, e.g. DGX)</span></div>
+                  <div style={{ fontSize: 11.5, color: T.muted }}>Custom inference endpoint <span style={{ color: T.faint }}>(OpenAI-compatible)</span></div>
                   <input value={epUrl} onChange={e => setEpUrl(e.target.value)} placeholder="https://dgx.local:8000/v1" style={ccInput(T)} />
                   <input value={epModel} onChange={e => setEpModel(e.target.value)} placeholder="model name" style={ccInput(T)} />
                   <input value={epKey} onChange={e => setEpKey(e.target.value)} type="password" placeholder="api key (optional)" style={ccInput(T)} />
                   {epErr && <div style={{ fontSize: 11, color: '#f85149' }}>{epErr}</div>}
                   <div style={{ display: 'flex', gap: 6 }}>
-                    <button onClick={() => saveEndpoint(false)} disabled={saving || !epUrl} style={{ flex: 1, background: T.acc, color: T.accText, border: 'none', borderRadius: 6, padding: '6px', fontSize: 12, cursor: epUrl ? 'pointer' : 'default', opacity: epUrl ? 1 : .5 }}>{saving ? 'saving…' : 'use this endpoint'}</button>
+                    <button onClick={() => saveEndpoint(false)} disabled={saving || !epUrl} style={{ flex: 1, background: T.acc, color: T.accText, border: 'none', borderRadius: 6, padding: 6, fontSize: 12, cursor: epUrl ? 'pointer' : 'default', opacity: epUrl ? 1 : .5 }}>{saving ? 'saving…' : 'use this endpoint'}</button>
                     {ep?.configured && <button onClick={() => saveEndpoint(true)} style={{ background: 'transparent', color: T.muted, border: `1px solid ${T.line}`, borderRadius: 6, padding: '6px 8px', fontSize: 12, cursor: 'pointer' }}>clear</button>}
                   </div>
-                  <div style={{ fontSize: 10.5, color: T.faint, lineHeight: 1.45 }}>Server-wide: drives both live widgets and video processing. Applies to everyone until cleared.</div>
-                  <div style={{ height: 1, background: T.line, margin: '2px 0' }} />
+                  <div style={hint(T)}>Server-wide: drives live widgets and video processing for everyone until cleared.</div>
                 </>
               )}
-              <div style={{ fontSize: 11.5, color: T.muted }}>Your OpenRouter key {billing?.has_own_key ? '· set (unmetered)' : '· optional → unmetered'}</div>
-              <input value={key} onChange={e => setKey(e.target.value)} type="password" placeholder="sk-or-v1-…" style={ccInput(T)} />
-              {keyError && <div style={{ fontSize: 11, color: '#f85149' }}>{keyError}</div>}
-              <div style={{ display: 'flex', gap: 6 }}>
-                <button onClick={() => saveKey(key)} disabled={saving || !key} style={{ flex: 1, background: T.acc, color: T.accText, border: 'none', borderRadius: 6, padding: '6px', fontSize: 12, cursor: key ? 'pointer' : 'default', opacity: key ? 1 : .5 }}>{saving ? 'saving…' : 'save key'}</button>
-                {billing?.has_own_key && <button onClick={() => saveKey('')} style={{ background: 'transparent', color: T.muted, border: `1px solid ${T.line}`, borderRadius: 6, padding: '6px 8px', fontSize: 12, cursor: 'pointer' }}>clear</button>}
-              </div>
-              <div style={{ fontSize: 10.5, color: T.faint, lineHeight: 1.45 }}>Default cloud runs on OpenRouter — 1 credit per generation. A custom endpoint or your own key is unmetered. Keys stay in this server session only. Local is always free.</div>
+              <div style={hint(T)}>8kEdu runs on OpenRouter — 1 credit per generation. Your own key or machine is unmetered.</div>
             </>
+          )}
+          {source === 'cloud' && !unready && (
+            <div style={hint(T)}>Billed to your own ChatGPT plan or API key, not to 8kEdu credits.</div>
           )}
         </div>
       )}
@@ -682,9 +822,15 @@ export function Lecture({ videoId, role }) {
   // list is only the initial guess, so freshly-analyzed videos aren't stuck as "not analyzed".
   const [analyzed, setAnalyzed] = useState(INGESTED.includes(videoId))
   const [identity, setIdentity] = useState(null)
+  const [me, setMe] = useState(null)  // the one answer about who you are — see /api/me
   const [featureFlags, setFeatureFlags] = useState(null)
   const [cloud, setCloud] = useState(false)
   const [billing, setBilling] = useState(null)
+  // Shared with the browser extension through /api/prefs — see app/src/engines.js.
+  const [source, setSource] = useState('local')
+  const [catalogue, setCatalogue] = useState([])
+  const [engineId, setEngineId] = useState('')
+  const [modelId, setModelId] = useState('')
   const requestHeaders = useMemo(() => ({
     'Content-Type': 'application/json',
     ...(identity?.token ? { Authorization: `Bearer ${identity.token}` } : {}),
@@ -693,7 +839,15 @@ export function Lecture({ videoId, role }) {
     if (!identity?.token) { setBilling(null); return }
     fetch(P + '/api/billing', { headers: { Authorization: `Bearer ${identity.token}` } }).then(r => r.json()).then(setBilling).catch(() => setBilling(null))
   }, [identity?.token])
-  useEffect(() => { restore().then(setIdentity) }, [])
+  useEffect(() => {
+    adoptChatGPTSession().then(found => found ? setIdentity(found) : restore().then(setIdentity))
+  }, [])
+  const refreshMe = useCallback(() => {
+    fetch(P + '/api/me', {
+      headers: identity?.token ? { Authorization: `Bearer ${identity.token}` } : {},
+    }).then(r => r.json()).then(setMe).catch(() => setMe(null))
+  }, [identity?.token])
+  useEffect(() => { refreshMe() }, [refreshMe])
   useEffect(() => { refreshBilling() }, [refreshBilling])
   const enableCloud = async () => {
     // Try the existing session; if there's none, still open cloud so CloudControl can
@@ -715,6 +869,46 @@ export function Lecture({ videoId, role }) {
   }, [])
 
   useEffect(() => {
+    let alive = true
+    Promise.all([jsonOr(P + '/api/engines', { engines: [] }), jsonOr(P + '/api/prefs', {})])
+      .then(([cat, prefs]) => {
+        if (!alive) return
+        setCatalogue(cat.engines || [])
+        if (prefs.source) setSource(prefs.source)
+        if (prefs.engine) setEngineId(prefs.engine)
+        if (prefs.model) setModelId(prefs.model)
+      })
+    return () => { alive = false }
+  }, [])
+
+  // The 8kEdu source is the metered one, so the existing cloud flag follows it.
+  useEffect(() => { setCloud(source === 'kedu') }, [source])
+
+  const chooseEngine = useCallback((next) => {
+    setSource(next.source); setEngineId(next.engine); setModelId(next.model)
+    fetch(P + '/api/prefs', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(next),
+    }).catch(() => {})
+  }, [])
+
+  // An explicit engine beats the cloud flag on the server, so sending it is what lets this page
+  // reach siwc / byok / ollama at all — the flag alone could only say "metered or not".
+  const engineBody = useMemo(
+    () => (engineId ? { engine: engineId, model: modelId } : { cloud }),
+    [engineId, modelId, cloud])
+  // The assistant's chip used to read off /api/info's backend mode, so it said "cloud" while
+  // the header said "your own". One choice, one wording, wherever it is shown.
+  const engineSummary = useMemo(() => {
+    const label = (SOURCES.find(x => x.id === source)?.label || '').replace(/^\S+\s/, '')
+    if (!label) return null
+    // A model saved from an earlier session outlives its engine, so naming it when the engine
+    // is gone would promise something this request will not use.
+    const picked = enginesFor(source, catalogue).find(x => x.id === engineId)
+    if (!picked) return `${label} · not connected`
+    const name = String(modelId || picked.model || '').replace(/^.*\//, '').slice(0, 22)
+    return name ? `${label} · ${name}` : label
+  }, [source, engineId, modelId, catalogue])
+  useEffect(() => {
     const remix = specFromHash()
     if (remix) { setSelected(remix); setFollowVideo(false) }
     const autoProcess = () => {
@@ -728,7 +922,7 @@ export function Lecture({ videoId, role }) {
     const { signal } = controller
     setConcepts([])
     const base = fetchBaseConcepts(videoId, signal)
-    const saved = fetchSavedWidgets(videoId, signal)
+    const saved = fetchSavedWidgets(videoId, signal, identity?.token)
     // The pipeline's concepts land on their own: a slow or rolled-back /api/saved-widgets
     // must never hold the timeline back.
     base.then(cs => { if (!signal.aborted) setConcepts(cur => mergeConcepts(cs, generatedHere(cur))) })
@@ -738,11 +932,21 @@ export function Lecture({ videoId, role }) {
       if (cs.length || ss.length) setAnalyzed(true)
       else autoProcess()
     })
-    jsonArray(P + `/${videoId}/transcript.json`, { signal }).then(v => { if (!signal.aborted) setCues(v) })
+    fetchCues(videoId, signal).then(v => { if (!signal.aborted) setCues(v) })
     jsonArray(P + `/${videoId}/chapters.json`, { signal }).then(v => { if (!signal.aborted) setChapters(v) })
     jsonOr(P + `/${videoId}/metadata.json`, null, { signal }).then(v => { if (!signal.aborted) setMetadata(v) })
     return () => controller.abort()
   }, [videoId])
+
+  // Signing in changes which rows come back marked as yours, so attribution is refetched on
+  // its own — nothing else about the lecture changed, so the transcript and chapters stay put.
+  useEffect(() => {
+    if (!videoId) return undefined
+    let alive = true
+    fetchSavedWidgets(videoId, undefined, identity?.token)
+      .then(ss => { if (alive && ss.length) setConcepts(cur => mergeConcepts(cur, ss)) })
+    return () => { alive = false }
+  }, [videoId, identity?.token])
 
   const pinnedUntil = useRef(0)
   useEffect(() => {
@@ -785,7 +989,7 @@ export function Lecture({ videoId, role }) {
       const r = await fetch(P + '/api/region', {
         method: 'POST',
         headers: requestHeaders,
-        body: JSON.stringify({ text: around, time, ...rect, video: videoId, cloud }),
+        body: JSON.stringify({ text: around, time, ...rect, video: videoId, cloud, ...engineBody }),
       })
       const spec = await r.json()
       if (applyBilling(spec)) return
@@ -816,6 +1020,16 @@ export function Lecture({ videoId, role }) {
     ...(upcoming ? [`preview: ${upcoming.title.slice(0, 36)}…`] : []),
   ]
 
+  // The assistant has nothing to ground an answer in without cues. /api/transcript collects
+  // one on a miss, so this is the learner asking for that fetch rather than it happening
+  // silently — a live fetch costs the grabber service real bandwidth.
+  const pullTranscript = useCallback(async () => {
+    const got = await jsonOr(
+      P + `/api/transcript?video=${encodeURIComponent(videoId)}`, null)
+    if (Array.isArray(got?.cues) && got.cues.length) setCues(got.cues)
+    else setToast('no transcript available for this lecture')
+  }, [videoId])
+
   const askGlobal = async (question) => {
     setBusy(true)
     try {
@@ -823,7 +1037,7 @@ export function Lecture({ videoId, role }) {
       const r = await fetch(P + '/api/widget', {
         method: 'POST',
         headers: requestHeaders,
-        body: JSON.stringify({ text: around || question, time, ask: question, video: videoId, cloud }),
+        body: JSON.stringify({ text: around || question, time, ask: question, video: videoId, cloud, ...engineBody }),
       })
       const spec = await r.json()
       if (applyBilling(spec)) return
@@ -845,13 +1059,31 @@ export function Lecture({ videoId, role }) {
     }
   }
 
+  // Asking is not minting. The assistant used to answer by grepping the cues for the words the
+  // student typed, so "can you summarize this video" matched nothing and the model was never
+  // called at all. This sends the question to the engine the header names.
+  const askAssistant = async (question) => {
+    const r = await fetch(P + '/api/widget', {
+      method: 'POST',
+      headers: requestHeaders,
+      body: JSON.stringify({ video: videoId, time, ask: question, text: '', answer: true, cloud, ...engineBody }),
+    })
+    const spec = await r.json()
+    if (spec.error) {
+      const err = new Error(spec.error)
+      err.needTranscript = Boolean(spec.need_transcript)
+      throw err
+    }
+    return spec.answer || ''
+  }
+
   const mintFromPassage = async ({ text, time: at, ask: intent }) => {
     setBusy(true)
     try {
       const r = await fetch(P + '/api/widget', {
         method: 'POST',
         headers: requestHeaders,
-        body: JSON.stringify({ text, time: at, ask: intent, video: videoId, cloud }),
+        body: JSON.stringify({ text, time: at, ask: intent, video: videoId, cloud, ...engineBody }),
       })
       const spec = await r.json()
       if (applyBilling(spec)) return false
@@ -884,7 +1116,7 @@ export function Lecture({ videoId, role }) {
         method: 'POST', headers: requestHeaders,
         body: JSON.stringify(buildRefinementRequest({
           spec: cur, liveParams: liveParams.current, instruction,
-          text: around || cur.title || '', time, video: videoId, cloud,
+          text: around || cur.title || '', time, video: videoId, cloud, ...engineBody,
           replaces: cur.id, replacesKey: conceptKey(cur),
         })),
       })
@@ -919,7 +1151,7 @@ export function Lecture({ videoId, role }) {
         setProc(s)
         if (s.state === 'done') {
           clearInterval(poll)
-          const [cs, ss] = await Promise.all([fetchBaseConcepts(videoId), fetchSavedWidgets(videoId)])
+          const [cs, ss] = await Promise.all([fetchBaseConcepts(videoId), fetchSavedWidgets(videoId, undefined, identity?.token)])
           setConcepts(cur => mergeConcepts(cs, [...ss, ...generatedHere(cur)]))
           if (cs.length || ss.length) setAnalyzed(true)
           jsonArray(P + `/${videoId}/transcript.json`).then(setCues)
@@ -934,9 +1166,10 @@ export function Lecture({ videoId, role }) {
   const Widget = active ? WIDGETS[active.widget] : null
 
   const controls = (
-    <span style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', justifyContent: 'flex-end', minWidth: 0 }}>
-      <AccountControl T={T} identity={identity} onIdentity={setIdentity} flags={featureFlags} onFlags={setFeatureFlags} />
-      <CloudControl T={T} identity={identity} cloud={cloud} setCloud={setCloud} enableCloud={enableCloud} billing={billing} refreshBilling={refreshBilling} onIdentity={setIdentity} />
+    <span style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap', justifyContent: 'flex-end', minWidth: 0 }}>
+      <AccountControl T={T} identity={identity} onIdentity={setIdentity} flags={featureFlags} onFlags={setFeatureFlags} me={me} refreshMe={refreshMe} />
+      <CloudControl T={T} identity={identity} cloud={cloud} setCloud={setCloud} enableCloud={enableCloud} billing={billing} refreshBilling={refreshBilling} onIdentity={setIdentity}
+        source={source} catalogue={catalogue} engineId={engineId} modelId={modelId} onChoose={chooseEngine} />
       {roleCfg && (
         <span style={{ fontSize: 11.5, color: '#d2a8ff', border: '1px solid #8957e555', borderRadius: 999, padding: '3px 10px', whiteSpace: 'nowrap' }}>
           {roleCfg.icon} {roleCfg.label}
@@ -951,15 +1184,10 @@ export function Lecture({ videoId, role }) {
         </span>
       ) : (
         <button onClick={processVideo} title="Re-download this lecture's keyframes and regenerate its widgets"
-          style={{ fontSize: 11.5, color: T.muted, background: 'transparent', border: `1px solid ${T.line}`, borderRadius: 999, padding: '3px 10px', whiteSpace: 'nowrap', cursor: 'pointer' }}>
+          style={{ ...pillStyle(T), color: T.muted }}>
           ⚡ Reprocess
         </button>
       ))}
-      <span style={{ fontSize: 11.5, color: T.muted, border: `1px solid ${T.line}`, borderRadius: 999, padding: '3px 10px', whiteSpace: 'nowrap' }}>
-        {engine
-          ? <>{engine.mode === 'local' ? '🖥 local' : '🔑 byok'} · {String(engine.model).replace('mlx-community/', '').slice(0, 34)}</>
-          : '⚪ engine offline'}
-      </span>
     </span>
   )
 
@@ -1168,9 +1396,10 @@ export function Lecture({ videoId, role }) {
       )}
     </div>
       <RightRail T={T} videoId={videoId} cues={cues} concepts={concepts} onSeek={seek}
-        onMint={mintFromPassage} onGenerate={askGlobal} suggestions={suggestions}
-        hidden={touchMode} showMoments={false}
-        engine={engine ? (engine.mode === 'local' ? 'local' : 'cloud') : null} />
+        onMint={mintFromPassage} onGenerate={askGlobal} onAsk={askAssistant} suggestions={suggestions}
+        at={time} onPullTranscript={pullTranscript}
+        hidden={touchMode}
+        engine={engineSummary} />
     </div>
     </div>
   )

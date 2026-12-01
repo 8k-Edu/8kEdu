@@ -2,14 +2,41 @@
 // side panel both make. Each surface owns only its own DOM; everything they must agree on —
 // storage contract, endpoints, credit ceiling — lives here so the two cannot drift.
 window.KeduConfig = (() => {
-  const MODES = {
-    local: { api: 'http://localhost:8756', app: 'http://localhost:5174' },
-    cloud: { api: 'https://dev.perspectivity.co/8kedu', app: 'https://dev.perspectivity.co/8kedu' },
+  // Where widgets are made is one choice with three answers. "local" and "your own" are the
+  // same machine — Sign in with ChatGPT needs a loopback redirect and API keys are held in that
+  // process — so only 8kEdu talks to a remote.
+  const OWN = { api: 'http://localhost:8756', app: 'http://localhost:5173' }
+  // The hosted dashboard moved to its own domain; its API has not followed yet, so the two
+  // halves of this address genuinely point at different hosts.
+  const KEDU = { api: 'https://dev.perspectivity.co/8kedu', app: 'https://8kedu.com' }
+  const MODES = { local: OWN, cloud: KEDU }  // the older two-way contract, still read on upgrade
+  const SOURCES = [
+    { id: 'local', label: 'local', hint: 'your own machine' },
+    { id: 'cloud', label: 'your own', hint: 'your ChatGPT plan or API key' },
+    { id: 'kedu', label: '8kEdu', hint: 'metered, uses credits' },
+  ]
+  const ALLOW = {
+    local: (id) => ['default', 'lmstudio', 'ollama'].includes(id),
+    cloud: (id) => id === 'siwc' || id.startsWith('byok:'),
+    kedu: (id) => ['default', 'openrouter'].includes(id),
+  }
+  const EMPTY_HINT = {
+    local: 'Start LM Studio or Ollama, or run a local backend.',
+    cloud: 'Connect ChatGPT or add an API key.',
+    kedu: 'Could not reach the 8kEdu server.',
   }
   const CREDIT_FULL = 20
-  const KEYS = ['api', 'app', 'token', 'handle', 'engine', 'model', 'panelOnClick']
+  const KEYS = ['api', 'app', 'ownApi', 'ownApp', 'source', 'picks',
+                'token', 'handle', 'mode', 'engine', 'model', 'panelOnClick']
   const trim = (url) => String(url || '').replace(/\/$/, '')
   const modeOf = (url) => (/localhost|127\.0\.0\.1/.test(url) ? 'local' : 'cloud')
+  const addressFor = (source, own) => (source === 'kedu' ? KEDU : (own || OWN))
+  // Which server answers for a source. "local" and "your own" are both this machine — the
+  // ChatGPT session and API keys live in that process, so asking 8kEdu for them returns
+  // nothing and the picker looks empty.
+  const apiFor = (source, own) => trim(addressFor(source, own).api)
+  const appFor = (source, own) => trim(addressFor(source, own).app)
+  const enginesFor = (source, catalogue) => (catalogue || []).filter(e => ALLOW[source]?.(e.id))
 
   async function get(url, init) {
     try {
@@ -22,9 +49,24 @@ window.KeduConfig = (() => {
 
   return {
     MODES,
+    OWN,
+    KEDU,
+    SOURCES,
+    ALLOW,
+    EMPTY_HINT,
     CREDIT_FULL,
     trim,
     modeOf,
+    addressFor,
+    apiFor,
+    appFor,
+    enginesFor,
+    // The account, API keys and this machine's prefs live on the local server whatever source
+    // is selected — asking the 8kEdu server for them is how sign-in once reported "start your
+    // local server" while it was running.
+    ownBase: (own) => trim(own?.api || OWN.api),
+    prefs: (api) => get(trim(api) + '/api/prefs'),
+    siwcStatus: (api) => get(trim(api) + '/api/siwc/status'),
     read: () => chrome.storage.local.get(KEYS),
     write: (patch) => chrome.storage.local.set(patch),
     info: (api) => get(trim(api) + '/api/info'),

@@ -18,10 +18,27 @@ export const SPEC = {
 const FIXTURE = `<!doctype html><meta charset="utf-8"><title>Fixture — YouTube</title>
 <body style="margin:0;background:#111">
 <div id="page">
-  <div id="movie_player" class="html5-video-player" style="position:relative;width:640px;height:360px">
-    <video class="html5-main-video" style="width:100%;height:100%"></video>
+  <!-- YouTube's real shape: the player sits inside an ABSOLUTELY positioned container, which is
+       why a bar inserted beside the player overlaps the title instead of pushing it down. -->
+  <div id="player-full-bleed-container" style="position:relative;height:360px">
+    <div id="player-container" style="position:absolute;inset:0">
+      <ytd-player id="ytd-player"><div id="container">
+        <div id="movie_player" class="html5-video-player" style="position:relative;width:640px;height:360px">
+          <video class="html5-main-video" style="width:100%;height:100%"></video>
+        </div>
+      </div></ytd-player>
+    </div>
   </div>
-  <div id="below"><div id="owner">Channel</div><div id="title">A lecture</div></div>
+  <!-- As YouTube nests them: #above-the-fold lives inside #below, so a bar inserted as the
+       first row of #below lands under the player and above the title either way. -->
+  <div id="below">
+    <ytd-watch-metadata>
+      <div id="above-the-fold">
+        <h1 id="fixture-title" style="margin:0;color:#fff">When the Bubble Bursts</h1>
+      </div>
+    </ytd-watch-metadata>
+    <div id="owner">Channel</div><div id="title">A lecture</div>
+  </div>
 </div>
 <script>
   const canvas = document.createElement('canvas')
@@ -50,8 +67,9 @@ const FIXTURE = `<!doctype html><meta charset="utf-8"><title>Fixture — YouTube
 </script>
 </body>`
 
-export async function stubApi() {
+export async function stubApi(siwc = {}) {
   const received = []
+  let started = false
   const server = http.createServer((req, res) => {
     let body = ''
     req.on('data', (c) => { body += c })
@@ -68,6 +86,32 @@ export async function stubApi() {
           { start: 5, end: 8, text: 'projects back to vocabulary size' },
           { start: 900, end: 903, text: 'a passage from far away in the lecture' },
         ] }))
+      } else if (url.pathname === '/api/engines') {
+        // engine_catalogue() always sends `available`; a stub that omits it reads as offline
+        // to the panel, which tags and disables anything not explicitly available.
+        res.end(JSON.stringify(siwc.engines ?? { engines: [
+          { id: 'default', label: 'server default · stub', model: 'stub-model', models: [], available: true },
+          { id: 'lmstudio', label: 'LM Studio · on this machine', model: 'local-model', models: ['local-model'], available: true },
+          { id: 'ollama', label: 'Ollama · on this machine', model: '', models: [], available: false },
+          { id: 'siwc', label: 'your ChatGPT plan', model: 'gpt-6.1-sol', models: ['gpt-6.1-sol'], available: true },
+          { id: 'byok:openai', label: 'your OpenAI key', model: 'gpt-5', models: [], available: true },
+          { id: 'openrouter', label: 'OpenRouter · metered', model: 'google/gemini-2.5-flash', models: [], metered: true, available: true },
+        ] }))
+      } else if (url.pathname === '/api/keys') {
+        res.end(JSON.stringify(req.method === 'POST' ? { ok: true, held: ['openai'] } : (siwc.keys ?? {
+          held: [], providers: [{ id: 'openai', label: 'your OpenAI key' }],
+        })))
+      } else if (url.pathname.startsWith('/api/siwc/')) {
+        // No entry means a server built before BYOS existed, which 404s these.
+        const leaf = url.pathname.split('/').pop()
+        if (leaf === 'signout') { res.end('{"ok":true}'); return }
+        if (leaf === 'start') started = true
+        // A real sign-in is not signed in until it finishes, and the popup hides its own
+        // button once it is — a stub that starts signed in can never be clicked.
+        const reply = leaf === 'status' && started && siwc.statusAfter
+          ? siwc.statusAfter
+          : siwc[leaf]
+        if (reply) { res.end(JSON.stringify(reply)) } else { res.statusCode = 404; res.end('{}') }
       } else if (url.pathname === '/api/info') {
         res.end(JSON.stringify({ backend: 'stub', model: 'stub-model', mode: 'local', cloud: false }))
       } else if (url.pathname === '/api/engines') {
@@ -77,6 +121,12 @@ export async function stubApi() {
         ] }))
       } else if (url.pathname === '/api/billing') {
         res.end(JSON.stringify({ credits: 12 }))
+      } else if (url.pathname === '/') {
+        // launch() seeds this origin as ownApp, so it stands in for the dashboard as well as
+        // the API. The worker probes the dashboard root to find which address is actually
+        // serving; a 404 here would send every "open the dashboard" link to the hosted site.
+        res.setHeader('Content-Type', 'text/html')
+        res.end('<!doctype html><title>8kEdu stub dashboard</title>')
       } else {
         res.statusCode = 404
         res.end('{}')
@@ -97,9 +147,11 @@ export async function launch(api) {
   })
   let [worker] = context.serviceWorkers()
   if (!worker) worker = await context.waitForEvent('serviceworker')
+  // ownApi is where the account, keys and prefs live — seeded too, or those calls escape the
+  // stub and hit a real server on localhost:8756.
   await worker.evaluate(
     (settings) => chrome.storage.local.set(settings),
-    { api, app: api },
+    { api, app: api, ownApi: api, ownApp: api },
   )
   await context.route('https://www.youtube.com/watch*', (route) =>
     route.fulfill({ contentType: 'text/html', body: FIXTURE }))

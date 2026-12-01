@@ -270,7 +270,6 @@ def learn_propose(req: Propose):
         if not vids:
             return {"ok": False, "error": "no videos found"}
         titles = {v["id"]: v["title"] for v in vids}
-        # two real paths from the same search: a fast track and a deep dive
         fast = vids[:3]
         deep = vids[:6]
         p_fast = db.create_path(goal_id, "Fast track",

@@ -295,3 +295,80 @@ header .rx:hover { color: var(--acc); }
 .moment:hover { background: var(--sunk); }
 .moment .mt { font-size: 13px; font-weight: 600; }
 .moment .mk { grid-column: 2; font-size: 11px; color: var(--faint); }
+
+/* The assistant says what it can see: which moment, and whether it has the transcript. */
+.ctx {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+  padding: 6px 14px 0;
+  font-size: 11.5px;
+}
+
+.ctx .mut { flex: 1; min-width: 0; }
+.ctx .btn { flex: none; padding: 4px 10px; font-size: 11.5px; }
+
+/* Bring-your-own row, mirrored from the popup so one source means one thing everywhere. */
+#byoRow { margin: 8px 0 4px; }
+
+.connect {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 9px 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  background: var(--bg);
+  color: var(--ink);
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.connect:hover { background: var(--sunk); }
+.connect small { display: block; font-size: 11px; margin-top: 1px; }
+.connect .hint { margin-left: auto; flex: none; font-size: 11.5px; color: var(--acc); font-weight: 600; }
+.connect.on { border-color: var(--acc-line); background: var(--acc-soft); }
+
+#keyForm { margin-top: 6px; }
+
+#keyForm select,
+#keyForm input {
+  width: 100%;
+  margin-bottom: 6px;
+  padding: 7px 9px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  background: var(--bg);
+  color: var(--ink);
+  font: inherit;
+  font-size: 12.5px;
+}
+
+#keyNote { margin: 6px 0 0; font-size: 10.5px; line-height: 1.45; }
+
+/* The gear is the only way into Settings from the header — easy to miss at 15px. */
+#gear {
+  flex: none;
+  border: 0;
+  background: none;
+  color: var(--mut);
+  font-size: 19px;
+  line-height: 1;
+  padding: 4px 6px;
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+#gear:hover { background: var(--sunk); color: var(--ink); }
+
+/* A model's list comes back as "- " lines; rendering them as text makes one run-on block. */
+.answer-list { margin: 4px 0 0; padding-left: 18px; }
+.answer-list li { margin: 3px 0; line-height: 1.5; }
+.answer-line { margin: 0 0 7px; line-height: 1.55; }
+.answer-line:last-child { margin-bottom: 0; }
+.answer-item { margin: 3px 0 3px 14px; line-height: 1.5; position: relative; }
+.answer-item::before { content: '•'; position: absolute; left: -12px; color: var(--acc); }

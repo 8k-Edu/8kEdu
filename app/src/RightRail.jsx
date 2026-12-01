@@ -100,7 +100,7 @@ function Chips({ T, items, onPick, busy }) {
   )
 }
 
-function Landing({ T, grounded, suggestions, onPick, busy }) {
+function Landing({ T, grounded, suggestions, onPick, busy, onPullTranscript, pulling }) {
   return (
     <div style={{ padding: '24px 16px', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 16 }}>
       <div style={{ fontSize: 26, color: T.acc }}>✦</div>
@@ -116,8 +116,16 @@ function Landing({ T, grounded, suggestions, onPick, busy }) {
       <div style={{ fontSize: 12.5, color: T.faint, textAlign: 'center', lineHeight: 1.6 }}>
         {grounded
           ? 'Answers are passages from this lecture, cited by timestamp — or ask for a widget and one gets built.'
-          : 'No transcript here, so this searches every concept in the library.'}
+          : 'No transcript here, so this searches every concept in the library instead of this lecture.'}
       </div>
+      {!grounded && onPullTranscript && (
+        <button onClick={onPullTranscript} disabled={pulling}
+          style={{ background: T.acc, color: T.accText, border: 'none', borderRadius: 8,
+                   padding: '9px 14px', fontSize: 12.5, fontWeight: 600,
+                   cursor: pulling ? 'default' : 'pointer', opacity: pulling ? .6 : 1 }}>
+          {pulling ? 'fetching the transcript…' : 'Get context (pull transcript)'}
+        </button>
+      )}
     </div>
   )
 }
@@ -160,6 +168,32 @@ function ConceptResult({ T, node }) {
   )
 }
 
+// The model is asked for "- " lines, so render those as a list rather than as one run-on
+// paragraph with stray hyphens in it.
+function AnswerText({ T, text }) {
+  const blocks = []
+  for (const line of String(text).split('\n')) {
+    const row = line.trim()
+    if (!row) continue
+    const bullet = /^[-*•]\s+/.test(row)
+    const body = bullet ? row.replace(/^[-*•]\s+/, '') : row
+    const last = blocks[blocks.length - 1]
+    if (bullet && last?.list) last.items.push(body)
+    else if (bullet) blocks.push({ list: true, items: [body] })
+    else blocks.push({ list: false, text: body })
+  }
+  const base = { fontSize: 13.5, lineHeight: 1.65, color: T.text }
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+      {blocks.map((block, i) => (block.list
+        ? <ul key={i} style={{ ...base, margin: 0, paddingLeft: 18, display: 'flex', flexDirection: 'column', gap: 5 }}>
+            {block.items.map((item, j) => <li key={j}>{item}</li>)}
+          </ul>
+        : <p key={i} style={{ ...base, margin: 0 }}>{block.text}</p>))}
+    </div>
+  )
+}
+
 function Thread({ T, turns, onSeek, onMint, onGenerate, busy, endRef }) {
   return (
     <div style={{ padding: 16, display: 'flex', flexDirection: 'column', gap: 22 }}>
@@ -169,6 +203,10 @@ function Thread({ T, turns, onSeek, onMint, onGenerate, busy, endRef }) {
             padding: '11px 14px', fontSize: 14, lineHeight: 1.6, color: T.text }}>
             {turn.q}
           </div>
+          {turn.thinking && (
+            <div style={{ fontSize: 13, color: T.faint, lineHeight: 1.6 }}>reading the transcript…</div>
+          )}
+          {turn.answer && <AnswerText T={T} text={turn.answer} />}
           {turn.empty && (
             <div style={{ fontSize: 13, color: T.faint, lineHeight: 1.6 }}>{turn.empty}</div>
           )}
@@ -195,7 +233,13 @@ function Thread({ T, turns, onSeek, onMint, onGenerate, busy, endRef }) {
   )
 }
 
-function Composer({ T, value, onChange, onSubmit, placeholder, engine }) {
+const formatAt = (t) => {
+  const s = Math.max(0, Math.floor(t || 0))
+  const m = Math.floor(s / 60)
+  return `${m >= 60 ? `${Math.floor(m / 60)}:${String(m % 60).padStart(2, '0')}` : m}:${String(s % 60).padStart(2, '0')}`
+}
+
+function Composer({ T, value, onChange, onSubmit, placeholder, engine, at }) {
   return (
     <form onSubmit={e => { e.preventDefault(); onSubmit() }} style={{
       flexShrink: 0, margin: 12, border: `1px solid ${T.line}`, borderRadius: 12, background: T.quote,
@@ -204,6 +248,12 @@ function Composer({ T, value, onChange, onSubmit, placeholder, engine }) {
       <input value={value} onChange={e => onChange(e.target.value)} placeholder={placeholder}
         style={{ background: 'none', border: 'none', outline: 'none', color: T.text, fontSize: 14, padding: '2px 2px' }} />
       <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+        {at != null && (
+          <span title="the moment this question is asked at" style={{ fontFamily: mono, fontSize: 11, color: T.muted,
+            border: `1px solid ${T.line}`, borderRadius: 999, padding: '3px 10px' }}>
+            ⏱ {formatAt(at)}
+          </span>
+        )}
         {engine && (
           <span title="the engine answering right now" style={{ fontFamily: mono, fontSize: 11, color: T.muted,
             border: `1px solid ${T.line}`, borderRadius: 999, padding: '3px 10px' }}>
@@ -253,11 +303,49 @@ function Similar({ T, concepts, index }) {
   )
 }
 
+// Who made a moment comes from the server as `mine`/`by` — never a raw owner id, so a public
+// timeline cannot be read as a list of the people on it. See _attribution in serve.py.
+const MOMENT_FILTERS = [
+  { id: 'all', label: 'All' },
+  { id: 'mine', label: 'Yours' },
+  { id: 'others', label: 'Others' },
+]
+
 function Moments({ T, concepts, onSeek }) {
-  if (!concepts?.length) return <div style={{ padding: 16, fontSize: 13, color: T.faint }}>no moments yet</div>
+  const [filter, setFilter] = useState('all')
+  const all = concepts || []
+  const made = all.filter(c => c.user_made || c.by)
+  const counts = {
+    all: all.length,
+    mine: made.filter(c => c.mine).length,
+    others: made.filter(c => c.by && !c.mine).length,
+  }
+  const shown = filter === 'all' ? all
+    : filter === 'mine' ? made.filter(c => c.mine)
+      : made.filter(c => c.by && !c.mine)
+
   return (
     <div style={{ padding: 8 }}>
-      {concepts.map((c, i) => (
+      <div style={{ display: 'flex', gap: 6, padding: '2px 4px 10px' }}>
+        {MOMENT_FILTERS.map(f => (
+          <button key={f.id} onClick={() => setFilter(f.id)} style={{
+            fontSize: 11.5, padding: '4px 10px', borderRadius: 999, cursor: 'pointer',
+            background: filter === f.id ? T.acc : 'transparent',
+            color: filter === f.id ? T.accText : T.muted,
+            border: `1px solid ${filter === f.id ? T.acc : T.line}`,
+          }}>{f.label} {counts[f.id]}</button>
+        ))}
+      </div>
+      {!shown.length && (
+        <div style={{ padding: 12, fontSize: 12.5, color: T.faint, lineHeight: 1.5 }}>
+          {filter === 'mine'
+            ? 'Nothing of yours on this lecture yet — drag a box over the video to make one.'
+            : filter === 'others'
+              ? 'No moments from anyone else yet. Shared timelines are coming.'
+              : 'no moments yet'}
+        </div>
+      )}
+      {shown.map((c, i) => (
         <button key={`${c.widget}@${Math.round(c.time)}-${i}`} onClick={() => onSeek?.(c.time)} style={{
           display: 'flex', gap: 10, alignItems: 'center', width: '100%', textAlign: 'left',
           background: 'none', border: 'none', cursor: 'pointer', padding: '8px 8px', borderRadius: 8,
@@ -266,6 +354,12 @@ function Moments({ T, concepts, onSeek }) {
           <span style={{ fontSize: 13, color: T.sub, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
             {c.title}
           </span>
+          {c.by && (
+            <span title={c.mine ? 'you made this' : `made by ${c.by}`} style={{
+              marginLeft: 'auto', flexShrink: 0, fontSize: 10.5, padding: '2px 7px', borderRadius: 999,
+              color: c.mine ? T.acc : T.faint, border: `1px solid ${c.mine ? T.acc + '55' : T.line}`,
+            }}>{c.by}</span>
+          )}
         </button>
       ))}
     </div>
@@ -276,12 +370,14 @@ function Moments({ T, concepts, onSeek }) {
 // and the thing it is about stay on screen together. `hidden` veils it for the region drag
 // without unmounting — a thread the learner built must survive reaching for the video.
 export function RightRail({ T, videoId, cues, concepts, onSeek, onMint, onGenerate, suggestions,
+  at, onPullTranscript, onAsk,
   hidden, engine, showMoments = true }) {
   const narrow = useNarrow(1100)
   const [open, setOpen] = useRailOpen()
   const [tab, setTab] = useState('assistant')
   const [q, setQ] = useState('')
   const [turns, setTurns] = useState([])
+  const [pulling, setPulling] = useState(false)
   const [busy, setBusy] = useState(false)
   const [slot, setSlot] = useState({ left: 0, width: 0 })
   const endRef = useRef(null)
@@ -322,13 +418,30 @@ export function RightRail({ T, videoId, cues, concepts, onSeek, onMint, onGenera
     setTurns(prev => prev.map(t => (t.loading ? { ...t, loading: false, nodes: rankConcepts(index, t.q) } : t)))
   }, [index])
 
-  const ask = (text) => {
+  const ask = async (text) => {
     const asked = (text ?? q).trim()
     if (!asked) return
     setQ('')
     if (grounded) {
+      // The hits are jump links, not the answer — a question like "summarize this" shares no
+      // words with the lecture, and treating that as "no match" is what made the assistant
+      // look broken while the transcript sat right there.
       const hits = searchTranscript(cues, asked, 6)
-      setTurns(prev => [...prev, { q: asked, hits, empty: hits.length ? null : "nothing in the transcript matches those words — try the teacher's own vocabulary." }])
+      if (!onAsk) {
+        setTurns(prev => [...prev, { q: asked, hits, empty: hits.length ? null : "nothing in the transcript matches those words — try the teacher's own vocabulary." }])
+        return
+      }
+      const mark = {}
+      setTurns(prev => [...prev, { q: asked, hits, thinking: true, mark }])
+      const settle = (patch) =>
+        setTurns(prev => prev.map(t => (t.mark === mark ? { ...t, thinking: false, ...patch } : t)))
+      try {
+        const answer = await onAsk(asked)
+        settle(answer ? { answer } : { empty: 'the model returned nothing — try again' })
+      } catch (error) {
+        settle({ empty: error?.message || 'the model backend is offline — serve.py is not running',
+                 needTranscript: Boolean(error?.needTranscript) })
+      }
       return
     }
     setTurns(prev => [...prev, index
@@ -413,14 +526,18 @@ export function RightRail({ T, videoId, cues, concepts, onSeek, onMint, onGenera
         {tab === 'assistant' && (turns.length
           ? <Thread T={T} turns={turns} onSeek={onSeek} onMint={mint} onGenerate={generate}
               busy={busy} endRef={endRef} />
-          : <Landing T={T} grounded={grounded} suggestions={suggestions} busy={busy}
+          : <Landing T={T} grounded={grounded} suggestions={suggestions} pulling={pulling}
+              onPullTranscript={onPullTranscript && (async () => {
+                setPulling(true)
+                try { await onPullTranscript() } finally { setPulling(false) }
+              })} busy={busy}
               onPick={(s) => ask(s)} />)}
         {tab === 'moments' && <Moments T={T} concepts={concepts} onSeek={onSeek} />}
         {tab === 'similar' && <Similar T={T} concepts={concepts} index={index} />}
       </div>
 
       {tab === 'assistant' && (
-        <Composer T={T} value={q} onChange={setQ} onSubmit={ask} engine={engine}
+        <Composer T={T} value={q} onChange={setQ} onSubmit={ask} engine={engine} at={at}
           placeholder={grounded ? 'Ask anything about this lecture…' : 'Which lecture covers attention?'} />
       )}
     </aside>

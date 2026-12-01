@@ -1,0 +1,7332 @@
+[
+ {
+  "start": 0.18,
+  "end": 1.68,
+  "text": "- This is liquid helium."
+ },
+ {
+  "start": 1.68,
+  "end": 5.55,
+  "text": "It's currently sitting at negative 269 degrees Celsius."
+ },
+ {
+  "start": 5.55,
+  "end": 8.49,
+  "text": "That's just four degrees above absolute zero."
+ },
+ {
+  "start": 8.49,
+  "end": 13.08,
+  "text": "But watch what happens if you start cooling it down."
+ },
+ {
+  "start": 13.08,
+  "end": 15.45,
+  "text": "It starts to boil violently."
+ },
+ {
+  "start": 15.45,
+  "end": 17.49,
+  "text": "- (laughs) That's aggressive."
+ },
+ {
+  "start": 17.49,
+  "end": 20.01,
+  "text": "- [Derek] There are bubbles everywhere."
+ },
+ {
+  "start": 20.01,
+  "end": 23.58,
+  "text": "That is until 2.17 Kelvin."
+ },
+ {
+  "start": 23.58,
+  "end": 26.62,
+  "text": "At that point, something strange happens."
+ },
+ {
+  "start": 26.62,
+  "end": 29.37,
+  "text": "(dramatic suspenseful music)"
+ },
+ {
+  "start": 29.37,
+  "end": 33.09,
+  "text": "The helium has transformed into a superfluid."
+ },
+ {
+  "start": 33.09,
+  "end": 37.59,
+  "text": "- Ooh. It's completely still again."
+ },
+ {
+  "start": 37.59,
+  "end": 39.57,
+  "text": "- What we've got is a beaker"
+ },
+ {
+  "start": 39.57,
+  "end": 42.75,
+  "text": "with a leak tight aerogel base."
+ },
+ {
+  "start": 42.75,
+  "end": 45.93,
+  "text": "- [Derek] This beaker holds the liquid helium well,"
+ },
+ {
+  "start": 45.93,
+  "end": 48.6,
+  "text": "but the moment it turns superfluid,"
+ },
+ {
+  "start": 48.6,
+  "end": 51.0,
+  "text": "it starts to leak through."
+ },
+ {
+  "start": 51.0,
+  "end": 52.92,
+  "text": "- Oh, the transition below is happening."
+ },
+ {
+  "start": 52.92,
+  "end": 53.78,
+  "text": "Yeah, it's dripping."
+ },
+ {
+  "start": 53.78,
+  "end": 55.13,
+  "text": "- Yeah, it's dripping on the right."
+ },
+ {
+  "start": 55.13,
+  "end": 57.84,
+  "text": "(inspirational music)"
+ },
+ {
+  "start": 57.84,
+  "end": 61.14,
+  "text": "- [Derek] And the colder it gets, the faster it pours."
+ },
+ {
+  "start": 61.14,
+  "end": 63.54,
+  "text": "- Oh wow! That's gorgeous."
+ },
+ {
+  "start": 63.54,
+  "end": 66.03,
+  "text": "So fast."
+ },
+ {
+  "start": 66.03,
+  "end": 68.28,
+  "text": "- That's spectacular."
+ },
+ {
+  "start": 68.28,
+  "end": 71.43,
+  "text": "superfluid helium can do things that seem impossible."
+ },
+ {
+  "start": 71.43,
+  "end": 72.78,
+  "text": "If you put it in a cup,"
+ },
+ {
+  "start": 72.78,
+  "end": 76.11,
+  "text": "a thin film climbs up and over the walls,"
+ },
+ {
+  "start": 76.11,
+  "end": 78.33,
+  "text": "so it empties itself."
+ },
+ {
+  "start": 78.33,
+  "end": 80.25,
+  "text": "You can also use superfluid helium"
+ },
+ {
+  "start": 80.25,
+  "end": 83.19,
+  "text": "to create a fountain with no moving parts."
+ },
+ {
+  "start": 83.19,
+  "end": 86.13,
+  "text": "It is powered solely by light."
+ },
+ {
+  "start": 86.13,
+  "end": 88.53,
+  "text": "Scientists spent 30 years looking at this liquid"
+ },
+ {
+  "start": 88.53,
+  "end": 90.81,
+  "text": "without realizing what they had created."
+ },
+ {
+  "start": 90.81,
+  "end": 92.97,
+  "text": "- This is really one of the great phenomenon"
+ },
+ {
+  "start": 92.97,
+  "end": 94.62,
+  "text": "in 20th century physics."
+ },
+ {
+  "start": 94.62,
+  "end": 96.87,
+  "text": "- And it makes you look at matter in a different way."
+ },
+ {
+  "start": 96.87,
+  "end": 99.3,
+  "text": "It allows us to explore the boundary"
+ },
+ {
+  "start": 99.3,
+  "end": 102.09,
+  "text": "of quantum and regular matter."
+ },
+ {
+  "start": 102.09,
+  "end": 104.31,
+  "text": "So we teamed up with the gravity laboratory"
+ },
+ {
+  "start": 104.31,
+  "end": 107.37,
+  "text": "at Nottingham University to recreate the experiments"
+ },
+ {
+  "start": 107.37,
+  "end": 109.56,
+  "text": "and to find out what really happens"
+ },
+ {
+  "start": 109.56,
+  "end": 119.22,
+  "text": "when you just keep cooling down."
+ },
+ {
+  "start": 119.22,
+  "end": 120.93,
+  "text": "The obsession with cooling things down"
+ },
+ {
+  "start": 120.93,
+  "end": 124.47,
+  "text": "as much as possible began in the 1800s."
+ },
+ {
+  "start": 124.47,
+  "end": 126.87,
+  "text": "People noticed that when you let a gas expand"
+ },
+ {
+  "start": 126.87,
+  "end": 130.08,
+  "text": "against a piston, its temperature drops."
+ },
+ {
+  "start": 130.08,
+  "end": 132.3,
+  "text": "That's because as the particles hit the piston,"
+ },
+ {
+  "start": 132.3,
+  "end": 133.71,
+  "text": "they give it a little push"
+ },
+ {
+  "start": 133.71,
+  "end": 136.5,
+  "text": "and transfer some of their energy to the piston."
+ },
+ {
+  "start": 136.5,
+  "end": 141.18,
+  "text": "So the particles slow down and their temperature decreases."
+ },
+ {
+  "start": 141.18,
+  "end": 142.5,
+  "text": "Lord Kelvin learned of this"
+ },
+ {
+  "start": 142.5,
+  "end": 146.07,
+  "text": "and realized it offered a tantalizing possibility,"
+ },
+ {
+  "start": 146.07,
+  "end": 150.36,
+  "text": "that of an absolute temperature scale."
+ },
+ {
+  "start": 150.36,
+  "end": 153.6,
+  "text": "Imagine that you let the gas expand an extreme amount"
+ },
+ {
+  "start": 153.6,
+  "end": 157.11,
+  "text": "to the point where all the particles effectively stop."
+ },
+ {
+  "start": 157.11,
+  "end": 160.38,
+  "text": "The particles no longer exert any force on the piston"
+ },
+ {
+  "start": 160.38,
+  "end": 163.8,
+  "text": "and they have no more energy left to give."
+ },
+ {
+  "start": 163.8,
+  "end": 167.43,
+  "text": "This would be the absolute coldest you could get,"
+ },
+ {
+  "start": 167.43,
+  "end": 171.69,
+  "text": "absolute zero."
+ },
+ {
+  "start": 171.69,
+  "end": 174.72,
+  "text": "Kelvin quickly computed what temperature it corresponded to"
+ },
+ {
+  "start": 174.72,
+  "end": 179.01,
+  "text": "and found it was around negative 273 degrees Celsius."
+ },
+ {
+  "start": 179.01,
+  "end": 181.47,
+  "text": "People speculated what strange things"
+ },
+ {
+  "start": 181.47,
+  "end": 185.46,
+  "text": "might happen down there, a place with no thermal motion."
+ },
+ {
+  "start": 185.46,
+  "end": 187.38,
+  "text": "Kelvin himself suggested that metals,"
+ },
+ {
+  "start": 187.38,
+  "end": 189.99,
+  "text": "which are normally great conductors of electricity,"
+ },
+ {
+  "start": 189.99,
+  "end": 192.15,
+  "text": "might turn into perfect insulators"
+ },
+ {
+  "start": 192.15,
+  "end": 195.36,
+  "text": "and not conduct any electricity at all."
+ },
+ {
+  "start": 195.36,
+  "end": 198.06,
+  "text": "But there was only one way to find out"
+ },
+ {
+  "start": 198.06,
+  "end": 200.79,
+  "text": "and that was you had to get there."
+ },
+ {
+  "start": 200.79,
+  "end": 202.89,
+  "text": "Fortunately, the race to absolute zero"
+ },
+ {
+  "start": 202.89,
+  "end": 205.08,
+  "text": "was already well underway."
+ },
+ {
+  "start": 205.08,
+  "end": 208.53,
+  "text": "It had started by accident 25 years earlier."
+ },
+ {
+  "start": 208.53,
+  "end": 211.2,
+  "text": "In 1823, Michael Faraday was playing around"
+ },
+ {
+  "start": 211.2,
+  "end": 212.79,
+  "text": "with chlorine hydrate"
+ },
+ {
+  "start": 212.79,
+  "end": 215.37,
+  "text": "and his scientific mentor suggested that heating it"
+ },
+ {
+  "start": 215.37,
+  "end": 219.66,
+  "text": "in a sealed tube might lead to some interesting results."
+ },
+ {
+  "start": 219.66,
+  "end": 224.7,
+  "text": "So Faraday sealed it up, warmed it in water,"
+ },
+ {
+  "start": 224.7,
+  "end": 228.36,
+  "text": "and watched as a yellow atmosphere emerged."
+ },
+ {
+  "start": 228.36,
+  "end": 231.45,
+  "text": "Then as the pressure increased to around four atmospheres,"
+ },
+ {
+  "start": 231.45,
+  "end": 234.6,
+  "text": "he noticed that a bright yellow fluid formed."
+ },
+ {
+  "start": 234.6,
+  "end": 239.55,
+  "text": "He had just turned chlorine gas into chlorine liquid."
+ },
+ {
+  "start": 239.55,
+  "end": 242.13,
+  "text": "Faraday then went on a bit of a liquefying spree,"
+ },
+ {
+  "start": 242.13,
+  "end": 245.25,
+  "text": "liquefying six more gases within five weeks."
+ },
+ {
+  "start": 245.25,
+  "end": 249.27,
+  "text": "But just as he was hitting his stride, he hit a wall."
+ },
+ {
+  "start": 249.27,
+  "end": 252.63,
+  "text": "Some gases like ethylene refused to liquefy"
+ },
+ {
+  "start": 252.63,
+  "end": 256.05,
+  "text": "no matter how much he squeezed them."
+ },
+ {
+  "start": 256.05,
+  "end": 259.44,
+  "text": "To see why you need to zoom into a gas."
+ },
+ {
+  "start": 259.44,
+  "end": 261.75,
+  "text": "There you'd find a bunch of particles whizzing around"
+ },
+ {
+  "start": 261.75,
+  "end": 264.36,
+  "text": "as fast as tiny bullets."
+ },
+ {
+  "start": 264.36,
+  "end": 265.98,
+  "text": "And while it might not seem like it,"
+ },
+ {
+  "start": 265.98,
+  "end": 269.16,
+  "text": "the particles also attract each other."
+ },
+ {
+  "start": 269.16,
+  "end": 270.66,
+  "text": "It's just that they're so spread out"
+ },
+ {
+  "start": 270.66,
+  "end": 272.94,
+  "text": "that they meet relatively little,"
+ },
+ {
+  "start": 272.94,
+  "end": 274.71,
+  "text": "and when they do, they're going so fast"
+ },
+ {
+  "start": 274.71,
+  "end": 277.08,
+  "text": "that they mostly just bounce off each other."
+ },
+ {
+  "start": 277.08,
+  "end": 280.17,
+  "text": "In some cases though, if you squeeze the particles together"
+ },
+ {
+  "start": 280.17,
+  "end": 283.08,
+  "text": "by increasing the pressure, you can get those particles"
+ },
+ {
+  "start": 283.08,
+  "end": 285.36,
+  "text": "to stick together and slide past each other."
+ },
+ {
+  "start": 285.36,
+  "end": 287.55,
+  "text": "In other words, you get a liquid."
+ },
+ {
+  "start": 287.55,
+  "end": 290.04,
+  "text": "This is what happened with Faraday's chlorine,"
+ },
+ {
+  "start": 290.04,
+  "end": 292.71,
+  "text": "but that doesn't work for all gases."
+ },
+ {
+  "start": 292.71,
+  "end": 295.05,
+  "text": "If the attraction between particles isn't strong enough"
+ },
+ {
+  "start": 295.05,
+  "end": 296.7,
+  "text": "and the particles are too hot,"
+ },
+ {
+  "start": 296.7,
+  "end": 300.78,
+  "text": "then no amount of squeezing can get them to liquefy."
+ },
+ {
+  "start": 300.78,
+  "end": 303.54,
+  "text": "And this is what happened with ethylene."
+ },
+ {
+  "start": 303.54,
+  "end": 306.69,
+  "text": "Luckily, there is another way."
+ },
+ {
+  "start": 306.69,
+  "end": 309.72,
+  "text": "If you cool the gas down, the particles will slow"
+ },
+ {
+  "start": 309.72,
+  "end": 311.94,
+  "text": "and eventually they start sticking together"
+ },
+ {
+  "start": 311.94,
+  "end": 316.5,
+  "text": "and sliding past each other and you get your liquid."
+ },
+ {
+  "start": 316.5,
+  "end": 319.32,
+  "text": "So to liquefy more tricky gases,"
+ },
+ {
+  "start": 319.32,
+  "end": 323.1,
+  "text": "Faraday needed colder temperatures and he got a lucky break."
+ },
+ {
+  "start": 323.1,
+  "end": 326.01,
+  "text": "A French inventor had discovered how to make dry ice,"
+ },
+ {
+  "start": 326.01,
+  "end": 328.98,
+  "text": "which was about negative 79 degrees Celsius."
+ },
+ {
+  "start": 328.98,
+  "end": 331.86,
+  "text": "So 20 years after his initial chlorine success,"
+ },
+ {
+  "start": 331.86,
+  "end": 333.12,
+  "text": "he tried again."
+ },
+ {
+  "start": 333.12,
+  "end": 336.57,
+  "text": "Faraday put ethylene gas in a glass tube with a bend,"
+ },
+ {
+  "start": 336.57,
+  "end": 338.1,
+  "text": "compressed it using pumps,"
+ },
+ {
+  "start": 338.1,
+  "end": 341.97,
+  "text": "and then lowered the bend into a bath of dry ice and ether."
+ },
+ {
+  "start": 341.97,
+  "end": 343.44,
+  "text": "As the dry ice cooled,"
+ },
+ {
+  "start": 343.44,
+  "end": 346.98,
+  "text": "the ethylene, a clear colorless liquid formed."
+ },
+ {
+  "start": 346.98,
+  "end": 348.63,
+  "text": "Faraday used the same technique"
+ },
+ {
+  "start": 348.63,
+  "end": 350.34,
+  "text": "and liquefied five more gases"
+ },
+ {
+  "start": 350.34,
+  "end": 353.16,
+  "text": "pursuing ever colder temperatures in the process"
+ },
+ {
+  "start": 353.16,
+  "end": 356.64,
+  "text": "and getting all the way down to negative 110 degrees Celsius"
+ },
+ {
+  "start": 356.64,
+  "end": 358.71,
+  "text": "or 163 Kelvin."
+ },
+ {
+  "start": 358.71,
+  "end": 361.56,
+  "text": "But six gases still resisted his attempts,"
+ },
+ {
+  "start": 361.56,
+  "end": 364.23,
+  "text": "including oxygen, hydrogen and nitrogen."
+ },
+ {
+  "start": 364.23,
+  "end": 366.87,
+  "text": "He just couldn't get cold enough."
+ },
+ {
+  "start": 366.87,
+  "end": 368.19,
+  "text": "Over the following decades,"
+ },
+ {
+  "start": 368.19,
+  "end": 370.11,
+  "text": "scientists all over the world picked up"
+ },
+ {
+  "start": 370.11,
+  "end": 371.88,
+  "text": "where Faraday had left off."
+ },
+ {
+  "start": 371.88,
+  "end": 376.2,
+  "text": "Liquefying a new gas became a matter of national pride"
+ },
+ {
+  "start": 376.2,
+  "end": 380.21,
+  "text": "and the race to absolute zero was on."
+ },
+ {
+  "start": 380.21,
+  "end": 384.21,
+  "text": "In 1883, two Polish scientists liquefied oxygen and nitrogen"
+ },
+ {
+  "start": 384.21,
+  "end": 387.6,
+  "text": "and the record low temperature fell to 77 Kelvin."
+ },
+ {
+  "start": 387.6,
+  "end": 391.62,
+  "text": "15 years later, James Dewar liquified hydrogen at 20 Kelvin"
+ },
+ {
+  "start": 391.62,
+  "end": 394.35,
+  "text": "before freezing it at 14."
+ },
+ {
+  "start": 394.35,
+  "end": 395.97,
+  "text": "By the turn of the 20th century,"
+ },
+ {
+  "start": 395.97,
+  "end": 399.81,
+  "text": "there was just one gas left standing, helium,"
+ },
+ {
+  "start": 399.81,
+  "end": 403.74,
+  "text": "but some thought helium might be impossible to liquefy."
+ },
+ {
+  "start": 403.74,
+  "end": 405.48,
+  "text": "And there was good reason to think that"
+ },
+ {
+  "start": 405.48,
+  "end": 407.97,
+  "text": "because to turn a gas into a liquid,"
+ },
+ {
+  "start": 407.97,
+  "end": 410.67,
+  "text": "its particles have to attract each other."
+ },
+ {
+  "start": 410.67,
+  "end": 413.28,
+  "text": "But helium is a very simple element."
+ },
+ {
+  "start": 413.28,
+  "end": 416.01,
+  "text": "Its most common isotope consists of two protons,"
+ },
+ {
+  "start": 416.01,
+  "end": 418.38,
+  "text": "two neutrons and two electrons."
+ },
+ {
+  "start": 418.38,
+  "end": 421.44,
+  "text": "Electrons form shells around the nucleus and helium,"
+ },
+ {
+  "start": 421.44,
+  "end": 425.01,
+  "text": "like all noble gases, has a full outer shell."
+ },
+ {
+  "start": 425.01,
+  "end": 428.55,
+  "text": "So it isn't really seeking to gain or lose any electrons,"
+ },
+ {
+  "start": 428.55,
+  "end": 429.81,
+  "text": "and as a result,"
+ },
+ {
+  "start": 429.81,
+  "end": 432.57,
+  "text": "it doesn't really bind together with anything."
+ },
+ {
+  "start": 432.57,
+  "end": 434.13,
+  "text": "That made people wonder"
+ },
+ {
+  "start": 434.13,
+  "end": 436.95,
+  "text": "whether helium atoms attract each other at all."
+ },
+ {
+  "start": 436.95,
+  "end": 439.5,
+  "text": "And if they didn't, you could cool down helium"
+ },
+ {
+  "start": 439.5,
+  "end": 442.77,
+  "text": "as much as you wanted, but you would never get a liquid."
+ },
+ {
+  "start": 442.77,
+  "end": 445.44,
+  "text": "And even if the atoms did attract each other,"
+ },
+ {
+  "start": 445.44,
+  "end": 447.18,
+  "text": "well, the attraction might be so small"
+ },
+ {
+  "start": 447.18,
+  "end": 450.45,
+  "text": "that its liquefaction temperature could be much colder"
+ },
+ {
+  "start": 450.45,
+  "end": 454.74,
+  "text": "than anyone could practically reach."
+ },
+ {
+  "start": 454.74,
+  "end": 457.56,
+  "text": "So when Heike Kamerlingh Onnes set his sights"
+ },
+ {
+  "start": 457.56,
+  "end": 461.46,
+  "text": "on liquefying helium, he knew he was in for a challenge."
+ },
+ {
+  "start": 461.46,
+  "end": 464.91,
+  "text": "Onnes had joined the race to absolute zero in 1882,"
+ },
+ {
+  "start": 464.91,
+  "end": 466.32,
+  "text": "and since then he'd been building"
+ },
+ {
+  "start": 466.32,
+  "end": 469.11,
+  "text": "an industrial scale laboratory in Leiden,"
+ },
+ {
+  "start": 469.11,
+  "end": 471.93,
+  "text": "complete with chemists, technicians, glassblowers,"
+ },
+ {
+  "start": 471.93,
+  "end": 474.06,
+  "text": "and massive liquefiers."
+ },
+ {
+  "start": 474.06,
+  "end": 476.97,
+  "text": "By 1906, he too had liquefied hydrogen,"
+ },
+ {
+  "start": 476.97,
+  "end": 479.61,
+  "text": "and from then on, he dedicated himself fully"
+ },
+ {
+  "start": 479.61,
+  "end": 482.55,
+  "text": "to liquefying helium."
+ },
+ {
+  "start": 482.55,
+  "end": 486.75,
+  "text": "But working with helium came with two major problems."
+ },
+ {
+  "start": 486.75,
+  "end": 489.48,
+  "text": "For one thing, just getting it was difficult."
+ },
+ {
+  "start": 489.48,
+  "end": 492.06,
+  "text": "Remember, helium doesn't react with anything,"
+ },
+ {
+  "start": 492.06,
+  "end": 495.48,
+  "text": "so there are no compounds you can get helium from,"
+ },
+ {
+  "start": 495.48,
+  "end": 499.17,
+  "text": "and the air only contains around five parts per million."
+ },
+ {
+  "start": 499.17,
+  "end": 502.29,
+  "text": "So on earth, there's almost no helium,"
+ },
+ {
+  "start": 502.29,
+  "end": 504.21,
+  "text": "which is at least a little surprising"
+ },
+ {
+  "start": 504.21,
+  "end": 506.97,
+  "text": "because in the universe, helium is everywhere."
+ },
+ {
+  "start": 506.97,
+  "end": 510.06,
+  "text": "It's the second most abundant element after hydrogen."
+ },
+ {
+  "start": 510.06,
+  "end": 513.15,
+  "text": "The issue is just how light helium is."
+ },
+ {
+  "start": 513.15,
+  "end": 516.33,
+  "text": "Release any helium and it mixes into the air."
+ },
+ {
+  "start": 516.33,
+  "end": 519.96,
+  "text": "Over hundreds of thousands of years, it slowly drifts up"
+ },
+ {
+  "start": 519.96,
+  "end": 522.9,
+  "text": "to the top of the atmosphere where it gets heated up"
+ },
+ {
+  "start": 522.9,
+  "end": 524.91,
+  "text": "by the sun and it speeds up."
+ },
+ {
+  "start": 524.91,
+  "end": 527.1,
+  "text": "Now, a small fraction ends up going faster"
+ },
+ {
+  "start": 527.1,
+  "end": 528.96,
+  "text": "than 11 kilometers per second,"
+ },
+ {
+  "start": 528.96,
+  "end": 532.56,
+  "text": "which is Earth's escape velocity, the velocity required"
+ },
+ {
+  "start": 532.56,
+  "end": 535.08,
+  "text": "to escape Earth's gravitational well."
+ },
+ {
+  "start": 535.08,
+  "end": 537.72,
+  "text": "And so it escapes into space."
+ },
+ {
+  "start": 537.72,
+  "end": 540.87,
+  "text": "A much larger fraction gets ionized by solar radiation"
+ },
+ {
+  "start": 540.87,
+  "end": 542.1,
+  "text": "and then gets carried away"
+ },
+ {
+  "start": 542.1,
+  "end": 544.83,
+  "text": "by the polar winds along the Earth's magnetic field"
+ },
+ {
+  "start": 544.83,
+  "end": 547.32,
+  "text": "before ultimately merging with the solar wind."
+ },
+ {
+  "start": 547.32,
+  "end": 549.78,
+  "text": "And either way, the outcome is the same."
+ },
+ {
+  "start": 549.78,
+  "end": 553.02,
+  "text": "The helium is lost to space forever."
+ },
+ {
+  "start": 553.02,
+  "end": 556.97,
+  "text": "So if I pop this balloon, that helium is effectively gone."
+ },
+ {
+  "start": 556.97,
+  "end": 558.54,
+  "text": "(balloon pops)"
+ },
+ {
+  "start": 558.54,
+  "end": 562.32,
+  "text": "As a result, pure helium at the time was hard to come by"
+ },
+ {
+  "start": 562.32,
+  "end": 564.93,
+  "text": "and the world's total supply was likely less"
+ },
+ {
+  "start": 564.93,
+  "end": 567.57,
+  "text": "than 50 party balloons worth."
+ },
+ {
+  "start": 567.57,
+  "end": 571.08,
+  "text": "So Onnes had to get his helium from a different source"
+ },
+ {
+  "start": 571.08,
+  "end": 573.75,
+  "text": "and he turned to sand,"
+ },
+ {
+  "start": 573.75,
+  "end": 577.8,
+  "text": "specifically two large bags of Monazite sand."
+ },
+ {
+  "start": 577.8,
+  "end": 579.45,
+  "text": "That's because Monazite is a mineral"
+ },
+ {
+  "start": 579.45,
+  "end": 582.78,
+  "text": "that contains around 5% thorium by weight"
+ },
+ {
+  "start": 582.78,
+  "end": 585.24,
+  "text": "and thorium is radioactive."
+ },
+ {
+  "start": 585.24,
+  "end": 587.88,
+  "text": "When it decays, it spits out an alpha particle,"
+ },
+ {
+  "start": 587.88,
+  "end": 590.31,
+  "text": "which is two protons and two neutrons."
+ },
+ {
+  "start": 590.31,
+  "end": 593.19,
+  "text": "In other words, the nucleus of helium."
+ },
+ {
+  "start": 593.19,
+  "end": 596.25,
+  "text": "That nucleus then gets slowed down by the surrounding rock"
+ },
+ {
+  "start": 596.25,
+  "end": 600.33,
+  "text": "where it steals two electrons and becomes a helium atom."
+ },
+ {
+  "start": 600.33,
+  "end": 602.94,
+  "text": "So over millions of years, you get this buildup"
+ },
+ {
+  "start": 602.94,
+  "end": 606.45,
+  "text": "of helium atoms trapped inside the rock."
+ },
+ {
+  "start": 606.45,
+  "end": 609.21,
+  "text": "In fact, basically all the helium we have on earth today"
+ },
+ {
+  "start": 609.21,
+  "end": 611.37,
+  "text": "comes from radioactive decay."
+ },
+ {
+  "start": 611.37,
+  "end": 613.8,
+  "text": "It's essentially a radioactive fossil,"
+ },
+ {
+  "start": 613.8,
+  "end": 616.74,
+  "text": "although now we mostly get it from natural gas wells"
+ },
+ {
+  "start": 616.74,
+  "end": 618.99,
+  "text": "where it accumulates over the eons."
+ },
+ {
+  "start": 618.99,
+  "end": 621.33,
+  "text": "But Onnes didn't have that luxury."
+ },
+ {
+  "start": 621.33,
+  "end": 624.57,
+  "text": "He had to liberate it from the sand."
+ },
+ {
+  "start": 624.57,
+  "end": 626.79,
+  "text": "So he recruited four chemists."
+ },
+ {
+  "start": 626.79,
+  "end": 629.79,
+  "text": "They heated up the sand to release the gas,"
+ },
+ {
+  "start": 629.79,
+  "end": 631.62,
+  "text": "exploded it with oxygen,"
+ },
+ {
+  "start": 631.62,
+  "end": 634.56,
+  "text": "cooled it with liquid air to freeze out impurities,"
+ },
+ {
+  "start": 634.56,
+  "end": 637.77,
+  "text": "burned over copper oxide to get rid of the hydrogen,"
+ },
+ {
+  "start": 637.77,
+  "end": 640.32,
+  "text": "and last of all, compressed it over charcoal"
+ },
+ {
+  "start": 640.32,
+  "end": 642.84,
+  "text": "to absorb any remaining impurities."
+ },
+ {
+  "start": 642.84,
+  "end": 644.55,
+  "text": "After several months,"
+ },
+ {
+  "start": 644.55,
+  "end": 648.33,
+  "text": "Onnes had about 25 party balloons of pure helium,"
+ },
+ {
+  "start": 648.33,
+  "end": 652.89,
+  "text": "an estimated 80% of the world supply."
+ },
+ {
+  "start": 652.89,
+  "end": 654.81,
+  "text": "Onnes quickly conducted careful experiments"
+ },
+ {
+  "start": 654.81,
+  "end": 656.19,
+  "text": "to try and tease out"
+ },
+ {
+  "start": 656.19,
+  "end": 658.5,
+  "text": "whether helium atoms attract each other at all."
+ },
+ {
+  "start": 658.5,
+  "end": 662.04,
+  "text": "- Kamerlingh Onnes did a lot of work"
+ },
+ {
+  "start": 662.04,
+  "end": 665.76,
+  "text": "and I think he was becoming more and more convinced"
+ },
+ {
+  "start": 665.76,
+  "end": 668.61,
+  "text": "that helium can in fact be liquefied."
+ },
+ {
+  "start": 668.61,
+  "end": 671.49,
+  "text": "- It seemed like the helium atoms did attract each other"
+ },
+ {
+  "start": 671.49,
+  "end": 673.44,
+  "text": "just ever so slightly."
+ },
+ {
+  "start": 673.44,
+  "end": 675.84,
+  "text": "So how do two neutral atoms"
+ },
+ {
+  "start": 675.84,
+  "end": 678.54,
+  "text": "that don't react with anything attract each other?"
+ },
+ {
+  "start": 678.54,
+  "end": 680.46,
+  "text": "Well, a helium atom is just a nucleus"
+ },
+ {
+  "start": 680.46,
+  "end": 683.28,
+  "text": "with two electrons around it, but in reality,"
+ },
+ {
+  "start": 683.28,
+  "end": 685.98,
+  "text": "you never know exactly where those electrons are."
+ },
+ {
+  "start": 685.98,
+  "end": 688.8,
+  "text": "So a more accurate picture looks like this,"
+ },
+ {
+  "start": 688.8,
+  "end": 691.98,
+  "text": "a nucleus with an electron cloud around it."
+ },
+ {
+  "start": 691.98,
+  "end": 695.16,
+  "text": "But that cloud isn't always perfectly evenly distributed."
+ },
+ {
+  "start": 695.16,
+  "end": 696.54,
+  "text": "At any particular instant,"
+ },
+ {
+  "start": 696.54,
+  "end": 699.15,
+  "text": "there's slightly more negative charge on one side"
+ },
+ {
+  "start": 699.15,
+  "end": 700.2,
+  "text": "than the other."
+ },
+ {
+  "start": 700.2,
+  "end": 702.93,
+  "text": "And now if there's another helium atom close enough,"
+ },
+ {
+  "start": 702.93,
+  "end": 706.59,
+  "text": "well, this charge imbalance can induce a charge imbalance"
+ },
+ {
+  "start": 706.59,
+  "end": 708.27,
+  "text": "on that atom."
+ },
+ {
+  "start": 708.27,
+  "end": 712.89,
+  "text": "And now the two exert a force of attraction on each other."
+ },
+ {
+  "start": 712.89,
+  "end": 716.31,
+  "text": "This is known as a van der Waals force,"
+ },
+ {
+  "start": 716.31,
+  "end": 719.4,
+  "text": "and it's why every atom attracts every other"
+ },
+ {
+  "start": 719.4,
+  "end": 721.23,
+  "text": "if you get it close enough."
+ },
+ {
+  "start": 721.23,
+  "end": 724.2,
+  "text": "But helium holds its two electrons very tightly,"
+ },
+ {
+  "start": 724.2,
+  "end": 725.91,
+  "text": "so the cloud hardly budges"
+ },
+ {
+  "start": 725.91,
+  "end": 727.92,
+  "text": "and the van der Waals force is tiny,"
+ },
+ {
+  "start": 727.92,
+  "end": 733.56,
+  "text": "the smallest of any element, but perhaps it's just enough."
+ },
+ {
+  "start": 733.56,
+  "end": 735.36,
+  "text": "The second problem with helium is that"
+ },
+ {
+  "start": 735.36,
+  "end": 738.15,
+  "text": "no one knew exactly how cold it would have to get"
+ },
+ {
+  "start": 738.15,
+  "end": 740.67,
+  "text": "to liquefy, only that it had to be colder"
+ },
+ {
+  "start": 740.67,
+  "end": 743.31,
+  "text": "than liquid hydrogen, possibly much colder."
+ },
+ {
+  "start": 743.31,
+  "end": 744.78,
+  "text": "And that's the issue"
+ },
+ {
+  "start": 744.78,
+  "end": 747.78,
+  "text": "because the rate at which heat transfers in"
+ },
+ {
+  "start": 747.78,
+  "end": 750.69,
+  "text": "from the environment depends on the temperature difference."
+ },
+ {
+  "start": 750.69,
+  "end": 753.81,
+  "text": "The bigger the gap, the more heat flows in"
+ },
+ {
+  "start": 753.81,
+  "end": 756.69,
+  "text": "and cooling something down to possibly a few degrees"
+ },
+ {
+  "start": 756.69,
+  "end": 757.8,
+  "text": "above absolute zero"
+ },
+ {
+  "start": 757.8,
+  "end": 761.55,
+  "text": "while the room it's in is 290 degrees above it,"
+ },
+ {
+  "start": 761.55,
+  "end": 764.25,
+  "text": "well, that's a humongous gap."
+ },
+ {
+  "start": 764.25,
+  "end": 766.47,
+  "text": "Fortunately, Dewar had already invented"
+ },
+ {
+  "start": 766.47,
+  "end": 769.38,
+  "text": "one key piece of apparatus."
+ },
+ {
+  "start": 769.38,
+  "end": 773.13,
+  "text": "Essentially, one glass flask nested inside another"
+ },
+ {
+  "start": 773.13,
+  "end": 775.32,
+  "text": "with a vacuum in between."
+ },
+ {
+  "start": 775.32,
+  "end": 777.0,
+  "text": "This limited heat conduction"
+ },
+ {
+  "start": 777.0,
+  "end": 779.46,
+  "text": "to a small connection point at the top."
+ },
+ {
+  "start": 779.46,
+  "end": 782.64,
+  "text": "Convection got ruled out entirely due to the vacuum"
+ },
+ {
+  "start": 782.64,
+  "end": 784.92,
+  "text": "and optionally by covering the insides"
+ },
+ {
+  "start": 784.92,
+  "end": 788.31,
+  "text": "with a silver coating, you could also reflect radiation."
+ },
+ {
+  "start": 788.31,
+  "end": 791.4,
+  "text": "This reduced heat losses by a factor of 30,"
+ },
+ {
+  "start": 791.4,
+  "end": 795.87,
+  "text": "and it's the basic design behind every thermos flask today."
+ },
+ {
+  "start": 795.87,
+  "end": 800.58,
+  "text": "But for Onnes, it still wasn't good enough."
+ },
+ {
+  "start": 800.58,
+  "end": 804.87,
+  "text": "So he nested several Dewar flasks inside each other."
+ },
+ {
+  "start": 804.87,
+  "end": 806.97,
+  "text": "The helium would go in the inner one,"
+ },
+ {
+  "start": 806.97,
+  "end": 809.73,
+  "text": "a bath of liquid hydrogen would sit around that,"
+ },
+ {
+  "start": 809.73,
+  "end": 812.25,
+  "text": "and a bath of liquid air around that."
+ },
+ {
+  "start": 812.25,
+  "end": 815.4,
+  "text": "So each layer acted as a heat shield for the next,"
+ },
+ {
+  "start": 815.4,
+  "end": 819.51,
+  "text": "and the helium would see a wall of 20 Kelvin instead of 300,"
+ },
+ {
+  "start": 819.51,
+  "end": 824.85,
+  "text": "cutting the radiated heat coming in by a factor of 50,000."
+ },
+ {
+  "start": 824.85,
+  "end": 827.31,
+  "text": "To measure the temperature inside the inner vessel,"
+ },
+ {
+  "start": 827.31,
+  "end": 829.68,
+  "text": "Onnes inserted a small glass bulb,"
+ },
+ {
+  "start": 829.68,
+  "end": 834.12,
+  "text": "filled with dilute helium gas held at a constant volume."
+ },
+ {
+  "start": 834.12,
+  "end": 836.13,
+  "text": "A thin capillary connected this to"
+ },
+ {
+  "start": 836.13,
+  "end": 840.18,
+  "text": "what was essentially a pressure meter outside the liquefier,"
+ },
+ {
+  "start": 840.18,
+  "end": 842.58,
+  "text": "because for a gas at a constant volume,"
+ },
+ {
+  "start": 842.58,
+  "end": 846.15,
+  "text": "the temperature is directly proportional to the pressure."
+ },
+ {
+  "start": 846.15,
+  "end": 848.16,
+  "text": "So if you first measure the baseline pressure"
+ },
+ {
+  "start": 848.16,
+  "end": 849.18,
+  "text": "at a temperature you know,"
+ },
+ {
+  "start": 849.18,
+  "end": 852.66,
+  "text": "like the freezing point of water around 273 Kelvin,"
+ },
+ {
+  "start": 852.66,
+  "end": 856.56,
+  "text": "you could set that to 100%."
+ },
+ {
+  "start": 856.56,
+  "end": 858.0,
+  "text": "Then if you later measure a pressure"
+ },
+ {
+  "start": 858.0,
+  "end": 859.89,
+  "text": "that's only 10% of that amount,"
+ },
+ {
+  "start": 859.89,
+  "end": 864.0,
+  "text": "then the temperature must also be 10% of the original"
+ },
+ {
+  "start": 864.0,
+  "end": 866.52,
+  "text": "or around 27 Kelvin."
+ },
+ {
+  "start": 866.52,
+  "end": 869.19,
+  "text": "By using this trick, Onnes could measure the temperature"
+ },
+ {
+  "start": 869.19,
+  "end": 872.58,
+  "text": "even at a few degrees above absolute zero."
+ },
+ {
+  "start": 872.58,
+  "end": 875.52,
+  "text": "Now in their case, they read off a level of mercury,"
+ },
+ {
+  "start": 875.52,
+  "end": 879.81,
+  "text": "but for simplicity, we'll animate it as a temperature scale."
+ },
+ {
+  "start": 879.81,
+  "end": 882.78,
+  "text": "Onnes finally had everything ready."
+ },
+ {
+  "start": 882.78,
+  "end": 885.03,
+  "text": "At Professor Weinfurtner's Gravity Laboratory,"
+ },
+ {
+  "start": 885.03,
+  "end": 887.52,
+  "text": "we got to see the setup we'd use."
+ },
+ {
+  "start": 887.52,
+  "end": 889.11,
+  "text": "- [Casper] Is this also what it would have looked like"
+ },
+ {
+  "start": 889.11,
+  "end": 891.51,
+  "text": "back in the day when Onnes was doing it?"
+ },
+ {
+  "start": 891.51,
+  "end": 892.44,
+  "text": "- [Dr. Chris] Yeah, so this is actually"
+ },
+ {
+  "start": 892.44,
+  "end": 895.41,
+  "text": "a really similar setup to Kamerlingh Onnes."
+ },
+ {
+  "start": 895.41,
+  "end": 896.49,
+  "text": "- [Derek] The biggest difference is that"
+ },
+ {
+  "start": 896.49,
+  "end": 899.19,
+  "text": "we only have two dewars nested inside each other."
+ },
+ {
+  "start": 899.19,
+  "end": 901.59,
+  "text": "The outer one will be filled with liquid nitrogen"
+ },
+ {
+  "start": 901.59,
+  "end": 904.89,
+  "text": "and the inner one is where the helium will go."
+ },
+ {
+  "start": 904.89,
+  "end": 908.97,
+  "text": "By the 10th of July 1908, Onnes decided to go for it."
+ },
+ {
+  "start": 908.97,
+  "end": 911.4,
+  "text": "He arrived at his lab around 5:30 AM"
+ },
+ {
+  "start": 911.4,
+  "end": 915.51,
+  "text": "where his technicians were already hard at work."
+ },
+ {
+  "start": 915.51,
+  "end": 918.21,
+  "text": "They prepared 75 liters of liquid air the day before"
+ },
+ {
+  "start": 918.21,
+  "end": 922.35,
+  "text": "and Onnes now ordered them to start making liquid hydrogen."
+ },
+ {
+  "start": 922.35,
+  "end": 924.87,
+  "text": "By 1:30 PM they had 20 liters,"
+ },
+ {
+  "start": 924.87,
+  "end": 931.77,
+  "text": "which was enough to launch their attack on helium."
+ },
+ {
+  "start": 931.77,
+  "end": 935.67,
+  "text": "They started by filling the outer vessels."
+ },
+ {
+  "start": 935.67,
+  "end": 938.85,
+  "text": "- First step, we're gonna fill the outer dewar"
+ },
+ {
+  "start": 938.85,
+  "end": 940.44,
+  "text": "with liquid nitrogen."
+ },
+ {
+  "start": 940.44,
+  "end": 942.3,
+  "text": "That's going to precool the whole system"
+ },
+ {
+  "start": 942.3,
+  "end": 944.64,
+  "text": "down to about 77 Kelvin."
+ },
+ {
+  "start": 944.64,
+  "end": 947.37,
+  "text": "Once we're full, we'll start filling with helium."
+ },
+ {
+  "start": 947.37,
+  "end": 953.31,
+  "text": "So we've used about 25 liters of nitrogen"
+ },
+ {
+  "start": 953.31,
+  "end": 954.66,
+  "text": "to get to that point."
+ },
+ {
+  "start": 954.66,
+  "end": 956.88,
+  "text": "Now consider how big the dewar is,"
+ },
+ {
+  "start": 956.88,
+  "end": 962.43,
+  "text": "that probably holds, you know, less than 10 liters."
+ },
+ {
+  "start": 962.43,
+  "end": 964.44,
+  "text": "- [Derek] With the liquid air and hydrogen in place,"
+ },
+ {
+  "start": 964.44,
+  "end": 967.62,
+  "text": "they started to cool the liquefier."
+ },
+ {
+  "start": 967.62,
+  "end": 971.52,
+  "text": "After 30 minutes, it had cooled to 93 Kelvin."
+ },
+ {
+  "start": 971.52,
+  "end": 974.49,
+  "text": "Now it was time to start cycling the helium."
+ },
+ {
+  "start": 974.49,
+  "end": 976.89,
+  "text": "A pump compressed it to 100 atmospheres"
+ },
+ {
+  "start": 976.89,
+  "end": 978.66,
+  "text": "before it went to the liquefier,"
+ },
+ {
+  "start": 978.66,
+  "end": 981.96,
+  "text": "where it got pre-cooled to around 15 Kelvin."
+ },
+ {
+  "start": 981.96,
+  "end": 985.38,
+  "text": "The gas was then rapidly expanded into the inner vessel,"
+ },
+ {
+  "start": 985.38,
+  "end": 989.22,
+  "text": "greatly increasing the distance between atoms."
+ },
+ {
+  "start": 989.22,
+  "end": 992.58,
+  "text": "But remember, helium atoms do slightly attract each other,"
+ },
+ {
+  "start": 992.58,
+  "end": 995.04,
+  "text": "so moving them apart costs energy"
+ },
+ {
+  "start": 995.04,
+  "end": 998.31,
+  "text": "and they pay for this with some of their kinetic energy,"
+ },
+ {
+  "start": 998.31,
+  "end": 1000.23,
+  "text": "causing the particles to slow down"
+ },
+ {
+  "start": 1000.23,
+  "end": 1004.28,
+  "text": "and their temperature to drop."
+ },
+ {
+  "start": 1004.28,
+  "end": 1007.01,
+  "text": "The gas then got pumped back to the compressor,"
+ },
+ {
+  "start": 1007.01,
+  "end": 1008.15,
+  "text": "but the smart thing was that"
+ },
+ {
+  "start": 1008.15,
+  "end": 1011.48,
+  "text": "they let this colder gas cool the incoming helium,"
+ },
+ {
+  "start": 1011.48,
+  "end": 1014.81,
+  "text": "slightly lowering its temperature before it expanded."
+ },
+ {
+  "start": 1014.81,
+  "end": 1016.67,
+  "text": "And by doing this over and over,"
+ },
+ {
+  "start": 1016.67,
+  "end": 1024.53,
+  "text": "the incoming helium got colder and colder."
+ },
+ {
+  "start": 1024.53,
+  "end": 1026.21,
+  "text": "- [Casper] It's so faint. - Yeah."
+ },
+ {
+  "start": 1026.21,
+  "end": 1028.67,
+  "text": "- [Casper] It feels like a ghostly fluid or something."
+ },
+ {
+  "start": 1028.67,
+  "end": 1030.5,
+  "text": "- You know, it's not liquid that's escaping."
+ },
+ {
+  "start": 1030.5,
+  "end": 1033.71,
+  "text": "It's more of kind of a super dense vapor."
+ },
+ {
+  "start": 1033.71,
+  "end": 1038.69,
+  "text": "It's only 10 degrees inside, but it's dropping fast."
+ },
+ {
+  "start": 1038.69,
+  "end": 1040.34,
+  "text": "- [Derek] A little after 6:30 PM,"
+ },
+ {
+  "start": 1040.34,
+  "end": 1042.74,
+  "text": "Onnes and his team had gotten down to six degrees"
+ },
+ {
+  "start": 1042.74,
+  "end": 1044.39,
+  "text": "above absolute zero."
+ },
+ {
+  "start": 1044.39,
+  "end": 1048.02,
+  "text": "That is closer than anyone had ever gotten before,"
+ },
+ {
+  "start": 1048.02,
+  "end": 1049.64,
+  "text": "and they kept going."
+ },
+ {
+  "start": 1049.64,
+  "end": 1054.83,
+  "text": "But just below five Kelvin, the temperature stopped falling,"
+ },
+ {
+  "start": 1054.83,
+  "end": 1059.63,
+  "text": "so they started to worry that perhaps something was wrong."
+ },
+ {
+  "start": 1059.63,
+  "end": 1062.6,
+  "text": "But then a chemist in the room remarked, \"It's so stable,"
+ },
+ {
+  "start": 1062.6,
+  "end": 1065.27,
+  "text": "it's almost as if the thermometer is submerged"
+ },
+ {
+  "start": 1065.27,
+  "end": 1068.54,
+  "text": "in a bath of liquid.\""
+ },
+ {
+  "start": 1068.54,
+  "end": 1072.77,
+  "text": "So they rushed to the apparatus, but still saw nothing"
+ },
+ {
+  "start": 1072.77,
+  "end": 1076.73,
+  "text": "until Onnes grabbed a torch and shot it from a low angle,"
+ },
+ {
+  "start": 1076.73,
+  "end": 1079.76,
+  "text": "and they saw a reflection."
+ },
+ {
+  "start": 1079.76,
+  "end": 1081.53,
+  "text": "After the surface had once been seen,"
+ },
+ {
+  "start": 1081.53,
+  "end": 1083.93,
+  "text": "it was no more lost sight of."
+ },
+ {
+  "start": 1083.93,
+  "end": 1086.36,
+  "text": "Onnes wrote, \"It stood out sharply defined"
+ },
+ {
+  "start": 1086.36,
+  "end": 1090.8,
+  "text": "like the edge of a knife against a glass wall.\""
+ },
+ {
+  "start": 1090.8,
+  "end": 1093.88,
+  "text": "They had just made liquid helium."
+ },
+ {
+  "start": 1093.88,
+  "end": 1097.34,
+  "text": "(uplifting music)"
+ },
+ {
+  "start": 1097.34,
+  "end": 1098.41,
+  "text": "- That's really cool."
+ },
+ {
+  "start": 1098.41,
+  "end": 1101.03,
+  "text": "- It's just hitting the light on it while it's yeah."
+ },
+ {
+  "start": 1101.03,
+  "end": 1104.12,
+  "text": "- So beautiful. - It's a helium kettle."
+ },
+ {
+  "start": 1104.12,
+  "end": 1106.37,
+  "text": "(everybody laughs)"
+ },
+ {
+  "start": 1106.37,
+  "end": 1109.28,
+  "text": "- Four degrees above absolute zero."
+ },
+ {
+  "start": 1109.28,
+  "end": 1111.26,
+  "text": "- You can see that really faint liquid level"
+ },
+ {
+  "start": 1111.26,
+  "end": 1113.18,
+  "text": "on the inside, that's the liquid helium."
+ },
+ {
+  "start": 1113.18,
+  "end": 1114.7,
+  "text": "- Oh wow. Okay."
+ },
+ {
+  "start": 1114.7,
+  "end": 1117.02,
+  "text": "So the refractive index of liquid helium"
+ },
+ {
+  "start": 1117.02,
+  "end": 1118.34,
+  "text": "is very close to air, is it?"
+ },
+ {
+  "start": 1118.34,
+  "end": 1119.9,
+  "text": "- [Dr. Chris] 1.025."
+ },
+ {
+  "start": 1119.9,
+  "end": 1122.72,
+  "text": "Okay. So yeah, really, really difficult to see by eye."
+ },
+ {
+  "start": 1122.72,
+  "end": 1124.49,
+  "text": "- [Derek] Wow."
+ },
+ {
+  "start": 1124.49,
+  "end": 1126.47,
+  "text": "- Isn't it crazy to think that that is"
+ },
+ {
+  "start": 1126.47,
+  "end": 1130.67,
+  "text": "about four degrees above absolute zero?"
+ },
+ {
+  "start": 1130.67,
+  "end": 1131.6,
+  "text": "It doesn't look like it."
+ },
+ {
+  "start": 1131.6,
+  "end": 1133.76,
+  "text": "- There's nothing that would tip you off."
+ },
+ {
+  "start": 1133.76,
+  "end": 1136.4,
+  "text": "- Yeah."
+ },
+ {
+  "start": 1136.4,
+  "end": 1138.92,
+  "text": "- [Derek] Back in Leiden, everyone was elated."
+ },
+ {
+  "start": 1138.92,
+  "end": 1141.32,
+  "text": "For the next hour, they ran basic experiments"
+ },
+ {
+  "start": 1141.32,
+  "end": 1145.43,
+  "text": "until by 8:30 PM only 10 milliliters were left."
+ },
+ {
+  "start": 1145.43,
+  "end": 1148.79,
+  "text": "But then Onnes thought, \"Well, we've made liquid helium."
+ },
+ {
+  "start": 1148.79,
+  "end": 1150.98,
+  "text": "Why not make solid helium?\""
+ },
+ {
+  "start": 1150.98,
+  "end": 1153.02,
+  "text": "So he was going to cool it down,"
+ },
+ {
+  "start": 1153.02,
+  "end": 1155.78,
+  "text": "and the way you can cool down any liquid is"
+ },
+ {
+  "start": 1155.78,
+  "end": 1157.37,
+  "text": "by pumping on it."
+ },
+ {
+  "start": 1157.37,
+  "end": 1158.33,
+  "text": "- When we pump on it,"
+ },
+ {
+  "start": 1158.33,
+  "end": 1160.64,
+  "text": "we're removing all of the hottest atoms from the system,"
+ },
+ {
+  "start": 1160.64,
+  "end": 1162.68,
+  "text": "which takes about a third of the fluid away."
+ },
+ {
+  "start": 1162.68,
+  "end": 1165.56,
+  "text": "So we initially take the level way higher than we need it"
+ },
+ {
+  "start": 1165.56,
+  "end": 1168.02,
+  "text": "so it can drop down."
+ },
+ {
+  "start": 1168.02,
+  "end": 1172.13,
+  "text": "- [Derek] So Onnes started his pumps and so did we."
+ },
+ {
+  "start": 1172.13,
+  "end": 1173.72,
+  "text": "- Are we ready?"
+ },
+ {
+  "start": 1173.72,
+  "end": 1177.23,
+  "text": "- Yeah, on three, two, one, go."
+ },
+ {
+  "start": 1177.23,
+  "end": 1178.93,
+  "text": "- Oh, wow. Okay."
+ },
+ {
+  "start": 1178.93,
+  "end": 1184.85,
+  "text": "(suspenseful music)"
+ },
+ {
+  "start": 1184.85,
+  "end": 1186.98,
+  "text": "- Oh wow. It's gone down so much."
+ },
+ {
+  "start": 1186.98,
+  "end": 1189.3,
+  "text": "It's gone down like, what, five centimeters?"
+ },
+ {
+  "start": 1189.3,
+  "end": 1190.58,
+  "text": "- Yeah, immediately."
+ },
+ {
+  "start": 1190.58,
+  "end": 1192.35,
+  "text": "- Immediately. - Because we're removing"
+ },
+ {
+  "start": 1192.35,
+  "end": 1195.23,
+  "text": "all the hottest atoms from the system."
+ },
+ {
+  "start": 1195.23,
+  "end": 1197.96,
+  "text": "So we're just shy of 3.5 K."
+ },
+ {
+  "start": 1197.96,
+  "end": 1199.82,
+  "text": "- [Derek] This rapidly evaporating helium"
+ },
+ {
+  "start": 1199.82,
+  "end": 1201.65,
+  "text": "is quickly cooling down."
+ },
+ {
+  "start": 1201.65,
+  "end": 1204.83,
+  "text": "- So we're about 2.6 K."
+ },
+ {
+  "start": 1204.83,
+  "end": 1207.36,
+  "text": "We're below 2.3 K."
+ },
+ {
+  "start": 1207.36,
+  "end": 1210.23,
+  "text": "- Okay. Oh, it's going super fast, super fast."
+ },
+ {
+  "start": 1210.23,
+  "end": 1213.98,
+  "text": "- [Derek] It keeps boiling until right at 2.17 Kelvin,"
+ },
+ {
+  "start": 1213.98,
+  "end": 1219.62,
+  "text": "it abruptly stops and the liquid goes eerily quiet."
+ },
+ {
+  "start": 1219.62,
+  "end": 1220.55,
+  "text": "There it is."
+ },
+ {
+  "start": 1220.55,
+  "end": 1224.9,
+  "text": "- Ooh. It's completely still again."
+ },
+ {
+  "start": 1224.9,
+  "end": 1228.14,
+  "text": "Man, you can hardly see it. It feels like a mirror surface."
+ },
+ {
+  "start": 1228.14,
+  "end": 1232.4,
+  "text": "It's crazy how smooth that is."
+ },
+ {
+  "start": 1232.4,
+  "end": 1235.31,
+  "text": "- [Derek] Onnes pumped his helium down to 1.7 Kelvin,"
+ },
+ {
+  "start": 1235.31,
+  "end": 1239.72,
+  "text": "colder than outer space, but it didn't freeze."
+ },
+ {
+  "start": 1239.72,
+  "end": 1243.38,
+  "text": "Instead, it just sat there, remarkably still."
+ },
+ {
+  "start": 1243.38,
+  "end": 1245.33,
+  "text": "Onnes concluded it must just freeze"
+ },
+ {
+  "start": 1245.33,
+  "end": 1246.74,
+  "text": "at some lower temperature,"
+ },
+ {
+  "start": 1246.74,
+  "end": 1250.97,
+  "text": "and since everyone was exhausted, they called it a day."
+ },
+ {
+  "start": 1250.97,
+  "end": 1262.82,
+  "text": "Little did he know what sat there evaporating in his flask."
+ },
+ {
+  "start": 1262.82,
+  "end": 1265.04,
+  "text": "Onnes still wanted to freeze helium,"
+ },
+ {
+  "start": 1265.04,
+  "end": 1268.07,
+  "text": "so over the next two years, he tried several more times,"
+ },
+ {
+  "start": 1268.07,
+  "end": 1271.04,
+  "text": "getting all the way down to one Kelvin,"
+ },
+ {
+  "start": 1271.04,
+  "end": 1274.22,
+  "text": "but all his attempts failed."
+ },
+ {
+  "start": 1274.22,
+  "end": 1276.98,
+  "text": "This led him to wonder whether helium will not remain"
+ },
+ {
+  "start": 1276.98,
+  "end": 1281.6,
+  "text": "perhaps liquid even if it is cooled to the absolute zero."
+ },
+ {
+  "start": 1281.6,
+  "end": 1284.93,
+  "text": "And indeed, scientists later discovered this is true."
+ },
+ {
+  "start": 1284.93,
+  "end": 1286.34,
+  "text": "If you take any substance"
+ },
+ {
+  "start": 1286.34,
+  "end": 1289.82,
+  "text": "and keep cooling it down, eventually it always freezes,"
+ },
+ {
+  "start": 1289.82,
+  "end": 1292.04,
+  "text": "except for helium."
+ },
+ {
+  "start": 1292.04,
+  "end": 1295.22,
+  "text": "Somehow it's the only substance that never freezes"
+ },
+ {
+  "start": 1295.22,
+  "end": 1297.68,
+  "text": "by just cooling it down."
+ },
+ {
+  "start": 1297.68,
+  "end": 1300.38,
+  "text": "So Onnes was wise when he gave up"
+ },
+ {
+  "start": 1300.38,
+  "end": 1302.12,
+  "text": "on trying to freeze helium."
+ },
+ {
+  "start": 1302.12,
+  "end": 1304.79,
+  "text": "Instead, he set out to finally test Kelvin's prediction"
+ },
+ {
+  "start": 1304.79,
+  "end": 1306.38,
+  "text": "that the electrical conductivity"
+ },
+ {
+  "start": 1306.38,
+  "end": 1309.2,
+  "text": "of metals should stop near absolute zero."
+ },
+ {
+  "start": 1309.2,
+  "end": 1311.45,
+  "text": "In other words, that their electrical resistance"
+ },
+ {
+  "start": 1311.45,
+  "end": 1313.97,
+  "text": "should become effectively infinite."
+ },
+ {
+  "start": 1313.97,
+  "end": 1317.06,
+  "text": "To do this, he submerged different metals in liquid helium"
+ },
+ {
+  "start": 1317.06,
+  "end": 1318.86,
+  "text": "and measured their resistance."
+ },
+ {
+  "start": 1318.86,
+  "end": 1321.02,
+  "text": "He started with gold and platinum,"
+ },
+ {
+  "start": 1321.02,
+  "end": 1324.17,
+  "text": "but their resistance just kept slowly decreasing"
+ },
+ {
+  "start": 1324.17,
+  "end": 1327.89,
+  "text": "until finally settling on a steady value."
+ },
+ {
+  "start": 1327.89,
+  "end": 1331.91,
+  "text": "Then on the 8th of April, 1911, he measured mercury"
+ },
+ {
+  "start": 1331.91,
+  "end": 1334.77,
+  "text": "and wrote down just three words,"
+ },
+ {
+  "start": 1334.77,
+  "end": 1337.26,
+  "text": "\"Kwik nagenoeg nul\","
+ },
+ {
+  "start": 1337.26,
+  "end": 1340.76,
+  "text": "\"Mercury practically zero.\""
+ },
+ {
+  "start": 1340.76,
+  "end": 1343.7,
+  "text": "As you cooled down, its resistance slowly decreased"
+ },
+ {
+  "start": 1343.7,
+  "end": 1346.43,
+  "text": "until around 4.2 Kelvin,"
+ },
+ {
+  "start": 1346.43,
+  "end": 1350.75,
+  "text": "where it suddenly plummets to what appeared to be zero."
+ },
+ {
+  "start": 1350.75,
+  "end": 1354.32,
+  "text": "Electricity that flowed with no apparent losses,"
+ },
+ {
+  "start": 1354.32,
+  "end": 1357.8,
+  "text": "the exact opposite of what Kelvin had hypothesized,"
+ },
+ {
+  "start": 1357.8,
+  "end": 1363.14,
+  "text": "Onnes had just discovered superconductivity."
+ },
+ {
+  "start": 1363.14,
+  "end": 1365.0,
+  "text": "- So that's the story most people know."
+ },
+ {
+  "start": 1365.0,
+  "end": 1365.83,
+  "text": "- Okay."
+ },
+ {
+  "start": 1365.83,
+  "end": 1368.99,
+  "text": "- What most people don't know is that later that same day,"
+ },
+ {
+  "start": 1368.99,
+  "end": 1372.33,
+  "text": "he also cooled down the helium more and he wrote,"
+ },
+ {
+  "start": 1372.33,
+  "end": 1376.58,
+  "text": "\"Right before the helium reached the coldest temperature,"
+ },
+ {
+  "start": 1376.58,
+  "end": 1382.83,
+  "text": "which was 1.8 Kelvin, the boiling suddenly stopped.\""
+ },
+ {
+  "start": 1382.83,
+  "end": 1384.32,
+  "text": "- Um. He noticed."
+ },
+ {
+  "start": 1384.32,
+  "end": 1385.85,
+  "text": "- He noticed."
+ },
+ {
+  "start": 1385.85,
+  "end": 1389.81,
+  "text": "- So what did Onnes do after seeing this sudden change?"
+ },
+ {
+  "start": 1389.81,
+  "end": 1391.07,
+  "text": "Almost nothing."
+ },
+ {
+  "start": 1391.07,
+  "end": 1395.63,
+  "text": "He guessed at an ordinary explanation and moved on."
+ },
+ {
+  "start": 1395.63,
+  "end": 1398.27,
+  "text": "But helium kept dropping clues."
+ },
+ {
+  "start": 1398.27,
+  "end": 1399.8,
+  "text": "When they measured its density,"
+ },
+ {
+  "start": 1399.8,
+  "end": 1403.97,
+  "text": "they discovered it had a curious peak around 2.17 Kelvin."
+ },
+ {
+  "start": 1403.97,
+  "end": 1406.1,
+  "text": "And when they measured the latent heat,"
+ },
+ {
+  "start": 1406.1,
+  "end": 1407.96,
+  "text": "they found that around the same temperature,"
+ },
+ {
+  "start": 1407.96,
+  "end": 1409.7,
+  "text": "something happened to the helium,"
+ },
+ {
+  "start": 1409.7,
+  "end": 1412.64,
+  "text": "which was perhaps even discontinuous."
+ },
+ {
+  "start": 1412.64,
+  "end": 1414.95,
+  "text": "Yet the biggest smoking gun of all happened"
+ },
+ {
+  "start": 1414.95,
+  "end": 1417.86,
+  "text": "when they measured a property known as the specific heat,"
+ },
+ {
+  "start": 1417.86,
+  "end": 1419.63,
+  "text": "which is how much energy it takes"
+ },
+ {
+  "start": 1419.63,
+  "end": 1422.57,
+  "text": "to heat up one gram by one Kelvin."
+ },
+ {
+  "start": 1422.57,
+  "end": 1424.31,
+  "text": "They found that as the temperature dropped,"
+ },
+ {
+  "start": 1424.31,
+  "end": 1426.53,
+  "text": "the specific heat declined"
+ },
+ {
+  "start": 1426.53,
+  "end": 1429.05,
+  "text": "until they approached 2.17 Kelvin,"
+ },
+ {
+  "start": 1429.05,
+  "end": 1431.87,
+  "text": "where it suddenly shot up."
+ },
+ {
+  "start": 1431.87,
+  "end": 1433.79,
+  "text": "This was as clear a sign as any"
+ },
+ {
+  "start": 1433.79,
+  "end": 1437.09,
+  "text": "that something was happening at this point."
+ },
+ {
+  "start": 1437.09,
+  "end": 1438.32,
+  "text": "- But they knew what this was."
+ },
+ {
+  "start": 1438.32,
+  "end": 1440.99,
+  "text": "This was condensation happening,"
+ },
+ {
+  "start": 1440.99,
+  "end": 1443.33,
+  "text": "you know, experimental error."
+ },
+ {
+  "start": 1443.33,
+  "end": 1446.1,
+  "text": "So they had these points, but they wrote like,"
+ },
+ {
+  "start": 1446.1,
+  "end": 1450.68,
+  "text": "\"We felt justified in disregarding these irregular points\","
+ },
+ {
+  "start": 1450.68,
+  "end": 1454.31,
+  "text": "and they only published the part above 2.61 Kelvin,"
+ },
+ {
+  "start": 1454.31,
+  "end": 1459.44,
+  "text": "which neatly fit the formula they had for it."
+ },
+ {
+  "start": 1459.44,
+  "end": 1462.2,
+  "text": "- Onnes brushed off hint after hint,"
+ },
+ {
+  "start": 1462.2,
+  "end": 1465.83,
+  "text": "even while seeing it happen with his own eyes."
+ },
+ {
+  "start": 1465.83,
+  "end": 1467.66,
+  "text": "One day, Onnes put one container"
+ },
+ {
+  "start": 1467.66,
+  "end": 1469.7,
+  "text": "of liquid helium inside another,"
+ },
+ {
+  "start": 1469.7,
+  "end": 1472.58,
+  "text": "and he noticed that below 2.17 Kelvin,"
+ },
+ {
+  "start": 1472.58,
+  "end": 1477.35,
+  "text": "if one level started higher, it always quickly evened out."
+ },
+ {
+  "start": 1477.35,
+  "end": 1480.59,
+  "text": "He even remarked how strikingly fast it happened."
+ },
+ {
+  "start": 1480.59,
+  "end": 1482.93,
+  "text": "He thought it was too fast for distillation,"
+ },
+ {
+  "start": 1482.93,
+  "end": 1487.1,
+  "text": "but since he had no better explanation, he stuck with that."
+ },
+ {
+  "start": 1487.1,
+  "end": 1489.32,
+  "text": "If only he had raised his container,"
+ },
+ {
+  "start": 1489.32,
+  "end": 1491.63,
+  "text": "he might have discovered the truth."
+ },
+ {
+  "start": 1491.63,
+  "end": 1496.07,
+  "text": "Here, we've got a polymer cup. This is our container."
+ },
+ {
+  "start": 1496.07,
+  "end": 1499.1,
+  "text": "- So we got the bowl loaded up."
+ },
+ {
+  "start": 1499.1,
+  "end": 1500.45,
+  "text": "It's way at the bottom,"
+ },
+ {
+  "start": 1500.45,
+  "end": 1502.98,
+  "text": "and I think what we're going to try and do is lift it up."
+ },
+ {
+  "start": 1502.98,
+  "end": 1504.71,
+  "text": "- Yeah. - The colder we get,"
+ },
+ {
+  "start": 1504.71,
+  "end": 1506.15,
+  "text": "the better this effect is gonna be,"
+ },
+ {
+  "start": 1506.15,
+  "end": 1509.81,
+  "text": "and it's a super subtle effect at the best of times."
+ },
+ {
+  "start": 1509.81,
+  "end": 1513.59,
+  "text": "We want to get down to about 1.5, 1.55 K."
+ },
+ {
+  "start": 1513.59,
+  "end": 1518.75,
+  "text": "I'm gonna try and raise it just above the fluid surface."
+ },
+ {
+  "start": 1518.75,
+  "end": 1519.62,
+  "text": "- [Casper] Whoa."
+ },
+ {
+  "start": 1519.62,
+  "end": 1520.47,
+  "text": "- [Dr. Chris] Can you see that?"
+ },
+ {
+  "start": 1520.47,
+  "end": 1521.84,
+  "text": "- [Casper] Yeah, yeah."
+ },
+ {
+  "start": 1521.84,
+  "end": 1525.2,
+  "text": "- Yeah, no, you see like waves almost."
+ },
+ {
+  "start": 1525.2,
+  "end": 1526.43,
+  "text": "- [Dr. Chris] Yeah. - [Casper] Yeah."
+ },
+ {
+  "start": 1526.43,
+  "end": 1531.08,
+  "text": "Ah, you can really see a pulse down there."
+ },
+ {
+  "start": 1531.08,
+  "end": 1534.11,
+  "text": "- If you look at the bottom, you can see it's dripping."
+ },
+ {
+  "start": 1534.11,
+  "end": 1538.04,
+  "text": "And if we speed it up, you can see it keeps dripping."
+ },
+ {
+  "start": 1538.04,
+  "end": 1541.97,
+  "text": "More and more liquid helium is going to the bottom."
+ },
+ {
+  "start": 1541.97,
+  "end": 1545.45,
+  "text": "What's happening is that somehow the helium is climbing up"
+ },
+ {
+  "start": 1545.45,
+  "end": 1550.46,
+  "text": "and over the walls, literally emptying itself out."
+ },
+ {
+  "start": 1550.46,
+  "end": 1552.41,
+  "text": "This was not distillation."
+ },
+ {
+  "start": 1552.41,
+  "end": 1557.84,
+  "text": "Something far stranger was happening."
+ },
+ {
+  "start": 1557.84,
+  "end": 1559.97,
+  "text": "Onnes's successors grew suspicious"
+ },
+ {
+  "start": 1559.97,
+  "end": 1563.0,
+  "text": "of the specific heat data, so they remeasured"
+ },
+ {
+  "start": 1563.0,
+  "end": 1566.39,
+  "text": "and they became convinced it wasn't an error."
+ },
+ {
+  "start": 1566.39,
+  "end": 1567.71,
+  "text": "This was real."
+ },
+ {
+  "start": 1567.71,
+  "end": 1570.95,
+  "text": "Something was happening at 2.17 Kelvin."
+ },
+ {
+  "start": 1570.95,
+  "end": 1573.47,
+  "text": "Since the curve resembled the Greek letter Lambda,"
+ },
+ {
+  "start": 1573.47,
+  "end": 1575.51,
+  "text": "they called this the Lambda point"
+ },
+ {
+  "start": 1575.51,
+  "end": 1577.64,
+  "text": "and they suggested that a phase transition"
+ },
+ {
+  "start": 1577.64,
+  "end": 1579.59,
+  "text": "must be happening here."
+ },
+ {
+  "start": 1579.59,
+  "end": 1582.11,
+  "text": "But not an ordinary phase transition,"
+ },
+ {
+  "start": 1582.11,
+  "end": 1583.82,
+  "text": "this would be a phase transition"
+ },
+ {
+  "start": 1583.82,
+  "end": 1586.58,
+  "text": "to a more exotic kind of matter,"
+ },
+ {
+  "start": 1586.58,
+  "end": 1589.82,
+  "text": "from a normal liquid to something else."
+ },
+ {
+  "start": 1589.82,
+  "end": 1591.92,
+  "text": "But what?"
+ },
+ {
+  "start": 1591.92,
+  "end": 1593.78,
+  "text": "Figuring out what's really happening"
+ },
+ {
+  "start": 1593.78,
+  "end": 1596.81,
+  "text": "when there are so many different clues can be confusing."
+ },
+ {
+  "start": 1596.81,
+  "end": 1598.61,
+  "text": "If not, outright impossible."
+ },
+ {
+  "start": 1598.61,
+  "end": 1600.62,
+  "text": "The same is still true today."
+ },
+ {
+  "start": 1600.62,
+  "end": 1604.28,
+  "text": "Recently, I came across this story where scientists used AI"
+ },
+ {
+  "start": 1604.28,
+  "end": 1606.86,
+  "text": "to design viruses not found in nature,"
+ },
+ {
+  "start": 1606.86,
+  "end": 1608.66,
+  "text": "but depending on where you read the story,"
+ },
+ {
+  "start": 1608.66,
+  "end": 1610.82,
+  "text": "you might have a completely different reaction."
+ },
+ {
+  "start": 1610.82,
+  "end": 1612.98,
+  "text": "If you read IFLS first,"
+ },
+ {
+  "start": 1612.98,
+  "end": 1615.86,
+  "text": "you might think this is an exciting scientific breakthrough,"
+ },
+ {
+  "start": 1615.86,
+  "end": 1619.16,
+  "text": "AI designing a virus that can kill bacteria."
+ },
+ {
+  "start": 1619.16,
+  "end": 1620.6,
+  "text": "If you'd seen this first,"
+ },
+ {
+  "start": 1620.6,
+  "end": 1624.05,
+  "text": "you'd get a more complete, albeit complex picture,"
+ },
+ {
+  "start": 1624.05,
+  "end": 1627.92,
+  "text": "16 viruses from scratch, but with possible downsides."
+ },
+ {
+  "start": 1627.92,
+  "end": 1630.14,
+  "text": "And if you saw this New York Post article first,"
+ },
+ {
+  "start": 1630.14,
+  "end": 1633.05,
+  "text": "you'd most likely focus on what could go wrong."
+ },
+ {
+  "start": 1633.05,
+  "end": 1634.19,
+  "text": "So three headlines,"
+ },
+ {
+  "start": 1634.19,
+  "end": 1636.86,
+  "text": "but three completely different conclusions."
+ },
+ {
+  "start": 1636.86,
+  "end": 1639.14,
+  "text": "Most people just get their news from one source,"
+ },
+ {
+  "start": 1639.14,
+  "end": 1641.96,
+  "text": "and as a result, their takeaway is a little bit"
+ },
+ {
+  "start": 1641.96,
+  "end": 1643.49,
+  "text": "like the luck of the draw,"
+ },
+ {
+  "start": 1643.49,
+  "end": 1645.71,
+  "text": "which outlet did you happen to see first?"
+ },
+ {
+  "start": 1645.71,
+  "end": 1648.02,
+  "text": "That's why we use today's sponsor, Ground News."
+ },
+ {
+  "start": 1648.02,
+  "end": 1650.36,
+  "text": "They're a website and app that brings a data-driven"
+ },
+ {
+  "start": 1650.36,
+  "end": 1652.64,
+  "text": "and objective approach to reading the news."
+ },
+ {
+  "start": 1652.64,
+  "end": 1655.1,
+  "text": "They pull thousands of stories daily,"
+ },
+ {
+  "start": 1655.1,
+  "end": 1657.59,
+  "text": "and for each, they break down the political leaning,"
+ },
+ {
+  "start": 1657.59,
+  "end": 1660.77,
+  "text": "how factual the reporting is, and who owns the reporting."
+ },
+ {
+  "start": 1660.77,
+  "end": 1662.63,
+  "text": "For example, with the AI virus story,"
+ },
+ {
+  "start": 1662.63,
+  "end": 1663.8,
+  "text": "it immediately tells you"
+ },
+ {
+  "start": 1663.8,
+  "end": 1666.53,
+  "text": "that over 200 news outlets reported on it"
+ },
+ {
+  "start": 1666.53,
+  "end": 1668.57,
+  "text": "and that it got covered fairly evenly"
+ },
+ {
+  "start": 1668.57,
+  "end": 1670.25,
+  "text": "across the political spectrum."
+ },
+ {
+  "start": 1670.25,
+  "end": 1673.16,
+  "text": "Below that, you can also see the factuality, ownership,"
+ },
+ {
+  "start": 1673.16,
+  "end": 1676.58,
+  "text": "and even who broke the news first, Forbes in this case."
+ },
+ {
+  "start": 1676.58,
+  "end": 1679.64,
+  "text": "The bias comparison feature highlights specific differences"
+ },
+ {
+  "start": 1679.64,
+  "end": 1681.17,
+  "text": "in the contents of the articles,"
+ },
+ {
+  "start": 1681.17,
+  "end": 1683.96,
+  "text": "but my favorite feature might be their blind spot feed."
+ },
+ {
+  "start": 1683.96,
+  "end": 1685.91,
+  "text": "It shows you stories that are under-reported"
+ },
+ {
+  "start": 1685.91,
+  "end": 1688.46,
+  "text": "by one side of the political spectrum or the other."
+ },
+ {
+  "start": 1688.46,
+  "end": 1691.13,
+  "text": "Trying to figure all these differences out by yourself"
+ },
+ {
+  "start": 1691.13,
+  "end": 1693.53,
+  "text": "for every story would be a full-time job."
+ },
+ {
+  "start": 1693.53,
+  "end": 1695.93,
+  "text": "That's what makes Ground News so valuable."
+ },
+ {
+  "start": 1695.93,
+  "end": 1697.58,
+  "text": "Their data-driven approach helps make"
+ },
+ {
+  "start": 1697.58,
+  "end": 1699.74,
+  "text": "these stories digestible in seconds."
+ },
+ {
+  "start": 1699.74,
+  "end": 1702.74,
+  "text": "So if you, like us, care about getting to the truth,"
+ },
+ {
+  "start": 1702.74,
+  "end": 1706.64,
+  "text": "go to ground.news/VE or scan this QR code."
+ },
+ {
+  "start": 1706.64,
+  "end": 1709.46,
+  "text": "Our link gets you 40% off their vantage plan."
+ },
+ {
+  "start": 1709.46,
+  "end": 1710.51,
+  "text": "I'd like to thank Ground News"
+ },
+ {
+  "start": 1710.51,
+  "end": 1712.22,
+  "text": "for sponsoring this part of the video,"
+ },
+ {
+  "start": 1712.22,
+  "end": 1714.14,
+  "text": "and now back to what was happening"
+ },
+ {
+  "start": 1714.14,
+  "end": 1716.81,
+  "text": "when you keep cooling down helium."
+ },
+ {
+  "start": 1716.81,
+  "end": 1720.26,
+  "text": "The answer started to take shape throughout the 1930s."
+ },
+ {
+  "start": 1720.26,
+  "end": 1723.8,
+  "text": "- So in 1935, there was this graduate student"
+ },
+ {
+  "start": 1723.8,
+  "end": 1727.67,
+  "text": "called Don Misener, and he needed to do some experiments"
+ },
+ {
+  "start": 1727.67,
+  "end": 1730.1,
+  "text": "for his coursework to get enough credit."
+ },
+ {
+  "start": 1730.1,
+  "end": 1733.61,
+  "text": "And he was aware of everything that was happening in helium,"
+ },
+ {
+  "start": 1733.61,
+  "end": 1736.55,
+  "text": "but he realized that no one had measured its viscosity."
+ },
+ {
+  "start": 1736.55,
+  "end": 1740.12,
+  "text": "So he's like, \"Oh, that's weird. I will measure it.\""
+ },
+ {
+  "start": 1740.12,
+  "end": 1742.82,
+  "text": "- [Derek] So how do you measure the viscosity?"
+ },
+ {
+  "start": 1742.82,
+  "end": 1744.74,
+  "text": "- There are two ways."
+ },
+ {
+  "start": 1744.74,
+  "end": 1748.28,
+  "text": "You have a disc"
+ },
+ {
+  "start": 1748.28,
+  "end": 1753.56,
+  "text": "and you try to see what the resistance of the liquid is."
+ },
+ {
+  "start": 1753.56,
+  "end": 1759.38,
+  "text": "Another way is to have a small capillary,"
+ },
+ {
+  "start": 1759.38,
+  "end": 1763.46,
+  "text": "and then you push the liquid through that,"
+ },
+ {
+  "start": 1763.46,
+  "end": 1767.57,
+  "text": "and the viscosity you measure"
+ },
+ {
+  "start": 1767.57,
+  "end": 1773.06,
+  "text": "between the two methods should be exactly the same."
+ },
+ {
+  "start": 1773.06,
+  "end": 1776.21,
+  "text": "- Misener chose a variation of the first method."
+ },
+ {
+  "start": 1776.21,
+  "end": 1777.86,
+  "text": "He submerged a cylinder"
+ },
+ {
+  "start": 1777.86,
+  "end": 1781.46,
+  "text": "that was connected through a torsion fiber in liquid helium."
+ },
+ {
+  "start": 1781.46,
+  "end": 1783.83,
+  "text": "He then rotated the cylinder and let go,"
+ },
+ {
+  "start": 1783.83,
+  "end": 1787.49,
+  "text": "causing the cylinder to swing back and forth to oscillate."
+ },
+ {
+  "start": 1787.49,
+  "end": 1789.29,
+  "text": "Now, by watching how long it oscillated,"
+ },
+ {
+  "start": 1789.29,
+  "end": 1791.03,
+  "text": "he could determine the viscosity."
+ },
+ {
+  "start": 1791.03,
+  "end": 1792.11,
+  "text": "The longer it oscillated,"
+ },
+ {
+  "start": 1792.11,
+  "end": 1794.09,
+  "text": "the less friction it must experience,"
+ },
+ {
+  "start": 1794.09,
+  "end": 1795.95,
+  "text": "so the lower the viscosity."
+ },
+ {
+  "start": 1795.95,
+  "end": 1798.23,
+  "text": "And what he found was that at 4.2 Kelvin,"
+ },
+ {
+  "start": 1798.23,
+  "end": 1802.64,
+  "text": "the viscosity was about 14% that of air, already tiny."
+ },
+ {
+  "start": 1802.64,
+  "end": 1804.68,
+  "text": "Then, as he decreased the temperature,"
+ },
+ {
+  "start": 1804.68,
+  "end": 1807.11,
+  "text": "the viscosity slowly increased"
+ },
+ {
+  "start": 1807.11,
+  "end": 1810.68,
+  "text": "until at the transition point, it suddenly plummeted,"
+ },
+ {
+  "start": 1810.68,
+  "end": 1814.61,
+  "text": "not to zero, but to about 5% that of air."
+ },
+ {
+  "start": 1814.61,
+  "end": 1816.44,
+  "text": "This caught the attention of Jack Allen,"
+ },
+ {
+  "start": 1816.44,
+  "end": 1819.71,
+  "text": "a 27-year-old physicist who'd just come to Cambridge."
+ },
+ {
+  "start": 1819.71,
+  "end": 1821.75,
+  "text": "Allen had inherited a helium liquefier"
+ },
+ {
+  "start": 1821.75,
+  "end": 1823.52,
+  "text": "from someone who could no longer use it,"
+ },
+ {
+  "start": 1823.52,
+  "end": 1825.17,
+  "text": "and now he resolved to use it"
+ },
+ {
+  "start": 1825.17,
+  "end": 1827.84,
+  "text": "to unravel the mysteries of helium."
+ },
+ {
+  "start": 1827.84,
+  "end": 1829.58,
+  "text": "Of course, he could use some help,"
+ },
+ {
+  "start": 1829.58,
+  "end": 1832.46,
+  "text": "and Misener seemed like the perfect PhD student,"
+ },
+ {
+  "start": 1832.46,
+  "end": 1834.59,
+  "text": "so Allen convinced him, and together,"
+ },
+ {
+  "start": 1834.59,
+  "end": 1837.53,
+  "text": "they continued studying helium's viscosity."
+ },
+ {
+  "start": 1837.53,
+  "end": 1840.59,
+  "text": "Only now they turn to the second method of studying it,"
+ },
+ {
+  "start": 1840.59,
+  "end": 1842.72,
+  "text": "which works something like this."
+ },
+ {
+  "start": 1842.72,
+  "end": 1845.57,
+  "text": "I've got a tube filled with two layers of glycerol."
+ },
+ {
+  "start": 1845.57,
+  "end": 1847.97,
+  "text": "Now, if I let it flow, what's gonna happen?"
+ },
+ {
+  "start": 1847.97,
+  "end": 1851.18,
+  "text": "Well, you'd expect the layers to drop, which they do,"
+ },
+ {
+  "start": 1851.18,
+  "end": 1853.04,
+  "text": "but not in a straightforward way."
+ },
+ {
+  "start": 1853.04,
+  "end": 1854.63,
+  "text": "It doesn't maintain its shape."
+ },
+ {
+  "start": 1854.63,
+  "end": 1857.45,
+  "text": "Instead, it stretches out in the middle."
+ },
+ {
+  "start": 1857.45,
+  "end": 1859.61,
+  "text": "What's happening is that if you zoom in,"
+ },
+ {
+  "start": 1859.61,
+  "end": 1862.01,
+  "text": "you'd find that the molecules near the wall get stuck,"
+ },
+ {
+  "start": 1862.01,
+  "end": 1863.36,
+  "text": "they experience friction,"
+ },
+ {
+  "start": 1863.36,
+  "end": 1865.19,
+  "text": "and then the molecules sliding past them"
+ },
+ {
+  "start": 1865.19,
+  "end": 1867.38,
+  "text": "experience friction with those molecules."
+ },
+ {
+  "start": 1867.38,
+  "end": 1871.67,
+  "text": "The internal friction is basically what viscosity is."
+ },
+ {
+  "start": 1871.67,
+  "end": 1873.62,
+  "text": "In general, if you make the channel smaller,"
+ },
+ {
+  "start": 1873.62,
+  "end": 1875.33,
+  "text": "the flow rate should decrease,"
+ },
+ {
+  "start": 1875.33,
+  "end": 1878.21,
+  "text": "and if you push on the liquid, it should increase."
+ },
+ {
+  "start": 1878.21,
+  "end": 1880.91,
+  "text": "Now, by carefully keeping track of how things change"
+ },
+ {
+  "start": 1880.91,
+  "end": 1882.68,
+  "text": "when you alter these parameters,"
+ },
+ {
+  "start": 1882.68,
+  "end": 1884.39,
+  "text": "you can determine the viscosity."
+ },
+ {
+  "start": 1884.39,
+  "end": 1886.16,
+  "text": "In November of 1937,"
+ },
+ {
+  "start": 1886.16,
+  "end": 1888.38,
+  "text": "Allen and Misener did a version of this experiment"
+ },
+ {
+  "start": 1888.38,
+  "end": 1890.87,
+  "text": "with liquid helium at around 1 Kelvin."
+ },
+ {
+  "start": 1890.87,
+  "end": 1893.15,
+  "text": "They let it flow through one wide capillary"
+ },
+ {
+  "start": 1893.15,
+  "end": 1896.18,
+  "text": "and one narrow one, and they found that the flow speed"
+ },
+ {
+  "start": 1896.18,
+  "end": 1898.25,
+  "text": "through both was almost the same,"
+ },
+ {
+  "start": 1898.25,
+  "end": 1900.62,
+  "text": "despite the narrow one having a surface area"
+ },
+ {
+  "start": 1900.62,
+  "end": 1902.72,
+  "text": "a thousand times as small."
+ },
+ {
+  "start": 1902.72,
+  "end": 1905.6,
+  "text": "Even weirder was that the speed hardly changed"
+ },
+ {
+  "start": 1905.6,
+  "end": 1907.1,
+  "text": "when the pressure increased."
+ },
+ {
+  "start": 1907.1,
+  "end": 1909.53,
+  "text": "They concluded that any known formula cannot,"
+ },
+ {
+  "start": 1909.53,
+  "end": 1911.99,
+  "text": "from our data, give a value of the viscosity,"
+ },
+ {
+  "start": 1911.99,
+  "end": 1913.7,
+  "text": "which would have much meaning."
+ },
+ {
+  "start": 1913.7,
+  "end": 1918.14,
+  "text": "As far as they could tell, the viscosity was non-existent."
+ },
+ {
+  "start": 1918.14,
+  "end": 1920.81,
+  "text": "- They know they've got gold on their hands here, right?"
+ },
+ {
+  "start": 1920.81,
+  "end": 1925.28,
+  "text": "They know this is like a bombshell of a result."
+ },
+ {
+  "start": 1925.28,
+  "end": 1927.29,
+  "text": "- [Derek] So they spent the next three weeks making sure"
+ },
+ {
+  "start": 1927.29,
+  "end": 1929.09,
+  "text": "they hadn't made any mistakes."
+ },
+ {
+  "start": 1929.09,
+  "end": 1930.5,
+  "text": "They repeated all the experiments"
+ },
+ {
+  "start": 1930.5,
+  "end": 1932.42,
+  "text": "and did all the other measurements they needed,"
+ },
+ {
+  "start": 1932.42,
+  "end": 1934.46,
+  "text": "ready to write it up."
+ },
+ {
+  "start": 1934.46,
+  "end": 1936.5,
+  "text": "- But then on the last day,"
+ },
+ {
+  "start": 1936.5,
+  "end": 1939.38,
+  "text": "one of Kapitsa's old students walks in"
+ },
+ {
+  "start": 1939.38,
+  "end": 1941.87,
+  "text": "with a letter from Kapitsa."
+ },
+ {
+  "start": 1941.87,
+  "end": 1942.95,
+  "text": "- Who's Kapitsa?"
+ },
+ {
+  "start": 1942.95,
+  "end": 1945.59,
+  "text": "Well, remember that Allen had inherited that liquefier"
+ },
+ {
+  "start": 1945.59,
+  "end": 1947.66,
+  "text": "from someone who couldn't use it anymore?"
+ },
+ {
+  "start": 1947.66,
+  "end": 1951.11,
+  "text": "Well, that was Soviet physicist Pyotr Kapitsa."
+ },
+ {
+  "start": 1951.11,
+  "end": 1955.94,
+  "text": "He built the liquefier and ran the lab before Allen."
+ },
+ {
+  "start": 1955.94,
+  "end": 1958.85,
+  "text": "But then during a trip back home in the summer of 1934,"
+ },
+ {
+  "start": 1958.85,
+  "end": 1962.09,
+  "text": "Stalin had his passport confiscated."
+ },
+ {
+  "start": 1962.09,
+  "end": 1964.7,
+  "text": "He was to work and stay in the Soviet Union,"
+ },
+ {
+  "start": 1964.7,
+  "end": 1965.93,
+  "text": "where for the past few years,"
+ },
+ {
+  "start": 1965.93,
+  "end": 1968.03,
+  "text": "Kapitsa had been rebuilding his lab,"
+ },
+ {
+  "start": 1968.03,
+  "end": 1971.57,
+  "text": "telling almost no one exactly what he was working on."
+ },
+ {
+  "start": 1971.57,
+  "end": 1976.07,
+  "text": "But Allen and Misener were about to find out."
+ },
+ {
+  "start": 1976.07,
+  "end": 1979.55,
+  "text": "- He had done the same sort of experiment,"
+ },
+ {
+  "start": 1979.55,
+  "end": 1982.37,
+  "text": "found the viscosity was vanishingly small,"
+ },
+ {
+  "start": 1982.37,
+  "end": 1985.46,
+  "text": "and send a note to the editor of Nature"
+ },
+ {
+  "start": 1985.46,
+  "end": 1988.4,
+  "text": "that he would be very grateful if they could publish it"
+ },
+ {
+  "start": 1988.4,
+  "end": 1990.5,
+  "text": "as soon as possible."
+ },
+ {
+  "start": 1990.5,
+  "end": 1993.17,
+  "text": "Don't bother to send the proofs to me here to Moscow."
+ },
+ {
+  "start": 1993.17,
+  "end": 1995.69,
+  "text": "It takes too much time."
+ },
+ {
+  "start": 1995.69,
+  "end": 1997.86,
+  "text": "He had just scooped his old lab."
+ },
+ {
+  "start": 1997.86,
+  "end": 2000.73,
+  "text": "- He knew what he had and he raced to publish."
+ },
+ {
+  "start": 2000.73,
+  "end": 2003.31,
+  "text": "Allen and Misener were freaking out,"
+ },
+ {
+  "start": 2003.31,
+  "end": 2004.54,
+  "text": "but over the next four days,"
+ },
+ {
+  "start": 2004.54,
+  "end": 2009.46,
+  "text": "they wrote up all their results and also sent it to Nature."
+ },
+ {
+  "start": 2009.46,
+  "end": 2011.14,
+  "text": "On the 8th of January, 1938,"
+ },
+ {
+  "start": 2011.14,
+  "end": 2013.93,
+  "text": "the two papers appeared side by side,"
+ },
+ {
+  "start": 2013.93,
+  "end": 2017.23,
+  "text": "reporting the vanishingly small viscosity,"
+ },
+ {
+  "start": 2017.23,
+  "end": 2019.33,
+  "text": "perhaps even zero."
+ },
+ {
+  "start": 2019.33,
+  "end": 2021.97,
+  "text": "And then in analogy to superconductors,"
+ },
+ {
+  "start": 2021.97,
+  "end": 2025.69,
+  "text": "Kapitsa called it a superfluid."
+ },
+ {
+  "start": 2025.69,
+  "end": 2028.45,
+  "text": "This was the breakthrough everyone had been waiting for"
+ },
+ {
+  "start": 2028.45,
+  "end": 2030.43,
+  "text": "because it finally began to explain"
+ },
+ {
+  "start": 2030.43,
+  "end": 2033.31,
+  "text": "some of the strange things they'd been seeing."
+ },
+ {
+  "start": 2033.31,
+  "end": 2037.12,
+  "text": "Above 2.17 Kelvin, helium is just a normal fluid"
+ },
+ {
+  "start": 2037.12,
+  "end": 2039.52,
+  "text": "and it has internal friction or viscosity,"
+ },
+ {
+  "start": 2039.52,
+  "end": 2041.65,
+  "text": "so when it flows through tiny cracks,"
+ },
+ {
+  "start": 2041.65,
+  "end": 2044.14,
+  "text": "part of it gets stuck to the walls."
+ },
+ {
+  "start": 2044.14,
+  "end": 2045.67,
+  "text": "Now, in the case of the bucket,"
+ },
+ {
+  "start": 2045.67,
+  "end": 2047.92,
+  "text": "the bottom is made of a polymer aerogel,"
+ },
+ {
+  "start": 2047.92,
+  "end": 2050.14,
+  "text": "which is filled with microscopic channels"
+ },
+ {
+  "start": 2050.14,
+  "end": 2052.51,
+  "text": "up to tens of nanometers across."
+ },
+ {
+  "start": 2052.51,
+  "end": 2055.48,
+  "text": "That's so small that the helium gets fully clamped"
+ },
+ {
+  "start": 2055.48,
+  "end": 2058.12,
+  "text": "to the walls, it can't flow through."
+ },
+ {
+  "start": 2058.12,
+  "end": 2061.69,
+  "text": "But as you cool down below 2.17 Kelvin,"
+ },
+ {
+  "start": 2061.69,
+  "end": 2064.12,
+  "text": "the helium transforms,"
+ },
+ {
+  "start": 2064.12,
+  "end": 2066.91,
+  "text": "and now it can suddenly pass through tiny cracks"
+ },
+ {
+  "start": 2066.91,
+  "end": 2073.27,
+  "text": "with no friction, so it leaks straight through the bottom."
+ },
+ {
+  "start": 2073.27,
+  "end": 2076.78,
+  "text": "It also explained what was happening with the little cup."
+ },
+ {
+  "start": 2076.78,
+  "end": 2077.8,
+  "text": "How?"
+ },
+ {
+  "start": 2077.8,
+  "end": 2079.96,
+  "text": "Well, remember those van der Waals forces"
+ },
+ {
+  "start": 2079.96,
+  "end": 2082.6,
+  "text": "that cause every atom to attract every other?"
+ },
+ {
+  "start": 2082.6,
+  "end": 2085.48,
+  "text": "Well, between helium atoms, they're very weak,"
+ },
+ {
+  "start": 2085.48,
+  "end": 2087.25,
+  "text": "but the atoms in the walls of the cup"
+ },
+ {
+  "start": 2087.25,
+  "end": 2089.5,
+  "text": "have many more electrons in their outer shell,"
+ },
+ {
+  "start": 2089.5,
+  "end": 2092.53,
+  "text": "so the charge imbalances become larger."
+ },
+ {
+  "start": 2092.53,
+  "end": 2093.36,
+  "text": "And as a result,"
+ },
+ {
+  "start": 2093.36,
+  "end": 2096.16,
+  "text": "the helium atoms are much more strongly drawn to the wall"
+ },
+ {
+  "start": 2096.16,
+  "end": 2097.96,
+  "text": "than to each other."
+ },
+ {
+  "start": 2097.96,
+  "end": 2099.79,
+  "text": "So they climb up the wall"
+ },
+ {
+  "start": 2099.79,
+  "end": 2102.25,
+  "text": "and within seconds wet the entire surface"
+ },
+ {
+  "start": 2102.25,
+  "end": 2106.0,
+  "text": "with a layer that's around 30 nanometers thick."
+ },
+ {
+  "start": 2106.0,
+  "end": 2108.34,
+  "text": "And because the bottom of this thin sheet"
+ },
+ {
+  "start": 2108.34,
+  "end": 2112.54,
+  "text": "is below the liquid layer, it now acts as a siphon."
+ },
+ {
+  "start": 2112.54,
+  "end": 2114.1,
+  "text": "Normal fluid can't flow through"
+ },
+ {
+  "start": 2114.1,
+  "end": 2118.87,
+  "text": "because it experiences friction, but superfluid can,"
+ },
+ {
+  "start": 2118.87,
+  "end": 2121.21,
+  "text": "so it flows up and over the walls"
+ },
+ {
+  "start": 2121.21,
+  "end": 2123.28,
+  "text": "until it drips out the bottom."
+ },
+ {
+  "start": 2123.28,
+  "end": 2131.05,
+  "text": "(suspenseful music)"
+ },
+ {
+  "start": 2131.05,
+  "end": 2134.11,
+  "text": "But for all the idea of a superfluid explained,"
+ },
+ {
+  "start": 2134.11,
+  "end": 2137.11,
+  "text": "it also raised a much more fundamental question."
+ },
+ {
+  "start": 2137.11,
+  "end": 2139.45,
+  "text": "How do you get a superfluid?"
+ },
+ {
+  "start": 2139.45,
+  "end": 2141.22,
+  "text": "- Like if it is actually zero,"
+ },
+ {
+  "start": 2141.22,
+  "end": 2143.44,
+  "text": "I want you to think about how crazy that is."
+ },
+ {
+  "start": 2143.44,
+  "end": 2145.0,
+  "text": "Right, because if we think back to,"
+ },
+ {
+  "start": 2145.0,
+  "end": 2147.37,
+  "text": "okay, what is this viscosity?"
+ },
+ {
+  "start": 2147.37,
+  "end": 2149.8,
+  "text": "It's internal friction between the molecules."
+ },
+ {
+  "start": 2149.8,
+  "end": 2152.68,
+  "text": "So if you have actually zero viscosity,"
+ },
+ {
+  "start": 2152.68,
+  "end": 2156.7,
+  "text": "it means that you have like a billion, billion particles"
+ },
+ {
+  "start": 2156.7,
+  "end": 2158.32,
+  "text": "all traveling through this pipe"
+ },
+ {
+  "start": 2158.32,
+  "end": 2162.1,
+  "text": "and not a single one is bouncing off of anything"
+ },
+ {
+  "start": 2162.1,
+  "end": 2164.68,
+  "text": "and losing some energy or bouncing into each other"
+ },
+ {
+  "start": 2164.68,
+  "end": 2165.94,
+  "text": "and losing energy."
+ },
+ {
+  "start": 2165.94,
+  "end": 2169.42,
+  "text": "They all must flow perfectly"
+ },
+ {
+  "start": 2169.42,
+  "end": 2172.18,
+  "text": "and somehow not lose a single bit of energy."
+ },
+ {
+  "start": 2172.18,
+  "end": 2175.45,
+  "text": "It seems preposterous. (chuckles)"
+ },
+ {
+  "start": 2175.45,
+  "end": 2177.4,
+  "text": "- [Derek] Within two months of the nature papers,"
+ },
+ {
+  "start": 2177.4,
+  "end": 2179.95,
+  "text": "Fritz London proposed a possible mechanism."
+ },
+ {
+  "start": 2179.95,
+  "end": 2183.1,
+  "text": "There was this forgotten paper from 13 years earlier."
+ },
+ {
+  "start": 2183.1,
+  "end": 2185.23,
+  "text": "It predicted that if you just kept cooling down"
+ },
+ {
+  "start": 2185.23,
+  "end": 2186.31,
+  "text": "a certain type of particle,"
+ },
+ {
+  "start": 2186.31,
+  "end": 2189.4,
+  "text": "then the atoms would fall into an exotic state."
+ },
+ {
+  "start": 2189.4,
+  "end": 2191.38,
+  "text": "And the author of that forgotten paper was"
+ },
+ {
+  "start": 2191.38,
+  "end": 2194.11,
+  "text": "none other than Albert Einstein."
+ },
+ {
+  "start": 2194.11,
+  "end": 2196.09,
+  "text": "To understand what Einstein had predicted,"
+ },
+ {
+  "start": 2196.09,
+  "end": 2198.25,
+  "text": "consider this plane of particles."
+ },
+ {
+  "start": 2198.25,
+  "end": 2199.63,
+  "text": "They're not interacting"
+ },
+ {
+  "start": 2199.63,
+  "end": 2202.12,
+  "text": "and they're free to move around in every direction"
+ },
+ {
+  "start": 2202.12,
+  "end": 2205.0,
+  "text": "with different velocities and different kinetic energies."
+ },
+ {
+  "start": 2205.0,
+  "end": 2206.23,
+  "text": "Now at room temperature,"
+ },
+ {
+  "start": 2206.23,
+  "end": 2209.5,
+  "text": "you can just think of them as point particles,"
+ },
+ {
+  "start": 2209.5,
+  "end": 2211.54,
+  "text": "but if you start cooling them down,"
+ },
+ {
+  "start": 2211.54,
+  "end": 2213.19,
+  "text": "what Einstein realized is that,"
+ },
+ {
+  "start": 2213.19,
+  "end": 2215.17,
+  "text": "well, this is no longer the case"
+ },
+ {
+  "start": 2215.17,
+  "end": 2217.9,
+  "text": "because now quantum theory starts to play a role."
+ },
+ {
+  "start": 2217.9,
+  "end": 2218.98,
+  "text": "And according to that theory,"
+ },
+ {
+  "start": 2218.98,
+  "end": 2220.27,
+  "text": "particles aren't just particles,"
+ },
+ {
+  "start": 2220.27,
+  "end": 2222.79,
+  "text": "they also have a wave-like character."
+ },
+ {
+  "start": 2222.79,
+  "end": 2224.56,
+  "text": "- So-called wave particle duality,"
+ },
+ {
+  "start": 2224.56,
+  "end": 2228.1,
+  "text": "the quantum wave function tells you the likelihood"
+ },
+ {
+  "start": 2228.1,
+  "end": 2228.94,
+  "text": "of where it would be found"
+ },
+ {
+  "start": 2228.94,
+  "end": 2231.46,
+  "text": "if you were to try to measure its location."
+ },
+ {
+  "start": 2231.46,
+  "end": 2233.65,
+  "text": "- [Derek] The important thing here is that the wavelength"
+ },
+ {
+  "start": 2233.65,
+  "end": 2236.62,
+  "text": "of these waves or how spread out they are is equal"
+ },
+ {
+  "start": 2236.62,
+  "end": 2238.66,
+  "text": "to Planck's constant over their momentum"
+ },
+ {
+  "start": 2238.66,
+  "end": 2240.64,
+  "text": "or mass times velocity."
+ },
+ {
+  "start": 2240.64,
+  "end": 2242.77,
+  "text": "- [David] So if you're cooling these particles down,"
+ },
+ {
+  "start": 2242.77,
+  "end": 2245.56,
+  "text": "they on average have less and less momentum per particle,"
+ },
+ {
+  "start": 2245.56,
+  "end": 2250.15,
+  "text": "their quantum wavelength or the de Broglie wavelength gets longer."
+ },
+ {
+  "start": 2250.15,
+  "end": 2253.87,
+  "text": "And so eventually the sort of quantum state associated"
+ },
+ {
+  "start": 2253.87,
+  "end": 2256.9,
+  "text": "with each of those seemingly independent particles starts"
+ },
+ {
+  "start": 2256.9,
+  "end": 2258.94,
+  "text": "to smoosh out and overlap."
+ },
+ {
+  "start": 2258.94,
+  "end": 2263.65,
+  "text": "This distinguishability in space starts to melt away."
+ },
+ {
+  "start": 2263.65,
+  "end": 2265.06,
+  "text": "- What happens next depends"
+ },
+ {
+  "start": 2265.06,
+  "end": 2267.79,
+  "text": "on which kind of particle you're cooling down."
+ },
+ {
+  "start": 2267.79,
+  "end": 2270.55,
+  "text": "Every particle in the universe is one of two kinds."
+ },
+ {
+  "start": 2270.55,
+  "end": 2273.28,
+  "text": "It's either a boson or a fermion."
+ },
+ {
+  "start": 2273.28,
+  "end": 2275.83,
+  "text": "Fermions are most of the particles you're familiar with,"
+ },
+ {
+  "start": 2275.83,
+  "end": 2277.84,
+  "text": "like protons, neutrons and electrons,"
+ },
+ {
+  "start": 2277.84,
+  "end": 2280.57,
+  "text": "and bosons are particles like photons."
+ },
+ {
+  "start": 2280.57,
+  "end": 2283.03,
+  "text": "You can see the difference between bosons and fermions"
+ },
+ {
+  "start": 2283.03,
+  "end": 2286.6,
+  "text": "by looking at two indistinguishable particles."
+ },
+ {
+  "start": 2286.6,
+  "end": 2290.08,
+  "text": "Now, one particle just has its own wave function,"
+ },
+ {
+  "start": 2290.08,
+  "end": 2292.03,
+  "text": "but if you take two of them together,"
+ },
+ {
+  "start": 2292.03,
+  "end": 2293.98,
+  "text": "something special happens."
+ },
+ {
+  "start": 2293.98,
+  "end": 2295.51,
+  "text": "They get a combined wave function"
+ },
+ {
+  "start": 2295.51,
+  "end": 2298.96,
+  "text": "that describes both of them together."
+ },
+ {
+  "start": 2298.96,
+  "end": 2301.9,
+  "text": "In the case of bosons, if you could see that wave function,"
+ },
+ {
+  "start": 2301.9,
+  "end": 2304.27,
+  "text": "you'd see it's the same on both sides,"
+ },
+ {
+  "start": 2304.27,
+  "end": 2307.0,
+  "text": "that is it's symmetric."
+ },
+ {
+  "start": 2307.0,
+  "end": 2308.92,
+  "text": "But if those particles are fermions,"
+ },
+ {
+  "start": 2308.92,
+  "end": 2311.29,
+  "text": "then their combined wave function is the opposite"
+ },
+ {
+  "start": 2311.29,
+  "end": 2312.43,
+  "text": "on both sides."
+ },
+ {
+  "start": 2312.43,
+  "end": 2315.34,
+  "text": "It's anti-symmetric."
+ },
+ {
+  "start": 2315.34,
+  "end": 2316.96,
+  "text": "Now I want you to think about what this means"
+ },
+ {
+  "start": 2316.96,
+  "end": 2319.9,
+  "text": "if you try to move those particles together."
+ },
+ {
+  "start": 2319.9,
+  "end": 2321.01,
+  "text": "In the case of the bosons,"
+ },
+ {
+  "start": 2321.01,
+  "end": 2323.5,
+  "text": "the two sides of the wave function add up"
+ },
+ {
+  "start": 2323.5,
+  "end": 2326.95,
+  "text": "and you just get two bosons in the same place or state."
+ },
+ {
+  "start": 2326.95,
+  "end": 2329.44,
+  "text": "But now try doing the same for fermions."
+ },
+ {
+  "start": 2329.44,
+  "end": 2332.23,
+  "text": "You get one peak to overlap with one valley"
+ },
+ {
+  "start": 2332.23,
+  "end": 2334.12,
+  "text": "and they'd cancel out."
+ },
+ {
+  "start": 2334.12,
+  "end": 2335.98,
+  "text": "But that would suggest that all of a sudden"
+ },
+ {
+  "start": 2335.98,
+  "end": 2339.46,
+  "text": "there's a 0% probability of finding the particles anywhere,"
+ },
+ {
+  "start": 2339.46,
+  "end": 2341.05,
+  "text": "which doesn't make any sense."
+ },
+ {
+  "start": 2341.05,
+  "end": 2342.28,
+  "text": "They have to be somewhere."
+ },
+ {
+  "start": 2342.28,
+  "end": 2344.38,
+  "text": "So what this is really telling us"
+ },
+ {
+  "start": 2344.38,
+  "end": 2346.48,
+  "text": "is that two indistinguishable fermions"
+ },
+ {
+  "start": 2346.48,
+  "end": 2349.57,
+  "text": "can never occupy the same quantum state."
+ },
+ {
+  "start": 2349.57,
+  "end": 2352.33,
+  "text": "This is known as Pauli's exclusion principle,"
+ },
+ {
+  "start": 2352.33,
+  "end": 2354.67,
+  "text": "and it's why particles like electrons can never be"
+ },
+ {
+  "start": 2354.67,
+  "end": 2356.83,
+  "text": "in exactly the same state."
+ },
+ {
+  "start": 2356.83,
+  "end": 2359.02,
+  "text": "If the particles you're cooling down are fermions,"
+ },
+ {
+  "start": 2359.02,
+  "end": 2361.99,
+  "text": "then they start filling up the energy states like a ladder"
+ },
+ {
+  "start": 2361.99,
+  "end": 2364.63,
+  "text": "from lowest to the higher states,"
+ },
+ {
+  "start": 2364.63,
+  "end": 2367.27,
+  "text": "with only one fermion per quantum state."
+ },
+ {
+  "start": 2367.27,
+  "end": 2369.73,
+  "text": "But bosons don't have this restriction."
+ },
+ {
+  "start": 2369.73,
+  "end": 2373.12,
+  "text": "They're very happy to share the same quantum state."
+ },
+ {
+  "start": 2373.12,
+  "end": 2374.59,
+  "text": "When you keep cooling them down,"
+ },
+ {
+  "start": 2374.59,
+  "end": 2376.84,
+  "text": "more and more of them start to occupy lower"
+ },
+ {
+  "start": 2376.84,
+  "end": 2379.66,
+  "text": "and lower energy levels."
+ },
+ {
+  "start": 2379.66,
+  "end": 2381.52,
+  "text": "And Einstein realized there comes a point"
+ },
+ {
+  "start": 2381.52,
+  "end": 2384.61,
+  "text": "where a macroscopic portion suddenly condenses"
+ },
+ {
+  "start": 2384.61,
+  "end": 2388.09,
+  "text": "into the lowest energy state or ground state,"
+ },
+ {
+  "start": 2388.09,
+  "end": 2391.72,
+  "text": "which in this case is just when they're completely still."
+ },
+ {
+  "start": 2391.72,
+  "end": 2395.26,
+  "text": "- These little particles could actually act in a way"
+ },
+ {
+  "start": 2395.26,
+  "end": 2396.85,
+  "text": "where they would sort of lose,"
+ },
+ {
+  "start": 2396.85,
+  "end": 2399.37,
+  "text": "so to speak, their individuality,"
+ },
+ {
+  "start": 2399.37,
+  "end": 2403.9,
+  "text": "that they could act as a single coherent state of matter,"
+ },
+ {
+  "start": 2403.9,
+  "end": 2407.8,
+  "text": "a whole new state of matter that had no analog."
+ },
+ {
+  "start": 2407.8,
+  "end": 2410.5,
+  "text": "- This became known as a Bose-Einstein Condensate"
+ },
+ {
+  "start": 2410.5,
+  "end": 2413.92,
+  "text": "after Bose whose work Einstein was building on."
+ },
+ {
+  "start": 2413.92,
+  "end": 2416.8,
+  "text": "But Einstein doubted this could happen in real life."
+ },
+ {
+  "start": 2416.8,
+  "end": 2418.6,
+  "text": "He wrote, \"The theory is pretty,"
+ },
+ {
+  "start": 2418.6,
+  "end": 2422.29,
+  "text": "but is there also some truth to it?\""
+ },
+ {
+  "start": 2422.29,
+  "end": 2424.93,
+  "text": "13 years later, London believed there might be"
+ },
+ {
+  "start": 2424.93,
+  "end": 2425.76,
+  "text": "and that perhaps"
+ },
+ {
+  "start": 2425.76,
+  "end": 2429.22,
+  "text": "superfluid helium was a Bose-Einstein Condensate."
+ },
+ {
+  "start": 2429.22,
+  "end": 2431.2,
+  "text": "At first, that might seem impossible"
+ },
+ {
+  "start": 2431.2,
+  "end": 2434.5,
+  "text": "because helium is made up of protons, neutrons"
+ },
+ {
+  "start": 2434.5,
+  "end": 2436.57,
+  "text": "and electrons, and every one of those is a fermion."
+ },
+ {
+  "start": 2436.57,
+  "end": 2439.57,
+  "text": "So you'd expect helium to be a fermion too."
+ },
+ {
+  "start": 2439.57,
+  "end": 2442.99,
+  "text": "And remember, fermions can't share the same state,"
+ },
+ {
+  "start": 2442.99,
+  "end": 2446.63,
+  "text": "but helium is not a fermion."
+ },
+ {
+  "start": 2446.63,
+  "end": 2449.74,
+  "text": "Bosons and fermions differ in one other fundamental way,"
+ },
+ {
+  "start": 2449.74,
+  "end": 2452.47,
+  "text": "their intrinsic angular momentum or spin."
+ },
+ {
+  "start": 2452.47,
+  "end": 2455.2,
+  "text": "For bosons, this is always an integer number,"
+ },
+ {
+  "start": 2455.2,
+  "end": 2457.75,
+  "text": "zero, one, two, three, and so on."
+ },
+ {
+  "start": 2457.75,
+  "end": 2461.71,
+  "text": "But fermions always have a half integer spin, like a half."
+ },
+ {
+  "start": 2461.71,
+  "end": 2464.71,
+  "text": "So what happens if you have multiple fermions together,"
+ },
+ {
+  "start": 2464.71,
+  "end": 2466.21,
+  "text": "say in one atom?"
+ },
+ {
+  "start": 2466.21,
+  "end": 2468.19,
+  "text": "Well, now you have to add their spins together"
+ },
+ {
+  "start": 2468.19,
+  "end": 2470.65,
+  "text": "to get an overall spin for the atom,"
+ },
+ {
+  "start": 2470.65,
+  "end": 2474.49,
+  "text": "and then use that to see whether it's a boson or a fermion."
+ },
+ {
+  "start": 2474.49,
+  "end": 2478.12,
+  "text": "In the case of helium, which has six half spin particles,"
+ },
+ {
+  "start": 2478.12,
+  "end": 2480.13,
+  "text": "then no matter how you add them up,"
+ },
+ {
+  "start": 2480.13,
+  "end": 2483.04,
+  "text": "you always end up with an integer number."
+ },
+ {
+  "start": 2483.04,
+  "end": 2487.33,
+  "text": "As a result, helium atoms behave as bosons."
+ },
+ {
+  "start": 2487.33,
+  "end": 2490.27,
+  "text": "And as you cool them down below 2.17 Kelvin,"
+ },
+ {
+  "start": 2490.27,
+  "end": 2492.73,
+  "text": "a macroscopic fraction of the atoms condense"
+ },
+ {
+  "start": 2492.73,
+  "end": 2494.98,
+  "text": "into the lowest energy state."
+ },
+ {
+  "start": 2494.98,
+  "end": 2497.38,
+  "text": "They lose their individuality"
+ },
+ {
+  "start": 2497.38,
+  "end": 2502.72,
+  "text": "and about a trillion trillion atoms all behave as one."
+ },
+ {
+  "start": 2502.72,
+  "end": 2504.43,
+  "text": "Normally, you think of wave functions"
+ },
+ {
+  "start": 2504.43,
+  "end": 2505.9,
+  "text": "as these teeny tiny things,"
+ },
+ {
+  "start": 2505.9,
+  "end": 2509.59,
+  "text": "but here it's literally the size of the container."
+ },
+ {
+  "start": 2509.59,
+  "end": 2511.42,
+  "text": "It's as if after the transition,"
+ },
+ {
+  "start": 2511.42,
+  "end": 2515.8,
+  "text": "the helium has turned into one big atom"
+ },
+ {
+  "start": 2515.8,
+  "end": 2522.1,
+  "text": "with all these atoms behaving as one."
+ },
+ {
+  "start": 2522.1,
+  "end": 2526.0,
+  "text": "- This is quantum mechanics with your own eyes."
+ },
+ {
+  "start": 2526.0,
+  "end": 2528.43,
+  "text": "- And it makes you look at matter in a different way."
+ },
+ {
+  "start": 2528.43,
+  "end": 2531.88,
+  "text": "It allows us to explore the boundary of quantum"
+ },
+ {
+  "start": 2531.88,
+  "end": 2534.43,
+  "text": "and regular matter."
+ },
+ {
+  "start": 2534.43,
+  "end": 2536.59,
+  "text": "So it seems like we've solved it."
+ },
+ {
+  "start": 2536.59,
+  "end": 2539.14,
+  "text": "The atoms are in the lowest energy state."
+ },
+ {
+  "start": 2539.14,
+  "end": 2541.93,
+  "text": "They've lost their individuality and act as one,"
+ },
+ {
+  "start": 2541.93,
+  "end": 2543.04,
+  "text": "so they can't scatter"
+ },
+ {
+  "start": 2543.04,
+  "end": 2548.56,
+  "text": "and they flow with zero internal friction."
+ },
+ {
+  "start": 2548.56,
+  "end": 2550.96,
+  "text": "That's how I first understood superfluids"
+ },
+ {
+  "start": 2550.96,
+  "end": 2553.69,
+  "text": "and how I'd explain it to anyone who wanted to know."
+ },
+ {
+  "start": 2553.69,
+  "end": 2556.24,
+  "text": "I mean, it made sense and we were all happy."
+ },
+ {
+  "start": 2556.24,
+  "end": 2559.15,
+  "text": "The only problem is that it's wrong."
+ },
+ {
+  "start": 2559.15,
+  "end": 2561.91,
+  "text": "I mean, the first issue is that in a BEC,"
+ },
+ {
+  "start": 2561.91,
+  "end": 2563.59,
+  "text": "all the atoms occupy the state"
+ },
+ {
+  "start": 2563.59,
+  "end": 2565.54,
+  "text": "where the particles are at rest,"
+ },
+ {
+  "start": 2565.54,
+  "end": 2568.54,
+  "text": "but in a superfluid, well, they flow."
+ },
+ {
+  "start": 2568.54,
+  "end": 2570.46,
+  "text": "Maybe that issue could be excused"
+ },
+ {
+  "start": 2570.46,
+  "end": 2573.13,
+  "text": "because you could imagine moving along with the superfluid"
+ },
+ {
+  "start": 2573.13,
+  "end": 2576.34,
+  "text": "and finding a frame in which it effectively stands still,"
+ },
+ {
+  "start": 2576.34,
+  "end": 2578.38,
+  "text": "but there's an even bigger problem,"
+ },
+ {
+  "start": 2578.38,
+  "end": 2581.98,
+  "text": "which is that in a non-interacting Bose-Einstein condensate,"
+ },
+ {
+  "start": 2581.98,
+  "end": 2585.7,
+  "text": "even the tiniest push can excite any of the atoms."
+ },
+ {
+  "start": 2585.7,
+  "end": 2587.44,
+  "text": "So if you'd try to let it flow,"
+ },
+ {
+  "start": 2587.44,
+  "end": 2589.72,
+  "text": "the smallest disturbance would knock atoms"
+ },
+ {
+  "start": 2589.72,
+  "end": 2591.04,
+  "text": "out of the ground state."
+ },
+ {
+  "start": 2591.04,
+  "end": 2593.98,
+  "text": "They would scatter and the flow would lose energy."
+ },
+ {
+  "start": 2593.98,
+  "end": 2597.25,
+  "text": "So clearly a BEC alone isn't enough."
+ },
+ {
+  "start": 2597.25,
+  "end": 2600.85,
+  "text": "You need something else, but what?"
+ },
+ {
+  "start": 2600.85,
+  "end": 2602.92,
+  "text": "Fortunately, Kapitsa knew exactly"
+ },
+ {
+  "start": 2602.92,
+  "end": 2604.66,
+  "text": "who could solve the problem."
+ },
+ {
+  "start": 2604.66,
+  "end": 2607.93,
+  "text": "Unfortunately, he had been locked inside Stalin's prison"
+ },
+ {
+  "start": 2607.93,
+  "end": 2609.46,
+  "text": "for the last year."
+ },
+ {
+  "start": 2609.46,
+  "end": 2612.64,
+  "text": "- This was right around the time of Stalin's great terror"
+ },
+ {
+  "start": 2612.64,
+  "end": 2616.18,
+  "text": "where he was executing or imprisoning"
+ },
+ {
+  "start": 2616.18,
+  "end": 2617.53,
+  "text": "all the enemies of state,"
+ },
+ {
+  "start": 2617.53,
+  "end": 2620.47,
+  "text": "whether they were real or imaginary."
+ },
+ {
+  "start": 2620.47,
+  "end": 2621.88,
+  "text": "- [Derek] But in the case of Lev Landau,"
+ },
+ {
+  "start": 2621.88,
+  "end": 2624.01,
+  "text": "the physicist Kapitsa was thinking about,"
+ },
+ {
+  "start": 2624.01,
+  "end": 2626.89,
+  "text": "it seems like there was some truth to it."
+ },
+ {
+  "start": 2626.89,
+  "end": 2629.26,
+  "text": "Landau was known as a genius theorist"
+ },
+ {
+  "start": 2629.26,
+  "end": 2632.2,
+  "text": "who cared deeply about elevating Soviet physics."
+ },
+ {
+  "start": 2632.2,
+  "end": 2633.73,
+  "text": "He was the head of the physics department"
+ },
+ {
+  "start": 2633.73,
+  "end": 2634.69,
+  "text": "and personally trained"
+ },
+ {
+  "start": 2634.69,
+  "end": 2637.57,
+  "text": "some of the best physicists of the century."
+ },
+ {
+  "start": 2637.57,
+  "end": 2639.19,
+  "text": "But around the mid 1930s,"
+ },
+ {
+  "start": 2639.19,
+  "end": 2642.04,
+  "text": "he became disillusioned with Stalin's regime."
+ },
+ {
+  "start": 2642.04,
+  "end": 2643.63,
+  "text": "He reportedly told one colleague"
+ },
+ {
+  "start": 2643.63,
+  "end": 2646.93,
+  "text": "that Soviet officials were \"born subhuman.\""
+ },
+ {
+  "start": 2646.93,
+  "end": 2649.78,
+  "text": "And according to KGB Files, he was accused"
+ },
+ {
+  "start": 2649.78,
+  "end": 2653.38,
+  "text": "of heading a counter-revolutionary organization."
+ },
+ {
+  "start": 2653.38,
+  "end": 2656.76,
+  "text": "Landau was arrested on the 28th of April 1938"
+ },
+ {
+  "start": 2656.76,
+  "end": 2660.37,
+  "text": "and taken to the Lubyanka Prison."
+ },
+ {
+  "start": 2660.37,
+  "end": 2663.43,
+  "text": "The first day he was forced to stand for seven hours,"
+ },
+ {
+  "start": 2663.43,
+  "end": 2667.72,
+  "text": "followed by six days of 12-hour persuasion sessions."
+ },
+ {
+  "start": 2667.72,
+  "end": 2668.65,
+  "text": "After two months,"
+ },
+ {
+  "start": 2668.65,
+  "end": 2671.44,
+  "text": "Landau broke and wrote a six-page confession."
+ },
+ {
+  "start": 2671.44,
+  "end": 2673.51,
+  "text": "It reads, \"We came to the conclusion"
+ },
+ {
+  "start": 2673.51,
+  "end": 2674.95,
+  "text": "that the party had degenerated"
+ },
+ {
+  "start": 2674.95,
+  "end": 2677.02,
+  "text": "and that the Soviet government no longer acted"
+ },
+ {
+  "start": 2677.02,
+  "end": 2678.34,
+  "text": "in the interests of workers,"
+ },
+ {
+  "start": 2678.34,
+  "end": 2681.46,
+  "text": "but in the interests of a small ruling group."
+ },
+ {
+  "start": 2681.46,
+  "end": 2683.83,
+  "text": "The interests of the country demanded the overthrow"
+ },
+ {
+  "start": 2683.83,
+  "end": 2685.78,
+  "text": "of the existing government.\""
+ },
+ {
+  "start": 2685.78,
+  "end": 2688.54,
+  "text": "- That's a pretty, pretty strong confession."
+ },
+ {
+  "start": 2688.54,
+  "end": 2689.56,
+  "text": "- Um hm!"
+ },
+ {
+  "start": 2689.56,
+  "end": 2692.5,
+  "text": "This confession at a time where people were being executed"
+ },
+ {
+  "start": 2692.5,
+  "end": 2696.1,
+  "text": "for no reason should have meant the end for Landau."
+ },
+ {
+  "start": 2696.1,
+  "end": 2699.25,
+  "text": "But fortunately for him, he had someone defending him."
+ },
+ {
+  "start": 2699.25,
+  "end": 2700.61,
+  "text": "The morning Landau got arrested,"
+ },
+ {
+  "start": 2700.61,
+  "end": 2703.39,
+  "text": "Kapitsa immediately wrote to Stalin."
+ },
+ {
+  "start": 2703.39,
+  "end": 2705.97,
+  "text": "His character, to put it simply, is nasty."
+ },
+ {
+  "start": 2705.97,
+  "end": 2707.83,
+  "text": "He is a bully and a brawler,"
+ },
+ {
+  "start": 2707.83,
+  "end": 2709.21,
+  "text": "but I find it very hard to believe"
+ },
+ {
+  "start": 2709.21,
+  "end": 2712.03,
+  "text": "that Landau was capable of anything dishonest."
+ },
+ {
+  "start": 2712.03,
+  "end": 2713.05,
+  "text": "Landau is young"
+ },
+ {
+  "start": 2713.05,
+  "end": 2716.02,
+  "text": "and he still has much to accomplish in science."
+ },
+ {
+  "start": 2716.02,
+  "end": 2717.85,
+  "text": "No one else can write about all of this,"
+ },
+ {
+  "start": 2717.85,
+  "end": 2720.94,
+  "text": "which is why I'm writing to you."
+ },
+ {
+  "start": 2720.94,
+  "end": 2722.95,
+  "text": "Now, Stalin never replied."
+ },
+ {
+  "start": 2722.95,
+  "end": 2724.06,
+  "text": "So a year later,"
+ },
+ {
+  "start": 2724.06,
+  "end": 2726.76,
+  "text": "Kapitsa wrote to one of Stalin's closest allies."
+ },
+ {
+  "start": 2726.76,
+  "end": 2729.22,
+  "text": "He told him how he had discovered superfluidity"
+ },
+ {
+  "start": 2729.22,
+  "end": 2733.33,
+  "text": "and that no theorist other than Landau could explain it."
+ },
+ {
+  "start": 2733.33,
+  "end": 2736.18,
+  "text": "Three weeks later, Kapitsa was summoned to the prison."
+ },
+ {
+  "start": 2736.18,
+  "end": 2738.82,
+  "text": "As he recalled, \"I was summoned at 1:00 AM."
+ },
+ {
+  "start": 2738.82,
+  "end": 2742.36,
+  "text": "They escorted me to a big office occupied by two men."
+ },
+ {
+  "start": 2742.36,
+  "end": 2744.55,
+  "text": "Do you understand for whom you are pleading?"
+ },
+ {
+  "start": 2744.55,
+  "end": 2746.02,
+  "text": "He's a most dangerous criminal,"
+ },
+ {
+  "start": 2746.02,
+  "end": 2748.93,
+  "text": "a spy who confessed to everything.\""
+ },
+ {
+  "start": 2748.93,
+  "end": 2750.64,
+  "text": "We talked till four in the morning."
+ },
+ {
+  "start": 2750.64,
+  "end": 2753.31,
+  "text": "Towards the end, one of them said, \"All right, Kapitsa,"
+ },
+ {
+  "start": 2753.31,
+  "end": 2755.05,
+  "text": "if you pledge your word for Landau,"
+ },
+ {
+  "start": 2755.05,
+  "end": 2756.97,
+  "text": "then give us a written guarantee."
+ },
+ {
+  "start": 2756.97,
+  "end": 2760.69,
+  "text": "If anything happens, you will be held responsible.\""
+ },
+ {
+  "start": 2760.69,
+  "end": 2763.57,
+  "text": "Kapitsa wrote the letter and two days later,"
+ },
+ {
+  "start": 2763.57,
+  "end": 2765.49,
+  "text": "Landau turned up at the institute,"
+ },
+ {
+  "start": 2765.49,
+  "end": 2771.31,
+  "text": "ready to get back to what he loved doing most, physics."
+ },
+ {
+  "start": 2771.31,
+  "end": 2773.38,
+  "text": "Kapitsa had put his neck on the line."
+ },
+ {
+  "start": 2773.38,
+  "end": 2776.74,
+  "text": "Now it was up to Landau to prove he was up to the task,"
+ },
+ {
+  "start": 2776.74,
+  "end": 2780.55,
+  "text": "and superfluid helium had only gotten more interesting."
+ },
+ {
+  "start": 2780.55,
+  "end": 2784.51,
+  "text": "Back in January 1938, just days after the Nature papers,"
+ },
+ {
+  "start": 2784.51,
+  "end": 2787.87,
+  "text": "Allen was studying how superfluid helium conducts heat."
+ },
+ {
+  "start": 2787.87,
+  "end": 2790.15,
+  "text": "To do this, he packed some Emery powder,"
+ },
+ {
+  "start": 2790.15,
+  "end": 2793.93,
+  "text": "basically fine sand, in a glass bulb with an open bottom."
+ },
+ {
+  "start": 2793.93,
+  "end": 2797.5,
+  "text": "To see what was happening, he shone his pocket torch at it."
+ },
+ {
+  "start": 2797.5,
+  "end": 2798.88,
+  "text": "And according to him,"
+ },
+ {
+  "start": 2798.88,
+  "end": 2801.58,
+  "text": "as the Emery powder tube came into view,"
+ },
+ {
+  "start": 2801.58,
+  "end": 2804.49,
+  "text": "helium spurted out the top of the tube."
+ },
+ {
+  "start": 2804.49,
+  "end": 2806.02,
+  "text": "It continued to spurt as long"
+ },
+ {
+  "start": 2806.02,
+  "end": 2808.66,
+  "text": "as the light shone on the powder and ceased"
+ },
+ {
+  "start": 2808.66,
+  "end": 2810.97,
+  "text": "when a card cut off the light."
+ },
+ {
+  "start": 2810.97,
+  "end": 2813.7,
+  "text": "Allen later showed this fountain with no moving parts"
+ },
+ {
+  "start": 2813.7,
+  "end": 2815.17,
+  "text": "to the Royal Society,"
+ },
+ {
+  "start": 2815.17,
+  "end": 2817.33,
+  "text": "during which famous writer H.G. Wells"
+ },
+ {
+  "start": 2817.33,
+  "end": 2820.03,
+  "text": "crawled under the table looking for a hidden pump,"
+ },
+ {
+  "start": 2820.03,
+  "end": 2822.55,
+  "text": "but found nothing."
+ },
+ {
+  "start": 2822.55,
+  "end": 2824.53,
+  "text": "- Yeah, so we had this kind of specialist made."
+ },
+ {
+  "start": 2824.53,
+  "end": 2825.79,
+  "text": "It's a single piece of glass."
+ },
+ {
+  "start": 2825.79,
+  "end": 2827.35,
+  "text": "There are no seams in it whatsoever."
+ },
+ {
+  "start": 2827.35,
+  "end": 2829.66,
+  "text": "The filtered disc is fused in,"
+ },
+ {
+  "start": 2829.66,
+  "end": 2832.03,
+  "text": "and then it's just filled with carbon stones,"
+ },
+ {
+  "start": 2832.03,
+  "end": 2833.65,
+  "text": "and we just hit it with a bright light"
+ },
+ {
+  "start": 2833.65,
+  "end": 2835.72,
+  "text": "that heats it up, drives the fountain flow."
+ },
+ {
+  "start": 2835.72,
+  "end": 2838.66,
+  "text": "- [Casper] Amazing. Fingers crossed."
+ },
+ {
+  "start": 2838.66,
+  "end": 2840.25,
+  "text": "- You guys ready?"
+ },
+ {
+  "start": 2840.25,
+  "end": 2844.24,
+  "text": "Three, two, one. Torch it."
+ },
+ {
+  "start": 2844.24,
+  "end": 2852.03,
+  "text": "Whoa! Yeah."
+ },
+ {
+  "start": 2852.03,
+  "end": 2854.93,
+  "text": "Let's go. That is huge."
+ },
+ {
+  "start": 2854.93,
+  "end": 2857.96,
+  "text": "What? That's absurd."
+ },
+ {
+  "start": 2857.96,
+  "end": 2866.25,
+  "text": "- That's awesome. - Woo. Let's go."
+ },
+ {
+  "start": 2866.25,
+  "end": 2867.7,
+  "text": "- [Derek] So what was happening?"
+ },
+ {
+  "start": 2867.7,
+  "end": 2872.53,
+  "text": "How could light cause the helium to shoot out?"
+ },
+ {
+  "start": 2872.53,
+  "end": 2876.34,
+  "text": "- Any theory now had to take into consideration"
+ },
+ {
+  "start": 2876.34,
+  "end": 2879.04,
+  "text": "all these phenomena."
+ },
+ {
+  "start": 2879.04,
+  "end": 2884.38,
+  "text": "So for theoreticians was a really heavy task."
+ },
+ {
+  "start": 2884.38,
+  "end": 2887.62,
+  "text": "- [Derek] Landau spent the next eight years working on it."
+ },
+ {
+  "start": 2887.62,
+  "end": 2889.57,
+  "text": "He started by considering a superfluid flowing"
+ },
+ {
+  "start": 2889.57,
+  "end": 2893.89,
+  "text": "at absolute zero, and he realized what London had left out,"
+ },
+ {
+  "start": 2893.89,
+  "end": 2896.11,
+  "text": "the forces between atoms."
+ },
+ {
+  "start": 2896.11,
+  "end": 2897.67,
+  "text": "In a Bose-Einstein condensate,"
+ },
+ {
+  "start": 2897.67,
+  "end": 2899.89,
+  "text": "there are no forces between particles,"
+ },
+ {
+  "start": 2899.89,
+  "end": 2902.59,
+  "text": "and as a result, a push can knock a single atom"
+ },
+ {
+  "start": 2902.59,
+  "end": 2906.04,
+  "text": "out of the lowest energy state, resulting in easy friction."
+ },
+ {
+  "start": 2906.04,
+  "end": 2908.8,
+  "text": "But in liquid helium, this is not the case."
+ },
+ {
+  "start": 2908.8,
+  "end": 2911.41,
+  "text": "The atoms interact, so if you push on one,"
+ },
+ {
+  "start": 2911.41,
+  "end": 2913.36,
+  "text": "you're pushing on a bunch of them."
+ },
+ {
+  "start": 2913.36,
+  "end": 2915.64,
+  "text": "Landau realized that this rigidity meant"
+ },
+ {
+  "start": 2915.64,
+  "end": 2917.83,
+  "text": "that the only way you can create excitations"
+ },
+ {
+  "start": 2917.83,
+  "end": 2920.47,
+  "text": "in a superfluid and lose energy in the flow"
+ },
+ {
+  "start": 2920.47,
+  "end": 2923.44,
+  "text": "is through the collective motion of the atoms."
+ },
+ {
+  "start": 2923.44,
+  "end": 2927.43,
+  "text": "He argued that these excitations come in two main flavors."
+ },
+ {
+  "start": 2927.43,
+  "end": 2929.32,
+  "text": "The first is that if you push hard enough,"
+ },
+ {
+  "start": 2929.32,
+  "end": 2931.15,
+  "text": "you get the atoms to bump into each other"
+ },
+ {
+  "start": 2931.15,
+  "end": 2933.31,
+  "text": "and create ripples throughout the fluid,"
+ },
+ {
+  "start": 2933.31,
+  "end": 2934.93,
+  "text": "basically sound waves,"
+ },
+ {
+  "start": 2934.93,
+  "end": 2938.02,
+  "text": "just a quantized version of them called phonons."
+ },
+ {
+  "start": 2938.02,
+  "end": 2940.6,
+  "text": "Similar to how photons are particles of light,"
+ },
+ {
+  "start": 2940.6,
+  "end": 2943.6,
+  "text": "these are particles of sound."
+ },
+ {
+  "start": 2943.6,
+  "end": 2946.78,
+  "text": "The second kind of excitation is something known as a roton,"
+ },
+ {
+  "start": 2946.78,
+  "end": 2950.35,
+  "text": "because originally people thought of them as tiny whirls,"
+ },
+ {
+  "start": 2950.35,
+  "end": 2953.11,
+  "text": "but now they're seeing more like a patch of atoms"
+ },
+ {
+  "start": 2953.11,
+  "end": 2955.51,
+  "text": "that suddenly orders themselves into a crystal lattice"
+ },
+ {
+  "start": 2955.51,
+  "end": 2957.28,
+  "text": "just for a split second."
+ },
+ {
+  "start": 2957.28,
+  "end": 2960.64,
+  "text": "You can think of them almost as tiny ghosts of a solid."
+ },
+ {
+  "start": 2960.64,
+  "end": 2961.99,
+  "text": "And just like a phonon"
+ },
+ {
+  "start": 2961.99,
+  "end": 2965.44,
+  "text": "creating a roton costs both energy and momentum."
+ },
+ {
+  "start": 2965.44,
+  "end": 2967.08,
+  "text": "So Landau argued that these phonons"
+ },
+ {
+  "start": 2967.08,
+  "end": 2969.37,
+  "text": "and rotons were the only way"
+ },
+ {
+  "start": 2969.37,
+  "end": 2972.28,
+  "text": "that the flow could lose energy."
+ },
+ {
+  "start": 2972.28,
+  "end": 2974.95,
+  "text": "- And you're like, okay, well, it's quite easy,"
+ },
+ {
+  "start": 2974.95,
+  "end": 2976.18,
+  "text": "you know, to make a sound wave."
+ },
+ {
+  "start": 2976.18,
+  "end": 2978.61,
+  "text": "Like all I have to do is knock on it, right?"
+ },
+ {
+  "start": 2978.61,
+  "end": 2981.22,
+  "text": "That in terms of like how much energy it takes"
+ },
+ {
+  "start": 2981.22,
+  "end": 2984.19,
+  "text": "to create a phonon, it can be very little energy."
+ },
+ {
+  "start": 2984.19,
+  "end": 2986.35,
+  "text": "It can be as little energy as you want,"
+ },
+ {
+  "start": 2986.35,
+  "end": 2988.99,
+  "text": "but you don't just have to conserve energy."
+ },
+ {
+  "start": 2988.99,
+  "end": 2990.7,
+  "text": "You also have to conserve momentum."
+ },
+ {
+  "start": 2990.7,
+  "end": 2992.35,
+  "text": "So when you push on it"
+ },
+ {
+  "start": 2992.35,
+  "end": 2994.63,
+  "text": "or when the liquid bumps into something,"
+ },
+ {
+  "start": 2994.63,
+  "end": 2997.18,
+  "text": "it both needs to satisfy conservation of energy"
+ },
+ {
+  "start": 2997.18,
+  "end": 2999.37,
+  "text": "and conservation of momentum."
+ },
+ {
+  "start": 2999.37,
+  "end": 3004.14,
+  "text": "And there is a very nice relationship that tells you exactly"
+ },
+ {
+  "start": 3004.14,
+  "end": 3006.39,
+  "text": "how the momentum of a phonon corresponds"
+ },
+ {
+  "start": 3006.39,
+  "end": 3008.16,
+  "text": "to the energy of a phonon,"
+ },
+ {
+  "start": 3008.16,
+  "end": 3012.6,
+  "text": "and it's connected with the speed of sound in a material."
+ },
+ {
+  "start": 3012.6,
+  "end": 3015.51,
+  "text": "And so the only way you can satisfy both constraints is"
+ },
+ {
+  "start": 3015.51,
+  "end": 3019.26,
+  "text": "if the flow is going at least the speed of sound,"
+ },
+ {
+  "start": 3019.26,
+  "end": 3021.6,
+  "text": "which in helium two is very fast."
+ },
+ {
+  "start": 3021.6,
+  "end": 3025.26,
+  "text": "It's about, I think, 220 or 240 meters per second."
+ },
+ {
+  "start": 3025.26,
+  "end": 3029.28,
+  "text": "Rotons, he realizes, can get created a little bit easier."
+ },
+ {
+  "start": 3029.28,
+  "end": 3032.37,
+  "text": "I think the modern value is about 60 meters per second,"
+ },
+ {
+  "start": 3032.37,
+  "end": 3033.99,
+  "text": "but that's still a lot."
+ },
+ {
+  "start": 3033.99,
+  "end": 3037.02,
+  "text": "- In Landau's theory, below about 60 meters per second,"
+ },
+ {
+  "start": 3037.02,
+  "end": 3040.29,
+  "text": "the flow can't create a single phonon or roton."
+ },
+ {
+  "start": 3040.29,
+  "end": 3042.06,
+  "text": "The atoms all stay in the ground state"
+ },
+ {
+  "start": 3042.06,
+  "end": 3043.83,
+  "text": "and no energy is lost."
+ },
+ {
+  "start": 3043.83,
+  "end": 3046.02,
+  "text": "So it's not that the friction is vanishingly small"
+ },
+ {
+  "start": 3046.02,
+  "end": 3047.25,
+  "text": "in a superfluid."
+ },
+ {
+  "start": 3047.25,
+  "end": 3050.1,
+  "text": "Landau proved that it's strictly zero."
+ },
+ {
+  "start": 3050.1,
+  "end": 3052.11,
+  "text": "Friction is forbidden."
+ },
+ {
+  "start": 3052.11,
+  "end": 3055.26,
+  "text": "In practice, other excitations are created at lower speeds"
+ },
+ {
+  "start": 3055.26,
+  "end": 3057.03,
+  "text": "and therefore the actual flow rate"
+ },
+ {
+  "start": 3057.03,
+  "end": 3060.51,
+  "text": "at which superfluidity breaks down is lower."
+ },
+ {
+  "start": 3060.51,
+  "end": 3062.73,
+  "text": "But if the friction is actually zero,"
+ },
+ {
+  "start": 3062.73,
+  "end": 3064.5,
+  "text": "that implies something else."
+ },
+ {
+  "start": 3064.5,
+  "end": 3067.44,
+  "text": "You should be able to get a superfluid flowing in a loop,"
+ },
+ {
+  "start": 3067.44,
+  "end": 3068.49,
+  "text": "and once it's going,"
+ },
+ {
+  "start": 3068.49,
+  "end": 3072.33,
+  "text": "it should just keep going like a perpetual motion machine."
+ },
+ {
+  "start": 3072.33,
+  "end": 3075.72,
+  "text": "In 1964, two physicists at Yale tested this."
+ },
+ {
+  "start": 3075.72,
+  "end": 3077.7,
+  "text": "They got superfluid helium circling"
+ },
+ {
+  "start": 3077.7,
+  "end": 3080.58,
+  "text": "in a stack of thin rings and waited."
+ },
+ {
+  "start": 3080.58,
+  "end": 3082.56,
+  "text": "And what they found was that no matter"
+ },
+ {
+  "start": 3082.56,
+  "end": 3086.13,
+  "text": "whether they waited five minutes or more than 12 hours,"
+ },
+ {
+  "start": 3086.13,
+  "end": 3089.37,
+  "text": "the flow was just as strong."
+ },
+ {
+  "start": 3089.37,
+  "end": 3092.19,
+  "text": "- But then, you know, if the friction is zero,"
+ },
+ {
+  "start": 3092.19,
+  "end": 3093.99,
+  "text": "how is it possible that Misener,"
+ },
+ {
+  "start": 3093.99,
+  "end": 3096.6,
+  "text": "you know, when he did his like torsion experiment,"
+ },
+ {
+  "start": 3096.6,
+  "end": 3097.89,
+  "text": "he didn't measure zero."
+ },
+ {
+  "start": 3097.89,
+  "end": 3100.56,
+  "text": "- The liquid wasn't just passing over liquid,"
+ },
+ {
+  "start": 3100.56,
+  "end": 3102.56,
+  "text": "like you had like a cylinder of something in there?"
+ },
+ {
+  "start": 3102.56,
+  "end": 3103.71,
+  "text": "- Yep. Yep."
+ },
+ {
+  "start": 3103.71,
+  "end": 3105.69,
+  "text": "- I don't know. Is it coming from the wire?"
+ },
+ {
+  "start": 3105.69,
+  "end": 3107.27,
+  "text": "Is it coming from the cylinder?"
+ },
+ {
+  "start": 3107.27,
+  "end": 3108.15,
+  "text": "- No."
+ },
+ {
+  "start": 3108.15,
+  "end": 3109.98,
+  "text": "- The different materials? What is it coming from?"
+ },
+ {
+  "start": 3109.98,
+  "end": 3111.54,
+  "text": "- Your instinct"
+ },
+ {
+  "start": 3111.54,
+  "end": 3114.21,
+  "text": "is that Misener must have done something wrong."
+ },
+ {
+  "start": 3114.21,
+  "end": 3115.77,
+  "text": "He didn't."
+ },
+ {
+  "start": 3115.77,
+  "end": 3119.01,
+  "text": "Both experiments are true. How can both be true?"
+ },
+ {
+  "start": 3119.01,
+  "end": 3120.51,
+  "text": "- You're measuring different things."
+ },
+ {
+  "start": 3120.51,
+  "end": 3123.99,
+  "text": "I don't know, but how are you measuring different things?"
+ },
+ {
+  "start": 3123.99,
+  "end": 3126.93,
+  "text": "This is where the second part of Landau's work comes in."
+ },
+ {
+  "start": 3126.93,
+  "end": 3130.71,
+  "text": "So far, Landau had only looked at a fluid at absolute zero,"
+ },
+ {
+  "start": 3130.71,
+  "end": 3134.07,
+  "text": "but every real experiment happened at higher temperatures."
+ },
+ {
+  "start": 3134.07,
+  "end": 3135.54,
+  "text": "So next he considered"
+ },
+ {
+  "start": 3135.54,
+  "end": 3138.72,
+  "text": "what if it flows at some finite temperature?"
+ },
+ {
+  "start": 3138.72,
+  "end": 3141.42,
+  "text": "To do this, he built on the work of Tisza,"
+ },
+ {
+  "start": 3141.42,
+  "end": 3144.15,
+  "text": "who suggested that helium below 2.17 Kelvin"
+ },
+ {
+  "start": 3144.15,
+  "end": 3146.94,
+  "text": "acts as a mixture of two fluids."
+ },
+ {
+  "start": 3146.94,
+  "end": 3150.15,
+  "text": "One is the superfluid. It's effectively at absolute zero."
+ },
+ {
+  "start": 3150.15,
+  "end": 3153.09,
+  "text": "It carries no heat and flows without friction."
+ },
+ {
+  "start": 3153.09,
+  "end": 3156.21,
+  "text": "You can think of this as the background fluid."
+ },
+ {
+  "start": 3156.21,
+  "end": 3158.07,
+  "text": "And the second is the normal fluid,"
+ },
+ {
+  "start": 3158.07,
+  "end": 3160.59,
+  "text": "which is made up of the phonons and rotons."
+ },
+ {
+  "start": 3160.59,
+  "end": 3163.23,
+  "text": "It carries all the heat and has viscosity."
+ },
+ {
+  "start": 3163.23,
+  "end": 3166.74,
+  "text": "At absolute zero, the whole fluid is superfluid,"
+ },
+ {
+  "start": 3166.74,
+  "end": 3167.91,
+  "text": "but as it heats up,"
+ },
+ {
+  "start": 3167.91,
+  "end": 3170.43,
+  "text": "part of the superfluid turns into normal fluid."
+ },
+ {
+  "start": 3170.43,
+  "end": 3172.8,
+  "text": "The superfluid fraction decreases"
+ },
+ {
+  "start": 3172.8,
+  "end": 3174.78,
+  "text": "and the normal fraction increases"
+ },
+ {
+  "start": 3174.78,
+  "end": 3180.72,
+  "text": "until at 2.17 Kelvin, the superfluid component is zero."
+ },
+ {
+  "start": 3180.72,
+  "end": 3182.83,
+  "text": "- Now, if you were to look at one atom in the fluid and say,"
+ },
+ {
+  "start": 3182.83,
+  "end": 3185.07,
+  "text": "\"Is that superfluid or normal fluid?\""
+ },
+ {
+  "start": 3185.07,
+  "end": 3186.24,
+  "text": "Well, it's hard to tell"
+ },
+ {
+  "start": 3186.24,
+  "end": 3189.81,
+  "text": "because the superfluid atoms are constantly exchanging"
+ },
+ {
+  "start": 3189.81,
+  "end": 3191.05,
+  "text": "energy with the normal fluid atoms."
+ },
+ {
+  "start": 3191.05,
+  "end": 3192.57,
+  "text": "- Sure. - So any one atom"
+ },
+ {
+  "start": 3192.57,
+  "end": 3196.2,
+  "text": "is constantly bouncing up and down between these two modes."
+ },
+ {
+  "start": 3196.2,
+  "end": 3199.44,
+  "text": "- Now, only the superfluid can flow through tiny channels."
+ },
+ {
+  "start": 3199.44,
+  "end": 3201.42,
+  "text": "So when Allen and Misener pushed helium"
+ },
+ {
+  "start": 3201.42,
+  "end": 3202.53,
+  "text": "through their capillaries,"
+ },
+ {
+  "start": 3202.53,
+  "end": 3204.69,
+  "text": "they only measured the superfluid part"
+ },
+ {
+  "start": 3204.69,
+  "end": 3206.7,
+  "text": "and they found a zero viscosity."
+ },
+ {
+  "start": 3206.7,
+  "end": 3209.58,
+  "text": "But Misener's torsion experiment sat in a mixture"
+ },
+ {
+  "start": 3209.58,
+  "end": 3210.75,
+  "text": "of both fluids."
+ },
+ {
+  "start": 3210.75,
+  "end": 3214.5,
+  "text": "So the cylinder felt the viscosity from the normal fluid."
+ },
+ {
+  "start": 3214.5,
+  "end": 3216.33,
+  "text": "Misener hadn't made a mistake,"
+ },
+ {
+  "start": 3216.33,
+  "end": 3219.21,
+  "text": "they were just measuring different things."
+ },
+ {
+  "start": 3219.21,
+  "end": 3220.8,
+  "text": "And once you know what you're looking for,"
+ },
+ {
+  "start": 3220.8,
+  "end": 3223.2,
+  "text": "you can also physically see the effect."
+ },
+ {
+  "start": 3223.2,
+  "end": 3226.71,
+  "text": "Just below the transition temperature, say at 2.15 Kelvin,"
+ },
+ {
+  "start": 3226.71,
+  "end": 3229.86,
+  "text": "only around 13% of the helium is superfluid."
+ },
+ {
+  "start": 3229.86,
+  "end": 3232.86,
+  "text": "So only that 13% can leak through the bottom"
+ },
+ {
+  "start": 3232.86,
+  "end": 3234.54,
+  "text": "and you get a drip."
+ },
+ {
+  "start": 3234.54,
+  "end": 3236.76,
+  "text": "But if you cool it down to 1.5 Kelvin,"
+ },
+ {
+  "start": 3236.76,
+  "end": 3239.79,
+  "text": "well now around 89% is superfluid."
+ },
+ {
+  "start": 3239.79,
+  "end": 3241.65,
+  "text": "That's almost seven times as much helium"
+ },
+ {
+  "start": 3241.65,
+  "end": 3246.42,
+  "text": "that can flow through, so it just pours out the bottom."
+ },
+ {
+  "start": 3246.42,
+  "end": 3250.11,
+  "text": "It even explains how light can power a fountain."
+ },
+ {
+  "start": 3250.11,
+  "end": 3251.67,
+  "text": "When the light hits the rocks,"
+ },
+ {
+  "start": 3251.67,
+  "end": 3253.65,
+  "text": "the rocks absorb some of the photons"
+ },
+ {
+  "start": 3253.65,
+  "end": 3255.27,
+  "text": "and heat up a little bit."
+ },
+ {
+  "start": 3255.27,
+  "end": 3256.85,
+  "text": "This causes part of the superfluid"
+ },
+ {
+  "start": 3256.85,
+  "end": 3259.11,
+  "text": "to turn into normal fluid,"
+ },
+ {
+  "start": 3259.11,
+  "end": 3262.35,
+  "text": "but now the superfluid density is lower inside the fountain,"
+ },
+ {
+  "start": 3262.35,
+  "end": 3265.2,
+  "text": "so more superfluid immediately rushes in"
+ },
+ {
+  "start": 3265.2,
+  "end": 3267.63,
+  "text": "through the bottom to restore the proportions."
+ },
+ {
+  "start": 3267.63,
+  "end": 3270.42,
+  "text": "That bottom, however, is just like the bottom of the bucket."
+ },
+ {
+  "start": 3270.42,
+  "end": 3272.55,
+  "text": "It only allows superfluid through."
+ },
+ {
+  "start": 3272.55,
+  "end": 3275.34,
+  "text": "So the normal fluid can't go out that way."
+ },
+ {
+  "start": 3275.34,
+  "end": 3279.36,
+  "text": "The only way the excess helium can go is up and out."
+ },
+ {
+  "start": 3279.36,
+  "end": 3281.02,
+  "text": "And so you end up with this,"
+ },
+ {
+  "start": 3281.02,
+  "end": 3283.62,
+  "text": "a fountain powered solely by light."
+ },
+ {
+  "start": 3283.62,
+  "end": 3285.21,
+  "text": "The heat from the light gets turned"
+ },
+ {
+  "start": 3285.21,
+  "end": 3289.23,
+  "text": "into the mechanical energy of the spouting helium."
+ },
+ {
+  "start": 3289.23,
+  "end": 3292.14,
+  "text": "But the two fluids do more than make fountains."
+ },
+ {
+  "start": 3292.14,
+  "end": 3295.02,
+  "text": "They change how helium transfers heat."
+ },
+ {
+  "start": 3295.02,
+  "end": 3297.66,
+  "text": "Take a bath of liquid helium below the lambda point"
+ },
+ {
+  "start": 3297.66,
+  "end": 3299.52,
+  "text": "with a heater on one side."
+ },
+ {
+  "start": 3299.52,
+  "end": 3303.12,
+  "text": "- The helium atoms that are in contact with that hot face-"
+ },
+ {
+  "start": 3303.12,
+  "end": 3304.14,
+  "text": "- Yeah. - Are gonna gain energy."
+ },
+ {
+  "start": 3304.14,
+  "end": 3305.46,
+  "text": "They're gonna jump up this ladder."
+ },
+ {
+  "start": 3305.46,
+  "end": 3306.38,
+  "text": "- Yeah. - So they're gonna be part"
+ },
+ {
+  "start": 3306.38,
+  "end": 3307.77,
+  "text": "of the normal fluid. - Right."
+ },
+ {
+  "start": 3307.77,
+  "end": 3313.95,
+  "text": "- So my normal fluid is gonna flow away from the heater,"
+ },
+ {
+  "start": 3313.95,
+  "end": 3316.41,
+  "text": "carrying all of the heat and the entropy"
+ },
+ {
+  "start": 3316.41,
+  "end": 3318.06,
+  "text": "that's imparted into the fluid away."
+ },
+ {
+  "start": 3318.06,
+  "end": 3320.4,
+  "text": "But as the normal fluid flows away-"
+ },
+ {
+  "start": 3320.4,
+  "end": 3321.29,
+  "text": "- Yeah."
+ },
+ {
+  "start": 3321.29,
+  "end": 3323.91,
+  "text": "- The superfluid flows back to replace it."
+ },
+ {
+  "start": 3323.91,
+  "end": 3324.74,
+  "text": "- Right."
+ },
+ {
+  "start": 3324.74,
+  "end": 3328.56,
+  "text": "- And the overall density of the fluid remains constant."
+ },
+ {
+  "start": 3328.56,
+  "end": 3331.22,
+  "text": "- Sure. - So this is a two-fluid"
+ },
+ {
+  "start": 3331.22,
+  "end": 3333.03,
+  "text": "thermomechanical counterflow."
+ },
+ {
+  "start": 3333.03,
+  "end": 3334.53,
+  "text": "They basically flow through each other"
+ },
+ {
+  "start": 3334.53,
+  "end": 3335.64,
+  "text": "like they weren't even there."
+ },
+ {
+  "start": 3335.64,
+  "end": 3337.98,
+  "text": "- But you can take this one step further."
+ },
+ {
+  "start": 3337.98,
+  "end": 3339.51,
+  "text": "Imagine changing the temperature"
+ },
+ {
+  "start": 3339.51,
+  "end": 3341.22,
+  "text": "of the heat source periodically."
+ },
+ {
+  "start": 3341.22,
+  "end": 3343.26,
+  "text": "What is going to happen?"
+ },
+ {
+  "start": 3343.26,
+  "end": 3344.97,
+  "text": "Well, the amount of normal fluid created"
+ },
+ {
+  "start": 3344.97,
+  "end": 3347.28,
+  "text": "will also change periodically."
+ },
+ {
+  "start": 3347.28,
+  "end": 3349.89,
+  "text": "So you get these fluctuations in the normal fluid"
+ },
+ {
+  "start": 3349.89,
+  "end": 3351.6,
+  "text": "and superfluid densities."
+ },
+ {
+  "start": 3351.6,
+  "end": 3354.03,
+  "text": "They spread out and travel away,"
+ },
+ {
+  "start": 3354.03,
+  "end": 3356.7,
+  "text": "almost like a sort of sound."
+ },
+ {
+  "start": 3356.7,
+  "end": 3359.7,
+  "text": "- When we think of first sound, regular sound,"
+ },
+ {
+  "start": 3359.7,
+  "end": 3362.64,
+  "text": "that's density waves in the air driven"
+ },
+ {
+  "start": 3362.64,
+  "end": 3364.86,
+  "text": "by tiny pressure gradients."
+ },
+ {
+  "start": 3364.86,
+  "end": 3367.32,
+  "text": "- [Derek] But with a superfluid, you can get density waves"
+ },
+ {
+  "start": 3367.32,
+  "end": 3369.51,
+  "text": "in the normal and superfluid components."
+ },
+ {
+  "start": 3369.51,
+  "end": 3371.82,
+  "text": "And since the normal fluid carries all the heat,"
+ },
+ {
+  "start": 3371.82,
+  "end": 3374.52,
+  "text": "that means you get temperature waves."
+ },
+ {
+  "start": 3374.52,
+  "end": 3376.29,
+  "text": "- [Dr. Chris] And they can spread out like sound waves."
+ },
+ {
+  "start": 3376.29,
+  "end": 3379.92,
+  "text": "So we call temperature waves in helium second sound."
+ },
+ {
+  "start": 3379.92,
+  "end": 3381.09,
+  "text": "- The crazy thing about it is"
+ },
+ {
+  "start": 3381.09,
+  "end": 3384.66,
+  "text": "it's a completely new mode of heat transport,"
+ },
+ {
+  "start": 3384.66,
+  "end": 3387.69,
+  "text": "unlike anything else in the universe, right?"
+ },
+ {
+  "start": 3387.69,
+  "end": 3389.97,
+  "text": "Yeah, when I heard that, I was like, \"That's crazy.\""
+ },
+ {
+  "start": 3389.97,
+  "end": 3391.47,
+  "text": "So you always think of"
+ },
+ {
+  "start": 3391.47,
+  "end": 3394.44,
+  "text": "conduction, convection, and radiation."
+ },
+ {
+  "start": 3394.44,
+  "end": 3398.13,
+  "text": "And now helium gets a fourth."
+ },
+ {
+  "start": 3398.13,
+  "end": 3400.17,
+  "text": "- This is a combination of second sound"
+ },
+ {
+  "start": 3400.17,
+  "end": 3403.05,
+  "text": "and thermal counterflow, and it is effective,"
+ },
+ {
+  "start": 3403.05,
+  "end": 3405.78,
+  "text": "around a thousand times more conductive than copper,"
+ },
+ {
+  "start": 3405.78,
+  "end": 3408.3,
+  "text": "which is one of the best thermal conductors we know of."
+ },
+ {
+  "start": 3408.3,
+  "end": 3410.34,
+  "text": "It finally helps explain one last thing"
+ },
+ {
+  "start": 3410.34,
+  "end": 3412.35,
+  "text": "you've been seeing this whole time,"
+ },
+ {
+  "start": 3412.35,
+  "end": 3416.97,
+  "text": "that is why does the boiling suddenly stop?"
+ },
+ {
+  "start": 3416.97,
+  "end": 3418.95,
+  "text": "Well, above 2.17 Kelvin,"
+ },
+ {
+  "start": 3418.95,
+  "end": 3422.16,
+  "text": "helium boils just like a normal liquid."
+ },
+ {
+  "start": 3422.16,
+  "end": 3426.06,
+  "text": "- Say, for example, I've got a bucket of water"
+ },
+ {
+  "start": 3426.06,
+  "end": 3428.67,
+  "text": "and I take a red hot poker and I dump it in."
+ },
+ {
+  "start": 3428.67,
+  "end": 3430.56,
+  "text": "The bubbles aren't gonna form anywhere in the bucket."
+ },
+ {
+  "start": 3430.56,
+  "end": 3432.87,
+  "text": "They're gonna form around that poker"
+ },
+ {
+  "start": 3432.87,
+  "end": 3435.39,
+  "text": "because you've got this high temperature region"
+ },
+ {
+  "start": 3435.39,
+  "end": 3439.11,
+  "text": "where you've dumped in enough energy locally"
+ },
+ {
+  "start": 3439.11,
+  "end": 3441.03,
+  "text": "to vaporize the water"
+ },
+ {
+  "start": 3441.03,
+  "end": 3442.89,
+  "text": "and then that's where the bubbles are gonna form."
+ },
+ {
+  "start": 3442.89,
+  "end": 3445.05,
+  "text": "The amount of energy it takes to do this"
+ },
+ {
+  "start": 3445.05,
+  "end": 3446.91,
+  "text": "is the latent heat of vaporization."
+ },
+ {
+  "start": 3446.91,
+  "end": 3453.51,
+  "text": "In water, that is about 2,200 joules per gram."
+ },
+ {
+  "start": 3453.51,
+  "end": 3457.5,
+  "text": "In helium, it's about 23 joules per gram."
+ },
+ {
+  "start": 3457.5,
+  "end": 3462.21,
+  "text": "So if you've got helium in its liquid state,"
+ },
+ {
+  "start": 3462.21,
+  "end": 3465.87,
+  "text": "a tiny thermal fluctuation is enough"
+ },
+ {
+  "start": 3465.87,
+  "end": 3468.69,
+  "text": "to locally vaporize a small pocket,"
+ },
+ {
+  "start": 3468.69,
+  "end": 3469.86,
+  "text": "which then forms a bubble."
+ },
+ {
+  "start": 3469.86,
+  "end": 3472.14,
+  "text": "And that's why boiling is so constant,"
+ },
+ {
+  "start": 3472.14,
+  "end": 3473.7,
+  "text": "because tiny thermal fluctuations"
+ },
+ {
+  "start": 3473.7,
+  "end": 3477.18,
+  "text": "will form bubbles very, very easily."
+ },
+ {
+  "start": 3477.18,
+  "end": 3480.48,
+  "text": "- But as you cool helium down below 2.17 kelvin,"
+ },
+ {
+  "start": 3480.48,
+  "end": 3482.58,
+  "text": "thermal counterflows take over."
+ },
+ {
+  "start": 3482.58,
+  "end": 3484.26,
+  "text": "They transfer heat so effectively"
+ },
+ {
+  "start": 3484.26,
+  "end": 3486.99,
+  "text": "that the entire liquid almost immediately"
+ },
+ {
+  "start": 3486.99,
+  "end": 3488.73,
+  "text": "reaches the same temperature."
+ },
+ {
+  "start": 3488.73,
+  "end": 3490.11,
+  "text": "So there are no hotspots"
+ },
+ {
+  "start": 3490.11,
+  "end": 3492.66,
+  "text": "and no places for bubbles to form,"
+ },
+ {
+  "start": 3492.66,
+  "end": 3496.26,
+  "text": "the boiling suddenly stops."
+ },
+ {
+  "start": 3496.26,
+  "end": 3497.85,
+  "text": "This lack of boiling paired"
+ },
+ {
+  "start": 3497.85,
+  "end": 3500.04,
+  "text": "with its unparalleled heat transfer"
+ },
+ {
+  "start": 3500.04,
+  "end": 3502.74,
+  "text": "also makes superfluid helium the ideal coolant"
+ },
+ {
+  "start": 3502.74,
+  "end": 3504.03,
+  "text": "at one or two Kelvin,"
+ },
+ {
+  "start": 3504.03,
+  "end": 3507.63,
+  "text": "and that's why CERN uses around 700,000 liters of it"
+ },
+ {
+  "start": 3507.63,
+  "end": 3512.73,
+  "text": "to cool the LHC's 9,000 superconducting magnets."
+ },
+ {
+  "start": 3512.73,
+  "end": 3517.11,
+  "text": "- There is still one thing that bothers me though, Chris,"
+ },
+ {
+  "start": 3517.11,
+  "end": 3520.29,
+  "text": "which is that, you know, if you take any substance"
+ },
+ {
+  "start": 3520.29,
+  "end": 3524.22,
+  "text": "and you keep cooling it down, it always freezes."
+ },
+ {
+  "start": 3524.22,
+  "end": 3526.32,
+  "text": "But helium never does,"
+ },
+ {
+  "start": 3526.32,
+  "end": 3529.98,
+  "text": "yet it does liquefy, which is the annoying part."
+ },
+ {
+  "start": 3529.98,
+  "end": 3531.48,
+  "text": "So because it liquefies,"
+ },
+ {
+  "start": 3531.48,
+  "end": 3534.36,
+  "text": "it means that there is some attraction between the atoms."
+ },
+ {
+  "start": 3534.36,
+  "end": 3535.74,
+  "text": "And so you'd expect, you know,"
+ },
+ {
+  "start": 3535.74,
+  "end": 3538.71,
+  "text": "I can just keep cooling it down more and more and more"
+ },
+ {
+  "start": 3538.71,
+  "end": 3540.48,
+  "text": "until eventually the kinetic energy"
+ },
+ {
+  "start": 3540.48,
+  "end": 3543.03,
+  "text": "becomes arbitrarily small"
+ },
+ {
+  "start": 3543.03,
+  "end": 3545.91,
+  "text": "and like the attractive energy must be much larger"
+ },
+ {
+  "start": 3545.91,
+  "end": 3547.86,
+  "text": "and so it must form a solid."
+ },
+ {
+  "start": 3547.86,
+  "end": 3552.48,
+  "text": "- Yes, so this is the kind of intuitive picture"
+ },
+ {
+  "start": 3552.48,
+  "end": 3553.41,
+  "text": "that you would expect."
+ },
+ {
+  "start": 3553.41,
+  "end": 3557.13,
+  "text": "Well, you can't answer that in an intuitive way."
+ },
+ {
+  "start": 3557.13,
+  "end": 3559.77,
+  "text": "You have to bring in quantum mechanics."
+ },
+ {
+  "start": 3559.77,
+  "end": 3561.39,
+  "text": "- [Derek] Because according to quantum mechanics,"
+ },
+ {
+  "start": 3561.39,
+  "end": 3564.0,
+  "text": "the more precisely you know a particle's position,"
+ },
+ {
+  "start": 3564.0,
+  "end": 3567.0,
+  "text": "the less you know about its momentum and vice versa."
+ },
+ {
+  "start": 3567.0,
+  "end": 3569.61,
+  "text": "This is known as Heisenberg's uncertainty principle,"
+ },
+ {
+  "start": 3569.61,
+  "end": 3571.29,
+  "text": "and mathematically it tells you"
+ },
+ {
+  "start": 3571.29,
+  "end": 3573.42,
+  "text": "that the uncertainty in position delta x"
+ },
+ {
+  "start": 3573.42,
+  "end": 3575.88,
+  "text": "times the uncertainty in momentum delta p"
+ },
+ {
+  "start": 3575.88,
+  "end": 3578.82,
+  "text": "is greater than or equal to h bar over two."
+ },
+ {
+  "start": 3578.82,
+  "end": 3582.03,
+  "text": "For simplicity, let's just say it's around h bar."
+ },
+ {
+  "start": 3582.03,
+  "end": 3585.3,
+  "text": "- Let's say I've got an atom in a liquid"
+ },
+ {
+  "start": 3585.3,
+  "end": 3586.92,
+  "text": "and it has some freedom."
+ },
+ {
+  "start": 3586.92,
+  "end": 3590.22,
+  "text": "It can move around, but you know, it's very closely packed in"
+ },
+ {
+  "start": 3590.22,
+  "end": 3591.9,
+  "text": "with all of its neighboring atoms."
+ },
+ {
+  "start": 3591.9,
+  "end": 3595.38,
+  "text": "Let's say that it occupies some spherical volume"
+ },
+ {
+  "start": 3595.38,
+  "end": 3597.57,
+  "text": "with a radius r."
+ },
+ {
+  "start": 3597.57,
+  "end": 3600.87,
+  "text": "Well, we can say that that r is the uncertainty"
+ },
+ {
+  "start": 3600.87,
+  "end": 3602.67,
+  "text": "in its position."
+ },
+ {
+  "start": 3602.67,
+  "end": 3605.1,
+  "text": "So if the uncertainty in the momentum"
+ },
+ {
+  "start": 3605.1,
+  "end": 3611.25,
+  "text": "is gonna look like h-bar, Planck's constant, over r."
+ },
+ {
+  "start": 3611.25,
+  "end": 3613.11,
+  "text": "- [Derek] But if it's got an uncertainty in momentum,"
+ },
+ {
+  "start": 3613.11,
+  "end": 3616.68,
+  "text": "it means it must be jiggling around inside that sphere."
+ },
+ {
+  "start": 3616.68,
+  "end": 3620.1,
+  "text": "- We know if it's jiggling, we can say it's got an energy."
+ },
+ {
+  "start": 3620.1,
+  "end": 3621.87,
+  "text": "Well, we know what it's momentum is."
+ },
+ {
+  "start": 3621.87,
+  "end": 3625.86,
+  "text": "It's Planck's constant over r."
+ },
+ {
+  "start": 3625.86,
+  "end": 3627.66,
+  "text": "So how do we get the energy? Well, it's easy."
+ },
+ {
+  "start": 3627.66,
+  "end": 3631.95,
+  "text": "We say it's the momentum squared over twice the mass."
+ },
+ {
+  "start": 3631.95,
+  "end": 3635.49,
+  "text": "Now, helium being such a light atom,"
+ },
+ {
+  "start": 3635.49,
+  "end": 3638.19,
+  "text": "that mass term is very small."
+ },
+ {
+  "start": 3638.19,
+  "end": 3640.5,
+  "text": "So that means that the energy that it has,"
+ },
+ {
+  "start": 3640.5,
+  "end": 3644.73,
+  "text": "because it's confined, is very, very large."
+ },
+ {
+  "start": 3644.73,
+  "end": 3647.04,
+  "text": "Now, this is what we call the zero point energy."
+ },
+ {
+  "start": 3647.04,
+  "end": 3649.38,
+  "text": "This is the energy it cannot get rid of."
+ },
+ {
+  "start": 3649.38,
+  "end": 3651.33,
+  "text": "It's nothing to do with thermal energy."
+ },
+ {
+  "start": 3651.33,
+  "end": 3653.61,
+  "text": "It's not because there's a temperature in the liquid."
+ },
+ {
+  "start": 3653.61,
+  "end": 3656.85,
+  "text": "In fact, when you're in the liquid state,"
+ },
+ {
+  "start": 3656.85,
+  "end": 3660.33,
+  "text": "that zero point energy accounts for more than 98%"
+ },
+ {
+  "start": 3660.33,
+  "end": 3663.18,
+  "text": "of the total energy in the fluid."
+ },
+ {
+  "start": 3663.18,
+  "end": 3664.11,
+  "text": "- Wait, what?"
+ },
+ {
+  "start": 3664.11,
+  "end": 3665.49,
+  "text": "- [Dr. Chris] It is enormous."
+ },
+ {
+  "start": 3665.49,
+  "end": 3667.65,
+  "text": "- That is crazy. I had no clue."
+ },
+ {
+  "start": 3667.65,
+  "end": 3670.56,
+  "text": "- [Derek] This zero point energy is too large"
+ },
+ {
+  "start": 3670.56,
+  "end": 3673.17,
+  "text": "for the atoms ever to lock down in place."
+ },
+ {
+  "start": 3673.17,
+  "end": 3677.49,
+  "text": "So helium never freezes just by cooling it down."
+ },
+ {
+  "start": 3677.49,
+  "end": 3680.43,
+  "text": "- So when you're thinking of this kind of ladder of states,"
+ },
+ {
+  "start": 3680.43,
+  "end": 3682.26,
+  "text": "this kind of BEC picture, like, you know,"
+ },
+ {
+  "start": 3682.26,
+  "end": 3685.47,
+  "text": "everything's macroscopically occupying this bottom state,"
+ },
+ {
+  "start": 3685.47,
+  "end": 3689.85,
+  "text": "we think, the intuition is to think of it as like ladder"
+ },
+ {
+  "start": 3689.85,
+  "end": 3693.21,
+  "text": "where each rung is nice and evenly spaced."
+ },
+ {
+  "start": 3693.21,
+  "end": 3694.11,
+  "text": "But the way to think of it"
+ },
+ {
+  "start": 3694.11,
+  "end": 3695.64,
+  "text": "in terms of this zero point energy is that"
+ },
+ {
+  "start": 3695.64,
+  "end": 3700.17,
+  "text": "that first rung is 10 stories off the floor."
+ },
+ {
+  "start": 3700.17,
+  "end": 3703.62,
+  "text": "And then the thermal states stack up on top of that."
+ },
+ {
+  "start": 3703.62,
+  "end": 3705.24,
+  "text": "- Oh, that's so good."
+ },
+ {
+  "start": 3705.24,
+  "end": 3707.79,
+  "text": "- But there is one way in which you can freeze helium,"
+ },
+ {
+  "start": 3707.79,
+  "end": 3710.16,
+  "text": "which was discovered by Onnes's successor."
+ },
+ {
+  "start": 3710.16,
+  "end": 3712.95,
+  "text": "That is by cooling helium down to about one Kelvin"
+ },
+ {
+  "start": 3712.95,
+  "end": 3716.34,
+  "text": "and by increasing the pressure to 25 atmospheres."
+ },
+ {
+  "start": 3716.34,
+  "end": 3719.49,
+  "text": "If you do that, helium finally freezes."
+ },
+ {
+  "start": 3719.49,
+  "end": 3724.2,
+  "text": "As for Onnes, he died in 1926 at the age of 72."
+ },
+ {
+  "start": 3724.2,
+  "end": 3727.89,
+  "text": "He had been making superfluid helium for 18 years,"
+ },
+ {
+  "start": 3727.89,
+  "end": 3730.23,
+  "text": "looking at it, seeing hint after hint,"
+ },
+ {
+  "start": 3730.23,
+  "end": 3731.85,
+  "text": "and yet he never realized"
+ },
+ {
+  "start": 3731.85,
+  "end": 3734.79,
+  "text": "what he'd been staring at the entire time."
+ },
+ {
+  "start": 3734.79,
+  "end": 3735.93,
+  "text": "Now, you might look at this"
+ },
+ {
+  "start": 3735.93,
+  "end": 3739.38,
+  "text": "and think Onnes was a little stupid or ignorant to miss it"
+ },
+ {
+  "start": 3739.38,
+  "end": 3741.21,
+  "text": "and to not put the pieces together,"
+ },
+ {
+  "start": 3741.21,
+  "end": 3742.77,
+  "text": "but I don't think that's the case."
+ },
+ {
+  "start": 3742.77,
+  "end": 3745.53,
+  "text": "Instead, I think it reveals a fundamental feature"
+ },
+ {
+  "start": 3745.53,
+  "end": 3746.97,
+  "text": "of being human."
+ },
+ {
+  "start": 3746.97,
+  "end": 3749.31,
+  "text": "I think it goes to show a lot of people think"
+ },
+ {
+  "start": 3749.31,
+  "end": 3750.57,
+  "text": "you got to see it to believe it."
+ },
+ {
+  "start": 3750.57,
+  "end": 3755.49,
+  "text": "And I think often you have to believe it in order to see it."
+ },
+ {
+  "start": 3755.49,
+  "end": 3758.38,
+  "text": "It makes me think a lot about Kuhn's"
+ },
+ {
+  "start": 3758.38,
+  "end": 3761.31,
+  "text": "\"The Structure of Scientific Revolutions,\""
+ },
+ {
+  "start": 3761.31,
+  "end": 3763.05,
+  "text": "because it focuses a lot on,"
+ },
+ {
+  "start": 3763.05,
+  "end": 3764.61,
+  "text": "you know, you have the existing science,"
+ },
+ {
+  "start": 3764.61,
+  "end": 3765.69,
+  "text": "you have the existing paradigms,"
+ },
+ {
+  "start": 3765.69,
+  "end": 3766.92,
+  "text": "you have the existing formulas"
+ },
+ {
+  "start": 3766.92,
+  "end": 3769.44,
+  "text": "that these things are supposed to follow."
+ },
+ {
+  "start": 3769.44,
+  "end": 3773.64,
+  "text": "And how often would the data point going off the line"
+ },
+ {
+  "start": 3773.64,
+  "end": 3776.58,
+  "text": "just be some error, someone messed up, condensation,"
+ },
+ {
+  "start": 3776.58,
+  "end": 3778.11,
+  "text": "just something happening?"
+ },
+ {
+  "start": 3778.11,
+  "end": 3779.91,
+  "text": "It's easy to write those things off."
+ },
+ {
+  "start": 3779.91,
+  "end": 3781.95,
+  "text": "So I have a lot of sympathy"
+ },
+ {
+  "start": 3781.95,
+  "end": 3783.81,
+  "text": "and I don't think, \"Oh, how could they miss it?\""
+ },
+ {
+  "start": 3783.81,
+  "end": 3786.93,
+  "text": "I kind of think like, \"No, that's actually how we operate.\""
+ },
+ {
+  "start": 3786.93,
+  "end": 3788.52,
+  "text": "Especially, you know,"
+ },
+ {
+  "start": 3788.52,
+  "end": 3789.84,
+  "text": "I don't know if scientists are supposed"
+ },
+ {
+  "start": 3789.84,
+  "end": 3791.1,
+  "text": "to be a little bit more observant"
+ },
+ {
+  "start": 3791.1,
+  "end": 3793.65,
+  "text": "or a little bit more skeptical, but at the same time,"
+ },
+ {
+  "start": 3793.65,
+  "end": 3796.44,
+  "text": "you know, you're up against so much chaos in the world"
+ },
+ {
+  "start": 3796.44,
+  "end": 3801.01,
+  "text": "that you do kind of sometimes just see,"
+ },
+ {
+  "start": 3801.01,
+  "end": 3803.64,
+  "text": "\"Yeah, yeah, that fits the, yeah, that fits the data,"
+ },
+ {
+  "start": 3803.64,
+  "end": 3805.38,
+  "text": "you know, like that's, you know\","
+ },
+ {
+  "start": 3805.38,
+  "end": 3807.66,
+  "text": "and they sort of ignore things that don't fit"
+ },
+ {
+  "start": 3807.66,
+  "end": 3809.04,
+  "text": "because you're looking for something."
+ },
+ {
+  "start": 3809.04,
+  "end": 3810.63,
+  "text": "I don't know. - Yeah."
+ },
+ {
+  "start": 3810.63,
+  "end": 3814.17,
+  "text": "But I think probably especially if you are a scientist,"
+ },
+ {
+  "start": 3814.17,
+  "end": 3816.66,
+  "text": "it's these unexpected things"
+ },
+ {
+  "start": 3816.66,
+  "end": 3818.91,
+  "text": "that can end up having the biggest breakthrough"
+ },
+ {
+  "start": 3818.91,
+  "end": 3820.74,
+  "text": "because those are the things that,"
+ },
+ {
+  "start": 3820.74,
+  "end": 3824.1,
+  "text": "you know, disconfirm your view of reality."
+ },
+ {
+  "start": 3824.1,
+  "end": 3826.53,
+  "text": "- And the thing is, often all the signs"
+ },
+ {
+  "start": 3826.53,
+  "end": 3828.09,
+  "text": "for the breakthrough are there,"
+ },
+ {
+  "start": 3828.09,
+  "end": 3830.19,
+  "text": "it's just that we're not ready to see them."
+ },
+ {
+  "start": 3830.19,
+  "end": 3834.24,
+  "text": "So it makes you wonder what signs are we missing right now?"
+ },
+ {
+  "start": 3834.24,
+  "end": 3835.38,
+  "text": "You know, I used to think"
+ },
+ {
+  "start": 3835.38,
+  "end": 3837.45,
+  "text": "that the reason someone didn't make the breakthrough"
+ },
+ {
+  "start": 3837.45,
+  "end": 3839.27,
+  "text": "was because maybe they weren't smart enough"
+ },
+ {
+  "start": 3839.27,
+  "end": 3842.46,
+  "text": "or they didn't work hard enough or didn't get lucky enough."
+ },
+ {
+  "start": 3842.46,
+  "end": 3845.22,
+  "text": "But now I feel like I've always missed something."
+ },
+ {
+  "start": 3845.22,
+  "end": 3847.89,
+  "text": "Just look at Onnes. He had all of those things."
+ },
+ {
+  "start": 3847.89,
+  "end": 3850.92,
+  "text": "He was an experimental genius, had an immense work ethic,"
+ },
+ {
+  "start": 3850.92,
+  "end": 3852.99,
+  "text": "and even discovered superconductivity,"
+ },
+ {
+  "start": 3852.99,
+  "end": 3855.99,
+  "text": "one of the biggest breakthroughs of the 20th century."
+ },
+ {
+  "start": 3855.99,
+  "end": 3858.06,
+  "text": "He got three out of three."
+ },
+ {
+  "start": 3858.06,
+  "end": 3861.45,
+  "text": "So perhaps sometimes making the breakthrough doesn't require"
+ },
+ {
+  "start": 3861.45,
+  "end": 3864.75,
+  "text": "any extra intelligence, hard work or even luck."
+ },
+ {
+  "start": 3864.75,
+  "end": 3867.66,
+  "text": "Maybe all it takes is for us to let go"
+ },
+ {
+  "start": 3867.66,
+  "end": 3869.76,
+  "text": "of the way we believe the world to be"
+ },
+ {
+  "start": 3869.76,
+  "end": 3871.59,
+  "text": "and instead, just for a moment,"
+ },
+ {
+  "start": 3871.59,
+  "end": 3873.99,
+  "text": "try to see it as it really is."
+ },
+ {
+  "start": 3873.99,
+  "end": 3876.45,
+  "text": "What if that is all it takes?"
+ },
+ {
+  "start": 3876.45,
+  "end": 3879.9,
+  "text": "And Onnes, well, he may have missed superfluidity,"
+ },
+ {
+  "start": 3879.9,
+  "end": 3882.78,
+  "text": "but he changed cold temperature physics forever."
+ },
+ {
+  "start": 3882.78,
+  "end": 3885.45,
+  "text": "And in 1913, he received the Nobel Prize in physics"
+ },
+ {
+  "start": 3885.45,
+  "end": 3888.48,
+  "text": "for his achievements at finding out what happens"
+ },
+ {
+  "start": 3888.48,
+  "end": 3891.3,
+  "text": "when you just keep cooling down."
+ },
+ {
+  "start": 3891.3,
+  "end": 3894.42,
+  "text": "(logo whooshing)"
+ },
+ {
+  "start": 3894.42,
+  "end": 3896.07,
+  "text": "Hey, two quick final things."
+ },
+ {
+  "start": 3896.07,
+  "end": 3897.87,
+  "text": "First, this video would not have been possible"
+ },
+ {
+  "start": 3897.87,
+  "end": 3899.79,
+  "text": "without the help of Professor Weinfurtner's"
+ },
+ {
+  "start": 3899.79,
+  "end": 3902.07,
+  "text": "Gravity Laboratory at Nottingham University"
+ },
+ {
+  "start": 3902.07,
+  "end": 3903.57,
+  "text": "and the funding provided to them"
+ },
+ {
+  "start": 3903.57,
+  "end": 3905.61,
+  "text": "to run their superfluid experiments."
+ },
+ {
+  "start": 3905.61,
+  "end": 3907.83,
+  "text": "So I want to give a big thank you to all of them"
+ },
+ {
+  "start": 3907.83,
+  "end": 3910.98,
+  "text": "for helping us recreate these experiments."
+ },
+ {
+  "start": 3910.98,
+  "end": 3913.23,
+  "text": "The second thing is that we didn't even get"
+ },
+ {
+  "start": 3913.23,
+  "end": 3914.67,
+  "text": "to show you their research"
+ },
+ {
+  "start": 3914.67,
+  "end": 3917.04,
+  "text": "because while it might seem like we've solved"
+ },
+ {
+  "start": 3917.04,
+  "end": 3918.54,
+  "text": "all the mysteries of superfluids,"
+ },
+ {
+  "start": 3918.54,
+  "end": 3920.82,
+  "text": "it turns out we're just getting started"
+ },
+ {
+  "start": 3920.82,
+  "end": 3923.01,
+  "text": "because really weird things happen"
+ },
+ {
+  "start": 3923.01,
+  "end": 3924.84,
+  "text": "when you start rotating them."
+ },
+ {
+  "start": 3924.84,
+  "end": 3927.96,
+  "text": "And this rotation or the physics of it can play a role"
+ },
+ {
+  "start": 3927.96,
+  "end": 3929.52,
+  "text": "in everything from neutron stars"
+ },
+ {
+  "start": 3929.52,
+  "end": 3934.11,
+  "text": "to simulating rotating black holes to a black hole bomb."
+ },
+ {
+  "start": 3934.11,
+  "end": 3936.03,
+  "text": "And because if you look closely enough,"
+ },
+ {
+  "start": 3936.03,
+  "end": 3938.37,
+  "text": "you can kind of see the entire universe"
+ },
+ {
+  "start": 3938.37,
+  "end": 3940.14,
+  "text": "in a drop of superfluid."
+ },
+ {
+  "start": 3940.14,
+  "end": 3943.14,
+  "text": "So let us know if you want us to make a part two on that."
+ }
+]

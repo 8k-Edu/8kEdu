@@ -1,4 +1,6 @@
-const { MODES, CREDIT_FULL, trim, modeOf, read, write, info, engines: enginesCall, billing: billingCall } = window.KeduConfig
+const { MODES, OWN, SOURCES, CREDIT_FULL, trim, modeOf, read, write, info,
+        engines: enginesCall, billing: billingCall, addressFor, enginesFor, EMPTY_HINT,
+        ownBase: ownBaseOf, siwcStatus, apiFor, appFor } = window.KeduConfig
 const $ = (sel) => document.querySelector(sel)
 const ARC = 157
 const BUCKET = 60 // a minute of lecture counts as covered if any moment lands in it
@@ -49,16 +51,48 @@ const json = (url, init) => fetch(url, init).then(r => (r.ok ? r.json() : null))
 
 // Capturing reads the player element, which only exists where the content script runs. On any
 // other tab the two frame actions cannot work, so say so rather than failing silently.
-function setReachable(ok) {
+// The worker answers {ok, result}: `ok` is the bus saying the handler ran, not the handler
+// saying it succeeded. Reading the envelope turns a failure into a silent success.
+async function askWorker(message) {
+  const reply = await chrome.runtime.sendMessage(message).catch(() => null)
+  if (!reply?.ok) return { ok: false, error: reply?.error || 'the extension worker did not answer' }
+  return reply.result
+}
+
+// Two different problems used to read the same way. A tab that is on YouTube but whose content
+// script went away — which is what reloading the extension does to every open tab — is not the
+// same as a tab that was never YouTube, and telling someone to open YouTube while they are
+// looking at YouTube is worse than saying nothing.
+function setReachable(ok, onYouTube = false) {
   $('#notice').hidden = ok
   for (const b of document.querySelectorAll('.act[data-act]')) b.disabled = !ok
+  if (ok) return
+  $('#noticeTitle').textContent = onYouTube ? 'This tab needs a reload.' : 'Not on a YouTube tab.'
+  $('#noticeBody').textContent = onYouTube
+    ? 'The extension was updated after this tab was opened, so its player hook is gone.'
+    : 'Capturing a frame reads the player directly, so the lecture has to be open on YouTube.'
+  $('#reloadTab').hidden = !onYouTube
+  $('#toYouTube').hidden = onYouTube
   $('#toYouTube').disabled = !state.video
 }
 
+$('#reloadTab').addEventListener('click', async () => {
+  const id = await activeTab()
+  if (id !== undefined) await chrome.tabs.reload(id)
+  setTimeout(loadLecture, 1500)
+})
+
 async function loadLecture() {
-  const live = await tab({ kind: 'state' })
+  let live = await tab({ kind: 'state' })
+  let onYouTube = false
+  if (!live) {
+    // The worker can see the tab's URL and re-inject, which the panel cannot do for itself.
+    const probe = await askWorker({ kind: 'reachable' })
+    onYouTube = Boolean(probe?.onYouTube)
+    if (onYouTube) live = await tab({ kind: 'state' })
+  }
   if (live?.video) state = { ...state, ...live }
-  setReachable(Boolean(live))
+  setReachable(Boolean(live), onYouTube)
   if (!state.video) return
 
   $('#thumb').src = `https://i.ytimg.com/vi/${state.video}/mqdefault.jpg`
@@ -114,6 +148,34 @@ function renderMoments() {
   }
 }
 
+
+// Answers come back as plain text with "- " list items on their own lines. textContent would
+// collapse those into one run-on paragraph, and innerHTML would hand the model a way to put
+// markup on the page — so the lines are built as elements.
+function renderAnswer(slot, text) {
+  slot.textContent = ''
+  slot.classList.remove('mut')
+  const lines = String(text).split(/\r?\n/).map(l => l.trim()).filter(Boolean)
+  const items = lines.filter(l => /^[-•*]\s+/.test(l))
+  if (items.length >= 2 && items.length === lines.length) {
+    const ul = document.createElement('ul')
+    ul.className = 'answer-list'
+    for (const line of items) {
+      const li = document.createElement('li')
+      li.textContent = line.replace(/^[-•*]\s+/, '')
+      ul.appendChild(li)
+    }
+    slot.appendChild(ul)
+    return
+  }
+  for (const line of lines) {
+    const row = document.createElement('p')
+    row.className = /^[-•*]\s+/.test(line) ? 'answer-item' : 'answer-line'
+    row.textContent = line.replace(/^[-•*]\s+/, '')
+    slot.appendChild(row)
+  }
+}
+
 function turn(question) {
   const el = document.createElement('div')
   el.className = 'turn'
@@ -126,19 +188,62 @@ function turn(question) {
   return el.querySelector('.a')
 }
 
+
+// What the assistant can actually see: which moment it is on, and whether this lecture's
+// transcript is held. Without one it has nothing to ground an answer in, so say so and offer
+// to fetch it rather than answering from nothing.
+let haveTranscript = false
+
+async function paintContext() {
+  const state_ = await tab({ kind: 'state' })
+  if (state_?.video) state = { ...state, ...state_ }
+  const at = clock(state.time || 0)
+  if (!state.video) {
+    $('#ctxState').textContent = 'no lecture in front'
+    $('#pullCtx').hidden = true
+    return
+  }
+  const held = await json(`${cfg.api}/api/transcript/have?video=${encodeURIComponent(state.video)}`)
+  haveTranscript = Boolean(held?.have)
+  $('#pullCtx').hidden = haveTranscript
+  $('#ctxState').textContent = haveTranscript
+    ? `at ${at} · transcript ready (${held.cues} lines)`
+    : `at ${at} · no transcript yet — answers will be guesswork`
+  $('#ctxState').className = haveTranscript ? 'mut' : 'warn'
+}
+
+$('#pullCtx').addEventListener('click', async () => {
+  $('#pullCtx').disabled = true
+  $('#ctxState').textContent = 'fetching the transcript…'
+  $('#ctxState').className = 'mut'
+  // Read the body on a 404 too: it says why (no captions, a refused grabber key), and a bare
+  // repaint back to "no transcript yet" made the button look like it did nothing.
+  const res = await fetch(`${cfg.api}/api/transcript?video=${encodeURIComponent(state.video)}`)
+    .then(r => r.json()).catch(() => null)
+  $('#pullCtx').disabled = false
+  await paintContext()
+  if (!haveTranscript) {
+    $('#ctxState').textContent = res?.error || 'the 8kEdu API is unreachable'
+    $('#ctxState').className = 'warn'
+  }
+})
+
 async function ask(question) {
   const slot = turn(question)
   const live = await tab({ kind: 'state' })
   if (live?.video) state = { ...state, ...live }
+  paintContext()
   const spec = await json(`${cfg.api}/api/widget`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ video: state.video, time: state.time || 0, ask: question, text: '' }),
+    // answer: a typed question wants prose from the transcript. Without it the server read it
+    // as a widget request and, with no keyframes, blamed processing instead of the transcript.
+    body: JSON.stringify({ video: state.video, time: state.time || 0, ask: question, text: '', answer: true }),
   })
   slot.classList.remove('mut')
   if (!spec) { slot.textContent = 'the 8kEdu API is unreachable'; return }
   if (spec.error) { slot.textContent = spec.error; return }
-  if (spec.answer) { slot.textContent = spec.answer; return }
+  if (spec.answer) { renderAnswer(slot, spec.answer); return }
 
   slot.textContent = `${spec.title || spec.widget} — `
   const stamp = document.createElement('button')
@@ -208,11 +313,17 @@ function showSpec(spec) {
   }
 }
 
+// Where the dashboard is right now, asked of the worker rather than read from cfg: the dev
+// server may have stopped, or the branch changed, since this panel opened — and when nothing
+// is serving locally the answer is the hosted site, not a dead port.
+const appBase = async () => (await askWorker({ kind: 'dashboard', source }))?.url || cfg.app
+
 // Opening the lab from a result should land on the frame the widget was made from, with that
 // widget already selected — otherwise the learner arrives at the top of a two-hour lecture.
-function openDashboard(where, spec) {
+async function openDashboard(where, spec) {
+  const base = await appBase()
   if (where === 'study') {
-    chrome.tabs.create({ url: `${cfg.app}/?view=study&v=${state.video}` })
+    chrome.tabs.create({ url: `${base}/?view=study&v=${state.video}` })
     return
   }
   // A spec's own timestamp beats the live playhead: off a YouTube tab there is no playhead at
@@ -220,10 +331,11 @@ function openDashboard(where, spec) {
   const at = Math.floor(Number(spec?.time) || state.time || 0)
   const query = `/?v=${state.video}${at > 0 ? `&t=${at}` : ''}`
   const hash = spec?.widget ? `#s=${encode(spec)}` : ''
-  chrome.tabs.create({ url: cfg.app + query + hash })
+  chrome.tabs.create({ url: base + query + hash })
 }
 
 function showTab(name) {
+  if (name === 'assistant') setTimeout(paintContext, 0)
   for (const x of document.querySelectorAll('#tabs button')) x.classList.toggle('on', x.dataset.tab === name)
   for (const p of document.querySelectorAll('.pane')) p.hidden = p.id !== `pane-${name}`
 }
@@ -243,7 +355,7 @@ document.addEventListener('click', (e) => {
   }
   const link = e.target.closest('[data-link]')
   if (link) {
-    chrome.tabs.create({ url: cfg.app + link.dataset.link })
+    appBase().then((base) => chrome.tabs.create({ url: base + link.dataset.link }))
     return
   }
   const open = e.target.closest('[data-open]')
@@ -285,12 +397,21 @@ chrome.storage.onChanged.addListener(async (changes) => {
 let catalogue = []
 let serverModel = ''
 
-function paintMode(mode) {
-  for (const b of document.querySelectorAll('#modes button')) b.classList.toggle('on', b.dataset.mode === mode)
+// Where widgets are made, not which server you are pointed at: "local" and "your own" are the
+// same machine. The account and credentials always live there — see config.js.
+let source = 'local'
+const ownAddress = () => ({ api: cfg.ownApi || OWN.api, app: cfg.ownApp || OWN.app })
+const ownBase = () => ownBaseOf(ownAddress())
+
+function paintMode() {
+  for (const b of document.querySelectorAll('#sources button')) {
+    b.classList.toggle('on', b.dataset.source === source)
+  }
 }
 
 function paintEngineChip(online) {
-  $('#engineChip').textContent = online ? ((engineModel || 'ready').slice(0, 20)) : 'offline'
+  const shown = engineModel || (source === 'local' ? serverModel : '') || 'ready'
+  $('#engineChip').textContent = online ? String(shown).replace(/^.*\//, '').slice(0, 20) : 'offline'
   $('#engineChip').classList.toggle('good', online)
   $('#engineChip').classList.toggle('bad', !online)
 }
@@ -321,7 +442,11 @@ async function checkServer() {
     return paintEngineChip(false)
   }
   serverModel = data.model
-  status.textContent = String(data.model).replace(/^.*\//, '').slice(0, 28)
+  // data.model is the backend this server runs on. Under "your own" or 8kEdu the engine is
+  // something else entirely, so naming it here reads as if that source were running it.
+  status.textContent = source === 'local'
+    ? String(data.model).replace(/^.*\//, '').slice(0, 28)
+    : 'reachable'
   status.className = 'mono good'
   status.title = `${data.backend} · ${data.model}`
   paintEngineChip(true)
@@ -330,21 +455,25 @@ async function checkServer() {
 // Which engine answers is a per-request choice the server routes; the panel only ever sends an
 // id from this list, never a url.
 async function loadEngines() {
+  $('#byoRow').hidden = source !== 'cloud'
+  if (source === 'cloud') keysRefresh()
   const engine = $('#engine')
   const model = $('#model')
   const saved = await read()
   engine.innerHTML = '<option value="">loading…</option>'
-  const { data } = await enginesCall(cfg.api)
-  catalogue = data?.engines || []
+  const { data } = await enginesCall(apiFor(source, ownAddress()))
+  catalogue = enginesFor(source, data?.engines || [])
   // An older server has no /api/engines, so it can only answer with whatever it was started
   // on. Say that plainly rather than leaving an empty box that reads as broken.
   if (!catalogue.length) {
-    engine.innerHTML = '<option value="">server default (no picker)</option>'
+    engine.innerHTML = `<option value="">${source === 'local' ? 'server default (no picker)' : 'nothing connected'}</option>`
     engine.disabled = true
-    model.innerHTML = `<option value="">${serverModel || 'unknown'}</option>`
+    // serverModel belongs to the local backend; showing it under "your own" or 8kEdu reads as
+    // if that source were running it.
+    model.innerHTML = `<option value="">${source === 'local' ? (serverModel || 'unknown') : '—'}</option>`
     model.disabled = true
-    $('#engineNote').textContent = 'This server answers on one fixed model. Your local server can route to Spark, LM Studio and OpenRouter.'
-    $('#useLocal').hidden = modeOf(cfg.api) === 'local'
+    $('#engineNote').textContent = EMPTY_HINT[source] || 'This server answers on one fixed model.'
+    $('#useLocal').hidden = source !== 'kedu'
     return
   }
   $('#useLocal').hidden = true
@@ -363,7 +492,10 @@ async function loadEngines() {
   fillModels(saved.model)
 }
 
-function fillModels(preferred) {
+// `persist` is false while painting what was already chosen: boot echoing the stored choice
+// back at the server is pointless, and two fire-and-forget POSTs in flight can arrive in
+// either order — the boot one landing last would overwrite the choice just made.
+function fillModels(preferred, persist = false) {
   const e = catalogue.find(x => x.id === $('#engine').value)
   const model = $('#model')
   model.innerHTML = ''
@@ -373,10 +505,12 @@ function fillModels(preferred) {
     model.disabled = true
   } else {
     model.disabled = false
+    const labels = e?.model_labels || {}
     for (const id of list) {
       const o = document.createElement('option')
       o.value = id
-      o.textContent = id
+      // A one-model-at-a-time router marks the resident one; everything else 409s on a swap.
+      o.textContent = labels[id] || id
       model.appendChild(o)
     }
     model.value = list.includes(preferred) ? preferred : (list.includes(e.model) ? e.model : list[0])
@@ -388,6 +522,15 @@ function fillModels(preferred) {
   $('#engineNote').textContent = bits.join(' · ')
   $('#engineNote').className = e?.auth ? 'warnText' : 'faint'
   write({ engine: $('#engine').value, model: model.value })
+  // Storage keeps the extension's own surfaces in step; the server is what the dashboard
+  // reads, so a choice made here has to reach it too or the two disagree.
+  if (persist) {
+    fetch(ownBase() + '/api/prefs', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ source, engine: $('#engine').value, model: model.value }),
+    }).catch(() => {})
+  }
   engineModel = (model.value || e?.model || serverModel || '').replace(/^.*\//, '')
   paintEngineChip(Boolean(serverModel))
 }
@@ -395,7 +538,7 @@ function fillModels(preferred) {
 async function saveEndpoints() {
   cfg = { ...cfg, api: trim($('#api').value), app: trim($('#app').value) }
   await write({ api: cfg.api, app: cfg.app })
-  paintMode(modeOf(cfg.api))
+  paintMode()
   await checkServer()
   await loadEngines()
   loadLecture()
@@ -413,18 +556,114 @@ $('#useLocal').addEventListener('click', async () => {
   $('#app').value = MODES.local.app
   await saveEndpoints()
 })
-for (const b of document.querySelectorAll('#modes button')) {
+for (const b of document.querySelectorAll('#sources button')) {
   b.addEventListener('click', async () => {
-    $('#api').value = MODES[b.dataset.mode].api
-    $('#app').value = MODES[b.dataset.mode].app
+    source = b.dataset.source
+    const preset = addressFor(source, ownAddress())
+    $('#api').value = preset.api
+    $('#app').value = preset.app
+    await write({ source })
     await saveEndpoints()
+    // The dashboard reads the same choice from the server, so the two never disagree.
+    fetch(ownBase() + '/api/prefs', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ source, engine: $('#engine').value, model: $('#model').value }),
+    }).catch(() => {})
+    paintSignIn()
   })
 }
-$('#engine').addEventListener('change', () => fillModels(''))
+
+// Signing in with ChatGPT is the account, not a per-source credential, and it always runs
+// against the local server: the OAuth redirect is loopback-only.
+
+// The worker stores the session when a ChatGPT sign-in completes, which is the only signal the
+// panel gets that it finished. Without this the picker keeps whatever it had, so a learner who
+// just signed in still sees "nothing connected".
+chrome.storage.onChanged.addListener(async (changes, area) => {
+  if (area !== 'local' || !changes.token || !changes.token.newValue) return
+  source = 'cloud'
+  cfg = { ...cfg, source, engine: '', model: '' }
+  await write({ source })
+  paintMode()
+  await paintSignIn()
+  await loadEngines()
+})
+
+
+// Keys are held by the local server, whatever source is selected — same contract as the popup.
+async function keysRefresh() {
+  const select = $('#keyProvider')
+  try {
+    const held = await json(`${ownBase()}/api/keys`)
+    if (!select.options.length) {
+      for (const provider of held?.providers || []) {
+        const o = document.createElement('option')
+        o.value = provider.id
+        o.textContent = provider.label
+        select.appendChild(o)
+      }
+    }
+    const names = held?.held || []
+    $('#keyBtn').classList.toggle('on', names.length > 0)
+    $('#keyHint').textContent = names.length
+      ? `${names.join(', ')} connected`
+      : 'OpenAI, Anthropic, Gemini, OpenRouter'
+    $('#keyAction').textContent = names.length ? 'change' : 'add'
+  } catch { /* an older server has no key store */ }
+}
+
+$('#keyBtn').addEventListener('click', () => { $('#keyForm').hidden = !$('#keyForm').hidden })
+$('#keyCancel').addEventListener('click', () => { $('#keyForm').hidden = true; $('#keyValue').value = '' })
+
+$('#keySave').addEventListener('click', async () => {
+  const body = { provider: $('#keyProvider').value, key: $('#keyValue').value.trim() }
+  $('#keyValue').value = ''  // never leave a key sitting in the DOM
+  const out = await json(`${ownBase()}/api/keys`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  })
+  $('#keyNote').textContent = out?.ok ? 'saved for this session' : (out?.error || 'could not save')
+  $('#keyNote').className = out?.ok ? 'faint' : 'warn'
+  if (out?.ok) { $('#keyForm').hidden = true; await keysRefresh(); loadEngines() }
+})
+
+async function paintSignIn() {
+  const { data } = await siwcStatus(ownBase())
+  const on = Boolean(data?.signed_in)
+  $('#siwcLabel').textContent = on ? 'ChatGPT connected — sign out' : 'Sign in with ChatGPT'
+  $('#siwcBtn').classList.toggle('on', on)
+  $('#siwcBtn').disabled = data?.enabled === false
+  $('#siwcNote').textContent = data?.enabled === false
+    ? `Can't reach your local 8kEdu server at ${ownBase()}.`
+    : (data?.email || '')
+}
+
+$('#siwcBtn').addEventListener('click', async () => {
+  const { data } = await siwcStatus(ownBase())
+  if (data?.signed_in) {
+    await fetch(ownBase() + '/api/siwc/signout', { method: 'POST' }).catch(() => {})
+    await paintSignIn()
+    return loadEngines()
+  }
+  const [tab] = await chrome.tabs.query({ active: true, currentWindow: true })
+  const reply = await chrome.runtime.sendMessage({ kind: 'siwcSignIn', returnTabId: tab?.id })
+    .catch(() => null)
+  const started = reply?.ok ? reply.result : { ok: false, error: 'the worker did not answer' }
+  if (!started?.ok) $('#siwcNote').textContent = started?.error || 'could not start the sign-in'
+})
+$('#engine').addEventListener('change', () => fillModels('', true))
 $('#model').addEventListener('change', () => {
   write({ model: $('#model').value })
   engineModel = $('#model').value.replace(/^.*\//, '')
   paintEngineChip(Boolean(serverModel))
+  // Same reason as the engine: the dashboard reads this from the server, not from storage.
+  fetch(ownBase() + '/api/prefs', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ source, engine: $('#engine').value, model: $('#model').value }),
+  }).catch(() => {})
 })
 for (const el of [$('#api'), $('#app')]) el.addEventListener('change', saveEndpoints)
 // The panel closes itself the same way the popup toggle does: the worker owns the close, so
@@ -442,12 +681,19 @@ async function boot() {
   $('#panelOnClick').checked = Boolean(stored.panelOnClick)
   $('#api').value = cfg.api
   $('#app').value = cfg.app
-  paintMode(modeOf(cfg.api))
+  paintMode()
   paintAccount(stored)
+  source = SOURCES.some(x => x.id === stored.source) ? stored.source : 'local'
+  // The widget preview builds its iframe src from cfg.app synchronously, so the live address
+  // has to be in cfg before anything renders — a stale port shows an empty frame.
+  cfg.app = await appBase()
+  paintMode()
   await checkServer()
   engineModel = (stored.model || serverModel || '').replace(/^.*\//, '')
   paintEngineChip(Boolean(serverModel))
   await loadEngines()
+  paintSignIn()
+  paintContext()
   paintPanelState()
   // Theater on open: the watch page keeps comments out of the way while the panel is up. Icon
   // clicks open the panel with no background involvement, so this is the one place every open

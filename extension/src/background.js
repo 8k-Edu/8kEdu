@@ -2,11 +2,50 @@
 // content script's world can be refused; a service-worker fetch never is.
 const DEFAULTS = {
   api: 'https://dev.perspectivity.co/8kedu',
-  app: 'https://dev.perspectivity.co/8kedu',
+  app: 'https://8kedu.com',
+}
+
+// The dashboard has two homes and the link has to pick the live one: this machine if something
+// is serving there, otherwise the hosted site. Vite's port follows the branch (5173 here, 5174
+// on a dev checkout) and a stored address goes stale the moment someone switches branches or
+// stops the dev server, so the ports are probed on every ask rather than read out of storage.
+const HOSTED_APP = 'https://8kedu.com'
+const APP_PORTS = ['http://localhost:5173', 'http://localhost:5174']
+// Only a loopback address is worth probing. A stored remote one — an old install still holding
+// the previous hosted URL, which does still answer — would otherwise win the fallback and send
+// the learner somewhere they did not choose.
+const LOOPBACK = /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/
+
+async function appAddress(source) {
+  if (source === 'kedu') return HOSTED_APP
+  // The ports first, then a hand-set port if it is still answering. Checking the stored address
+  // first would hand a link to a stale 5174 — the old default — over the 5173 actually serving.
+  const { ownApp } = await chrome.storage.local.get(['ownApp'])
+  const own = String(ownApp || '').replace(/\/$/, '')
+  const tries = [...new Set([...APP_PORTS, ...(LOOPBACK.test(own) ? [own] : [])])]
+  for (const candidate of tries) {
+    try {
+      if ((await fetch(candidate + '/', { method: 'HEAD' })).ok) return candidate
+    } catch { /* not this one */ }
+  }
+  // Nothing local is serving, so the hosted dashboard is the only one that will open.
+  return HOSTED_APP
+}
+
+// Sign-in and the credentials it unlocks always run against the local server: the OAuth
+// redirect is loopback-only, and the session lives in that process. Which server *makes
+// widgets* is a different setting entirely.
+const LOCAL_API = 'http://localhost:8756'
+
+async function ownApi() {
+  const { ownApi: saved } = await chrome.storage.local.get(['ownApi'])
+  return (saved || LOCAL_API).replace(/\/$/, '')
 }
 
 async function settings() {
-  return { ...DEFAULTS, ...(await chrome.storage.local.get(['api', 'app', 'token', 'engine', 'model'])) }
+  const held = await chrome.storage.local.get(['api', 'app', 'token', 'engine', 'model'])
+  const base = held.api ? DEFAULTS : ((await defaultAddress()) || DEFAULTS)
+  return { ...DEFAULTS, ...base, ...held }
 }
 
 async function call(path, body) {
@@ -176,17 +215,37 @@ const HANDLERS = {
     // reliable tab of its own — can find the content script even when focus moved.
     if (sender.tab?.id !== undefined) await chrome.storage.session.set({ lectureTab: sender.tab.id }).catch(() => {})
     await chrome.storage.local.set({ video: msg.video })
+    // Opening a lecture is the moment to get its transcript: the assistant has nothing to
+    // ground an answer in without one, so asking now means the first question already has
+    // context. The lookup is disk → database → service, so a lecture anyone has already
+    // fetched costs nothing.
+    get(`/api/transcript?video=${encodeURIComponent(msg.video)}`).catch(() => {})
     return true
+  },
+  // Where the dashboard actually is right now; every surface asks here rather than linking to
+  // its own stored copy of the address.
+  async dashboard(msg) {
+    return { url: await appAddress(msg?.source) }
   },
   async where() {
     const { lectureTab } = await chrome.storage.session.get(['lectureTab'])
     return { tabId: lectureTab ?? null }
   },
   async session(msg) {
-    await chrome.storage.local.set({ token: msg.token || '', handle: msg.handle || '' })
+    await chrome.storage.local.set({
+      token: msg.token || '', handle: msg.handle || '', mode: msg.mode || '',
+    })
     return true
   },
   settings,
+  async reachable(msg) {
+    const [tab] = await chrome.tabs.query({ active: true, currentWindow: true })
+    const onYouTube = /^https:\/\/(www\.)?youtube\.com\/watch/.test(tab?.url || '')
+    if (!tab?.id) return { onYouTube: false, alive: false }
+    const alive = await chrome.tabs.sendMessage(tab.id, { kind: 'state' }).catch(() => null)
+    if (!alive && onYouTube) await reviveOpenTabs()
+    return { onYouTube, alive: Boolean(alive), tabId: tab.id }
+  },
   async panel(msg, sender) {
     const tabId = msg.tabId ?? sender.tab?.id
     const { up, tabId: served } = await panelState()
@@ -219,11 +278,112 @@ const HANDLERS = {
     return { at: panelBeatAt, now: Date.now() }
   },
   async open(msg) {
-    const { app } = await settings()
-    await chrome.tabs.create({ url: app + msg.path })
+    // The in-page "dashboard" button, which has no source of its own to pass.
+    const { source } = await chrome.storage.local.get(['source'])
+    await chrome.tabs.create({ url: (await appAddress(source)) + msg.path })
     return true
   },
+  // Sign-in runs here rather than in the popup: clicking it opens a tab, which closes the
+  // popup, so anything the popup was waiting on dies with it.
+  async siwcSignIn(msg, sender) {
+    const home = await ownApi()
+    let started
+    try {
+      started = await (await fetch(home + '/api/siwc/start', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({}),
+      })).json()
+    } catch (error) {
+      return { ok: false, error: `could not reach the server — ${error.message}` }
+    }
+    if (!started.ok) return started
+
+    const [active] = await chrome.tabs.query({ active: true, currentWindow: true })
+    // Open blank, record the tab, *then* navigate — otherwise the callback can arrive before
+    // siwcAuthTab is written and the listener dismisses its own sign-in as somebody else's.
+    const tab = await chrome.tabs.create({ url: 'about:blank' })
+    await chrome.storage.local.set({
+      siwcAuthTab: tab.id,
+      siwcReturnTab: msg.returnTabId ?? sender.tab?.id ?? active?.id ?? null,
+    })
+    await chrome.tabs.update(tab.id, { url: started.url })
+    return { ok: true }
+  },
 }
+
+// Reloading or updating the extension strands every YouTube tab that was already open: the old
+// content script is gone and a new one is only injected on navigation. Until the learner thinks
+// to reload, the panel asks a tab that cannot answer — which read as "not a YouTube tab".
+const CONTENT_SCRIPTS = ['src/page.js', 'src/content.js']
+
+async function reviveOpenTabs() {
+  let tabs = []
+  try {
+    tabs = await chrome.tabs.query({ url: 'https://www.youtube.com/*' })
+  } catch { return }
+  for (const tab of tabs) {
+    if (tab.id === undefined) continue
+    try {
+      // Already alive? Then this is a fresh install next to a working tab; leave it be.
+      const alive = await chrome.tabs.sendMessage(tab.id, { kind: 'state' }).catch(() => null)
+      if (alive) continue
+      await chrome.scripting.insertCSS({ target: { tabId: tab.id }, files: ['src/content.css'] })
+      await chrome.scripting.executeScript({
+        target: { tabId: tab.id }, files: ['src/page.js'], world: 'MAIN',
+      })
+      await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ['src/content.js'] })
+    } catch { /* a tab we cannot touch is not worth failing the rest for */ }
+  }
+}
+
+// A fresh install has no stored address, and the hosted 8kEdu server is the fallback — so
+// someone who has just cloned the repo and started serve.py gets a 502 from a server they were
+// never trying to use. Resolve the default by asking this machine instead.
+//
+// Deliberately never written to storage: persisting it would race whatever sets the address
+// first and could overwrite a real choice. This only decides what "unset" means.
+let localDefault
+async function defaultAddress() {
+  if (localDefault !== undefined) return localDefault
+  const api = 'http://localhost:8756'
+  try {
+    if (!(await fetch(api + '/api/info')).ok) throw new Error('not serving')
+  } catch {
+    localDefault = null
+    return localDefault
+  }
+  // Only the API: where the dashboard lives is resolved per click by appAddress(), so probing
+  // it here would be a fetch nobody reads and a cached answer that goes stale.
+  localDefault = { api }
+  return localDefault
+}
+
+chrome.runtime.onInstalled.addListener(reviveOpenTabs)
+chrome.runtime.onStartup.addListener(reviveOpenTabs)
+
+// The loopback callback is a dead end for the learner — the sign-in is already finished by the
+// time it renders. Close it and put them back on the tab they started from.
+const CALLBACK = 'http://127.0.0.1:1455/auth/callback'
+
+chrome.tabs.onUpdated.addListener(async (tabId, changeInfo) => {
+  if (!changeInfo.url || !changeInfo.url.startsWith(CALLBACK)) return
+  const { siwcAuthTab, siwcReturnTab } = await chrome.storage.local.get(
+    ['siwcAuthTab', 'siwcReturnTab'])
+  if (siwcAuthTab !== tabId) return  // not a sign-in this extension started
+
+  // The server exchanged the code before serving this page, so the session is ready to adopt.
+  try {
+    const state = await (await fetch((await ownApi()) + '/api/siwc/status')).json()
+    if (state.signed_in && state.token) {
+      await chrome.storage.local.set({ token: state.token, handle: state.email || 'chatgpt' })
+    }
+  } catch { /* the popup will pick it up on next open */ }
+
+  await chrome.storage.local.remove(['siwcAuthTab', 'siwcReturnTab'])
+  await chrome.tabs.remove(tabId).catch(() => {})
+  if (siwcReturnTab != null) await chrome.tabs.update(siwcReturnTab, { active: true }).catch(() => {})
+})
 
 chrome.runtime.onMessage.addListener((msg, sender, respond) => {
   const handler = HANDLERS[msg?.kind]

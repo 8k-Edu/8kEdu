@@ -27,11 +27,9 @@ const CATEGORIES = [
 ]
 const VIDEOS = CATEGORIES.flatMap(c => c.videos.map(v => ({ ...v, tag: c.name })))
 
-// map the agent's genres to gallery shelves (+ icons for shelves the curator invents)
 const GENRE_TO_CAT = { ai_stem: 'AI & STEM', how_to: 'How-To', real_estate: 'Real estate', finance: 'Fintech & markets', cooking: 'Cooking', fitness: 'Fitness', unknown: 'More' }
 const CAT_ICON = { 'AI & STEM': '🧠', 'How-To': '🍳', 'Real estate': '🏠', 'Fintech & markets': '💰', 'Cooking': '🍜', 'Fitness': '🏋️', 'More': '✨' }
 
-// merge curator-discovered videos (from Supabase) into the hardcoded featured shelves
 function mergeGallery(live) {
   const cats = CATEGORIES.map(c => ({ ...c, videos: [...c.videos] }))
   const byName = Object.fromEntries(cats.map(c => [c.name, c]))

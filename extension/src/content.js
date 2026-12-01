@@ -194,14 +194,27 @@ function startPointing() {
   })
 }
 
+// The player's own ancestors are absolutely positioned (#player-container), so a bar inserted
+// next to the player is laid out inside that box and overlaps the title beneath it. These hosts
+// are in normal flow under the player, in both the default and theater layouts.
+const BAR_HOSTS = ['#below', '#above-the-fold', 'ytd-watch-metadata', '#primary-inner']
+
+function barHost() {
+  for (const sel of BAR_HOSTS) {
+    const host = document.querySelector(sel)
+    if (host) return host
+  }
+  return null
+}
+
 function mountBar() {
   if (document.querySelector('#kedu-bar')) return
   // The player's own containers are absolutely positioned for the video alone, so a bar placed
-  // beside the player paints over the metadata that follows it — the title. #below is the
-  // normal document flow the title lives in; the bar becomes its first row instead.
-  const below = document.querySelector('#below')
+  // beside the player paints over the metadata that follows it — the title. BAR_HOSTS are the
+  // normal document flow the title lives in; the bar becomes the first row of whichever exists.
+  const flow = barHost()
   const player = playerEl()
-  const host = below || player?.parentElement
+  const host = flow || player?.parentElement
   if (!host) return
   const bar = document.createElement('div')
   bar.id = 'kedu-bar'
@@ -211,7 +224,7 @@ function mountBar() {
     <button id="kedu-point" type="button">point at the screen</button>
     <button id="kedu-open" type="button">dashboard</button>
     <span id="kedu-status"></span>`
-  if (below) below.insertBefore(bar, below.firstChild)
+  if (flow) flow.insertBefore(bar, flow.firstChild)
   else host.insertBefore(bar, player.nextSibling)
   bar.querySelector('#kedu-make').addEventListener('click', () => mint(null))
   bar.querySelector('#kedu-point').addEventListener('click', startPointing)

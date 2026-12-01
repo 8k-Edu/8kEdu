@@ -39,6 +39,34 @@ def ensure_learner(handle="demo"):
         return _one(cur)["user_id"]
 
 
+def get_transcript(video_id):
+    """Stored cues for a video, or None. Shared across machines, unlike the disk copy."""
+    with conn() as c, c.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
+        cur.execute("select cues, provenance from transcripts where video_id=%s", (video_id,))
+        row = _one(cur)
+        return row["cues"] if row else None
+
+
+def put_transcript(video_id, cues, provenance="grabber", language="", title="",
+                   channel="", grabber_source=""):
+    """Keep a transcript for reuse. First writer wins: an ingest transcript is deduped and
+    chaptered, so a later collection must not be able to replace it."""
+    with conn() as c, c.cursor() as cur:
+        # transcripts.video_id references videos(video_id), and collection exists for videos
+        # nobody has ingested — so the row they hang off has to be there first.
+        cur.execute(
+            "insert into videos (video_id, title, channel_name) values (%s,%s,%s)"
+            " on conflict (video_id) do nothing", (video_id, title, channel))
+        cur.execute(
+            "insert into transcripts"
+            " (video_id, cues, segment_count, language, title, channel, provenance, grabber_source)"
+            " values (%s,%s,%s,%s,%s,%s,%s,%s) on conflict (video_id) do nothing",
+            (video_id, json.dumps(cues), len(cues), language, title, channel,
+             provenance, grabber_source))
+        c.commit()
+        return cur.rowcount > 0
+
+
 def user_billing(handle="demo"):
     """Persistent credit balance. BYOK keys are intentionally not stored in Postgres."""
     uid = ensure_learner(handle)

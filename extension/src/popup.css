@@ -190,3 +190,99 @@ footer a { color: var(--acc); text-decoration: none; font-size: 12.5px; font-wei
   line-height: 1.45;
   color: var(--warn);
 }
+
+/* --- source panes -------------------------------------------------------- */
+.pane { margin-top: 10px; }
+
+.connect {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  margin-bottom: 6px;
+  padding: 9px 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  background: var(--bg);
+  color: var(--ink);
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.connect:hover { background: var(--sunk); }
+.connect small { display: block; font-size: 11px; margin-top: 1px; }
+.connect .hint { margin-left: auto; flex: none; font-size: 11.5px; color: var(--acc); font-weight: 600; }
+.connect.on { border-color: var(--acc-line); background: var(--acc-soft); }
+.connect.on .ico { color: var(--acc); }
+
+#keyForm { margin: 2px 0 4px; }
+
+#keyForm select,
+#keyForm input {
+  width: 100%;
+  margin-bottom: 6px;
+  padding: 7px 9px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  background: var(--bg);
+  color: var(--ink);
+  font: inherit;
+  font-size: 12.5px;
+}
+
+#keyNote { margin: 6px 0 0; font-size: 10.5px; line-height: 1.45; }
+
+#pane-kedu .who { padding: 4px 0 10px; }
+#pane-kedu .credits { padding: 0 0 10px; }
+
+#sourceNote { margin: 8px 0 0; font-size: 11px; line-height: 1.45; }
+
+.btn.block { width: 100%; }
+
+/* The hidden attribute has to beat the flex/grid display rules above it. */
+[hidden] { display: none !important; }
+
+/* --- account + sign-in, at the top where the primary action belongs ------- */
+#signInRow { padding: 0 14px 12px; }
+
+.connect.primary {
+  border-color: var(--acc-line);
+  background: var(--acc-soft);
+  font-weight: 600;
+}
+
+.connect.primary .hint { color: var(--acc); }
+.connect.on { border-color: var(--acc-line); background: var(--acc-soft); }
+
+.link {
+  flex: none;
+  border: 0;
+  background: none;
+  color: var(--mut);
+  font: inherit;
+  font-size: 11.5px;
+  cursor: pointer;
+  text-decoration: underline;
+}
+
+#siwcNote { margin: 8px 0 0; font-size: 11px; line-height: 1.45; }
+#planNote { margin: 0 0 8px; font-size: 11px; line-height: 1.45; }
+
+#keduNote { margin: 0 0 8px; font-size: 11px; line-height: 1.45; }
+
+/* The popup is a scrolling column, so settings sit below the fold — the gear jumps to them. */
+#gear {
+  flex: none;
+  border: 0;
+  background: none;
+  color: var(--mut);
+  font-size: 19px;
+  line-height: 1;
+  padding: 4px 6px;
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+#gear:hover { background: var(--sunk); color: var(--ink); }

@@ -20,6 +20,9 @@ import base64
 import hashlib
 import json
 import os
+import urllib.error
+
+import siwc
 import re
 import time
 from pathlib import Path
@@ -396,6 +399,17 @@ class OpenAIBackend:
             max_retries=0,
         )
 
+    def ask_text(self, prompt: str, system: str | None = None) -> str:
+        """No frame — for a question answered from the transcript alone, on a lecture whose
+        keyframes were never extracted."""
+        self.call_count += 1
+        resp = self.client.chat.completions.create(
+            model=self.model, temperature=0.2, max_tokens=KEDU_MAX_TOKENS,
+            messages=[{"role": "system", "content": system or ""},
+                      {"role": "user", "content": prompt}],
+        )
+        return (resp.choices[0].message.content or "").strip()
+
     def ask(self, frame: Path, context: str, max_px: int | None = None, system: str | None = None) -> str:
         img = base64.standard_b64encode(_jpeg_bytes(frame, max_px)).decode()
         messages = [
@@ -430,6 +444,67 @@ class OpenAIBackend:
         if last:
             raise last
         return ""
+
+
+class ResponsesBackend:
+    """A learner's own ChatGPT plan, via the Responses API (see siwc.py).
+
+    Not an OpenAIBackend: this route has no chat/completions, rejects a system message and
+    every sampling parameter, and requires store:false with stream:true. The token is taken
+    through a callable rather than held, so the server can refresh it between calls without
+    rebuilding the backend.
+    """
+
+    def __init__(self, token_provider, model: str | None = None):
+        self._siwc = siwc
+        self._token = token_provider
+        self.model = model or siwc.VISION_DEFAULT
+        self.model_name = self.model
+        self.call_count = 0
+
+    @staticmethod
+    def _worth_retrying(e: Exception) -> bool:
+        """Only a refusal of the *output format* earns another attempt. Retrying a 401, a plan
+        cap or a timeout just spends the budget three times and delays the real error."""
+        if isinstance(e, urllib.error.HTTPError):
+            return e.code == 400
+        if isinstance(e, urllib.error.URLError):  # also covers socket timeouts
+            return False
+        return isinstance(e, siwc.SiwcError)
+
+    def ask_text(self, prompt: str, system: str | None = None) -> str:
+        self.call_count += 1
+        return self._siwc.stream_text(
+            self._token(), self.model, [{"type": "input_text", "text": prompt}],
+            instructions=system, timeout=float(os.environ.get("KEDU_SIWC_TIMEOUT", "180")))
+
+    def ask(self, frame: Path, context: str, max_px: int | None = None, system: str | None = None) -> str:
+        content = self._siwc.image_content(
+            f'Teacher is saying: "{context}"\n\nEmit the concept spec JSON.',
+            _jpeg_bytes(frame, max_px))
+        # A reasoning model can go quiet for a long time before its first delta, and the only
+        # image call measured on this route ran at 180s. KEDU_TIMEOUT's 60 is tuned for a
+        # local vLLM, so this route keeps its own default until it has been measured.
+        timeout = float(os.environ.get("KEDU_SIWC_TIMEOUT", "180"))
+        # strictest → loosest, as OpenAIBackend does. Structured output is unproven on this
+        # route, so a format refusal has to fall through rather than fail the request.
+        last = None
+        for fmt in (
+            {"type": "json_schema", "name": "concept", "schema": CONCEPT_SCHEMA, "strict": False},
+            {"type": "json_object"},
+            None,
+        ):
+            try:
+                self.call_count += 1
+                return self._siwc.stream_text(
+                    self._token(), self.model, content,
+                    instructions=system or SYSTEM, fmt=fmt, timeout=timeout)
+            except Exception as e:  # noqa: BLE001
+                last = e
+                if not self._worth_retrying(e):
+                    raise
+        raise last
+
 
 
 def load_dotenv() -> None:
@@ -486,7 +561,6 @@ def make_backend(name: str):
         if not key:
             raise SystemExit("openrouter backend needs OPENROUTER_API_KEY")
         return openrouter_backend(key)
-    # generic BYOK / vLLM pod
     return OpenAIBackend(
         base_url=os.environ.get("KEDU_BASE_URL", "http://localhost:8000/v1"),
         api_key=os.environ.get("KEDU_API_KEY", "none"),

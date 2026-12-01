@@ -91,6 +91,38 @@ uv run python scripts/patch-vllm-nemotron-audio.py   # one-time, see below
 
 > **Native vllm-metal.** `scripts/serve-vllm-metal.sh` uses [vllm-project/vllm-metal](https://github.com/vllm-project/vllm-metal) — upstream vLLM with a Metal backend and PagedAttention. It doesn't support Nemotron-Omni's MoE, so it runs Qwen3-VL-4B (vision, `:8000`) plus DeepSeek-R1-Distill-Qwen-7B (brain, `:8001`); set `VLLM_MODEL=qwen3-vl-4b`, `NEMOTRON_MODEL=deepseek-r1-distill-qwen-7b`, `NEMOTRON_BASE_URL=…:8001`. [`docs/perf.html`](docs/perf.html) has the PagedAttention measurements.
 
+## The Chrome extension
+
+The extension makes any YouTube lecture touchable without ingesting it first: a content script
+reads the frame straight off the player, so nothing needs downloading.
+
+1. Start the widget API: `uv run serve.py --port 8756`.
+2. `chrome://extensions` → **Developer mode** → **Load unpacked** → the `extension/` directory.
+3. Open a lecture. A bar appears under the player; the toolbar icon and the side panel both
+   carry the same settings.
+
+Under **Where widgets are made** there are three answers, and each carries its own auth:
+
+| source | runs on | pays |
+|---|---|---|
+| local | your machine — LM Studio, Ollama, or whatever the server was started on | nothing |
+| your own | your ChatGPT plan, or an API key you paste | you, directly |
+| 8kEdu | the 8kEdu server | credits on your account |
+
+Sign in with ChatGPT is the account for the whole product, and it runs through the *local*
+server whatever source is selected — its OAuth redirect must be HTTP loopback on `127.0.0.1`,
+so it cannot complete anywhere else. Plans and keys are held in that process's memory only,
+never written to disk. Set `KEDU_BYO=0` on any server that is not the learner's own machine.
+
+**Load unpacked is a first install only.** After changing anything, press **⟳ reload** on the
+extension's card; loading it again just creates a duplicate.
+
+```bash
+cd extension && npm install && npx playwright install chromium
+npm test                # end-to-end tests against the real extension
+KEDU_LIVE=1 npm test    # also exercise a running stack and real inference
+```
+
 ## Configuration
 
 Copy `.env.example` to `.env`. The main settings:

@@ -9,7 +9,7 @@ let worker
 let page
 
 test.beforeEach(async () => {
-  api = await stubApi()
+  api = await stubApi({ status: { enabled: true, signed_in: false } })
   ;({ context, worker } = await launch(api.origin))
   page = await context.newPage()
   await page.goto(WATCH)
@@ -129,13 +129,409 @@ test('a tiny drag is rejected rather than sent as a region', async () => {
   expect(api.received.some((r) => r.path === '/api/frame-widget')).toBe(false)
 })
 
+const openPopup = async (ctx, w) => {
+  const popup = await ctx.newPage()
+  await popup.goto(`chrome-extension://${w.url().split('/')[2]}/src/popup.html`)
+  return popup
+}
+
 test('the popup reports the backend it can reach', async () => {
-  const popup = await context.newPage()
-  const id = worker.url().split('/')[2]
-  await popup.goto(`chrome-extension://${id}/src/popup.html`)
+  const popup = await openPopup(context, worker)
 
   await expect(popup.locator('#status')).toContainText('stub')
-  await expect(popup.locator('#modes button.on')).toHaveText('local')
+  await expect(popup.locator('#sources button.on')).toHaveText('local')
+})
+
+// "Open dashboard" linked to whatever address was last stored, which is a dead port the moment
+// the dev server stops or the branch changes — and the popup froze it into an href when it
+// painted, so even a correct address went stale while the popup sat open. Every surface asks the
+// worker at click time now, and when nothing is serving locally the answer is the hosted site.
+// Whether this machine happens to be running a dev server is not the suite's business, so the
+// expected answer is computed the same way the worker computes it rather than hardcoded.
+const serving = (url) =>
+  fetch(url + '/', { method: 'HEAD' }).then((r) => r.ok, () => false)
+const liveDashboard = async (stub) => {
+  for (const port of ['http://localhost:5173', 'http://localhost:5174']) {
+    if (await serving(port)) return port
+  }
+  return stub  // launch() seeds the stub origin as ownApp, and it answers its own root
+}
+
+test('the dashboard link follows whichever server is actually serving', async () => {
+  expect(await worker.evaluate(() => appAddress('local')))
+    .toBe(await liveDashboard(api.origin))
+
+  // 8kEdu is the hosted dashboard by definition — no probe, and not the old /8kedu path.
+  expect(await worker.evaluate(() => appAddress('kedu'))).toBe('https://8kedu.com')
+
+  // The regression itself. The previous hosted address still answers, so probing a stored one
+  // would let it win the fallback and send the learner somewhere they never chose; only a
+  // loopback address is a candidate, which makes 8kEdu the one answer left here.
+  await worker.evaluate(() => chrome.storage.local.set(
+    { ownApp: 'https://dev.perspectivity.co/8kedu' }))
+  expect(await worker.evaluate(() => appAddress('local')))
+    .toBe(await liveDashboard('https://8kedu.com'))
+})
+
+// The popup's footer link is an <a>, so its own navigation has to be cancelled or the popup
+// follows the href instead of opening the resolved address in a tab.
+test('the footer link opens the dashboard in a tab, not in the popup', async () => {
+  const popup = await openPopup(context, worker)
+  const opened = context.waitForEvent('page')
+
+  await popup.click('#dash')
+
+  const tab = await opened
+  expect(tab.url()).toBe(`${await liveDashboard(api.origin)}/?view=explore`)
+})
+
+// One choice with three answers, each owning its own sign-in. The pane that is not chosen must
+// be gone, not merely styled away, or its controls read as a second place to sign in.
+test('each source shows only its own pane', async () => {
+  const popup = await openPopup(context, worker)
+
+  await expect(popup.locator('#pane-local')).toBeVisible()
+  await expect(popup.locator('#pane-cloud')).toBeHidden()
+  await expect(popup.locator('#pane-kedu')).toBeHidden()
+
+  await popup.click('#sources button[data-source="cloud"]')
+  await expect(popup.locator('#pane-cloud')).toBeVisible()
+  await expect(popup.locator('#pane-local')).toBeHidden()
+
+  await popup.click('#sources button[data-source="kedu"]')
+  await expect(popup.locator('#pane-kedu')).toBeVisible()
+  await expect(popup.locator('#pane-cloud')).toBeHidden()
+})
+
+test('the engine list is filtered to the chosen source', async () => {
+  const popup = await openPopup(context, worker)
+
+  const ids = async () => popup.locator('#engine option').evaluateAll((o) => o.map((x) => x.value))
+  // Ollama is listed but disabled when it is not running, so the learner can see it exists.
+  await expect.poll(ids).toEqual(['default', 'lmstudio', 'ollama'])
+  await expect(popup.locator('#engine option[value="ollama"]')).toBeDisabled()
+
+  await popup.click('#sources button[data-source="cloud"]')
+  await expect.poll(ids).toEqual(['siwc', 'byok:openai'])
+
+  // The 8kEdu source deliberately points at the real remote, which the stub is not, so what
+  // matters here is that none of the local server's engines survive the switch.
+  await popup.click('#sources button[data-source="kedu"]')
+  await expect.poll(async () => (await ids()).some((id) => id.startsWith('byok:') || id === 'siwc'))
+    .toBe(false)
+})
+
+// Switching sources must not leave another source's engine in the flat keys background.js reads,
+// or a request meant for the 8kEdu server would carry `siwc`, which only the local server has.
+test('switching sources never leaves another source engine staged', async () => {
+  const popup = await openPopup(context, worker)
+  const staged = () => popup.evaluate(() => chrome.storage.local.get(['engine', 'source']))
+
+  await popup.click('#sources button[data-source="cloud"]')
+  await expect.poll(async () => (await staged()).engine).toBe('siwc')
+
+  await popup.click('#sources button[data-source="kedu"]')
+  await expect.poll(async () => (await staged()).engine).not.toBe('siwc')
+  expect((await staged()).source).toBe('kedu')
+})
+
+test('a local source with nothing running says what to start', async () => {
+  const bare = await stubApi({ engines: { engines: [] } })
+  const { context: ctx, worker: w } = await launch(bare.origin)
+  try {
+    const popup = await openPopup(ctx, w)
+
+    await expect(popup.locator('#engineNote')).toContainText('LM Studio or Ollama')
+  } finally {
+    await ctx.close()
+    bare.close()
+  }
+})
+
+test('your own, with a server that has no BYOS, points at the local server', async () => {
+  const old = await stubApi()  // no siwc routes at all, as an older server answers
+  const { context: ctx, worker: w } = await launch(old.origin)
+  try {
+    const popup = await openPopup(ctx, w)
+    await expect(popup.locator('#siwcNote')).toContainText('local 8kEdu server')
+    await expect(popup.locator('#siwcBtn')).toBeDisabled()
+  } finally {
+    await ctx.close()
+    old.close()
+  }
+})
+
+test('a connected ChatGPT reads as connected, with sign-out as the action', async () => {
+  const live = await stubApi({
+    status: { enabled: true, signed_in: true, model: 'gpt-6.1-sol' },
+    engines: { engines: [{ id: 'siwc', label: 'your ChatGPT plan', model: 'gpt-6.1-sol', models: ['gpt-6.1-sol'] }] },
+  })
+  const { context: ctx, worker: w } = await launch(live.origin)
+  try {
+    const popup = await openPopup(ctx, w)
+
+    await expect(popup.locator('#siwcLabel')).toHaveText('ChatGPT connected')
+    await expect(popup.locator('#siwcAction')).toHaveText('sign out')
+    await expect(popup.locator('#signInRow')).toBeHidden()  // nothing left to offer
+  } finally {
+    await ctx.close()
+    live.close()
+  }
+})
+
+test('a saved key is never echoed back into the field', async () => {
+  const popup = await openPopup(context, worker)
+  await popup.click('#sources button[data-source="cloud"]')
+  await popup.click('#keyBtn')
+  await popup.fill('#keyValue', 'sk-live-should-not-persist')
+  await popup.click('#keySave')
+
+  await expect(popup.locator('#keyValue')).toHaveValue('')
+  const body = api.received.find((r) => r.path === '/api/keys' && r.method === 'POST')?.body
+  expect(body.key).toBe('sk-live-should-not-persist')
+})
+
+// The dashboard and the extension must tell one story about who you are. app/src/supa.js has two
+// identities — a real Supabase session, and a local guest used when anonymous sign-in is off —
+// and reading only the first is what makes the popup say "not signed in" next to a signed-in tab.
+const onDashboard = async (ctx, seed) => {
+  await ctx.route('http://localhost:5174/**', (route) =>
+    route.fulfill({ contentType: 'text/html', body: '<!doctype html><title>8kEdu</title><p>dash' }))
+  const page = await ctx.newPage()
+  await page.addInitScript(seed)
+  await page.goto('http://localhost:5174/?view=explore')
+  return page
+}
+
+const stored = async (w) => w.evaluate(() => chrome.storage.local.get(['token', 'handle', 'mode']))
+
+test('a real dashboard session reaches the extension', async () => {
+  await onDashboard(context, () => {
+    localStorage.setItem('sb-proj-auth-token', JSON.stringify({
+      access_token: 'jwt-from-dashboard', user: { id: 'user-abc' },
+    }))
+  })
+
+  await expect.poll(async () => (await stored(worker)).token).toBe('jwt-from-dashboard')
+  expect((await stored(worker)).handle).toBe('user-abc')
+})
+
+test('a dashboard guest reaches the extension too, without pretending to be a credential', async () => {
+  await onDashboard(context, () => {
+    localStorage.setItem('8kedu-guest-id', 'guest-f41c')
+  })
+
+  await expect.poll(async () => (await stored(worker)).handle).toBe('guest-f41c')
+  const held = await stored(worker)
+  expect(held.token).toBe('')      // a guest id is not a bearer token
+  expect(held.mode).toBe('local')
+})
+
+test('the popup shows a guest as a guest rather than as nobody', async () => {
+  await onDashboard(context, () => {
+    localStorage.setItem('8kedu-guest-id', 'guest-f41c')
+  })
+  await expect.poll(async () => (await stored(worker)).handle).toBe('guest-f41c')
+
+  const popup = await openPopup(context, worker)
+
+  await expect(popup.locator('#who')).toHaveText('guest-f41c')
+  await expect(popup.locator('#whoSub')).toContainText('not kept')
+})
+
+// The player's ancestors are absolutely positioned, so a bar inserted beside the player is laid
+// out inside that box and lands on top of the video title rather than below the player.
+test('the bar sits below the player without covering the title', async () => {
+  const bar = await page.locator('#kedu-bar').boundingBox()
+  const player = await page.locator('#movie_player').boundingBox()
+  const title = await page.locator('#fixture-title').boundingBox()
+
+  expect(bar.y).toBeGreaterThanOrEqual(player.y + player.height - 2)
+  expect(bar.y + bar.height).toBeLessThanOrEqual(title.y + 2)
+})
+
+test('the bar is not trapped inside an absolutely positioned container', async () => {
+  const trapped = await page.locator('#kedu-bar').evaluate((el) => {
+    for (let n = el.parentElement; n && n !== document.body; n = n.parentElement) {
+      if (getComputedStyle(n).position === 'absolute') return n.id || n.tagName
+    }
+    return null
+  })
+
+  expect(trapped).toBeNull()
+})
+
+// The loopback callback page is a dead end: the sign-in is already finished by the time it
+// renders, so leaving the learner staring at it is the bug. The background owns the tab because
+// opening it closes the popup, taking any popup-side waiting with it.
+test('the sign-in tab closes itself and hands back the session', async () => {
+  const live = await stubApi({
+    start: { ok: true, url: 'http://127.0.0.1:1455/auth/callback?code=ac_x&state=s' },
+    status: { enabled: true, signed_in: false },
+    statusAfter: { enabled: true, signed_in: true, token: 'kedu-chatgpt-xyz', email: 'me@example.com' },
+  })
+  const { context: ctx, worker: w } = await launch(live.origin)
+  try {
+    await ctx.route('http://127.0.0.1:1455/**', (route) =>
+      route.fulfill({ contentType: 'text/html', body: '<h3>8kEdu: signed in.</h3>' }))
+
+    const popup = await openPopup(ctx, w)
+    const before = ctx.pages().length
+    const opened = ctx.waitForEvent('page')
+    await popup.click('#siwcBtn')
+    const authTab = await opened
+
+    // it is closed for them, rather than left open on a page that says nothing useful
+    await authTab.waitForEvent('close', { timeout: 10000 })
+    expect(ctx.pages().length).toBe(before)
+
+    const held = await w.evaluate(() => chrome.storage.local.get(['token', 'handle', 'siwcAuthTab']))
+    expect(held.token).toBe('kedu-chatgpt-xyz')
+    expect(held.handle).toBe('me@example.com')
+    expect(held.siwcAuthTab).toBeUndefined()  // the pending flow is cleared, not left behind
+  } finally {
+    await ctx.close()
+    live.close()
+  }
+})
+
+test('a callback this extension did not start is left alone', async () => {
+  await context.route('http://127.0.0.1:1455/**', (route) =>
+    route.fulfill({ contentType: 'text/html', body: '<h3>someone else</h3>' }))
+  const stray = await context.newPage()
+  await stray.goto('http://127.0.0.1:1455/auth/callback?code=other')
+  await stray.waitForTimeout(1200)
+
+  expect(stray.isClosed()).toBe(false)
+})
+
+// Who you are and where widgets are made are separate questions. The ChatGPT session, API keys
+// and prefs live on the local server, so selecting the 8kEdu source must not make the popup ask
+// a remote server for them — that is what reported "start your local server" while it was running.
+test('sign-in keeps talking to the local server on every source', async () => {
+  const own = await stubApi({ status: { enabled: true, signed_in: false } })
+  const { context: ctx, worker: w } = await launch(own.origin)
+  try {
+    // the 8kEdu source points somewhere this stub is not
+    await w.evaluate((home) => chrome.storage.local.set({ ownApi: home, source: 'kedu' }), own.origin)
+    const popup = await openPopup(ctx, w)
+    await popup.click('#sources button[data-source="kedu"]')
+    await popup.waitForTimeout(800)
+
+    // it found the local server, so it offers sign-in rather than complaining it is missing
+    await expect(popup.locator('#siwcLabel')).toHaveText('Sign in with ChatGPT')
+    await expect(popup.locator('#siwcBtn')).toBeEnabled()
+    const asked = own.received.filter((r) => r.path === '/api/siwc/status')
+    expect(asked.length).toBeGreaterThan(0)
+  } finally {
+    await ctx.close()
+    own.close()
+  }
+})
+
+// Reloading the extension strands every YouTube tab already open: the old content script is
+// gone and a new one only arrives on navigation. The panel asked that tab, got silence, and told
+// the learner to open YouTube — while they were looking at YouTube.
+const openPanel = async (ctx, w) => {
+  const panel = await ctx.newPage()
+  await panel.goto(`chrome-extension://${w.url().split('/')[2]}/src/panel.html`)
+  await panel.waitForTimeout(600)
+  return panel
+}
+
+test('a stranded YouTube tab is told to reload, not told to open YouTube', async () => {
+  const panel = await openPanel(context, worker)
+
+  await panel.evaluate(() => setReachable(false, true))
+
+  await expect(panel.locator('#noticeTitle')).toHaveText('This tab needs a reload.')
+  await expect(panel.locator('#reloadTab')).toBeVisible()
+  await expect(panel.locator('#toYouTube')).toBeHidden()
+})
+
+test('a tab that is genuinely not YouTube is still told to open one', async () => {
+  const panel = await openPanel(context, worker)
+
+  await panel.evaluate(() => setReachable(false, false))
+
+  await expect(panel.locator('#noticeTitle')).toHaveText('Not on a YouTube tab.')
+  await expect(panel.locator('#toYouTube')).toBeVisible()
+  await expect(panel.locator('#reloadTab')).toBeHidden()
+})
+
+test('a reachable tab shows no notice at all', async () => {
+  const panel = await openPanel(context, worker)
+
+  await panel.evaluate(() => setReachable(true))
+
+  await expect(panel.locator('#notice')).toBeHidden()
+})
+
+// The worker is what can read a tab's URL and re-inject; the panel cannot do either for itself.
+test('the panel can ask the worker whether the front tab is reachable', async () => {
+  const panel = await openPanel(context, worker)
+
+  const probe = await panel.evaluate(() => askWorker({ kind: 'reachable' }))
+
+  expect(probe).toHaveProperty('onYouTube')
+  expect(probe).toHaveProperty('alive')
+})
+
+// The worker replies {ok, result}: `ok` means the handler ran, not that it succeeded. Reading
+// the envelope instead of the result turns a refused sign-in into a silent no-op.
+test('a refused sign-in surfaces its reason instead of looking like success', async () => {
+  const broken = await stubApi({
+    status: { enabled: true, signed_in: false },
+    start: { ok: false, error: 'port 1455 is busy' },
+  })
+  const { context: ctx, worker: w } = await launch(broken.origin)
+  try {
+    const popup = await openPopup(ctx, w)
+    await popup.click('#siwcBtn')
+
+    await expect(popup.locator('#siwcNote')).toContainText('port 1455 is busy')
+  } finally {
+    await ctx.close()
+    broken.close()
+  }
+})
+
+// The panel's gear was an <a href> to the dashboard. A side panel cannot navigate itself there,
+// so it did nothing, and there was no way to choose an engine without opening the popup.
+test('the panel gear opens settings', async () => {
+  const panel = await openPanel(context, worker)
+
+  await expect(panel.locator('#pane-settings')).toBeHidden()
+  await panel.click('#gear')
+
+  await expect(panel.locator('#pane-settings')).toBeVisible()
+})
+
+test('the panel offers the same three sources, filtered the same way', async () => {
+  const panel = await openPanel(context, worker)
+  await panel.click('#gear')
+
+  const ids = async () => panel.locator('#engine option').evaluateAll(o => o.map(x => x.value))
+  await expect.poll(ids).toEqual(['default', 'lmstudio', 'ollama'])
+
+  await panel.click('#sources button[data-source="cloud"]')
+  await expect.poll(ids).toEqual(['siwc', 'byok:openai'])
+})
+
+// Settings chosen here must reach the dashboard, which reads them from the server.
+test('a choice made in the panel is written to the shared prefs', async () => {
+  const panel = await openPanel(context, worker)
+  await panel.click('#gear')
+  await expect.poll(
+    () => panel.locator('#engine option').count()).toBeGreaterThan(1)
+
+  await panel.selectOption('#engine', 'lmstudio')
+
+  await expect.poll(() => api.received.filter(
+    r => r.path === '/api/prefs' && r.method === 'POST').length).toBeGreaterThan(0)
+  const sent = api.received.filter(r => r.path === '/api/prefs' && r.method === 'POST').pop()
+  expect(sent.body.engine).toBe('lmstudio')
+  expect(sent.body.source).toBe('local')
 })
 
 test('toggle closes a panel through its own channel', async () => {
@@ -160,7 +556,7 @@ test('the panel carries the toolbar settings', async () => {
   await expect(panel.locator('#pane-settings')).toBeVisible()
   await expect(panel.locator('#status')).toContainText('stub')
   await expect(panel.locator('#api')).toHaveValue(api.origin)
-  await expect(panel.locator('#modes button.on')).toHaveText('local')
+  await expect(panel.locator('#sources button.on')).toHaveText('local')
   await expect(panel.locator('#engine option').first()).toHaveText('server default · stub')
   await expect(panel.locator('#engine')).toHaveValue('default')
   await expect(panel.locator('#model option').first()).toHaveText('stub-model')
@@ -169,4 +565,102 @@ test('the panel carries the toolbar settings', async () => {
   await expect(panel.locator('[data-link="/?view=community"]')).toHaveText('Community remixes')
   await expect(panel.locator('#panelState')).toContainText('panel:')
   await expect(panel.locator('#closePanel')).toBeVisible()
+})
+
+// "your own" means a ChatGPT plan OR an API key. The panel offered only the plan, so the same
+// source meant two different things depending on which surface you opened.
+test('both surfaces offer the same things under "your own"', async () => {
+  const live = await stubApi({
+    status: { enabled: true, signed_in: false },
+    keys: { held: [], providers: [{ id: 'openai', label: 'your OpenAI key' }] },
+  })
+  const { context: ctx, worker: w } = await launch(live.origin)
+  try {
+    const panel = await openPanel(ctx, w)
+    await panel.click('#gear')
+    await panel.click('#sources button[data-source="cloud"]')
+    await expect(panel.locator('#keyBtn')).toBeVisible()
+    await expect(panel.locator('#siwcBtn')).toBeVisible()
+
+    const popup = await openPopup(ctx, w)
+    await popup.click('#sources button[data-source="cloud"]')
+    await expect(popup.locator('#keyBtn')).toBeVisible()
+    await expect(popup.locator('#siwcBtn')).toBeVisible()
+  } finally {
+    await ctx.close()
+    live.close()
+  }
+})
+
+test('the key row belongs to "your own" alone', async () => {
+  const panel = await openPanel(context, worker)
+  await panel.click('#gear')
+
+  await panel.click('#sources button[data-source="local"]')
+  await expect(panel.locator('#byoRow')).toBeHidden()
+
+  await panel.click('#sources button[data-source="cloud"]')
+  await expect(panel.locator('#byoRow')).toBeVisible()
+})
+
+// The popup is one scrolling column, so settings sit below the fold with no way to reach them.
+test('the popup gear reaches the settings section', async () => {
+  const popup = await openPopup(context, worker)
+
+  await expect(popup.locator('#gear')).toBeVisible()
+  await popup.click('#gear')
+
+  await expect(popup.locator('#settings')).toBeInViewport()
+})
+
+// data.model is the backend this server runs on; under another source the engine is something
+// else, so naming it there reads as if that source were running it.
+test('the server line does not name the local model on another source', async () => {
+  const panel = await openPanel(context, worker)
+  await panel.click('#gear')
+
+  await panel.click('#sources button[data-source="local"]')
+  await expect(panel.locator('#status')).toContainText('stub')
+
+  await panel.click('#sources button[data-source="cloud"]')
+  await expect(panel.locator('#status')).toHaveText('reachable')
+})
+
+// Answers arrive as plain text with "- " items on their own lines. textContent collapses those
+// into one run-on paragraph; innerHTML would let a model put markup on the page.
+test('a list answer renders as a list', async () => {
+  const panel = await openPanel(context, worker)
+
+  const items = await panel.evaluate(() => {
+    const slot = turn('keypoints')
+    renderAnswer(slot, '- first point\n- second point\n- third point')
+    return [...slot.querySelectorAll('li')].map(li => li.textContent)
+  })
+
+  expect(items).toEqual(['first point', 'second point', 'third point'])
+})
+
+test('prose keeps its line breaks instead of running together', async () => {
+  const panel = await openPanel(context, worker)
+
+  const lines = await panel.evaluate(() => {
+    const slot = turn('what is this about')
+    renderAnswer(slot, 'First sentence.\nSecond sentence.')
+    return [...slot.querySelectorAll('p')].map(p => p.textContent)
+  })
+
+  expect(lines).toEqual(['First sentence.', 'Second sentence.'])
+})
+
+test('a model cannot put markup on the page through an answer', async () => {
+  const panel = await openPanel(context, worker)
+
+  const result = await panel.evaluate(() => {
+    const slot = turn('q')
+    renderAnswer(slot, '<img src=x onerror="window.__xss=1">')
+    return { imgs: slot.querySelectorAll('img').length, text: slot.textContent }
+  })
+
+  expect(result.imgs).toBe(0)
+  expect(result.text).toContain('<img')
 })
