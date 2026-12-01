@@ -351,6 +351,85 @@ OpenRouter (watch `sudo journalctl -u kedu-serve -f`).
 
 ---
 
+## 10. Automated deploys from `dev`
+
+`scripts/deploy.sh` is the whole manual recipe in one command, for a checkout that runs
+under pm2 (`deploy/ecosystem.config.js`) and serves two builds:
+
+| Live dir | Site | Build |
+|---|---|---|
+| `app/dist` | dev.perspectivity.co/8kedu | `npx vite build --outDir dist-new` (base `/8kedu/` from `vite.config.js`) |
+| `app/dist-root` | 8kedu.com | `npx vite build --base / --outDir dist-root-new` |
+
+It runs these steps and stops at the first failure:
+
+1. Fast-forwards the checkout to `origin/dev`. It refuses if the checkout is on another branch or has edits to tracked files.
+2. Runs `uv sync --frozen`, and `npm ci` in `app/` when `package-lock.json` has changed.
+3. Builds both sites into `app/dist-new` and `app/dist-root-new`.
+4. Runs `scripts/check-build.sh` over both builds. Any dotfile, `*.log` or `*.lock`, at any depth, aborts the deploy before anything live changes. A build once shipped `data/.cloud_endpoint.json`, which held an API key.
+5. Swaps each new build into place with an atomic `renameat2(RENAME_EXCHANGE)`. The previous build moves to `app/dist.bak-<timestamp>` and `app/dist-root.bak-<timestamp>`.
+6. Runs `pm2 restart kedu-serve kedu-api`.
+7. Smoke-checks `http://127.0.0.1:8756/api/catalog/feed?limit=1` for up to 30 s.
+   - **Pass:** it deletes every older `*.bak-*`, so exactly one dated backup remains. It then records the sha in `data/.deployed-sha`.
+   - **Fail:** it swaps the backups back in and exits 1. Only the builds roll back. The code stays at the new commit and pm2 keeps running it.
+
+Only one deploy runs at a time, enforced by `flock` on `/tmp/kedu-deploy.lock`; a second run exits 0 without doing anything. Every step can be re-run safely.
+
+If the merge changes the deploy scripts, the script re-executes itself, so a deploy always uses the recipe from the commit it ships.
+
+```bash
+scripts/deploy.sh --dry-run    # print the plan; fetches, locks, builds and restarts nothing
+scripts/deploy.sh              # deploy now
+```
+
+### Deploy when `dev` moves
+
+`scripts/deploy-if-changed.sh` fetches `origin/dev` and runs `deploy.sh` only when it
+differs from `data/.deployed-sha`. A failed deploy does not write that file, so the next
+tick tries again. The script finds `uv`, `node` (through nvm) and `pm2` itself, because
+cron's `PATH` has none of them.
+
+Install either the cron line or the systemd timer, as the user that owns the pm2
+processes:
+
+```cron
+*/5 * * * * /home/projects/8kEdu/scripts/deploy-if-changed.sh >> /var/log/kedu-deploy.log 2>&1
+```
+
+```ini
+# /etc/systemd/system/kedu-deploy.service
+[Unit]
+Description=8kEdu: deploy origin/dev when it moves
+
+[Service]
+Type=oneshot
+User=root
+ExecStart=/home/projects/8kEdu/scripts/deploy-if-changed.sh
+
+# /etc/systemd/system/kedu-deploy.timer
+[Unit]
+Description=8kEdu: check origin/dev every 5 minutes
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=5min
+
+[Install]
+WantedBy=timers.target
+```
+
+`sudo systemctl daemon-reload && sudo systemctl enable --now kedu-deploy.timer`. Logs go to
+`journalctl -u kedu-deploy`.
+
+Before you enable it:
+
+- **Check that fetch works unattended.** `git fetch origin dev` must succeed as that user without a prompt. The repo is private, so this needs a deploy key or a credential helper.
+- **The first run always deploys,** because `data/.deployed-sha` does not exist yet.
+- **The first successful run prunes old backups.** It deletes any older `app/dist*.bak-*`, including ones made by hand, so copy aside any you want to keep.
+- **Rehearse on a copy first.** Every live-facing knob can be overridden: `KEDU_DEPLOY_ROOT`, `KEDU_DEPLOY_BRANCH`, `KEDU_PM2`, `KEDU_SMOKE_URL` and `KEDU_DEPLOY_LOCK`. For example, `KEDU_DEPLOY_ROOT=/tmp/copy KEDU_PM2="echo pm2" KEDU_SMOKE_URL=http://127.0.0.1:9/ scripts/deploy.sh` exercises the rollback without touching the live checkout.
+
+---
+
 ## Troubleshooting
 
 - **`uv sync` tried to build mlx** → you're on macOS, or an old checkout. On Linux the
