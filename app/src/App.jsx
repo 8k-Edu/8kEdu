@@ -10,6 +10,7 @@ import {
 import { ConceptPage, ExploreFeed, ExploreGuides, StudyGuide } from './views.jsx'
 import Library from './Library.jsx'
 import EmbedView from './EmbedView.jsx'
+import About from './About.jsx'
 import AppShell from './Sidebar.jsx'
 import { KIND_COLOR, KitStyles, P, SurfaceBar, go, mono, useTheme } from './surface.jsx'
 import { appRoot, videoFromLocation } from './route.js'
@@ -510,6 +511,7 @@ export default function App() {
   if (view === 'explore') return <ExploreFeed />
   if (view === 'guides') return <ExploreGuides />
   if (view === 'library') return <Library />
+  if (view === 'about') return <About />
   if (view === 'concept') return <ConceptPage slug={new URLSearchParams(location.search).get('c')} onExit={exitView} />
   if (view === 'embed') return <EmbedView />
   return videoId ? <Lecture key={`${videoId}-${role}`} videoId={videoId} role={role} /> : <Landing onOpen={open} />
