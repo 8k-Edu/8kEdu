@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react'
 import { RightRail, openAssistant, useRailOpen } from './RightRail.jsx'
 import AppShell from './Sidebar.jsx'
 import { restore } from './supa.js'
+import { Transcript } from './lab.jsx'
 import { buildSections, guideSummary, slugify } from './studyguide.js'
 import {
   CATALOG, KIND_COLOR, LiveWidget, P, Pill, Stamp, SurfaceBar, formatTimelineTime, go, jsonOr, mono,
@@ -221,6 +222,9 @@ export default function StudyGuide({ videoId, onExit }) {
                 </button>{' '}to build them.
               </div>
             )}
+            {!sections.length && cues.length > 0 && (
+              <Transcript T={T} cues={cues} time={time} seek={seek} maxHeight={620} />
+            )}
             {sections.map(s => (
               <Section key={s.id} T={T} section={s} onSeek={seek} playing={s.index - 1 === playingIndex} />
             ))}
@@ -230,7 +234,7 @@ export default function StudyGuide({ videoId, onExit }) {
             <div style={{ borderRadius: 14, overflow: 'hidden', border: `1px solid ${T.line}`, aspectRatio: '16/9', background: '#000' }}>
               <div ref={holder} style={{ width: '100%', height: '100%' }} />
             </div>
-            <div style={{ ...railCard, maxHeight: '52vh', overflowY: 'auto' }}>
+            {sections.length > 0 && <div style={{ ...railCard, maxHeight: '52vh', overflowY: 'auto' }}>
               <div style={{ fontSize: 13.5, fontWeight: 750, marginBottom: 9 }}>Contents</div>
               {sections.map(s => (
                 <a key={s.id} href={`#${s.id}`}
@@ -241,8 +245,8 @@ export default function StudyGuide({ videoId, onExit }) {
                   {s.widgetCount > 0 && <span style={{ fontFamily: mono, fontSize: 10.5, color: T.faint }}>{s.widgetCount}</span>}
                 </a>
               ))}
-            </div>
-            <div style={railCard}>
+            </div>}
+            {(summary?.highlights || []).length > 0 && <div style={railCard}>
               <div style={{ fontSize: 13.5, fontWeight: 750, marginBottom: 8 }}>Concepts in this lecture</div>
               {(summary?.highlights || []).map(h => (
                 <button key={h.time} onClick={() => go(`view=concept&c=${slugify(h.title.split(' ')[0])}`)}
@@ -254,7 +258,7 @@ export default function StudyGuide({ videoId, onExit }) {
               <div style={{ fontFamily: mono, fontSize: 10.5, color: T.faint, marginTop: 8 }}>
                 every teacher who covers these, side by side
               </div>
-            </div>
+            </div>}
             <a href={`https://www.youtube.com/watch?v=${videoId}`} target="_blank" rel="noreferrer"
               style={{ ...railCard, display: 'flex', gap: 10, alignItems: 'center', textDecoration: 'none', color: T.muted }}>
               <img src={thumb(videoId)} alt="" style={{ width: 84, borderRadius: 7 }} />
