@@ -5,6 +5,9 @@ query, find a fresh lecture, process it (ingest keyframes + analyze with that ge
 and upsert into the Supabase global cache. Every video framed once is reused by every learner
 → the moat compounds on its own.
 
+Once a week a tick also posts one freshly analyzed technical lecture to X (agent/xpost.py;
+dry-run unless X_POST_LIVE=1).
+
 Runs alongside the learner loop; both are Claw Agents (heartbeat, autonomous, persistent).
 
   uv run agent/curator.py --once                 # one video
@@ -104,7 +107,31 @@ def tick():
     except Exception as e:
         print("[curator] log failed:", str(e)[:100])
     print(f"[curator] {genre:12} [{status}] {str(actions)[:100]}")
+    xpost_tick()
     return actions
+
+
+def xpost_tick():
+    """The weekly X post rides this heartbeat; agent/xpost.py decides whether it's due.
+    Dry-run unless X_POST_LIVE=1. Never lets a failure escape into the curator's tick."""
+    if os.environ.get("KEDU_XPOST_WEEKLY", "1") == "0":
+        return None
+    from agent import xpost
+    try:
+        entry = xpost.weekly_job()
+    except Exception as e:
+        entry = {"status": "error", "error": str(e)[:160]}
+    if entry is None:
+        return None
+    status = "error" if entry.get("status") == "error" else "ok"
+    decided = {"action": "XPOST", "why": f"weekly X post ({entry.get('status')})",
+               "video_id": entry.get("video_id")}
+    try:
+        db.log_run(db.ensure_learner("curator"), "xpost", decided, entry, status)
+    except Exception as e:
+        print("[curator] xpost log failed:", str(e)[:100])
+    print(f"[curator] xpost        [{entry.get('status')}] {entry.get('video_id')}")
+    return entry
 
 
 def main():

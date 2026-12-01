@@ -298,3 +298,35 @@ def test_weekly_job_records_a_failed_analysis(data, monkeypatch):
     monkeypatch.setattr(xpost, "ensure_analyzed", fail)
     entry = xpost.weekly_job(live=False)
     assert entry["status"] == "error" and "yt-dlp 403" in entry["error"]
+
+
+def test_curator_heartbeat_runs_the_weekly_job_and_survives_its_failure(data, monkeypatch):
+    from agent import curator, db
+    runs = []
+    monkeypatch.setattr(db, "ensure_learner", lambda handle: "uid")
+    monkeypatch.setattr(db, "log_run", lambda *a: runs.append(a))
+    monkeypatch.delenv("KEDU_XPOST_WEEKLY", raising=False)
+    monkeypatch.setattr(xpost, "weekly_job", lambda: {"status": "dry_run", "video_id": VID})
+    assert curator.xpost_tick()["status"] == "dry_run"
+    assert runs[-1][1] == "xpost" and runs[-1][2]["action"] == "XPOST"
+
+    def broken():
+        raise RuntimeError("disk full")
+    monkeypatch.setattr(xpost, "weekly_job", broken)
+    assert curator.xpost_tick()["status"] == "error"
+    assert runs[-1][4] == "error"
+
+    monkeypatch.setattr(xpost, "weekly_job", lambda: None)
+    assert curator.xpost_tick() is None and len(runs) == 2
+    monkeypatch.setenv("KEDU_XPOST_WEEKLY", "0")
+    monkeypatch.setattr(xpost, "weekly_job", broken)
+    assert curator.xpost_tick() is None
+
+
+def test_agent_api_lists_recent_posts(data):
+    from fastapi.testclient import TestClient
+    from agent import api
+    xpost.record({"ts": _ago(days=1), "video_id": VID, "status": "dry_run", "link": LINK})
+    xpost.record({"ts": _ago(hours=1), "video_id": "bbbbbbbbbbb", "status": "skipped"})
+    body = TestClient(api.app).get("/agent/xposts").json()
+    assert body["ok"] and [p["video_id"] for p in body["posts"]] == ["bbbbbbbbbbb", VID]
