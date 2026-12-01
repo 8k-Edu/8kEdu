@@ -282,6 +282,8 @@ sends `X-Forwarded-Prefix: /8kedu`. Add one block per host, **above** the SPA ca
         proxy_set_header Host $host;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
         proxy_set_header X-Forwarded-Proto $scheme;
+        # Clear any client-sent prefix, which would otherwise select the /8kedu build.
+        proxy_set_header X-Forwarded-Prefix "";
     }
 ```
 

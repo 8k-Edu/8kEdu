@@ -332,7 +332,10 @@ def pick_video(find: Callable | None = None, week: int | None = None,
     find = find or tools.find_video
     seeds = curator.GENRES["ai_stem"]
     week = datetime.now(timezone.utc).isocalendar().week if week is None else week
-    posted = {e.get("video_id") for e in recent(1000, log) if e.get("status") in ("posted", "dry_run")}
+    # A gate skip is final for that video, or each daily retry would re-pick it all week;
+    # an error (a yt-dlp 403, an X 5xx) may be transient, so it stays eligible.
+    posted = {e.get("video_id") for e in recent(1000, log)
+              if e.get("status") in ("posted", "dry_run", "skipped")}
     for i in range(len(seeds)):
         query = seeds[(week + i) % len(seeds)]
         for video in find(query, 5):

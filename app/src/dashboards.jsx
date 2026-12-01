@@ -10,7 +10,7 @@ const ACTION_STYLE = {
   SEQUENCE: { c: '#b48eff', label: 'sequence', glyph: '✓' },
   MONITOR: { c: '#ffab70', label: 'monitor', glyph: '📡' },
   CURATE: { c: '#8ee23e', label: 'curate', glyph: '📚' },
-  XPOST: { c: '#e6edf3', label: 'x post', glyph: '𝕏' },
+  XPOST: { c: '#79c0ff', label: 'x post', glyph: '𝕏' },
   IDLE: { c: '#8b9682', label: 'idle', glyph: '·' },
 }
 const GENRE_LABEL = { ai_stem: 'AI & STEM', how_to: 'How-To', cooking: 'Cooking', finance: 'Finance', real_estate: 'Real estate', fitness: 'Fitness', unknown: 'Uncategorized' }

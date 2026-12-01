@@ -277,6 +277,13 @@ def test_pick_video_skips_already_posted(data):
     assert len(queries) == 1
 
 
+def test_a_daily_retry_moves_past_a_gate_skipped_video(data):
+    xpost.record({"ts": _ago(days=2), "trigger": "weekly", "status": "skipped", "video_id": "aaaaaaaaaaa"})
+    xpost.record({"ts": _ago(days=3), "trigger": "weekly", "status": "error", "video_id": "ccccccccccc"})
+    find = lambda q, n: [{"id": "aaaaaaaaaaa"}, {"id": "ccccccccccc"}, {"id": "bbbbbbbbbbb"}]
+    assert xpost.pick_video(find, week=1)["id"] == "ccccccccccc"  # errors may be transient
+
+
 def test_weekly_job_posts_exactly_one_video(data, monkeypatch):
     _video(data, vid="bbbbbbbbbbb")
     monkeypatch.setattr(xpost, "pick_video", lambda: {"id": "bbbbbbbbbbb", "title": "Attention, visualized"})
