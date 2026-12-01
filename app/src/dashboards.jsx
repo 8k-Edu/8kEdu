@@ -10,6 +10,7 @@ const ACTION_STYLE = {
   SEQUENCE: { c: '#b48eff', label: 'sequence', glyph: '✓' },
   MONITOR: { c: '#ffab70', label: 'monitor', glyph: '📡' },
   CURATE: { c: '#8ee23e', label: 'curate', glyph: '📚' },
+  XPOST: { c: '#79c0ff', label: 'x post', glyph: '𝕏' },
   IDLE: { c: '#8b9682', label: 'idle', glyph: '·' },
 }
 const GENRE_LABEL = { ai_stem: 'AI & STEM', how_to: 'How-To', cooking: 'Cooking', finance: 'Finance', real_estate: 'Real estate', fitness: 'Fitness', unknown: 'Uncategorized' }
@@ -22,6 +23,52 @@ function Live({ T, down, label, downLabel = 'offline' }) {
         style={{ width: 9, height: 9, borderRadius: 5, background: down ? '#e5484d' : T.acc, display: 'inline-block' }} />
       {down ? downLabel : label}
     </span>
+  )
+}
+
+const XPOST_STATUS = {
+  posted: { c: '#56d364', label: 'posted' },
+  dry_run: { c: '#79c0ff', label: 'dry run' },
+  skipped: { c: '#ffab70', label: 'skipped' },
+  error: { c: '#e5484d', label: 'error' },
+}
+
+// The weekly X job's log (agent/xpost.py → /agent/xposts). A post whose share link didn't
+// resolve to its preview page is flagged, since it went out without a card.
+function XPosts({ T }) {
+  const [posts, setPosts] = useState([])
+  useEffect(() => {
+    const load = () => fetch(P + '/agent/xposts?limit=8').then(r => r.json())
+      .then(d => { if (d.ok) setPosts(d.posts) }).catch(() => {})
+    load()
+    const id = setInterval(load, 30000)
+    return () => clearInterval(id)
+  }, [])
+  return (
+    <div style={{ background: T.panel, border: `1px solid ${T.line}`, borderRadius: 16, padding: '16px' }}>
+      <div style={{ fontSize: 15, fontWeight: 750, marginBottom: 4 }}>Posted to X</div>
+      <div style={{ fontSize: 11.5, color: T.muted, marginBottom: 12 }}>one analyzed lecture a week, after a quality gate</div>
+      {posts.map((p, i) => {
+        const st = XPOST_STATUS[p.status] || XPOST_STATUS.error
+        const note = p.status === 'skipped' ? (p.reasons || []).join('; ')
+          : p.status === 'error' ? p.error
+          : p.link_resolved === false ? 'link preview missing'
+          : p.link_resolved ? 'link preview ok' : ''
+        return (
+          <div key={`${p.ts}-${i}`} style={{ padding: '8px 0', borderTop: i ? `1px solid ${T.line}` : 'none' }}>
+            <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+              <span style={{ fontFamily: mono, fontSize: 10, fontWeight: 700, textTransform: 'uppercase', color: st.c, background: st.c + '1f', borderRadius: 5, padding: '2px 7px' }}>{st.label}</span>
+              {p.tweet_id
+                ? <a href={`https://x.com/i/web/status/${p.tweet_id}`} target="_blank" rel="noreferrer" style={{ fontFamily: mono, fontSize: 11.5, color: T.text }}>{p.video_id}</a>
+                : <span style={{ fontFamily: mono, fontSize: 11.5, color: T.text }}>{p.video_id || '—'}</span>}
+              <span style={{ fontFamily: mono, fontSize: 10.5, color: T.faint, marginLeft: 'auto' }}>{(p.ts || '').slice(0, 10)}</span>
+            </div>
+            {note && <div style={{ fontSize: 11, color: p.link_resolved === false || p.status === 'error' ? '#e5484d' : T.muted, marginTop: 3, lineHeight: 1.4 }}>{note}</div>}
+          </div>
+        )
+      })}
+      {!posts.length && <div style={{ color: T.faint, fontSize: 13, padding: '4px 0' }}>nothing posted yet</div>}
+    </div>
   )
 }
 
@@ -189,6 +236,8 @@ export function AgentDashboard({ onExit }) {
                 )) })()}
               </div>
             )}
+
+            <XPosts T={T} />
 
             {/* containment strip */}
             <div style={{ background: T.panel, border: `1px solid ${contain?.active ? T.acc + '55' : T.line}`, borderRadius: 16, padding: '16px' }}>

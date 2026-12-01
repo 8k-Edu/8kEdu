@@ -8,6 +8,7 @@ Run:  uv run --with fastapi --with uvicorn --with psycopg2-binary agent/api.py
       GET  /agent/state       → runs + curriculum + cache stats + containment
       POST /agent/tick        → fire one heartbeat now (for the live demo)
       GET  /agent/containment → policy status from the scoutclaw sandbox
+      GET  /agent/xposts      → recent X post attempts (agent/xpost.py)
 """
 import argparse
 import json
@@ -72,6 +73,13 @@ def pub_config():
     """Public Supabase config for the browser client (anon key is public by design)."""
     return {"url": os.environ.get("SUPABASE_URL", ""),
             "anon_key": os.environ.get("SUPABASE_PUBLISHABLE_KEY", "")}
+
+
+@app.get("/agent/xposts")
+def xposts(limit: int = 20):
+    """Recent X post attempts, newest first, from the append-only log (agent/xpost.py)."""
+    from agent import xpost
+    return {"ok": True, "posts": xpost.recent(max(1, min(limit, 200)))}
 
 
 @app.get("/agent/library")

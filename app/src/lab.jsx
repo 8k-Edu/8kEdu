@@ -8,6 +8,7 @@ import { conceptKey, hasTimelineDuration, latestPlayerDuration, mergeConcepts, r
 import { buildRefinementRequest, nextRefinementRevision, widgetInstanceKey } from './refinement.js'
 import { RightRail, useRailOpen } from './RightRail.jsx'
 import { ALLOW, SOURCES, emptyHint, enginesFor } from './engines.js'
+import { appRoot } from './route.js'
 import {
   CATALOG, KIND_COLOR, P, Pill, Stamp, SurfaceBar, formatTimelineTime, go, mono, useNarrow, useTheme,
 } from './surface.jsx'
@@ -1198,7 +1199,7 @@ export function Lecture({ videoId, role }) {
       gap: 18, alignItems: 'start', position: 'relative' }}>
     <div style={{ display: 'flex', flexDirection: 'column', gap: 14, minWidth: 0 }}>
       <SurfaceBar T={T} theme={theme} setTheme={setTheme} crumb={`lab · ${videoId}`} right={controls}
-        onExit={() => { history.pushState({}, '', location.pathname); dispatchEvent(new PopStateEvent('popstate')) }} />
+        onExit={() => { history.pushState({}, '', appRoot(location.pathname)); dispatchEvent(new PopStateEvent('popstate')) }} />
 
       <header style={{ marginTop: 10 }}>
         <div style={{ fontFamily: mono, fontSize: 12, letterSpacing: '.2em', textTransform: 'uppercase', color: T.acc }}>
