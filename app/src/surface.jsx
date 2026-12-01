@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react'
 import { WIDGETS } from './widgets.jsx'
 import { formatTimelineTime } from './timeline.js'
+import { appRoot } from './route.js'
 
 export const P = import.meta.env.BASE_URL.replace(/\/$/, '')
 export const mono = 'ui-monospace, SFMono-Regular, Menlo, monospace'
@@ -69,7 +70,7 @@ export const videoData = (id) => Promise.all([
 export const thumb = (id) => `https://i.ytimg.com/vi/${id}/mqdefault.jpg`
 
 export const go = (query) => {
-  history.pushState({}, '', `${location.pathname}?${query}`)
+  history.pushState({}, '', `${appRoot(location.pathname)}?${query}`)
   dispatchEvent(new PopStateEvent('popstate'))
 }
 

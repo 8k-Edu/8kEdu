@@ -1,0 +1,152 @@
+"""What the outside world sees of one analyzed video: its public URL and link-preview tags.
+
+Shared by serve.py (which renders the `/v/<id>` page) and agent/xpost.py (which links to it),
+so the URL a post carries and the og:url the page declares can never drift apart.
+"""
+import html
+import json
+import os
+import re
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+DATA = ROOT / "data"
+
+VIDEO_ID = re.compile(r"^[A-Za-z0-9_-]{11}$")
+DEFAULT_PUBLIC_URL = "https://8kedu.com"
+SITE_NAME = "8kEdu"
+
+WIDGET_NAMES = {
+    "softmax": "softmax",
+    "attention": "attention",
+    "matrix_mul": "matrix multiplication",
+    "function_plot": "function plots",
+    "notebook": "runnable code",
+    "spreadsheet": "spreadsheets",
+}
+
+
+def is_video_id(video_id: str) -> bool:
+    return bool(VIDEO_ID.match(video_id or ""))
+
+
+def public_url(video_id: str, base: str | None = None) -> str:
+    base = (base or os.environ.get("KEDU_PUBLIC_URL") or DEFAULT_PUBLIC_URL).rstrip("/")
+    return f"{base}/v/{video_id}"
+
+
+def thumbnail_url(video_id: str) -> str:
+    # hqdefault exists for every public video; maxresdefault does not. Keyframes can't stand
+    # in here: they are private (see app/vite.config.js hideCachedFrames).
+    return f"https://i.ytimg.com/vi/{video_id}/hqdefault.jpg"
+
+
+def _json(path: Path, default):
+    try:
+        return json.loads(path.read_text())
+    except (OSError, ValueError):
+        return default
+
+
+def concepts(video_id: str, data: Path | None = None) -> list[dict]:
+    found = _json((data or DATA) / video_id / "concepts.json", [])
+    return [c for c in found if isinstance(c, dict)] if isinstance(found, list) else []
+
+
+def transcript(video_id: str, data: Path | None = None) -> list[dict]:
+    found = _json((data or DATA) / video_id / "transcript.json", [])
+    return found if isinstance(found, list) else []
+
+
+def metadata(video_id: str, data: Path | None = None) -> dict:
+    found = _json((data or DATA) / video_id / "metadata.json", {})
+    return found if isinstance(found, dict) else {}
+
+
+def duration(video_id: str, data: Path | None = None) -> float | None:
+    """metadata.json's ffprobe duration; older ingests lack it, so fall back to the furthest
+    point any pipeline output reaches."""
+    data = data or DATA
+    known = metadata(video_id, data).get("duration")
+    if isinstance(known, (int, float)) and known > 0:
+        return float(known)
+    ends = [c.get("end") for c in transcript(video_id, data)]
+    ends += [c.get("end") for c in _json(data / video_id / "chapters.json", []) if isinstance(c, dict)]
+    ends += [f.get("time") for f in _json(data / video_id / "frames.json", []) if isinstance(f, dict)]
+    ends = [e for e in ends if isinstance(e, (int, float))]
+    return float(max(ends)) if ends else None
+
+
+def remember_title(video_id: str, title: str, data: Path | None = None) -> None:
+    """Keep a title beside ingest's metadata.json — the only per-video title on disk."""
+    if not title:
+        return
+    path = (data or DATA) / video_id / "metadata.json"
+    meta = metadata(video_id, data)
+    meta["title"] = title
+    path.write_text(json.dumps(meta, indent=1))
+
+
+def widget_kinds(specs: list[dict]) -> list[str]:
+    """Distinct widget kinds, most frequent first."""
+    counts: dict[str, int] = {}
+    for spec in specs:
+        kind = spec.get("widget")
+        if kind:
+            counts[kind] = counts.get(kind, 0) + 1
+    return sorted(counts, key=lambda k: -counts[k])
+
+
+def summary(video_id: str, data: Path | None = None) -> dict:
+    specs = [c for c in concepts(video_id, data) if c.get("has_concept")]
+    kinds = [WIDGET_NAMES.get(k, k.replace("_", " ")) for k in widget_kinds(specs)]
+    title = metadata(video_id, data).get("title") or ""
+    if not title and specs:
+        title = specs[0].get("title") or ""
+    return {"video_id": video_id, "title": title, "widgets": len(specs), "kinds": kinds,
+            "specs": specs}
+
+
+def preview(video_id: str, base: str | None = None, data: Path | None = None) -> dict:
+    s = summary(video_id, data)
+    if s["widgets"]:
+        title = f'{s["title"]} — interactive' if s["title"] else f"Interactive lecture on {SITE_NAME}"
+        what = ", ".join(s["kinds"][:4])
+        description = (f'{s["widgets"]} interactive widgets ({what}) built from this lecture. '
+                       f"Pause on any moment and play with the idea.")
+    else:
+        title = f"Lecture on {SITE_NAME}"
+        description = "Turn a YouTube lecture into interactive widgets."
+    return {"title": title, "description": description, "image": thumbnail_url(video_id),
+            "url": public_url(video_id, base)}
+
+
+def _attr(value: str) -> str:
+    return html.escape(" ".join(str(value).split()), quote=True)
+
+
+def meta_tags(p: dict) -> str:
+    pairs = [
+        ("property", "og:type", "website"),
+        ("property", "og:site_name", SITE_NAME),
+        ("property", "og:title", p["title"]),
+        ("property", "og:description", p["description"]),
+        ("property", "og:image", p["image"]),
+        ("property", "og:url", p["url"]),
+        ("name", "twitter:card", "summary_large_image"),
+        ("name", "twitter:title", p["title"]),
+        ("name", "twitter:description", p["description"]),
+        ("name", "twitter:image", p["image"]),
+        ("name", "description", p["description"]),
+    ]
+    tags = [f'<meta {k}="{name}" content="{_attr(v)}" />' for k, name, v in pairs]
+    tags.append(f'<link rel="canonical" href="{_attr(p["url"])}" />')
+    return "\n    ".join(tags)
+
+
+def inject(index_html: str, p: dict) -> str:
+    """Swap the page title and add the preview tags. Crawlers don't run JS, so these must be in
+    the HTML the server returns."""
+    page = re.sub(r"<title>.*?</title>", lambda _: f"<title>{_attr(p['title'])}</title>",
+                  index_html, count=1, flags=re.S)
+    return page.replace("</head>", f"    {meta_tags(p)}\n  </head>", 1)

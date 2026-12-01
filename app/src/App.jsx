@@ -11,6 +11,7 @@ import { ConceptPage, ExploreFeed, ExploreGuides, StudyGuide } from './views.jsx
 import Library from './Library.jsx'
 import EmbedView from './EmbedView.jsx'
 import { KIND_COLOR, KitStyles, P, SurfaceBar, go, mono, useTheme } from './surface.jsx'
+import { appRoot, videoFromLocation } from './route.js'
 
 const DEFAULT_URL = 'https://www.youtube.com/watch?v=kCc8FmEb1nY' // Karpathy — Let's build GPT
 
@@ -498,13 +499,13 @@ function LearnView({ onExit, onOpen }) {
 export default function App() {
   const [view, setView] = useState(() => new URLSearchParams(location.search).get('view'))
   const [videoId, setVideoId] = useState(() => {
-    const q = new URLSearchParams(location.search).get('v')
-    if (q) return q
+    const linked = videoFromLocation(location.pathname, location.search)
+    if (linked) return linked
     return specFromHash() ? parseVideoId(DEFAULT_URL) : null // remix links open the default lecture
   })
   const [role, setRole] = useState(() => new URLSearchParams(location.search).get('role'))
   const open = (id, r) => {
-    history.pushState({}, '', `?v=${id}${r ? `&role=${r}` : ''}`)
+    history.pushState({}, '', `${appRoot(location.pathname)}?v=${id}${r ? `&role=${r}` : ''}`)
     setView(null)   // leave community/learn so the lesson actually renders
     setVideoId(id)
     setRole(r ?? null)
@@ -512,14 +513,14 @@ export default function App() {
   useEffect(() => {
     const sync = () => {
       const p = new URLSearchParams(location.search)
-      setVideoId(p.get('v'))
+      setVideoId(videoFromLocation(location.pathname, location.search))
       setRole(p.get('role'))
       setView(p.get('view'))
     }
     window.addEventListener('popstate', sync)
     return () => window.removeEventListener('popstate', sync)
   }, [])
-  const exitView = () => { history.pushState({}, '', location.pathname); setView(null) }
+  const exitView = () => { history.pushState({}, '', appRoot(location.pathname)); setView(null) }
   if (view === 'agent') return <AgentDashboard onExit={exitView} />
   if (view === 'graph') return <RecursiveDashboard onExit={exitView} />
   if (view === 'perf') return <PerfDashboard onExit={exitView} />

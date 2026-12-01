@@ -25,7 +25,7 @@ from urllib.request import Request, urlopen
 import uvicorn
 from fastapi import FastAPI, Header
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
+from fastapi.responses import HTMLResponse, JSONResponse
 from pydantic import BaseModel
 
 import urllib.error
@@ -33,7 +33,7 @@ import urllib.parse
 
 import siwc
 import transcripts
-from agent import flags, widget_store
+from agent import flags, video_page, widget_store
 from catalog import api as catalog_api
 
 from analyze import (BACKEND_CHOICES, OpenAIBackend, ResponsesBackend, compose_system,
@@ -2222,6 +2222,43 @@ def set_cloud_endpoint(req: CloudEndpointReq, authorization: str | None = Header
         except Exception:
             pass
     return {"ok": True, **_public_cloud_cfg()}
+
+
+# The two production builds hardcode their asset base (/8kedu/assets/… vs /assets/…), so the
+# page must come from the build the visitor's host serves. nginx names it with
+# X-Forwarded-Prefix — see docs/DEPLOY_ON_SERVER.md "Per-video share links".
+SITE_BUILDS = {"": Path(__file__).resolve().parent / "app" / "dist-root",
+               "/8kedu": Path(__file__).resolve().parent / "app" / "dist"}
+
+
+def _site_public_url(prefix: str) -> str | None:
+    if prefix == "/8kedu":
+        return os.environ.get("KEDU_DEV_PUBLIC_URL", "https://dev.perspectivity.co/8kedu")
+    return None  # video_page.public_url's KEDU_PUBLIC_URL default
+
+
+def _bare_index(prefix: str, video_id: str) -> str:
+    target = f"{prefix}/?v={video_id}"
+    return ('<!doctype html><html><head><meta charset="utf-8" /><title>8kEdu</title></head>'
+            f'<body><a href="{target}">Open the lecture</a>'
+            f'<script>location.replace({json.dumps(target)})</script></body></html>')
+
+
+@app.get("/v/{video_id}", response_class=HTMLResponse)
+def video_share_page(video_id: str, x_forwarded_prefix: str | None = Header(default=None)):
+    """index.html with this video's link-preview tags, so a pasted /v/<id> link unfurls."""
+    if not video_page.is_video_id(video_id):
+        return HTMLResponse("not found", status_code=404)
+    prefix = (x_forwarded_prefix or "").rstrip("/")
+    if prefix not in SITE_BUILDS:
+        prefix = ""
+    try:
+        page = (SITE_BUILDS[prefix] / "index.html").read_text()
+    except OSError:
+        page = _bare_index(prefix, video_id)
+    meta = video_page.preview(video_id, base=_site_public_url(prefix))
+    return HTMLResponse(video_page.inject(page, meta),
+                        headers={"Cache-Control": "public, max-age=300"})
 
 
 def main() -> None:

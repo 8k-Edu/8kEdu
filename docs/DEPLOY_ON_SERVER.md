@@ -262,6 +262,54 @@ sudo nginx -t && sudo systemctl reload nginx
 
 TLS: `sudo apt-get install -y certbot python3-certbot-nginx && sudo certbot --nginx -d your.domain`.
 
+### Per-video share links (`/v/<id>`)
+
+`https://8kedu.com/v/<id>` is the public link for one lecture, and the one X posts carry.
+X, Slack and the rest read link-preview tags without running JavaScript, so `serve.py` renders
+this page: the built `index.html` with that video's `og:*` and `twitter:card` tags added
+(`agent/video_page.py`). The SPA then opens the video named in the path.
+
+Each build hardcodes its own asset base, so `serve.py` must know which one the visitor's host
+serves. It reads `app/dist-root/index.html` by default, or `app/dist/index.html` when nginx
+sends `X-Forwarded-Prefix: /8kedu`. Add one block per host, **above** the SPA catch-all.
+
+8kedu.com (root build, `app/dist-root/`):
+
+```nginx
+    location ^~ /v/ {
+        proxy_pass http://127.0.0.1:8756;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }
+```
+
+dev.perspectivity.co (subpath build, `app/dist/`). This goes before `location /8kedu/`:
+
+```nginx
+    location ^~ /8kedu/v/ {
+        proxy_pass http://127.0.0.1:8756/v/;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header X-Forwarded-Prefix /8kedu;
+    }
+```
+
+Then run `sudo nginx -t && sudo systemctl reload nginx` and check it:
+
+```bash
+curl -s https://8kedu.com/v/kCc8FmEb1nY | grep -o '<meta property="og:[a-z]*"[^>]*>'
+```
+
+The `og:url` must contain `/v/kCc8FmEb1nY`. If the SPA catch-all answers instead, the page
+still returns 200 but carries no tags, and the X post verification (`agent/xpost.py`)
+records `link_resolved: false`. `KEDU_PUBLIC_URL` (default `https://8kedu.com`) and
+`KEDU_DEV_PUBLIC_URL` (default `https://dev.perspectivity.co/8kedu`) set the `og:url` base.
+Rebuild both frontends after changing `index.html`, since `serve.py` reads the built copy.
+
 ---
 
 ## 8. Add videos (the "drop a video" content)
