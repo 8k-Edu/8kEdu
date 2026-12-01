@@ -1,0 +1,60 @@
+---
+name: kedu-deploy
+description: Deploy 8kEdu to production (8kedu.com and dev.perspectivity.co/8kedu) and verify it, including the security and cost checks that must pass after every deploy. Use when asked to "deploy", "bring to live", "push to 8kedu.com", "why isn't the site updated", when editing the nginx config for 8kEdu, or after merging anything into dev.
+---
+
+# Deploy 8kEdu
+
+Production is this server. Nothing redeploys automatically unless the cron trigger below is
+installed, so a merge into `dev` is **not** live until it is deployed.
+
+## The two sites
+
+| Site | nginx | Serves | API |
+|---|---|---|---|
+| https://8kedu.com | `/etc/nginx/sites-available/8kedu.com.conf` (listen 8091, k8s ingress in front) | `app/dist-root/` (vite build with base `/`) | `/api/` → 127.0.0.1:8756, `/agent/` and `/pub/` → 8787, `/v/` → 8756 |
+| https://dev.perspectivity.co/8kedu | `/etc/nginx/sites-enabled/dev.perspectivity.co.conf` (shared with other projects) | `app/dist/` (vite build with base `/8kedu/`) | `/8kedu/api/` → 8756 etc. |
+
+Backends are pm2 processes: `kedu-serve` (serve.py on 8756, `KEDU_BACKEND=openrouter` from `.env`, which costs money per call) and `kedu-api` (agent/api.py on 8787).
+
+## Deploy
+
+```bash
+cd /home/projects/8kEdu
+git checkout dev && git pull --ff-only origin dev   # the script refuses tracked edits / other branches
+scripts/deploy.sh --dry-run                          # read the plan
+scripts/deploy.sh                                    # build both bases, leak check, atomic swap, pm2 restart, smoke test
+```
+
+`deploy.sh` keeps one dated backup (`app/dist.bak-*`, `app/dist-root.bak-*`) and swaps it back if
+the smoke check fails. It restores **builds only**, not code. Auto-deploy on every dev move:
+`*/5 * * * * /home/projects/8kEdu/scripts/deploy-if-changed.sh >> /var/log/kedu-deploy.log 2>&1`
+(not installed by default; ask the user first).
+
+## nginx changes
+
+The configs are production and the dev.perspectivity.co one serves other projects too.
+1. Back up first: `cp <conf> /root/<name>.bak-$(date +%Y%m%d)`.
+2. Edit with an exact, unique anchor (a scripted replace that asserts the anchor occurs once).
+3. `nginx -t` and only then `systemctl reload nginx`.
+New routes on one site almost always need the twin on the other (8kedu.com uses `/x/`, dev uses `/8kedu/x/`).
+
+## Verify after every deploy (all must hold)
+
+```bash
+curl -s -o /dev/null -w "%{http_code}\n" https://8kedu.com/.cloud_endpoint.json           # 404 (DGX key leak, see below)
+curl -s -o /dev/null -w "%{http_code}\n" https://dev.perspectivity.co/8kedu/.cloud_endpoint.json  # 404
+curl -s -X POST https://8kedu.com/api/ingest -H 'Content-Type: application/json' -d '{"video":"kCc8FmEb1nY"}'   # 401 "sign in"
+curl -s -X POST https://8kedu.com/api/widget -H 'Content-Type: application/json' -d '{"video":"kCc8FmEb1nY","time":10,"text":"x"}'  # "needs you to sign in"
+curl -s "https://8kedu.com/api/catalog/feed?limit=1" | head -c 80                          # JSON, not index.html
+curl -s https://8kedu.com/v/kCc8FmEb1nY | grep -c 'og:url'                                # 1
+curl -s https://8kedu.com/ | grep -o '/assets/index-[^"]*'                                 # new hash = new build is live
+```
+
+## Things that went wrong before, so check for them
+
+- **Secrets in the build.** Vite's `publicDir` is `data/`, so anything in `data/` ships. `data/.cloud_endpoint.json` (the DGX key) was public until 2026-12-01. The vite config now drops dotfiles, `*.log` and `*.lock`, `scripts/check-build.sh` fails the deploy on them, and both nginx sites 404 dotfiles. Never put a secret in `data/` under a name that doesn't start with a dot.
+- **Anonymous spend.** With an OpenRouter default backend, any endpoint that runs a model must require a signed-in, non-anonymous account (`_authenticated_handle`) and spend or quota credits. Re-run the two POST checks above after touching serve.py.
+- **8kedu.com used to have no `/api` route**, so the app silently got `index.html` from API calls. If a page says "catalog API offline", check the nginx location first.
+- **The stale-site question.** "Why isn't my change on 8kedu.com?" means it wasn't deployed. Check `git log -1 origin/dev` against `data/.deployed-sha` and the asset hash.
+- Playwright/Chrome can't run as root here, so visual checks have to be done by the user. Say so; don't claim you saw the page.

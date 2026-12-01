@@ -33,6 +33,12 @@ dist/
 .agents/
 .claude/skills/*
 !.claude/skills/refactor/
+!.claude/skills/kedu-deploy/
+!.claude/skills/kedu-ship/
+!.claude/skills/kedu-catalog/
+!.claude/skills/kedu-social/
+# per-session git worktrees for parallel agents
+.claude/worktrees/
 # personal Claude Code overrides (permissions, machine-specific settings)
 .claude/settings.local.json
 skills-lock.json
