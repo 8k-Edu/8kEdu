@@ -94,6 +94,22 @@ def ensure_video(video_id, title="", channel_name=""):
     _insert("videos", row, prefer="resolution=merge-duplicates")
 
 
+def record_video(video_id, owner=None, source="pipeline", status="processing", title=""):
+    """See db.record_video. PostgREST has no coalesce-on-conflict, so the existing row is read
+    first; owner and source are only ever set on insert."""
+    existing = _select("videos", {"video_id": video_id}, "video_id")
+    if existing:
+        patch = {"status": status, **({"title": title} if title else {})}
+        _update("videos", {"video_id": video_id}, patch)
+        return
+    _insert("videos", {"video_id": video_id, "title": title or None, "owner": owner,
+                       "source": source, "status": status}, prefer="return=minimal")
+
+
+def set_video_status(video_id, status):
+    _update("videos", {"video_id": video_id}, {"status": status})
+
+
 def set_video_genre(video_id, genre, title="", channel_name=""):
     ensure_video(video_id, title, channel_name)
     _update("videos", {"video_id": video_id}, {"genre": genre})

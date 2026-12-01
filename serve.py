@@ -2040,8 +2040,41 @@ def _needs_download(vd: Path) -> bool:
     return not (vd / "frames.json").exists() or not any((vd / "frames").glob("*.jpg"))
 
 
-def _run_ingest(vid: str, url: str, limit: int, backend: str, on_fail=None):
-    """on_fail runs when the job ends without widgets, so the learner gets their quota back."""
+def _owner_uid(handle: str) -> str | None:
+    """The auth.users id behind an `auth-<uuid>` handle. The operator login has none."""
+    uid = handle.removeprefix("auth-")
+    return uid if handle.startswith("auth-") and re.fullmatch(r"[0-9a-f-]{36}", uid) else None
+
+
+def _track_video(vid: str, status: str, owner: str | None = None, source: str = "pipeline") -> None:
+    """Best-effort: the videos row's ownership columns only exist once the 8KE-32 migration
+    is applied, and an ingest must keep working on a database that predates it."""
+    if not _db:
+        return
+    try:
+        if owner is not None or status == "processing":
+            _db.record_video(vid, owner=owner, source=source, status=status)
+        else:
+            _db.set_video_status(vid, status)
+    except Exception as e:  # noqa: BLE001
+        print(f"! video row not updated for {vid}: {str(e)[:120]}")
+
+
+def _run_ingest(vid: str, url: str, limit: int, backend: str, on_fail=None,
+                owner: str | None = None, source: str = "pipeline"):
+    """on_fail runs when the job ends without widgets, so the learner gets their quota back.
+    `owner` is an auth.users id; a pipeline video stays public whoever asked for it."""
+    _track_video(vid, "processing", owner, source)
+    ok = _ingest_and_analyze(vid, url, limit, backend)
+    _track_video(vid, "ready" if ok else "failed")
+    if not ok and on_fail:
+        try:
+            on_fail()
+        except Exception as e:  # noqa: BLE001 - a lost refund must not mask the job's failure
+            print(f"! ingest quota not refunded for {vid}: {str(e)[:120]}")
+
+
+def _ingest_and_analyze(vid: str, url: str, limit: int, backend: str) -> bool:
     py = sys.executable
     # cloud (OpenRouter) batches frames concurrently → a live drop finishes in ~30-60s,
     # vs. a sequential local reasoning model taking minutes. Fan out when on cloud.
@@ -2079,7 +2112,7 @@ def _run_ingest(vid: str, url: str, limit: int, backend: str, on_fail=None):
         n = len(json.loads((vd / "concepts.json").read_text())) if (vd / "concepts.json").exists() else 0
         if n:
             _set_job(vid, state="done", step="done", widgets=n)
-            return
+            return True
         # "done — 0 widgets" would reload into an empty lecture; say what happened instead.
         _set_job(vid, state="error", step="no widgets", widgets=0,
                  error="analysis found no teachable moments in this video")
@@ -2087,11 +2120,7 @@ def _run_ingest(vid: str, url: str, limit: int, backend: str, on_fail=None):
         _set_job(vid, state="error", error="timed out")
     except Exception as e:
         _set_job(vid, state="error", error=str(e)[:200])
-    if on_fail:
-        try:
-            on_fail()
-        except Exception as e:  # noqa: BLE001 - a lost refund must not mask the job's failure
-            print(f"! ingest quota not refunded for {vid}: {str(e)[:120]}")
+    return False
 
 
 class IngestReq(BaseModel):
@@ -2211,7 +2240,9 @@ def ingest(req: IngestReq, authorization: str | None = Header(default=None)):
     url = req.video if req.video.startswith("http") else f"https://www.youtube.com/watch?v={vid}"
     limit = max(1, min(req.limit, INGEST_MAX_FRAMES))
     backend = _ingest_backend()
-    return _start_ingest(vid, ident, lambda on_fail: _run_ingest(vid, url, limit, backend, on_fail))
+    owner = _owner_uid(ident["handle"])
+    return _start_ingest(vid, ident, lambda on_fail: _run_ingest(
+        vid, url, limit, backend, on_fail, owner=owner, source="pipeline"))
 
 
 @app.get("/api/ingest/status")

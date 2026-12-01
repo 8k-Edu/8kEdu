@@ -134,7 +134,7 @@ class IngestGateTests(unittest.TestCase):
     def test_the_frame_limit_is_clamped(self):
         captured = {}
         with _as(LEARNER), patch.object(serve, "_db", None), \
-                patch.object(serve, "_run_ingest", side_effect=lambda *a: captured.update(limit=a[2])):
+                patch.object(serve, "_run_ingest", side_effect=lambda *a, **_: captured.update(limit=a[2])):
             serve.ingest(serve.IngestReq(video="aaaaaaaaaaa", limit=5000), "Bearer t")
             NoThread.started[0].target(*NoThread.started[0].args)
         self.assertEqual(captured["limit"], serve.INGEST_MAX_FRAMES)
@@ -142,6 +142,7 @@ class IngestGateTests(unittest.TestCase):
     def test_an_analysis_with_no_widgets_is_a_failure(self):
         refunded = []
         with patch.object(serve, "_needs_download", return_value=False), \
+                patch.object(serve, "_db", None), \
                 patch.object(serve.subprocess, "run"), \
                 patch.object(serve, "ROOT", serve.Path("/nonexistent-root")):
             serve._run_ingest("aaaaaaaaaaa", "u", 3, "vllm", lambda: refunded.append(1))
