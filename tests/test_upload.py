@@ -139,6 +139,10 @@ class UploadTests(unittest.TestCase):
         codes = [self._post(MP4 + bytes([i])).status_code for i in range(3)]
         self.assertEqual(codes, [200, 200, 429])
 
+    def test_an_upload_gets_no_public_share_page(self):
+        vid = self._post(MP4).json()["video"]
+        self.assertEqual(self.client.get(f"/v/{vid}").status_code, 404)
+
     def test_upload_output_is_served_only_for_upload_ids(self):
         vid = self._post(MP4).json()["video"]
         (Path(self.tmp.name) / vid / "concepts.json").write_text("[]")
