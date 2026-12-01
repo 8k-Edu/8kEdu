@@ -37,7 +37,7 @@ import transcripts
 from agent import flags, video_page, widget_store
 from catalog import api as catalog_api
 
-from analyze import (BACKEND_CHOICES, OpenAIBackend, ResponsesBackend, compose_system,
+from analyze import (BACKEND_CHOICES, CLOUD_BACKENDS, OpenAIBackend, ResponsesBackend, compose_system,
                      detect_genre, extract_json, make_backend, openrouter_backend,
                      resolve_frame, valid)
 
@@ -424,7 +424,8 @@ def _token_expiry(token: str) -> float:
 
 def _identify(authorization: str | None) -> dict:
     """{handle, email} for a verified Supabase session. Raises CloudUnavailable otherwise."""
-    if not authorization or not authorization.startswith("Bearer "):
+    # Handlers called directly in tests still hold FastAPI's unresolved Header default here.
+    if not isinstance(authorization, str) or not authorization.startswith("Bearer "):
         raise CloudUnavailable("cloud requires signing in")
     token = authorization.removeprefix("Bearer ").strip()
     with _auth_lock:
@@ -449,6 +450,7 @@ def _identify(authorization: str | None) -> dict:
     email = (user.get("email") or "").lower()
     identity = {"handle": f"auth-{user['id']}", "email": email,
                 "is_admin": _on_the_list(email, "KEDU_ADMINS"),
+                "is_anonymous": bool(user.get("is_anonymous")),
                 "expires_at": _token_expiry(token)}
     with _auth_lock:
         _auth_cache[token] = identity
@@ -457,6 +459,28 @@ def _identify(authorization: str | None) -> dict:
 
 def _authenticated_handle(authorization: str | None) -> str:
     return _identify(authorization)["handle"]
+
+
+def _is_guest_session(authorization: str | None) -> bool:
+    """Whether the session _identify last vouched for is an anonymous Supabase one. Reads the
+    cache rather than asking Supabase again: every caller has just authenticated."""
+    if not isinstance(authorization, str):
+        return False
+    with _auth_lock:
+        cached = _auth_cache.get(authorization.removeprefix("Bearer ").strip())
+    return bool(cached and cached.get("is_anonymous"))
+
+
+def _paying_handle(authorization: str | None, what: str) -> str:
+    """The account a metered call is charged to. Anonymous sessions are refused: anyone can mint
+    unlimited ones with the publishable key, and each would arrive with fresh credits and quota."""
+    try:
+        handle = _authenticated_handle(authorization)
+    except CloudUnavailable:
+        raise CloudUnavailable(f"{what} needs you to sign in") from None
+    if _is_guest_session(authorization):
+        raise CloudUnavailable(f"{what} needs a signed-in account, not a guest session")
+    return handle
 
 
 def _fire_event(payload: dict) -> None:
@@ -1088,7 +1112,7 @@ def _resolve_engine(engine: str, model: str, authorization: str | None,
     """(backend, metered, model_name) for an explicitly chosen engine.
     Paying and self-hosted engines keep exactly the gate the cloud toggle already applies."""
     if engine in ("", "default"):
-        return backend, False, (model or info.get("model"))
+        return _server_default(authorization, model)
     if engine in ("lmstudio", "ollama"):
         url = LMSTUDIO_URL if engine == "lmstudio" else OLLAMA_URL
         chosen = model or "local-model"
@@ -1134,7 +1158,7 @@ def _resolve_engine(engine: str, model: str, authorization: str | None,
         # The learner's own plan pays for this, so nothing here is metered.
         return ResponsesBackend(_siwc_token, chosen), False, chosen
     if engine == "openrouter":
-        handle = _signed_in(authorization, "OpenRouter")
+        handle = _paying_handle(authorization, "OpenRouter")
         key = os.environ.get("OPENROUTER_API_KEY")
         if not key:
             raise CloudUnavailable("cloud not configured (no OPENROUTER_API_KEY)")
@@ -1144,6 +1168,75 @@ def _resolve_engine(engine: str, model: str, authorization: str | None,
         return openrouter_backend(key, chosen), True, chosen
     raise CloudUnavailable(f"unknown engine {engine!r}")
 
+
+def _default_is_metered() -> bool:
+    """Whether the engine serve.py was started with bills per call. Production runs
+    --backend openrouter, so without this a request naming no engine spent it for anyone."""
+    return info.get("backend") in CLOUD_BACKENDS
+
+
+def _server_default(authorization: str | None, model: str = ""):
+    """(backend, metered, model_name) for a request that names no engine. A local default stays
+    free and open; a cloud one takes the same account and credit the explicit cloud path does."""
+    chosen = model or info.get("model")
+    if not _default_is_metered():
+        return backend, False, chosen
+    handle = _paying_handle(authorization, "this server's cloud model")
+    if not _db:
+        raise CloudUnavailable("billing offline — the cloud model is unavailable")
+    if _db.user_billing(handle)["credits"] <= 0:
+        raise CloudUnavailable("out of credits — add your own key or use a local model")
+    return backend, True, chosen
+
+
+def _pick_engine(req, authorization: str | None, origin: str | None):
+    """(backend, metered, model_name, handle) for a generation request. Raises CloudUnavailable.
+    When the call is metered the handle is the signed-in payer, never the shared demo learner."""
+    if req.engine or req.model:
+        use, metered, model_name = _resolve_engine(req.engine, req.model, authorization, origin)
+        return use, metered, model_name, (_authenticated_handle(authorization) if metered else _handle())
+    if req.cloud:
+        handle = _authenticated_handle(authorization)
+        use, metered, model_name = _cloud_ctx(handle)
+        if metered:
+            _paying_handle(authorization, "the 8kEdu cloud")
+        return use, metered, model_name, handle
+    use, metered, model_name = _server_default(authorization)
+    return use, metered, model_name, (_authenticated_handle(authorization) if metered else _handle())
+
+
+def _refused(e: "CloudUnavailable", handle: str | None = None) -> dict:
+    out = {"error": e.reason, "need_credits": True, "cloud": True}
+    if handle and _db:
+        try:
+            out.update(_db.user_billing(handle))
+        except Exception:  # noqa: BLE001 - the refusal matters more than the balance
+            pass
+    return out
+
+
+def _out_of_credits(handle: str) -> dict:
+    return {"error": "out of credits — add your own OpenRouter key or use the local model",
+            "need_credits": True, "cloud": True, **_db.user_billing(handle)}
+
+
+def _metered_answer(req, use, model_name, metered: bool, handle: str):
+    """_transcript_answer, charged like a widget when the engine bills per call."""
+    credits_left = None
+    if metered and _db:
+        credits_left = _db.spend_credit(handle, model_name, 1)
+        if credits_left is None:
+            return _out_of_credits(handle)
+    try:
+        answered = _transcript_answer(req, use, model_name)
+    except Exception:
+        if credits_left is not None:
+            _db.refund_credit(handle, model_name, 1)
+        raise
+    if credits_left is not None and (not answered or "error" in answered):
+        _db.refund_credit(handle, model_name, 1)
+        return answered
+    return _with_billing(answered, metered, model_name, credits_left) if answered else None
 
 
 def _swap_refused(error: Exception, asked: str) -> str | None:
@@ -1192,22 +1285,16 @@ def make_widget(req: Ask, authorization: str | None = Header(default=None),
     _collect_transcript(req.video)
     if not req.text.strip():
         req.text = _window_around(req.video, req.time)
-    handle = _handle()
-    use, metered, model_name = backend, False, info.get("model")
-    if req.engine or req.model:
-        try:
-            use, metered, model_name = _resolve_engine(req.engine, req.model, authorization, origin)
-            if metered:
-                handle = _authenticated_handle(authorization)
-        except CloudUnavailable as e:
-            return {"error": e.reason, "need_credits": True, "cloud": True}
-    elif req.cloud:
-        try:
-            handle = _authenticated_handle(authorization)
-            use, metered, model_name = _cloud_ctx(handle)
-        except CloudUnavailable as e:
-            bill = _db.user_billing(handle) if (_db and handle != _handle()) else {"credits": 0, "has_own_key": False}
-            return {"error": e.reason, "need_credits": True, "cloud": True, **bill}
+    try:
+        use, metered, model_name, handle = _pick_engine(req, authorization, origin)
+    except CloudUnavailable as e:
+        signed = None
+        if req.cloud and not (req.engine or req.model):
+            try:
+                signed = _authenticated_handle(authorization)
+            except CloudUnavailable:
+                pass
+        return _refused(e, signed)
 
     if req.answer:
         # A question, not a passage. An ingested lecture has keyframes, so without this the
@@ -1218,14 +1305,14 @@ def make_widget(req: Ask, authorization: str | None = Header(default=None),
                              "pick another engine in settings"}
         if not _ensure_transcript(req.video):
             return _no_transcript(req.video)
-        answered = _transcript_answer(req, use, model_name)
+        answered = _metered_answer(req, use, model_name, metered, handle)
         return answered or {"error": "the model returned nothing — try again"}
 
     fr = nearest_frame(req.video, req.time)
     if fr is None:
         # No keyframes, but a question still has a transcript to work from. Keyframes are only
         # needed to draw a widget, so a missing transcript is what to report, not processing.
-        answered = _transcript_answer(req, use, model_name)
+        answered = _metered_answer(req, use, model_name, metered, handle)
         if answered:
             return answered
         if (req.ask or "").strip() and req.video in _transcript_miss:
@@ -1271,36 +1358,35 @@ def make_widget(req: Ask, authorization: str | None = Header(default=None),
                   t_backend_ask_ms=0, t_parse_validate_ms=0,
                   t_total_ms=_ms(t_start))
         _fire_event(ev)
-        bal = _db.user_billing(handle)["credits"] if (req.cloud and metered and _db) else None
+        bal = _db.user_billing(handle)["credits"] if (metered and _db) else None
         # A hit returns before the tail below, so persisting only there would never save a
         # widget for a box someone already generated once.
         out = _persisted(cached, req.video, owner, ev, req.replaces, req.replaces_key)
-        return _with_billing({**out, "cached": True}, req.cloud, model_name, bal)
+        return _with_billing({**out, "cached": True}, req.cloud or metered, model_name, bal)
 
     # Before spend_credit: a pull from Supabase Storage can fail, and a credit spent on a
     # request that never reaches the model is a credit lost.
     src = _frame_path(ev, req.video, fr)
 
     credits_left = None
-    if req.cloud and metered and _db:
+    if metered and _db:
         credits_left = _db.spend_credit(handle, model_name, 1)
         if credits_left is None:
-            return {"error": "out of credits — add your own OpenRouter key or use the local model",
-                    "need_credits": True, "cloud": True, **_db.user_billing(handle)}
+            return _out_of_credits(handle)
 
     t0 = time.perf_counter()
     try:
         raw = use.ask(src, context, max_px=WIDGET_MAX_PX, system=compose_system(genre))
     except FileNotFoundError:
         # frame jpgs pruned from disk (concepts stay cached) — degrade, don't 500
-        if req.cloud and metered and _db and credits_left is not None:
+        if metered and _db and credits_left is not None:
             _db.refund_credit(handle, model_name, 1)
         ev.update(cache_hit=False, spec_valid=False, error="frames missing on disk",
                   t_backend_ask_ms=_ms(t0), t_total_ms=_ms(t_start))
         _fire_event(ev)
         return _no_keyframes("live")
     except Exception as e:
-        if req.cloud and metered and _db and credits_left is not None:
+        if metered and _db and credits_left is not None:
             _db.refund_credit(handle, model_name, 1)
         ev.update(cache_hit=False, spec_valid=False, error=str(e)[:200],
                   t_backend_ask_ms=_ms(t0), t_total_ms=_ms(t_start))
@@ -1327,7 +1413,7 @@ def make_widget(req: Ask, authorization: str | None = Header(default=None),
             _cache_put(h, req.video, out)
             ev.update(spec_valid=False, widget_kind="answer", t_total_ms=_ms(t_start))
             _fire_event(ev)
-            return _with_billing(out, req.cloud, model_name, credits_left)
+            return _with_billing(out, req.cloud or metered, model_name, credits_left)
         ev.update(spec_valid=False, widget_kind="none",
                   error="no widget found for this moment", t_total_ms=_ms(t_start))
         _fire_event(ev)
@@ -1354,7 +1440,7 @@ def make_widget(req: Ask, authorization: str | None = Header(default=None),
     ev.update(spec_valid=True, widget_kind=spec.get("widget"), t_total_ms=_ms(t_start))
     _fire_event(ev)
     out = _persisted(spec, req.video, owner, ev, req.replaces, req.replaces_key)
-    return _with_billing(out, req.cloud, model_name, credits_left)
+    return _with_billing(out, req.cloud or metered, model_name, credits_left)
 
 
 class RegionAsk(BaseModel):
@@ -1384,21 +1470,10 @@ def make_region_widget(req: RegionAsk, authorization: str | None = Header(defaul
     fr = nearest_frame(req.video, req.time)
     if fr is None:
         return _no_manifest(req.video, req.time, "region")
-    handle = _handle()
-    use, metered, model_name = backend, False, info.get("model")
-    if req.engine or req.model:
-        try:
-            use, metered, model_name = _resolve_engine(req.engine, req.model, authorization, origin)
-            if metered:
-                handle = _authenticated_handle(authorization)
-        except CloudUnavailable as e:
-            return {"error": e.reason, "need_credits": True, "cloud": True}
-    elif req.cloud:
-        try:
-            handle = _authenticated_handle(authorization)
-            use, metered, model_name = _cloud_ctx(handle)
-        except CloudUnavailable as e:
-            return {"error": e.reason, "need_credits": True, "cloud": True}
+    try:
+        use, metered, model_name, handle = _pick_engine(req, authorization, origin)
+    except CloudUnavailable as e:
+        return _refused(e)
     ev = {"handle": handle, "video_id": req.video, "t_s": req.time,
           "frame_file": fr["file"], "kind": "region", "model": model_name}
     owner = _owner_for(authorization)
@@ -1415,9 +1490,9 @@ def make_region_widget(req: RegionAsk, authorization: str | None = Header(defaul
                   widget_kind=cached.get("widget", "answer"),
                   t_backend_ask_ms=0, t_parse_validate_ms=0, t_total_ms=_ms(t_start))
         _fire_event(ev)
-        balance = _db.user_billing(handle)["credits"] if (req.cloud and metered and _db) else None
+        balance = _db.user_billing(handle)["credits"] if (metered and _db) else None
         out = _persisted(cached, req.video, owner, ev)
-        return _with_billing({**out, "cached": True}, req.cloud, model_name, balance)
+        return _with_billing({**out, "cached": True}, req.cloud or metered, model_name, balance)
     ev["cache_hit"] = False
 
     src = _frame_path(ev, req.video, fr)
@@ -1449,16 +1524,15 @@ def make_region_widget(req: RegionAsk, authorization: str | None = Header(defaul
         + "\nEmit the concept spec JSON for what is in this region."
     )
     credits_left = None
-    if req.cloud and metered and _db:
+    if metered and _db:
         credits_left = _db.spend_credit(handle, model_name, 1)
         if credits_left is None:
-            return {"error": "out of credits — add your own OpenRouter key or use the local model",
-                    "need_credits": True, "cloud": True, **_db.user_billing(handle)}
+            return _out_of_credits(handle)
     t0 = time.perf_counter()
     try:
         raw = use.ask(path, context, system=compose_system(genre))
     except Exception as e:
-        if req.cloud and metered and _db and credits_left is not None:
+        if metered and _db and credits_left is not None:
             _db.refund_credit(handle, model_name, 1)
         ev.update(spec_valid=False, error=str(e)[:200],
                   t_backend_ask_ms=_ms(t0), t_total_ms=_ms(t_start))
@@ -1481,7 +1555,7 @@ def make_region_widget(req: RegionAsk, authorization: str | None = Header(defaul
             _cache_put(h, req.video, out)
             ev.update(spec_valid=False, widget_kind="answer", t_total_ms=_ms(t_start))
             _fire_event(ev)
-            return _with_billing(out, req.cloud, model_name, credits_left)
+            return _with_billing(out, req.cloud or metered, model_name, credits_left)
         ev.update(spec_valid=False, widget_kind="none",
                   error="couldn't read that region", t_total_ms=_ms(t_start))
         _fire_event(ev)
@@ -1494,7 +1568,7 @@ def make_region_widget(req: RegionAsk, authorization: str | None = Header(defaul
     ev.update(spec_valid=True, widget_kind=spec.get("widget"), t_total_ms=_ms(t_start))
     _fire_event(ev)
     out = _persisted(spec, req.video, owner, ev)
-    return _with_billing(out, req.cloud, model_name, credits_left)
+    return _with_billing(out, req.cloud or metered, model_name, credits_left)
 
 
 CAPTURE_MAX_BYTES = 8 * 1024 * 1024
@@ -1574,21 +1648,10 @@ def make_frame_widget(req: FrameAsk, authorization: str | None = Header(default=
     except Exception:
         return JSONResponse(status_code=400, content={"error": "unreadable capture"})
 
-    handle = _handle()
-    use, metered, model_name = backend, False, info.get("model")
-    if req.engine or req.model:
-        try:
-            use, metered, model_name = _resolve_engine(req.engine, req.model, authorization, origin)
-            if metered:
-                handle = _authenticated_handle(authorization)
-        except CloudUnavailable as e:
-            return {"error": e.reason, "need_credits": True, "cloud": True}
-    elif req.cloud:
-        try:
-            handle = _authenticated_handle(authorization)
-            use, metered, model_name = _cloud_ctx(handle)
-        except CloudUnavailable as e:
-            return {"error": e.reason, "need_credits": True, "cloud": True}
+    try:
+        use, metered, model_name, handle = _pick_engine(req, authorization, origin)
+    except CloudUnavailable as e:
+        return _refused(e)
 
     key = _moment_key(req.video, req.time)
     crop, box = _capture_region(img, req)
@@ -1608,9 +1671,9 @@ def make_frame_widget(req: FrameAsk, authorization: str | None = Header(default=
                   widget_kind=cached.get("widget", "answer"),
                   t_backend_ask_ms=0, t_parse_validate_ms=0, t_total_ms=_ms(t_start))
         _fire_event(ev)
-        balance = _db.user_billing(handle)["credits"] if (req.cloud and metered and _db) else None
+        balance = _db.user_billing(handle)["credits"] if (metered and _db) else None
         out = _persisted(cached, req.video, owner, ev)
-        return _with_billing({**out, "cached": True}, req.cloud, model_name, balance)
+        return _with_billing({**out, "cached": True}, req.cloud or metered, model_name, balance)
     ev["cache_hit"] = False
 
     captures = DATA / req.video / "captures"
@@ -1628,16 +1691,15 @@ def make_frame_widget(req: FrameAsk, authorization: str | None = Header(default=
         + "\nEmit the concept spec JSON for what is on screen."
     )
     credits_left = None
-    if req.cloud and metered and _db:
+    if metered and _db:
         credits_left = _db.spend_credit(handle, model_name, 1)
         if credits_left is None:
-            return {"error": "out of credits — add your own OpenRouter key or use the local model",
-                    "need_credits": True, "cloud": True, **_db.user_billing(handle)}
+            return _out_of_credits(handle)
     t0 = time.perf_counter()
     try:
         raw = use.ask(path, context, system=compose_system(genre))
     except Exception as e:
-        if req.cloud and metered and _db and credits_left is not None:
+        if metered and _db and credits_left is not None:
             _db.refund_credit(handle, model_name, 1)
         ev.update(spec_valid=False, error=str(e)[:200],
                   t_backend_ask_ms=_ms(t0), t_total_ms=_ms(t_start))
@@ -1660,7 +1722,7 @@ def make_frame_widget(req: FrameAsk, authorization: str | None = Header(default=
             _cache_put(h, req.video, out)
             ev.update(spec_valid=False, widget_kind="answer", t_total_ms=_ms(t_start))
             _fire_event(ev)
-            return _with_billing(out, req.cloud, model_name, credits_left)
+            return _with_billing(out, req.cloud or metered, model_name, credits_left)
         ev.update(spec_valid=False, widget_kind="none",
                   error="couldn't read that frame", t_total_ms=_ms(t_start))
         _fire_event(ev)
@@ -1674,7 +1736,7 @@ def make_frame_widget(req: FrameAsk, authorization: str | None = Header(default=
     ev.update(spec_valid=True, widget_kind=spec.get("widget"), t_total_ms=_ms(t_start))
     _fire_event(ev)
     out = _persisted(spec, req.video, owner, ev)
-    return _with_billing(out, req.cloud, model_name, credits_left)
+    return _with_billing(out, req.cloud or metered, model_name, credits_left)
 
 
 def _attribution(owner: str, caller: str) -> dict:
@@ -1978,7 +2040,8 @@ def _needs_download(vd: Path) -> bool:
     return not (vd / "frames.json").exists() or not any((vd / "frames").glob("*.jpg"))
 
 
-def _run_ingest(vid: str, url: str, limit: int, backend: str):
+def _run_ingest(vid: str, url: str, limit: int, backend: str, on_fail=None):
+    """on_fail runs when the job ends without widgets, so the learner gets their quota back."""
     py = sys.executable
     # cloud (OpenRouter) batches frames concurrently → a live drop finishes in ~30-60s,
     # vs. a sequential local reasoning model taking minutes. Fan out when on cloud.
@@ -2014,11 +2077,21 @@ def _run_ingest(vid: str, url: str, limit: int, backend: str):
             subprocess.run([py, "analyze.py", "--backend", backend, f"--video={vid}", "--limit", str(limit)],
                            cwd=ROOT, check=True, timeout=2400, env=env)
         n = len(json.loads((vd / "concepts.json").read_text())) if (vd / "concepts.json").exists() else 0
-        _set_job(vid, state="done", step="done", widgets=n)
+        if n:
+            _set_job(vid, state="done", step="done", widgets=n)
+            return
+        # "done — 0 widgets" would reload into an empty lecture; say what happened instead.
+        _set_job(vid, state="error", step="no widgets", widgets=0,
+                 error="analysis found no teachable moments in this video")
     except subprocess.TimeoutExpired:
         _set_job(vid, state="error", error="timed out")
     except Exception as e:
         _set_job(vid, state="error", error=str(e)[:200])
+    if on_fail:
+        try:
+            on_fail()
+        except Exception as e:  # noqa: BLE001 - a lost refund must not mask the job's failure
+            print(f"! ingest quota not refunded for {vid}: {str(e)[:120]}")
 
 
 class IngestReq(BaseModel):
@@ -2026,22 +2099,119 @@ class IngestReq(BaseModel):
     limit: int = 12
 
 
+INGEST_REASON = "video ingest"
+INGEST_MAX_FRAMES = 24  # analyze cost scales with this, and the caller picks it
+_ingest_mem: dict[str, tuple[str, int]] = {}  # handle -> (UTC day, uses), when there is no DB
+_ingest_mem_lock = threading.Lock()
+
+
+def _ingest_per_day() -> int:
+    return int(os.environ.get("KEDU_INGEST_PER_DAY", "2"))
+
+
+def _today() -> str:
+    return time.strftime("%Y-%m-%d", time.gmtime())
+
+
+def _ingest_account(authorization: str | None) -> dict:
+    """Ingest downloads the video and runs a vision model over it, both on the server's dime,
+    so it takes a real account — an anonymous session is free to mint and would reset the quota."""
+    try:
+        ident = _identify(authorization)
+    except CloudUnavailable:
+        raise CloudUnavailable("sign in to analyze a video") from None
+    if ident.get("is_anonymous"):
+        raise CloudUnavailable("sign in with Google or email to analyze a video")
+    return ident
+
+
+def _ingest_used(handle: str) -> int:
+    if _db:
+        return _db.daily_use(handle, INGEST_REASON)
+    with _ingest_mem_lock:
+        day, used = _ingest_mem.get(handle, ("", 0))
+    return used if day == _today() else 0
+
+
+def _claim_ingest(ident: dict) -> str | None:
+    """Count one ingest against today's free tier. Returns the refusal, or None when allowed.
+    Admins are the operators paying the bill, so they are not counted."""
+    if ident.get("is_admin"):
+        return None
+    limit = _ingest_per_day()
+    refusal = (f"you've analyzed {limit} video{'s' if limit != 1 else ''} today — "
+               "the free tier resets at midnight UTC")
+    if _db:
+        try:
+            used = _db.claim_daily_use(ident["handle"], INGEST_REASON, limit)
+        except Exception as e:  # noqa: BLE001 - fail closed: no ledger, no spend
+            print(f"! ingest quota check failed: {str(e)[:120]}")
+            return "billing is offline — try again shortly"
+        return None if used is not None else refusal
+    with _ingest_mem_lock:
+        day, used = _ingest_mem.get(ident["handle"], ("", 0))
+        used = used if day == _today() else 0
+        if used >= limit:
+            return refusal
+        _ingest_mem[ident["handle"]] = (_today(), used + 1)
+    return None
+
+
+def _release_ingest(ident: dict) -> None:
+    if ident.get("is_admin"):
+        return
+    if _db:
+        _db.release_daily_use(ident["handle"], INGEST_REASON)
+        return
+    with _ingest_mem_lock:
+        day, used = _ingest_mem.get(ident["handle"], ("", 0))
+        if day == _today() and used:
+            _ingest_mem[ident["handle"]] = (day, used - 1)
+
+
+def _ingest_backend() -> str:
+    # prefer cloud for live ingest (fast, concurrent); fall back to whatever's configured locally
+    return (os.environ.get("KEDU_INGEST_BACKEND")
+            or ("openrouter" if os.environ.get("OPENROUTER_API_KEY") else (os.environ.get("KEDU_BACKEND") or "vllm")))
+
+
+def _start_ingest(vid: str, ident: dict, run):
+    """Claim the job slot and today's quota, then run `run(on_fail)` on a thread. A job that is
+    already running is reported, not charged again."""
+    with _jobs_lock:
+        previous = _jobs.get(vid)
+        if (previous or {}).get("state") == "running":
+            return {"video": vid, **previous}
+        _jobs[vid] = {"state": "running", "step": "starting", "widgets": 0}
+    refusal = _claim_ingest(ident)
+    if refusal:
+        with _jobs_lock:
+            if previous is None:
+                _jobs.pop(vid, None)
+            else:
+                _jobs[vid] = previous
+        return JSONResponse(status_code=429, content={
+            "video": vid, "state": "error", "error": refusal, "limit_reached": True,
+            "limit": _ingest_per_day()})
+    threading.Thread(target=run, args=(lambda: _release_ingest(ident),), daemon=True).start()
+    return {"video": vid, "state": "running", "step": "starting"}
+
+
 @app.post("/api/ingest")
-def ingest(req: IngestReq):
+def ingest(req: IngestReq, authorization: str | None = Header(default=None)):
     """Kick off ingest + analyze for a video in the background; poll /api/ingest/status."""
     vid = _extract_id(req.video)
     if not re.fullmatch(r"[A-Za-z0-9_-]{11}", vid):
         return {"state": "error", "error": "not a YouTube URL or 11-char id"}
+    try:
+        ident = _ingest_account(authorization)
+    except CloudUnavailable as e:
+        return JSONResponse(status_code=401, content={
+            "video": vid, "state": "error", "error": e.reason, "signin": True})
     url = req.video if req.video.startswith("http") else f"https://www.youtube.com/watch?v={vid}"
-    with _jobs_lock:
-        if _jobs.get(vid, {}).get("state") == "running":
-            return {"video": vid, **_jobs[vid]}
-        _jobs[vid] = {"state": "running", "step": "starting", "widgets": 0}
-    # prefer cloud for live ingest (fast, concurrent); fall back to whatever's configured locally
-    backend = (os.environ.get("KEDU_INGEST_BACKEND")
-               or ("openrouter" if os.environ.get("OPENROUTER_API_KEY") else (os.environ.get("KEDU_BACKEND") or "vllm")))
-    threading.Thread(target=_run_ingest, args=(vid, url, req.limit, backend), daemon=True).start()
-    return {"video": vid, "state": "running", "step": "starting"}
+    limit = max(1, min(req.limit, INGEST_MAX_FRAMES))
+    backend = _ingest_backend()
+    return _start_ingest(vid, ident, lambda on_fail: _run_ingest(vid, url, limit, backend, on_fail))
 
 
 @app.get("/api/ingest/status")
@@ -2075,6 +2245,11 @@ def billing(authorization: str | None = Header(default=None)):
     b["is_admin"] = bool(ident.get("is_admin"))
     b["cloud_available"] = cfg["configured"] or b["has_own_key"] or bool(os.environ.get("OPENROUTER_API_KEY"))
     b["authenticated"] = True
+    try:
+        used = _ingest_used(h)
+    except Exception:  # noqa: BLE001 - the balance above is still worth returning
+        used = None
+    b["ingest"] = {"used": used, "limit": None if ident.get("is_admin") else _ingest_per_day()}
     b["model"] = cfg["model"] or os.environ.get("OPENROUTER_MODEL", "google/gemini-2.5-flash")
     return b
 
