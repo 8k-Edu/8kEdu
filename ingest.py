@@ -243,11 +243,43 @@ def video_id(url: str) -> str:
     return m.group(1)
 
 
+UPLOAD_ID = re.compile(r"up-[0-9a-f]{12}")  # mirrors serve.py UPLOAD_ID
+
+
+def ingest_file(src: Path, vid: str, out: Path) -> dict:
+    """An uploaded video: keyframes only. It has no YouTube page, so there are no captions or
+    chapters to fetch, and every yt-dlp step is skipped."""
+    out.mkdir(parents=True, exist_ok=True)
+    video = out / f"video{src.suffix.lower()}"
+    if src.resolve() != video.resolve():
+        shutil.copyfile(src, video)
+    duration = duration_sec(video)
+    frames = extract_frames(video, out, duration)
+    (out / "metadata.json").write_text(json.dumps(
+        {"duration": round(duration, 3), "source": "upload", "filename": src.name}, indent=1))
+    (out / "transcript.json").write_text("[]")
+    (out / "chapters.json").write_text("[]")
+    (out / "frames.json").write_text(json.dumps(frames, indent=1))
+    published = publish_frames(vid, out, frames)
+    return {"frames": len(frames), "published": published}
+
+
 def main() -> None:
     ap = argparse.ArgumentParser()
-    ap.add_argument("url")
+    ap.add_argument("url", nargs="?", help="YouTube URL or id (omit with --file)")
+    ap.add_argument("--file", default=None, help="a local video to ingest instead of downloading")
+    ap.add_argument("--id", default=None, help="with --file: the upload id (up-<12 hex>)")
     ap.add_argument("--out", default=None, help="default: data/<videoId>")
     args = ap.parse_args()
+    if args.file:
+        if not args.id or not UPLOAD_ID.fullmatch(args.id):
+            sys.exit("--file needs --id up-<12 hex>")
+        out = Path(args.out) if args.out else Path("data") / args.id
+        done = ingest_file(Path(args.file), args.id, out)
+        print(f"done: {done['frames']} frames, {done['published']} frames published → {out}/")
+        return
+    if not args.url:
+        sys.exit("give a YouTube URL, or --file with --id")
     out = Path(args.out) if args.out else Path("data") / video_id(args.url)
     out.mkdir(parents=True, exist_ok=True)
 

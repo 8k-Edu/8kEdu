@@ -24,8 +24,10 @@ from urllib.request import Request, urlopen
 
 import uvicorn
 from fastapi import FastAPI, Header, Query
+from fastapi import Request as IncomingRequest  # urllib.request.Request is already `Request` here
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import HTMLResponse, JSONResponse, Response
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
+from starlette.concurrency import run_in_threadpool
 from pydantic import BaseModel
 
 import urllib.error
@@ -815,8 +817,8 @@ def _recover_frame(video: str, fr: dict, src: Path) -> tuple[Path, str, int]:
     """Last resort for a frame on no disk and in no bucket: pull that one moment from YouTube.
     Never raises — on failure it returns `src` untouched, so the caller's not-on-disk handling
     fires. Single-flighted per (video, frame): scrubbing must not spawn a yt-dlp per click."""
-    if os.environ.get("KEDU_RECOVER_FRAMES", "1") == "0":
-        return src, "off", 0
+    if os.environ.get("KEDU_RECOVER_FRAMES", "1") == "0" or video.startswith("up-"):
+        return src, "off", 0  # an upload exists nowhere on YouTube to recover from
     with _recovering_lock:
         lock = _recovering.setdefault((video, fr["file"]), threading.Lock())
     t0 = time.perf_counter()
@@ -2065,7 +2067,9 @@ def _run_ingest(vid: str, url: str, limit: int, backend: str, on_fail=None,
     """on_fail runs when the job ends without widgets, so the learner gets their quota back.
     `owner` is an auth.users id; a pipeline video stays public whoever asked for it."""
     _track_video(vid, "processing", owner, source)
-    ok = _ingest_and_analyze(vid, url, limit, backend)
+    # An upload is already on disk: ingest.py cuts its keyframes instead of downloading.
+    source_args = ["--file", url, "--id", vid] if source == "upload" else [url]
+    ok = _ingest_and_analyze(vid, source_args, limit, backend)
     _track_video(vid, "ready" if ok else "failed")
     if not ok and on_fail:
         try:
@@ -2074,7 +2078,7 @@ def _run_ingest(vid: str, url: str, limit: int, backend: str, on_fail=None,
             print(f"! ingest quota not refunded for {vid}: {str(e)[:120]}")
 
 
-def _ingest_and_analyze(vid: str, url: str, limit: int, backend: str) -> bool:
+def _ingest_and_analyze(vid: str, source_args: list[str], limit: int, backend: str) -> bool:
     py = sys.executable
     # cloud (OpenRouter) batches frames concurrently → a live drop finishes in ~30-60s,
     # vs. a sequential local reasoning model taking minutes. Fan out when on cloud.
@@ -2094,8 +2098,9 @@ def _ingest_and_analyze(vid: str, url: str, limit: int, backend: str) -> bool:
     try:
         vd = ROOT / "data" / vid
         if _needs_download(vd):
-            _set_job(vid, step="downloading video + transcript + keyframes")
-            subprocess.run([py, "ingest.py", url], cwd=ROOT, check=True, timeout=900, env=env)
+            _set_job(vid, step="extracting keyframes" if "--file" in source_args
+                     else "downloading video + transcript + keyframes")
+            subprocess.run([py, "ingest.py", *source_args], cwd=ROOT, check=True, timeout=900, env=env)
         # Download stays host-side (YouTube CDN can't be allowlisted); the reasoning over
         # untrusted frames is the part worth containing. KEDU_CONTAINED=1 runs analyze.py
         # inside the Docker egress-allowlist sandbox (deploy/containment/) — cloud analog of
@@ -2250,6 +2255,127 @@ def ingest_status(video: str):
     vid = _extract_id(video)
     with _jobs_lock:
         return {"video": vid, **(_jobs.get(vid) or {"state": "idle"})}
+
+
+# ---------- upload: your own video file → the same ingest + analyze ----------
+# 15 characters, so an upload can never land on a YouTube video's data/ dir or videos row.
+UPLOAD_ID = re.compile(r"up-[0-9a-f]{12}")
+UPLOAD_TYPES = {".mp4": {"video/mp4"}, ".mov": {"video/quicktime"}, ".webm": {"video/webm"}}
+UPLOAD_CHUNK = 1 << 20
+# Old QuickTime files can open on any of these atoms instead of ftyp.
+_MOV_ATOMS = (b"ftyp", b"moov", b"mdat", b"wide", b"free", b"skip")
+
+
+def _upload_max_bytes() -> int:
+    return int(os.environ.get("KEDU_UPLOAD_MAX_MB", "500")) * 1024 * 1024
+
+
+def _looks_like(ext: str, head: bytes) -> bool:
+    """Magic bytes, because the extension and Content-Type are whatever the client says."""
+    if ext == ".webm":
+        return head[:4] == b"\x1a\x45\xdf\xa3"
+    if ext == ".mov":
+        return head[4:8] in _MOV_ATOMS
+    return head[4:8] == b"ftyp"
+
+
+def _upload_refusal(status: int, error: str, **extra) -> JSONResponse:
+    return JSONResponse(status_code=status, content={"state": "error", "error": error, **extra})
+
+
+def _ingest_quota_left(ident: dict) -> bool:
+    if ident.get("is_admin"):
+        return True
+    try:
+        return _ingest_used(ident["handle"]) < _ingest_per_day()
+    except Exception:  # noqa: BLE001 - _claim_ingest decides for real, and fails closed
+        return True
+
+
+@app.post("/api/upload")
+async def upload_video(request: IncomingRequest, filename: str = "",
+                       authorization: str | None = Header(default=None)):
+    """One video file as the raw request body (?filename= names it). Everything that can refuse
+    without reading the body does so first, so nobody streams 500 MB to hear "sign in".
+    The id hashes the uploader with the bytes: the same file from two people is two videos."""
+    try:
+        ident = await run_in_threadpool(_ingest_account, authorization)
+    except CloudUnavailable as e:
+        return _upload_refusal(401, e.reason.replace("analyze a video", "upload a video"), signin=True)
+    ext = Path(filename).suffix.lower()
+    if ext not in UPLOAD_TYPES:
+        return _upload_refusal(415, "upload an .mp4, .mov or .webm file")
+    ctype = (request.headers.get("content-type") or "").split(";")[0].strip().lower()
+    if ctype and ctype != "application/octet-stream" and ctype not in UPLOAD_TYPES[ext]:
+        return _upload_refusal(415, f"{ctype} is not a {ext} video")
+    cap = _upload_max_bytes()
+    try:
+        declared = int(request.headers.get("content-length") or 0)
+    except ValueError:
+        declared = 0
+    too_big = f"that file is over the {cap // (1024 * 1024)} MB limit"
+    if declared > cap:
+        return _upload_refusal(413, too_big)
+    if not await run_in_threadpool(_ingest_quota_left, ident):
+        return _upload_refusal(429, "you've used today's free analyses — the free tier resets "
+                                    "at midnight UTC", limit_reached=True, limit=_ingest_per_day())
+
+    staging = DATA / ".uploads"
+    staging.mkdir(parents=True, exist_ok=True)
+    part = staging / f"{secrets.token_hex(8)}{ext}"
+    digest = hashlib.sha256(ident["handle"].encode() + b"\0")
+    size, head = 0, b""
+    try:
+        with part.open("wb") as out:
+            async for chunk in request.stream():
+                size += len(chunk)
+                if size > cap:
+                    return _upload_refusal(413, too_big)
+                if len(head) < 12:
+                    head += chunk[:12 - len(head)]
+                digest.update(chunk)
+                out.write(chunk)
+        if size == 0:
+            return _upload_refusal(400, "the upload was empty")
+        if not _looks_like(ext, head):
+            return _upload_refusal(415, f"that file is not a {ext} video")
+        vid = "up-" + digest.hexdigest()[:12]
+        dest = DATA / vid / f"video{ext}"
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        if not dest.exists():
+            part.replace(dest)
+    finally:
+        part.unlink(missing_ok=True)
+
+    if (DATA / vid / "concepts.json").exists():
+        return {"video": vid, "state": "done", "step": "done", "already": True}
+    limit = INGEST_MAX_FRAMES
+    backend = _ingest_backend()
+    owner = _owner_uid(ident["handle"])
+    return await run_in_threadpool(_start_ingest, vid, ident, lambda on_fail: _run_ingest(
+        vid, str(dest.resolve()), limit, backend, on_fail, owner=owner, source="upload"))
+
+
+_UPLOAD_FILES = {"concepts.json", "transcript.json", "chapters.json", "metadata.json"}
+
+
+@app.get("/api/upload/{vid}/{name}")
+def upload_file(vid: str, name: str):
+    """An upload's pipeline output and video. nginx only serves YouTube-shaped ids out of data/,
+    and the build leaves uploads out of dist/, so this is their only way out. There is no
+    owner check: a <video> element cannot send a bearer token, so the unguessable id (keyed on
+    the uploader) is what keeps an upload private."""
+    if not UPLOAD_ID.fullmatch(vid):
+        return JSONResponse(status_code=404, content={"error": "no such upload"})
+    folder = DATA / vid
+    if name == "video":
+        found = sorted(p for p in folder.glob("video.*") if p.suffix in UPLOAD_TYPES)
+        if not found:
+            return JSONResponse(status_code=404, content={"error": "no such upload"})
+        return FileResponse(found[0], media_type=next(iter(UPLOAD_TYPES[found[0].suffix])))
+    if name not in _UPLOAD_FILES or not (folder / name).exists():
+        return JSONResponse(status_code=404, content={"error": "not there yet"})
+    return FileResponse(folder / name, media_type="application/json")
 
 
 class KeyReq(BaseModel):

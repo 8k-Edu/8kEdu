@@ -58,3 +58,6 @@ data/.siwc.json
 data/catalog-raw/
 data/catalog-collect.*
 data/catalog-*.log
+# learners' own uploads and their staging area (serve.py /api/upload) — never committed
+data/up-*/
+data/.uploads/

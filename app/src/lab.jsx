@@ -4,6 +4,7 @@ import { useWidget } from './PluginWidget.jsx'
 import { ankiUrl, buildDeckHtml, buildMarkdown, buildNotebook, download } from './exporters.js'
 import { restore, signInGuest, signOut } from './supa.js'
 import { SignIn } from './SignIn.jsx'
+import { dataUrl, isUpload } from './uploads.js'
 import { Timeline } from './Timeline.jsx'
 import { conceptKey, hasTimelineDuration, latestPlayerDuration, mergeConcepts, resolveTimelineDuration } from './timeline.js'
 import { buildRefinementRequest, nextRefinementRevision, widgetInstanceKey } from './refinement.js'
@@ -29,12 +30,12 @@ const jsonArray = async (url, init) => {
 const settledWithin = (promise, ms, fallback) =>
   Promise.race([promise, new Promise(resolve => setTimeout(() => resolve(fallback), ms))])
 
-const fetchBaseConcepts = (videoId, signal) => jsonArray(P + `/${videoId}/concepts.json`, { signal })
+const fetchBaseConcepts = (videoId, signal) => jsonArray(dataUrl(P, videoId, 'concepts.json'), { signal })
 // The static file only exists for a lecture ingest.py has processed. /api/transcript also
 // collects one on demand, and without cues the assistant has nothing to ground an answer in —
 // `grounded` is simply whether this array has anything in it.
 async function fetchCues(videoId, signal) {
-  const onDisk = await jsonArray(P + `/${videoId}/transcript.json`, { signal })
+  const onDisk = await jsonArray(dataUrl(P, videoId, 'transcript.json'), { signal })
   if (onDisk.length) return onDisk
   const collected = await jsonOr(
     P + `/api/transcript?video=${encodeURIComponent(videoId)}`, null, { signal })
@@ -70,6 +71,26 @@ export function specFromHash() {
   const m = location.hash.match(/#s=(.+)/)
   if (!m) return null
   try { return b64dec(m[1]) } catch { return null }
+}
+
+// An uploaded file has no YouTube player, so a plain <video> stands in behind the slice of the
+// YT.Player interface useYouTube relies on.
+function fileVideoPlayer(holder, src, startAt, onDuration) {
+  const video = document.createElement('video')
+  Object.assign(video, { src, controls: true, preload: 'metadata', playsInline: true })
+  Object.assign(video.style, { width: '100%', aspectRatio: '16 / 9', display: 'block', background: '#000' })
+  const api = {
+    getCurrentTime: () => video.currentTime,
+    getDuration: () => video.duration,
+    seekTo: (t) => { video.currentTime = t },
+    destroy: () => video.remove(),
+  }
+  video.addEventListener('loadedmetadata', () => {
+    onDuration(api)
+    if (startAt > 0) video.currentTime = startAt
+  })
+  holder?.appendChild(video)
+  return api
 }
 
 function useYouTube(videoId, startAt) {
@@ -108,7 +129,9 @@ function useYouTube(videoId, startAt) {
         },
       })
     }
-    if (window.YT?.Player) boot()
+    if (isUpload(videoId)) {
+      player.current = fileVideoPlayer(holder.current, dataUrl(P, videoId, 'video'), startAt, readDuration)
+    } else if (window.YT?.Player) boot()
     else {
       const s = document.createElement('script')
       s.src = 'https://www.youtube.com/iframe_api'
@@ -928,8 +951,8 @@ export function Lecture({ videoId, role }) {
       else autoProcess()
     })
     fetchCues(videoId, signal).then(v => { if (!signal.aborted) setCues(v) })
-    jsonArray(P + `/${videoId}/chapters.json`, { signal }).then(v => { if (!signal.aborted) setChapters(v) })
-    jsonOr(P + `/${videoId}/metadata.json`, null, { signal }).then(v => { if (!signal.aborted) setMetadata(v) })
+    jsonArray(dataUrl(P, videoId, 'chapters.json'), { signal }).then(v => { if (!signal.aborted) setChapters(v) })
+    jsonOr(dataUrl(P, videoId, 'metadata.json'), null, { signal }).then(v => { if (!signal.aborted) setMetadata(v) })
     return () => controller.abort()
   }, [videoId])
 
@@ -1166,9 +1189,9 @@ export function Lecture({ videoId, role }) {
           const [cs, ss] = await Promise.all([fetchBaseConcepts(videoId), fetchSavedWidgets(videoId, undefined, identity?.token)])
           setConcepts(cur => mergeConcepts(cs, [...ss, ...generatedHere(cur)]))
           if (cs.length || ss.length) setAnalyzed(true)
-          jsonArray(P + `/${videoId}/transcript.json`).then(setCues)
-          jsonArray(P + `/${videoId}/chapters.json`).then(setChapters)
-          jsonOr(P + `/${videoId}/metadata.json`, null).then(setMetadata)
+          jsonArray(dataUrl(P, videoId, 'transcript.json')).then(setCues)
+          jsonArray(dataUrl(P, videoId, 'chapters.json')).then(setChapters)
+          jsonOr(dataUrl(P, videoId, 'metadata.json'), null).then(setMetadata)
         } else if (s.state === 'error') { clearInterval(poll); setToast(`processing failed: ${s.error}`) }
       } catch { /* keep polling */ }
     }, 2500)
@@ -1189,7 +1212,7 @@ export function Lecture({ videoId, role }) {
       )}
       {/* an analyzed video still needs a way to re-fetch its keyframes; the panel below
           only renders before the first analysis, so this is the only route back */}
-      {analyzed && (proc?.state === 'running' ? (
+      {analyzed && !isUpload(videoId) && (proc?.state === 'running' ? (
         <span style={{ fontSize: 11.5, color: T.acc, display: 'inline-flex', alignItems: 'center', gap: 7, whiteSpace: 'nowrap' }}>
           <span className="kedu-spin" style={{ width: 11, height: 11, border: `2px solid ${T.acc}55`, borderTopColor: T.acc, borderRadius: '50%', display: 'inline-block' }} />
           {proc.step || 'starting'}…
@@ -1216,7 +1239,7 @@ export function Lecture({ videoId, role }) {
           8kEdu lab
         </div>
         <h1 style={{ fontSize: 'clamp(23px,3vw,33px)', letterSpacing: '-.03em', margin: '8px 0 0', textWrap: 'balance' }}>
-          {meta?.title || `Lecture ${videoId}`}
+          {meta?.title || metadata?.filename || `Lecture ${videoId}`}
         </h1>
         <div style={{ display: 'flex', gap: 8, alignItems: 'center', marginTop: 10, flexWrap: 'wrap' }}>
           {meta && <Pill T={T} color={T.acc}>{meta.channel}</Pill>}
@@ -1230,8 +1253,8 @@ export function Lecture({ videoId, role }) {
           </span>
           <button onClick={() => go(`view=study&v=${videoId}`)} style={{ background: 'transparent', border: `1px solid ${T.line}`,
             color: T.muted, borderRadius: 999, padding: '4px 11px', fontSize: 11.5, cursor: 'pointer' }}>read as a study guide →</button>
-          <a href={`https://www.youtube.com/watch?v=${videoId}`} target="_blank" rel="noreferrer"
-            style={{ fontSize: 11.5, color: T.faint, textDecoration: 'none' }}>watch on YouTube ↗</a>
+          {!isUpload(videoId) && <a href={`https://www.youtube.com/watch?v=${videoId}`} target="_blank" rel="noreferrer"
+            style={{ fontSize: 11.5, color: T.faint, textDecoration: 'none' }}>watch on YouTube ↗</a>}
         </div>
       </header>
 
@@ -1384,7 +1407,12 @@ export function Lecture({ videoId, role }) {
 
       {ask && <AskBox T={T} ask={ask} busy={busy} onClose={() => setAsk(null)} onCreate={createWidget} />}
       {shareUrl && <ShareModal T={T} url={shareUrl} onClose={() => setShareUrl(null)} />}
-      {!analyzed && (
+      {!analyzed && isUpload(videoId) && (
+        <div style={{ fontSize: 13, color: T.muted, border: `1px solid ${T.line}`, borderRadius: 10, padding: '14px 16px' }}>
+          No widgets for this upload yet. If you just uploaded it, analysis may still be running — reload in a minute.
+        </div>
+      )}
+      {!analyzed && !isUpload(videoId) && (
         <div style={{ fontSize: 13, border: `1px solid ${T.line}`, borderRadius: 10, padding: '14px 16px', display: 'flex', flexDirection: 'column', gap: 10, background: T.quote }}>
           {proc?.state === 'running' ? (
             <div style={{ display: 'flex', alignItems: 'center', gap: 10, color: T.acc }}>
