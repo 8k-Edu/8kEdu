@@ -762,6 +762,24 @@ class WidgetBoundary extends React.Component {
 }
 
 // Chat box under a widget: type an instruction → edit the current widget.
+// Why a requested analysis did not start (or failed), worded as what to do next.
+function IngestRefusal({ T, proc }) {
+  const title = proc.signin ? 'Sign in to analyze this video'
+    : proc.limit_reached ? 'Daily limit reached'
+    : 'Analysis failed'
+  const body = proc.signin
+    ? 'Analyzing runs a paid vision model, so it takes an account. Use the account menu at the top — Google or email — and this video starts as soon as you are back.'
+    : proc.limit_reached
+      ? `${proc.error}. Videos someone has already analyzed stay free to open and explore.`
+      : proc.error || 'something went wrong'
+  return (
+    <div role="status" style={{ border: `1px solid ${proc.signin ? T.acc : '#f85149'}66`, borderRadius: 8, padding: '9px 12px' }}>
+      <div style={{ fontWeight: 700, color: proc.signin ? T.acc : '#f85149' }}>{title}</div>
+      <div style={{ color: T.muted, fontSize: 12.5, marginTop: 3, lineHeight: 1.45 }}>{body}</div>
+    </div>
+  )
+}
+
 function RefineBox({ T, onRefine, busy }) {
   const [v, setV] = useState('')
   const send = () => { if (v.trim() && !busy) { onRefine(v.trim()); setV('') } }
@@ -1144,8 +1162,25 @@ export function Lecture({ videoId, role }) {
   const processVideo = async () => {
     setProc({ state: 'running', step: 'starting' })
     try {
-      await fetch(P + '/api/ingest', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ video: videoId }) })
+      // The landing auto-starts this on mount, before the session has been restored into state.
+      const token = identity?.token || (await restore())?.token
+      const started = await fetch(P + '/api/ingest', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+        body: JSON.stringify({ video: videoId }),
+      }).then(r => r.json())
+      // A refusal never becomes a job, so polling it would spin on "idle" forever.
+      if (started.state === 'error') {
+        // Signing in leaves the page (Google redirects), so remember to pick this back up.
+        if (started.signin) sessionStorage.setItem('8kedu-auto-process', videoId)
+        setProc(started)
+        if (analyzed) { setToast(started.error); setTimeout(() => setToast(null), 5000) }
+        return
+      }
     } catch { setProc({ state: 'error', error: 'ingest endpoint offline — run serve.py' }); return }
+    watchIngest()
+  }
+  const watchIngest = () => {
     const poll = setInterval(async () => {
       try {
         const s = await fetch(P + `/api/ingest/status?video=${videoId}`).then(r => r.json())
@@ -1382,6 +1417,7 @@ export function Lecture({ videoId, role }) {
             </div>
           ) : (
             <>
+              {proc?.state === 'error' && <IngestRefusal T={T} proc={proc} />}
               <div style={{ color: T.text }}>This video isn't analyzed yet. Let the agent process it — it ingests the transcript + keyframes and mints interactive widgets.</div>
               <div style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
                 <button onClick={processVideo} style={{ background: T.acc, color: T.accText, border: 'none', borderRadius: 8, padding: '9px 16px', fontSize: 13, fontWeight: 700, cursor: 'pointer' }}>⚡ Process this video</button>

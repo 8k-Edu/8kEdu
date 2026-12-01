@@ -102,6 +102,46 @@ def refund_credit(handle, model="", n=1):
         return balance
 
 
+# A refund row cancels one use, so a job that failed does not cost the learner a slot.
+_DAILY_USE_SQL = ("select coalesce(sum(case when reason=%s then 1 when reason=%s then -1 else 0 end), 0) "
+                  "from credit_ledger where user_id=%s and created_at >= date_trunc('day', now())")
+
+
+def daily_use(handle, reason):
+    """How many `reason` uses this learner has today (UTC), net of refunds."""
+    uid = ensure_learner(handle)
+    with conn() as c, c.cursor() as cur:
+        cur.execute(_DAILY_USE_SQL, (reason, reason + " refund", uid))
+        return int(cur.fetchone()[0])
+
+
+def claim_daily_use(handle, reason, limit, model=""):
+    """Record one `reason` use in credit_ledger if today's count is under `limit`.
+    Returns the new count, or None when the limit is reached. The learner row is locked first
+    so two requests at once cannot both take the last slot. delta is 0: a free-tier use
+    spends no credits, it is only counted."""
+    uid = ensure_learner(handle)
+    with conn() as c, c.cursor() as cur:
+        cur.execute("select 1 from learners where user_id=%s for update", (uid,))
+        cur.execute(_DAILY_USE_SQL, (reason, reason + " refund", uid))
+        used = int(cur.fetchone()[0])
+        if used >= limit:
+            c.rollback()
+            return None
+        cur.execute("insert into credit_ledger(user_id, delta, reason, model) values (%s,0,%s,%s)",
+                    (uid, reason, model))
+        c.commit()
+        return used + 1
+
+
+def release_daily_use(handle, reason, model=""):
+    uid = ensure_learner(handle)
+    with conn() as c, c.cursor() as cur:
+        cur.execute("insert into credit_ledger(user_id, delta, reason, model) values (%s,0,%s,%s)",
+                    (uid, reason + " refund", model))
+        c.commit()
+
+
 def set_goal(user_id, goal_text):
     with conn() as c, c.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
         cur.execute("select id from goals where user_id=%s and goal_text=%s and status='active'",
