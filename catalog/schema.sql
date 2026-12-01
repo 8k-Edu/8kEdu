@@ -141,3 +141,39 @@ create table if not exists transcript_attempt (
   source  text
 );
 create index if not exists transcript_attempt_at on transcript_attempt(at);
+
+-- What a lecture teaches, written from its transcript. HackerTube ships a summary for its own
+-- videos; this is what gives the other 47k a card worth reading, and every video key points.
+create table if not exists catalog_overview (
+  vid        text primary key references catalog_video(vid),
+  summary    text   not null,
+  key_points text[] not null default '{}',
+  topic      text,
+  level      text,
+  model      text   not null,
+  in_tokens  int,
+  out_tokens int,
+  created_at timestamptz not null default now()
+);
+create index if not exists catalog_overview_created on catalog_overview(created_at);
+
+-- Feeds people follow on Explore. Areas, categories and channels are feeds already (ids like
+-- "cat:<id>", "ch:<channel id>"); only feeds someone writes themselves need a row here.
+create table if not exists catalog_feed (
+  id          bigint generated always as identity primary key,
+  name        text not null,
+  description text not null default '',
+  keywords    text not null,
+  area_id     text references catalog_area(id),
+  owner       text not null,
+  created_at  timestamptz not null default now()
+);
+
+-- `follower` is a per-browser id until accounts reach the catalog.
+create table if not exists catalog_follow (
+  feed_id    text not null,
+  follower   text not null,
+  created_at timestamptz not null default now(),
+  primary key (feed_id, follower)
+);
+create index if not exists catalog_follow_follower on catalog_follow(follower);

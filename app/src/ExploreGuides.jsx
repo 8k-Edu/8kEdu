@@ -72,7 +72,7 @@ function Card({ T, item, votes, onVote, narrow }) {
   )
 }
 
-export default function ExploreFeed({ onExit }) {
+export default function ExploreGuides({ onExit }) {
   const [T, theme, setTheme] = useTheme()
   const narrow = useNarrow()
   const [items, setItems] = useState([])
@@ -138,7 +138,7 @@ export default function ExploreFeed({ onExit }) {
   return (
     <div style={{ minHeight: '100vh', background: T.bg, color: T.text }}>
       <div style={{ maxWidth: 1180, margin: '0 auto', padding: '18px 24px 80px' }}>
-        <SurfaceBar T={T} theme={theme} setTheme={setTheme} onExit={onExit} crumb="explore" />
+        <SurfaceBar T={T} theme={theme} setTheme={setTheme} onExit={onExit} crumb="study guides" />
 
         <div style={{ marginTop: 26 }}>
           <div style={{ fontFamily: mono, fontSize: 12, letterSpacing: '.2em', textTransform: 'uppercase', color: T.acc }}>explore</div>

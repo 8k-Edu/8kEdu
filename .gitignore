@@ -56,3 +56,4 @@ scripts/.siwc.json
 data/.siwc.json
 data/catalog-raw/
 data/catalog-collect.*
+data/catalog-*.log
