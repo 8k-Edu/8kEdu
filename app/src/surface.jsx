@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react'
-import { WIDGETS } from './widgets.jsx'
+import { useWidget } from './PluginWidget.jsx'
 import { formatTimelineTime } from './timeline.js'
 import { appRoot } from './route.js'
 
@@ -180,7 +180,7 @@ class WidgetBoundary extends React.Component {
 }
 
 export function LiveWidget({ T, spec, onSeek }) {
-  const Kit = WIDGETS[spec.widget]
+  const Kit = useWidget(spec.widget)
   const heavy = spec.widget === 'notebook'
   const [open, setOpen] = useState(false)
   const box = useRef(null)

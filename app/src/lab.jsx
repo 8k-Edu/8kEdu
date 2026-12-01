@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import QRCode from 'qrcode'
-import { WIDGETS } from './widgets.jsx'
+import { useWidget } from './PluginWidget.jsx'
 import { ankiUrl, buildDeckHtml, buildMarkdown, buildNotebook, download } from './exporters.js'
 import { restore, signInEmail, signInGoogle, signInGuest, signOut } from './supa.js'
 import { Timeline } from './Timeline.jsx'
@@ -1164,7 +1164,7 @@ export function Lecture({ videoId, role }) {
   }
 
   const active = selected
-  const Widget = active ? WIDGETS[active.widget] : null
+  const Widget = useWidget(active?.widget)
 
   const controls = (
     <span style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap', justifyContent: 'flex-end', minWidth: 0 }}>

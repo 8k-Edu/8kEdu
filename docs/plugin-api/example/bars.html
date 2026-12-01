@@ -1,0 +1,65 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>example_bars</title>
+<style>
+  html, body { margin: 0; background: transparent; font: 13px/1.4 system-ui, sans-serif; color: #cbd6c0; }
+  body.light { color: #39452f; }
+  #chart { display: flex; gap: 10px; align-items: flex-end; height: 180px; padding: 8px 4px; touch-action: none; }
+  .bar { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 4px; height: 100%; justify-content: flex-end; cursor: ns-resize; }
+  .fill { width: 100%; background: #7bd33f; border-radius: 6px 6px 0 0; min-height: 2px; }
+  .num { font: 11px ui-monospace, monospace; }
+</style>
+</head>
+<body>
+<div id="chart"></div>
+<script>
+// The host renders this page in <iframe sandbox="allow-scripts">: an opaque origin, so no
+// cookies, storage or access to the app. Everything arrives and leaves by postMessage.
+const chart = document.getElementById('chart')
+let labels = [], values = []
+
+function normalised() {
+  const total = values.reduce((a, b) => a + b, 0) || 1
+  return values.map(v => v / total)
+}
+
+function draw() {
+  const shares = normalised()
+  chart.replaceChildren(...shares.map((share, i) => {
+    const bar = document.createElement('div')
+    bar.className = 'bar'
+    bar.innerHTML = `<span class="num">${(share * 100).toFixed(0)}%</span><div class="fill" style="height:${share * 100}%"></div>`
+    bar.append(Object.assign(document.createElement('span'), { textContent: labels[i] ?? i }))
+    bar.onpointerdown = (e) => drag(e, i)
+    return bar
+  }))
+  parent.postMessage({ type: 'kedu:state', state: { labels, values: shares } }, '*')
+}
+
+function drag(e, i) {
+  const box = chart.getBoundingClientRect()
+  const move = (ev) => {
+    values[i] = Math.max(0.001, (box.bottom - ev.clientY) / box.height)
+    draw()
+  }
+  move(e)
+  addEventListener('pointermove', move)
+  addEventListener('pointerup', () => removeEventListener('pointermove', move), { once: true })
+}
+
+addEventListener('message', (e) => {
+  if (e.source !== parent || e.data?.type !== 'kedu:init') return
+  const p = e.data.params || {}
+  labels = Array.isArray(p.labels) ? p.labels.map(String) : []
+  values = Array.isArray(p.values) ? p.values.map(Number).filter(Number.isFinite) : []
+  document.body.classList.toggle('light', e.data.theme === 'light')
+  draw()
+  parent.postMessage({ type: 'kedu:resize', height: document.documentElement.scrollHeight }, '*')
+})
+parent.postMessage({ type: 'kedu:ready' }, '*')
+</script>
+</body>
+</html>
