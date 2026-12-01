@@ -34,6 +34,7 @@ import urllib.parse
 import siwc
 import transcripts
 from agent import flags, widget_store
+from catalog import api as catalog_api
 
 from analyze import (BACKEND_CHOICES, OpenAIBackend, ResponsesBackend, compose_system,
                      detect_genre, extract_json, make_backend, openrouter_backend,
@@ -41,6 +42,7 @@ from analyze import (BACKEND_CHOICES, OpenAIBackend, ResponsesBackend, compose_s
 
 app = FastAPI()
 app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
+app.include_router(catalog_api.router)
 
 DATA = Path("data")
 DEFAULT_VIDEO = "kCc8FmEb1nY"  # the one lecture that ships under data/; the app opens here
@@ -1771,6 +1773,9 @@ def _ensure_transcript(video: str) -> list[dict]:
         if held:
             _store_transcript(video, {"cues": held})
             return held
+    collected = catalog_api.transcript(video)
+    if collected:
+        return collected
     if not transcripts.claim(video):
         _transcript_miss[video] = ("YouTube has no captions for it" if transcripts._recently_absent(video)
                                    else "it is still being fetched — try again in a moment")
@@ -1827,6 +1832,9 @@ def have_transcript(video: str):
                 return {"video": video, "have": True, "cues": len(held), "where": "database"}
         except Exception:  # noqa: BLE001 - an unreachable database is not an answer
             pass
+    collected = catalog_api.transcript(video)
+    if collected:
+        return {"video": video, "have": True, "cues": len(collected), "where": "catalog"}
     return {"video": video, "have": False, "cues": 0}
 
 

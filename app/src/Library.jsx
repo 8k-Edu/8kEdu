@@ -1,0 +1,266 @@
+import React, { useEffect, useState } from 'react'
+import { P, Pill, SurfaceBar, go, jsonOr, mono, useNarrow, useTheme } from './surface.jsx'
+
+// The middle-of-video frame rather than the uploader's A/B-tested thumbnail, as HackerTube does.
+const frame = (vid) => `https://i.ytimg.com/vi/${vid}/hq2.jpg`
+const TIER_COLOR = { S: '#ff7a7a', A: '#ffb46b', B: '#ffe066', C: '#9be38a', D: '#7cc4ff' }
+const STANCE = { strong_rec: 'loves it', rec: 'recommends', reference: 'cites', critical: 'critical', joke: 'joke' }
+
+const params = () => Object.fromEntries(new URLSearchParams(location.search))
+const navigate = (next) => {
+  const q = new URLSearchParams({ view: 'library', ...next })
+  for (const [k, v] of [...q]) if (!v) q.delete(k)
+  go(q.toString())
+}
+const duration = (s) => {
+  if (!s) return ''
+  const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60)
+  return h ? `${h}h ${String(m).padStart(2, '0')}m` : `${m}m`
+}
+const count = (n) => (n >= 1e6 ? `${(n / 1e6).toFixed(1)}M` : n >= 1e3 ? `${Math.round(n / 1e3)}K` : `${n ?? ''}`)
+
+function VideoCard({ T, v }) {
+  return (
+    <button onClick={() => navigate({ ...params(), watch: v.vid })}
+      style={{ background: 'none', border: 'none', padding: 0, textAlign: 'left', cursor: 'pointer', color: T.text, minWidth: 0 }}>
+      <div style={{ position: 'relative', borderRadius: 10, overflow: 'hidden', border: `1px solid ${T.line}`, aspectRatio: '16/9', background: T.panel }}>
+        <img src={frame(v.vid)} alt="" loading="lazy" style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }} />
+        {v.duration_s && <span style={{ position: 'absolute', right: 6, bottom: 6, background: '#000c', color: '#fff',
+          fontFamily: mono, fontSize: 11, padding: '1px 5px', borderRadius: 4 }}>{duration(v.duration_s)}</span>}
+        {v.transcript === 'done' && <span title="transcript collected: the assistant can read this lecture"
+          style={{ position: 'absolute', left: 6, bottom: 6, background: T.acc, color: T.accText,
+            fontFamily: mono, fontSize: 10, fontWeight: 800, padding: '1px 6px', borderRadius: 4 }}>TRANSCRIPT</span>}
+      </div>
+      <div style={{ fontSize: 13.5, fontWeight: 650, lineHeight: 1.35, marginTop: 8,
+        display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>{v.title}</div>
+      <div style={{ display: 'flex', gap: 6, alignItems: 'center', marginTop: 4, color: T.muted, fontSize: 12 }}>
+        {v.tier && <span style={{ fontFamily: mono, fontWeight: 800, color: TIER_COLOR[v.tier] }}>{v.tier}</span>}
+        <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{v.channel_name}</span>
+        {v.views ? <span style={{ color: T.faint }}>· {count(v.views)} views</span> : null}
+      </div>
+      {v.why && <div style={{ fontSize: 12, color: T.sub, marginTop: 4, lineHeight: 1.45,
+        display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>{v.why}</div>}
+    </button>
+  )
+}
+
+function Sidebar({ T, overview, channels, p }) {
+  const item = (on) => ({ display: 'flex', width: '100%', gap: 8, background: on ? `${T.acc}22` : 'none', border: 'none',
+    borderRadius: 8, padding: '5px 8px', color: on ? T.text : T.muted, fontSize: 12.5, cursor: 'pointer', textAlign: 'left' })
+  const n = { fontFamily: mono, fontSize: 10.5, color: T.faint, marginLeft: 'auto' }
+  if (p.src === 'tristantube') {
+    return ['S', 'A', 'B', 'C', 'D'].map(tier => (
+      <div key={tier} style={{ marginBottom: 10 }}>
+        <button onClick={() => navigate({ src: 'tristantube', tier })} style={{ ...item(p.tier === tier && !p.ch), fontWeight: 800 }}>
+          <span style={{ color: TIER_COLOR[tier] }}>{tier} tier</span>
+          <span style={n}>{channels.filter(c => c.tier === tier).length} channels</span>
+        </button>
+        {(p.tier === tier || channels.some(c => c.id === p.ch && c.tier === tier)) && channels.filter(c => c.tier === tier).map(c => (
+          <button key={c.id} onClick={() => navigate({ src: 'tristantube', tier, ch: c.id })} style={{ ...item(p.ch === c.id), paddingLeft: 18 }}>
+            <span>{c.name}</span><span style={n}>{c.videos}</span>
+          </button>
+        ))}
+      </div>
+    ))
+  }
+  return (overview?.areas || []).map(a => (
+    <div key={a.id} style={{ marginBottom: 6 }}>
+      <button onClick={() => navigate({ src: 'hackertube', area: a.id })} style={{ ...item(p.area === a.id && !p.cat), fontWeight: 700 }}>
+        <span>{a.name}</span><span style={n}>{a.videos}</span>
+      </button>
+      {(p.area === a.id) && a.categories.map(c => (
+        <button key={c.id} title={c.description} onClick={() => navigate({ src: 'hackertube', area: a.id, cat: c.id })}
+          style={{ ...item(p.cat === c.id), paddingLeft: 18 }}>
+          <span>{c.name}</span><span style={n}>{c.videos}</span>
+        </button>
+      ))}
+    </div>
+  ))
+}
+
+function Watch({ T, vid, narrow }) {
+  const [v, setV] = useState(null)
+  useEffect(() => { setV(null); jsonOr(`${P}/api/catalog/video?vid=${vid}`, { error: true }).then(setV) }, [vid])
+  if (!v) return <div style={{ color: T.faint, padding: 30 }}>loading…</div>
+  if (v.error) return <div style={{ color: T.faint, padding: 30 }}>This video is not in the catalog.</div>
+  const button = (primary) => ({ background: primary ? T.acc : 'transparent', color: primary ? T.accText : T.text,
+    border: primary ? 'none' : `1px solid ${T.line}`, borderRadius: 999, padding: '7px 15px', fontSize: 13, fontWeight: 750, cursor: 'pointer' })
+  const box = { background: T.panel, border: `1px solid ${T.line}`, borderRadius: 14, padding: 14 }
+  return (
+    <div style={{ display: 'grid', gridTemplateColumns: narrow ? '1fr' : 'minmax(0,1fr) 320px', gap: 22, alignItems: 'start' }}>
+      <div style={{ minWidth: 0 }}>
+        <div style={{ aspectRatio: '16/9', borderRadius: 14, overflow: 'hidden', border: `1px solid ${T.line}`, background: '#000' }}>
+          <iframe title={v.title} src={`https://www.youtube-nocookie.com/embed/${vid}`} allowFullScreen
+            allow="encrypted-media; picture-in-picture" style={{ width: '100%', height: '100%', border: 0 }} />
+        </div>
+        <h1 style={{ fontSize: 21, letterSpacing: '-.02em', margin: '14px 0 4px' }}>{v.title}</h1>
+        <div style={{ color: T.muted, fontSize: 13 }}>
+          {v.tier && <b style={{ color: TIER_COLOR[v.tier], fontFamily: mono }}>{v.tier} · </b>}
+          {v.channel_name}{v.duration_s ? ` · ${duration(v.duration_s)}` : ''}{v.views ? ` · ${count(v.views)} views` : ''}
+          {v.published ? ` · ${v.published.slice(0, 4)}` : ''}
+        </div>
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', margin: '14px 0' }}>
+          <button onClick={() => go(`view=study&v=${vid}`)} style={button(true)}>study with the assistant →</button>
+          <button onClick={() => go(`v=${vid}`)} style={button(false)}>make widgets in the lab</button>
+          <a href={`https://www.youtube.com/watch?v=${vid}`} target="_blank" rel="noopener" style={{ ...button(false), textDecoration: 'none' }}>
+            open on YouTube ↗</a>
+        </div>
+        <div style={{ fontFamily: mono, fontSize: 11, color: v.transcript === 'done' ? T.acc : T.faint, marginBottom: 12 }}>
+          {v.transcript === 'done' ? 'transcript collected: the assistant reads the whole lecture'
+            : v.transcript === 'no_captions' ? 'no captions found after several nights of trying'
+            : 'transcript queued for collection; the assistant fetches one on demand meanwhile'}
+        </div>
+        {v.summary && <p style={{ fontSize: 14.5, lineHeight: 1.65, color: T.sub, margin: '0 0 8px' }}>{v.summary}</p>}
+        {v.why && <p style={{ fontSize: 14, lineHeight: 1.6, color: T.text, margin: '0 0 10px' }}><b>Why HN points people here:</b> {v.why}</p>}
+        {v.categories?.length > 0 && <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 16 }}>
+          {v.categories.map(c => (
+            <button key={c.id} onClick={() => navigate({ src: 'hackertube', area: c.area, cat: c.id })}
+              style={{ background: 'none', border: 'none', padding: 0, cursor: 'pointer' }}><Pill T={T}>{c.name}</Pill></button>
+          ))}
+        </div>}
+        {v.channel?.blurb && <div style={{ ...box, marginBottom: 16 }}>
+          <div style={{ fontSize: 12, fontFamily: mono, color: T.faint, marginBottom: 6 }}>
+            Tristan on {v.channel.name} <b style={{ color: TIER_COLOR[v.channel.tier] }}>{v.channel.tier} tier</b> · {v.channel.tag}</div>
+          <div style={{ fontSize: 13.5, lineHeight: 1.6, color: T.sub }}>{v.channel.blurb}</div>
+        </div>}
+        {v.mentions?.length > 0 && <section>
+          <h2 style={{ fontSize: 15, margin: '18px 0 10px' }}>Discussion <span style={{ color: T.faint, fontWeight: 500 }}>· {v.mentions.length} Hacker News comments</span></h2>
+          {v.mentions.map(m => (
+            <div key={m.hn_comment_id} style={{ borderLeft: `2px solid ${m.stance.includes('rec') ? T.acc : T.line}`, padding: '4px 0 4px 12px', marginBottom: 14 }}>
+              <div style={{ fontSize: 11.5, color: T.faint, fontFamily: mono, marginBottom: 4 }}>
+                {m.author} · {m.month} · {STANCE[m.stance] || m.stance}{m.story_title ? ` · on "${m.story_title}"` : ''} ·{' '}
+                <a href={`https://news.ycombinator.com/item?id=${m.hn_comment_id}`} target="_blank" rel="noopener" style={{ color: T.muted }}>HN ↗</a>
+              </div>
+              <div style={{ fontSize: 13.5, lineHeight: 1.55, color: T.sub, whiteSpace: 'pre-wrap' }}>{m.body}</div>
+            </div>
+          ))}
+        </section>}
+      </div>
+      <aside style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+        {v.related?.length > 0 && <div style={box}>
+          <div style={{ fontSize: 13.5, fontWeight: 750, marginBottom: 10 }}>The same people also recommend</div>
+          {v.related.map(r => (
+            <button key={r.vid} onClick={() => navigate({ ...params(), watch: r.vid })}
+              style={{ display: 'grid', gridTemplateColumns: '96px 1fr', gap: 9, width: '100%', background: 'none', border: 'none',
+                padding: '5px 0', cursor: 'pointer', textAlign: 'left', color: T.text }}>
+              <img src={frame(r.vid)} alt="" loading="lazy" style={{ width: 96, aspectRatio: '16/9', objectFit: 'cover', borderRadius: 6 }} />
+              <span style={{ fontSize: 12, lineHeight: 1.35 }}>{r.title}<br /><span style={{ color: T.faint }}>{r.channel_name}</span></span>
+            </button>
+          ))}
+        </div>}
+        <div style={{ ...box, fontSize: 11.5, color: T.faint, lineHeight: 1.5 }}>
+          Listed by {v.sources.map(s => s === 'hackertube' ? 'HackerTube' : 'TristanTube').join(' and ')}.
+          {v.sources.includes('hackertube') && ' HN data: HackerTube (ODC-BY), from the open-index/hacker-news archive.'}
+        </div>
+      </aside>
+    </div>
+  )
+}
+
+export default function Library({ onExit }) {
+  const [T, theme, setTheme] = useTheme()
+  const narrow = useNarrow()
+  const [p, setP] = useState(params)
+  const [overview, setOverview] = useState(null)
+  const [channels, setChannels] = useState([])
+  const [videos, setVideos] = useState([])
+  const [more, setMore] = useState(false)
+  const [q, setQ] = useState(p.q || '')
+  const src = p.src || 'hackertube'
+
+  useEffect(() => {
+    const sync = () => setP(params())
+    addEventListener('popstate', sync)
+    jsonOr(`${P}/api/catalog/overview`, { offline: true }).then(setOverview)
+    jsonOr(`${P}/api/catalog/channels`, []).then(setChannels)
+    return () => removeEventListener('popstate', sync)
+  }, [])
+
+  const filters = { source: src, area: p.area, category: p.cat, channel: p.ch, tier: p.tier, q: p.q,
+    long: p.long, ready: p.ready, sort: p.sort }
+  const query = (offset) => {
+    const u = new URLSearchParams({ offset, limit: 36 })
+    for (const [k, v] of Object.entries(filters)) if (v) u.set(k, v)
+    return `${P}/api/catalog/videos?${u}`
+  }
+  useEffect(() => {
+    if (p.watch) return
+    let alive = true
+    jsonOr(query(0), []).then(rows => { if (alive) { setVideos(rows); setMore(rows.length === 36) } })
+    return () => { alive = false }
+  }, [JSON.stringify(filters), p.watch])
+  const loadMore = async () => {
+    const rows = await jsonOr(query(videos.length), [])
+    setVideos(v => [...v, ...rows]); setMore(rows.length === 36)
+  }
+
+  const tab = (on) => ({ background: on ? T.text : T.panel, color: on ? T.solid : T.text, border: `1px solid ${T.line}`,
+    borderRadius: 999, padding: '6px 14px', fontSize: 13, fontWeight: 700, cursor: 'pointer' })
+  const toggle = (k) => navigate({ ...p, watch: '', [k]: p[k] ? '' : '1' })
+  const source = overview?.sources?.find(s => s.id === src)
+  const heading = p.ch ? channels.find(c => c.id === p.ch)?.name
+    : p.cat ? overview?.areas?.flatMap(a => a.categories).find(c => c.id === p.cat)?.name
+    : p.area ? overview?.areas?.find(a => a.id === p.area)?.name
+    : p.tier ? `${p.tier} tier` : p.q ? `“${p.q}”` : src === 'tristantube' ? "Tristan's tier list" : 'What Hacker News keeps recommending'
+  const channel = p.ch && channels.find(c => c.id === p.ch)
+  const done = overview?.queue?.done || 0
+  const total = overview?.queue ? Object.values(overview.queue).reduce((a, b) => a + b, 0) : 0
+
+  return (
+    <div style={{ minHeight: '100vh', background: T.bg, color: T.text }}>
+      <div style={{ maxWidth: 1320, margin: '0 auto', padding: '18px 24px 80px' }}>
+        <SurfaceBar T={T} theme={theme} setTheme={setTheme} onExit={onExit} crumb="library" />
+        {overview?.offline && <div style={{ color: T.faint, padding: '40px 0', fontSize: 14 }}>
+          The catalog is offline. Set KEDU_CATALOG_DB_URL and run <code>uv run python -m catalog.importer</code>.</div>}
+
+        <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap', marginTop: 22 }}>
+          <button onClick={() => navigate({ src: 'hackertube' })} style={tab(src === 'hackertube')}>HackerTube</button>
+          <button onClick={() => navigate({ src: 'tristantube' })} style={tab(src === 'tristantube')}>TristanTube</button>
+          <form onSubmit={e => { e.preventDefault(); navigate({ src, q }) }} style={{ flex: '1 1 260px', display: 'flex' }}>
+            <input value={q} onChange={e => setQ(e.target.value)} placeholder="search titles, channels, topics"
+              style={{ flex: 1, background: T.panel, color: T.text, border: `1px solid ${T.line}`, borderRadius: 999, padding: '7px 14px', fontSize: 13 }} />
+          </form>
+          {total > 0 && <span title="transcripts collected so far" style={{ fontFamily: mono, fontSize: 11.5, color: T.faint }}>
+            {done.toLocaleString()} / {total.toLocaleString()} transcripts</span>}
+        </div>
+
+        {p.watch ? <div style={{ marginTop: 20 }}>
+          <button onClick={() => navigate({ ...p, watch: '' })} style={{ ...tab(false), marginBottom: 14 }}>← back to the list</button>
+          <Watch T={T} vid={p.watch} narrow={narrow} />
+        </div> : (
+          <div style={{ display: 'grid', gridTemplateColumns: narrow ? '1fr' : '260px minmax(0,1fr)', gap: 24, marginTop: 20, alignItems: 'start' }}>
+            {narrow && <details style={{ background: T.panel, border: `1px solid ${T.line}`, borderRadius: 12, padding: '8px 10px' }}>
+              <summary style={{ cursor: 'pointer', fontSize: 13, fontWeight: 700 }}>browse {src === 'tristantube' ? 'tiers & channels' : 'categories'}</summary>
+              <Sidebar T={T} overview={overview} channels={channels} p={{ ...p, src }} />
+            </details>}
+            {!narrow && <aside style={{ position: 'sticky', top: 18, maxHeight: 'calc(100vh - 40px)', overflowY: 'auto' }}>
+              <Sidebar T={T} overview={overview} channels={channels} p={{ ...p, src }} />
+            </aside>}
+            <main style={{ minWidth: 0 }}>
+              <h1 style={{ fontSize: 'clamp(22px,3vw,30px)', letterSpacing: '-.03em', margin: '0 0 6px' }}>{heading}</h1>
+              {channel?.blurb && <p style={{ color: T.sub, fontSize: 13.5, lineHeight: 1.6, maxWidth: 820, margin: '0 0 8px' }}>
+                {channel.blurb} <a href={channel.url} target="_blank" rel="noopener" style={{ color: T.muted }}>channel ↗</a></p>}
+              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', margin: '8px 0 16px' }}>
+                {[['long', 'Longs (40m+)'], ['ready', 'transcript ready']].map(([k, label]) => (
+                  <button key={k} onClick={() => toggle(k)} style={{ ...tab(!!p[k]), padding: '4px 11px', fontSize: 12 }}>{label}</button>
+                ))}
+                <select value={p.sort || 'best'} onChange={e => navigate({ ...p, sort: e.target.value })}
+                  style={{ background: T.panel, color: T.text, border: `1px solid ${T.line}`, borderRadius: 999, padding: '4px 10px', fontSize: 12 }}>
+                  <option value="best">best first</option><option value="views">most viewed</option>
+                  <option value="recent">newest</option><option value="long">longest</option>
+                </select>
+                {source && <span style={{ fontSize: 11.5, color: T.faint }}>
+                  {source.videos.toLocaleString()} videos · <a href={source.url} target="_blank" rel="noopener" style={{ color: T.faint }}>{source.attribution}</a></span>}
+              </div>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(230px, 1fr))', gap: '22px 16px' }}>
+                {videos.map(v => <VideoCard key={v.vid} T={T} v={v} />)}
+              </div>
+              {!videos.length && !overview?.offline && <div style={{ color: T.faint, padding: 30 }}>nothing here</div>}
+              {more && <div style={{ textAlign: 'center', marginTop: 24 }}><button onClick={loadMore} style={tab(false)}>more</button></div>}
+            </main>
+          </div>
+        )}
+      </div>
+    </div>
+  )
+}

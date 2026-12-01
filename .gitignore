@@ -54,3 +54,6 @@ data/.cloud_endpoint.json
 # SIWC probe registration (client id + host id)
 scripts/.siwc.json
 data/.siwc.json
+data/catalog-raw/
+data/catalog-collect.*
+data/catalog-*.log
