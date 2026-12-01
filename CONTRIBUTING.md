@@ -1,0 +1,99 @@
+# Contributing to 8kEdu
+
+Thanks for helping. The conventions below are a summary; [AGENTS.md](AGENTS.md) is the single
+source for them and wins if the two ever disagree.
+
+## Workflow
+
+1. Branch off `dev`.
+2. Keep one concern per PR. A bug fix, a feature, and a refactor are three PRs.
+3. Run all three test suites (below) and make sure they pass.
+4. Open the PR into `dev`.
+5. Merge with a merge commit, then delete the branch.
+
+## Commit messages
+
+Conventional commits: a short imperative subject with a type prefix, then a body that explains
+why the change is needed and anything a reviewer could not see from the diff.
+
+```text
+fix: keep data/'s dotfiles, logs and locks out of the build
+
+data/ is Vite's publicDir, so anything an operator leaves there was copied into dist/.
+```
+
+Common types: `feat:`, `fix:`, `docs:`, `refactor:`, `test:`, `chore:`.
+
+## Tests
+
+Run all three before opening a PR:
+
+```bash
+uv sync && uv run pytest                        # Python suite
+cd app && npm install && npm test               # app unit tests; npm install is required first
+cd extension && npm install && npm test         # extension end-to-end suite
+```
+
+The extension suite needs a Playwright Chromium (`npx playwright install chromium`). Behavior that
+depends on browser chrome (side panel open and close, user gestures, native closes) cannot be
+exercised headlessly; confirm it with `node extension/tests/brave-probe.mjs` before calling it
+fixed.
+
+As root, `tests/test_frame_resolver.py::ResolveFrameTests::test_read_only_directory_falls_back_to_the_cache_dir`
+fails because root ignores directory permissions. Run the suite as a normal user.
+
+## Extension development
+
+```bash
+cd extension && npm install    # once, after a clone
+npm run dev                    # every session
+```
+
+`npm run dev` loads the extension into a Chromium browser and reloads it on save. Keep that a
+single command: no required setup beyond `npm install`, no committed browser path, and if a build
+step is ever needed it runs inside `npm run dev`. See [AGENTS.md](AGENTS.md) and
+[extension/README.md](extension/README.md).
+
+## Code comments
+
+Let the code speak for itself. Do not write comments that describe what the code does; improve
+names and structure instead. Comment only what the code cannot say: why a non-obvious choice was
+made, an external gotcha (API quirk, service limit, spec reference), or a pointer to related code
+elsewhere. Keep them short. This applies to Python, JS/JSX, SQL, and shell alike. The full policy
+is in [AGENTS.md](AGENTS.md#code-comments).
+
+## Keep it lean
+
+The repository is public and meant to stay small. Never commit:
+
+- agent-workflow artifacts (plans and specs written by skills);
+- editor or OS junk such as `.DS_Store`;
+- demo assets once their demo has passed (delete them, do not archive);
+- generated data beyond the committed sample in `data/`;
+- secrets: `.env` is gitignored; document new settings in `.env.example` instead.
+
+## Adding a widget kind
+
+### Built-in
+
+A built-in widget kind touches three places that must agree:
+
+1. `app/src/widgets.jsx`: write the component and register it in the `WIDGETS` map.
+2. `analyze.py`: add the kind to `ALLOWED` and teach `valid()` what a well-formed spec of that
+   kind looks like, so the pipeline accepts it.
+3. The concept/widget spec JSON Schema, `docs/plugin-api/concept.schema.json`: add the kind to
+   `$defs.builtinKind` (`tests/test_plugin_api.py` keeps it equal to `ALLOWED`) and describe its
+   params in an `if`/`then` rule. Add it to the reserved list in `manifest.schema.json` too, so
+   no plugin can claim it.
+
+Add tests for the validation (`tests/`) and any pure rendering logic (`app/src/*.test.js`).
+
+### Third-party
+
+A widget kind that lives outside this repository is a plugin: a manifest plus a page the app
+renders in a sandboxed iframe. See [docs/plugin-api/README.md](docs/plugin-api/README.md) and
+the example in `docs/plugin-api/example/`.
+
+## License
+
+By contributing you agree that your contributions are licensed under the [MIT License](LICENSE).
