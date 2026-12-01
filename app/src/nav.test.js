@@ -6,7 +6,8 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import react from '@vitejs/plugin-react'
 import { createServer } from 'vite'
 import {
-  DEFAULT_LECTURE, MORE_ITEMS, NAV_ITEMS, activeItem, labQuery, readCollapsed, writeCollapsed,
+  DEFAULT_LECTURE, MORE_ITEMS, NAV_ITEMS, RAIL_WIDTH, activeItem, clampWidth, labQuery, readCollapsed,
+  readHidden, readWidth, writeCollapsed, writeHidden, writeWidth,
 } from './nav.js'
 
 const memory = () => {
@@ -61,6 +62,31 @@ test('collapse state round-trips and survives a storage that throws', () => {
   assert.equal(readCollapsed(store), false)
   assert.doesNotThrow(() => writeCollapsed(true, broken))
   assert.equal(readCollapsed(broken), false)
+})
+
+test('the dragged width is clamped, remembered, and survives a storage that throws', () => {
+  const store = memory()
+  assert.equal(readWidth(store), RAIL_WIDTH.open)
+  writeWidth(300, store)
+  assert.equal(readWidth(store), 300)
+  writeWidth(5000, store)
+  assert.equal(readWidth(store), RAIL_WIDTH.max)
+  writeWidth(10, store)
+  assert.equal(readWidth(store), RAIL_WIDTH.min)
+  assert.equal(clampWidth('garbage'), RAIL_WIDTH.open)
+  assert.doesNotThrow(() => writeWidth(250, broken))
+  assert.equal(readWidth(broken), RAIL_WIDTH.open)
+})
+
+test('hiding the sidebar round-trips and survives a storage that throws', () => {
+  const store = memory()
+  assert.equal(readHidden(store), false)
+  writeHidden(true, store)
+  assert.equal(readHidden(store), true)
+  writeHidden(false, store)
+  assert.equal(readHidden(store), false)
+  assert.doesNotThrow(() => writeHidden(true, broken))
+  assert.equal(readHidden(broken), false)
 })
 
 describe('Sidebar rendering', () => {

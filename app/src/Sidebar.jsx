@@ -1,7 +1,9 @@
 import React, { useEffect, useState } from 'react'
+import { createPortal } from 'react-dom'
 import markUrl from './assets/mark.png'
 import {
-  MORE_ITEMS, NARROW_PX, NAV_ITEMS, RAIL_WIDTH, activeItem, labQuery, readCollapsed, writeCollapsed,
+  COLLAPSE_BELOW, MORE_ITEMS, NARROW_PX, NAV_ITEMS, RAIL_WIDTH, activeItem, clampWidth, labQuery, readCollapsed,
+  readHidden, readWidth, writeCollapsed, writeHidden, writeWidth,
 } from './nav.js'
 import { go, useNarrow } from './surface.jsx'
 import { SignIn } from './SignIn.jsx'
@@ -59,24 +61,71 @@ function Account({ T, collapsed, small }) {
     )
   }
   return (
-    <div style={{ position: 'relative' }}>
-      <button onClick={() => setOpen(o => !o)} title="sign in" aria-expanded={open}
-        style={{ ...small, color: T.acc, fontWeight: 700 }}>
+    <>
+      <button onClick={() => setOpen(true)} title="sign in" style={{ ...small, color: T.acc, fontWeight: 700 }}>
         <span aria-hidden style={{ width: 22, textAlign: 'center' }}>→</span>
         {!collapsed && 'Sign in'}
       </button>
-      {open && (
-        <div style={{ position: 'absolute', bottom: '100%', left: 0, zIndex: 50, width: 300, marginBottom: 6,
-          background: T.panel, border: `1px solid ${T.line}`, borderRadius: 12, padding: 14,
-          boxShadow: '0 12px 32px rgba(0,0,0,.35)' }}>
-          <SignIn T={T} compact onIdentity={(next) => { setWho(next); setOpen(false) }} />
-        </div>
-      )}
-    </div>
+      {open && <SignInDialog T={T} onClose={() => setOpen(false)}
+        onIdentity={(next) => { setWho(next); setOpen(false) }} />}
+    </>
   )
 }
 
-function Footer({ T, theme, setTheme, collapsed, onToggle }) {
+// A centred dialog rather than a popover: the sidebar is too narrow to hold the form, and a
+// popover anchored in it was clipped by the page beside it.
+function SignInDialog({ T, onClose, onIdentity }) {
+  const [chatgpt, setChatgpt] = useState(false)
+  useEffect(() => {
+    const esc = (e) => { if (e.key === 'Escape') onClose() }
+    addEventListener('keydown', esc)
+    return () => removeEventListener('keydown', esc)
+  }, [onClose])
+  return createPortal(
+    <div onClick={onClose} role="presentation" style={{ position: 'fixed', inset: 0, zIndex: 1000,
+      background: 'rgba(0,0,0,.55)', display: 'grid', placeItems: 'center', padding: 16 }}>
+      <div onClick={e => e.stopPropagation()} role="dialog" aria-modal="true" aria-label="Sign in to 8kEdu"
+        style={{ width: 'min(400px, 100%)', background: T.bg, border: `1px solid ${T.line}`, borderRadius: 16,
+          padding: 22, boxShadow: '0 24px 60px rgba(0,0,0,.5)', color: T.text }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
+          <span style={{ fontSize: 19, fontWeight: 800, letterSpacing: '-.02em' }}>Sign in to 8kEdu</span>
+          <button onClick={onClose} aria-label="close" style={{ background: 'none', border: 'none',
+            color: T.muted, fontSize: 20, cursor: 'pointer', lineHeight: 1 }}>×</button>
+        </div>
+        <div style={{ fontSize: 13, color: T.muted, lineHeight: 1.6, marginBottom: 16 }}>
+          Ask any lecture, save moments, and analyze your own videos. New accounts start with 20 free answers.
+        </div>
+        <SignIn T={T} onIdentity={onIdentity} />
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10, margin: '16px 0 12px', color: T.faint, fontSize: 11.5 }}>
+          <span style={{ flex: 1, height: 1, background: T.line }} />or use your own plan<span style={{ flex: 1, height: 1, background: T.line }} />
+        </div>
+        <button onClick={() => setChatgpt(c => !c)} aria-expanded={chatgpt}
+          style={{ width: '100%', background: 'transparent', color: T.text, border: `1px solid ${T.line}`,
+            borderRadius: 8, padding: '10px 12px', fontSize: 13.5, fontWeight: 650, cursor: 'pointer' }}>
+          Continue with ChatGPT
+        </button>
+        {chatgpt && (
+          // Spending a ChatGPT plan is only open to apps that run on the learner's own machine
+          // (its sign-in must return to 127.0.0.1); a hosted site needs OpenAI's partner approval.
+          <div style={{ marginTop: 10, fontSize: 12.5, color: T.sub, lineHeight: 1.65,
+            background: T.panel, border: `1px solid ${T.line}`, borderRadius: 10, padding: 12 }}>
+            ChatGPT sign-in spends <b>your own ChatGPT plan</b>, and OpenAI only allows that from an app
+            running on your computer for now. Install the 8kEdu Chrome extension, choose
+            <b> Your ChatGPT plan</b>, and sign in there — every lecture on YouTube then works with it.
+            Signing in with ChatGPT right here on 8kedu.com is coming once OpenAI approves it.
+            <div style={{ marginTop: 8 }}>
+              <a href="?view=about" onClick={(e) => { e.preventDefault(); onClose(); go('view=about') }}
+                style={{ color: T.acc }}>How to get the extension →</a>
+            </div>
+          </div>
+        )}
+      </div>
+    </div>,
+    document.body,
+  )
+}
+
+function Footer({ T, theme, setTheme, collapsed, onToggle, onHide }) {
   const small = { display: 'flex', alignItems: 'center', gap: 12, width: '100%', border: 'none', background: 'transparent',
     color: T.muted, cursor: 'pointer', borderRadius: 10, padding: collapsed ? '9px 0' : '8px 12px', fontSize: 13,
     justifyContent: collapsed ? 'center' : 'flex-start', textDecoration: 'none', whiteSpace: 'nowrap' }
@@ -96,6 +145,12 @@ function Footer({ T, theme, setTheme, collapsed, onToggle }) {
           aria-label={collapsed ? 'expand the sidebar' : 'collapse the sidebar'} style={small}>
           <span aria-hidden style={{ width: 22, textAlign: 'center' }}>{collapsed ? '»' : '«'}</span>
           {!collapsed && 'Collapse'}
+        </button>
+      )}
+      {onHide && (
+        <button onClick={onHide} title={'hide the sidebar (Ctrl+\\)'} aria-label="hide the sidebar" style={small}>
+          <span aria-hidden style={{ width: 22, textAlign: 'center' }}>⇤</span>
+          {!collapsed && 'Hide sidebar'}
         </button>
       )}
     </div>
@@ -118,7 +173,8 @@ function Items({ T, active, collapsed, onPick }) {
 }
 
 // Prop-driven so it renders without a window (see sidebar.test.js); AppShell owns the state.
-export function Sidebar({ T, theme, setTheme, active, collapsed, onToggle, narrow, open, onOpen, onPick }) {
+export function Sidebar({ T, theme, setTheme, active, collapsed, onToggle, narrow, open, onOpen, onPick,
+  width = RAIL_WIDTH.open, onResize, onHide }) {
   if (narrow) {
     return (
       <>
@@ -146,7 +202,7 @@ export function Sidebar({ T, theme, setTheme, active, collapsed, onToggle, narro
     )
   }
   return (
-    <aside style={{ position: 'sticky', top: 0, height: '100vh', flex: `0 0 ${collapsed ? RAIL_WIDTH.collapsed : RAIL_WIDTH.open}px`,
+    <aside style={{ position: 'sticky', top: 0, height: '100vh', flex: `0 0 ${collapsed ? RAIL_WIDTH.collapsed : width}px`,
       boxSizing: 'border-box', display: 'flex', flexDirection: 'column', gap: 14, padding: collapsed ? '16px 8px' : '16px 12px',
       borderRight: `1px solid ${T.line}`, background: T.solid, overflowY: 'auto', zIndex: 6 }}>
       <button onClick={() => onPick(NAV_ITEMS[0])} title="8kEdu home"
@@ -155,16 +211,74 @@ export function Sidebar({ T, theme, setTheme, active, collapsed, onToggle, narro
         <Brand T={T} collapsed={collapsed} />
       </button>
       <div style={{ flex: 1 }}><Items T={T} active={active} collapsed={collapsed} onPick={onPick} /></div>
-      <Footer T={T} theme={theme} setTheme={setTheme} collapsed={collapsed} onToggle={onToggle} />
+      <Footer T={T} theme={theme} setTheme={setTheme} collapsed={collapsed} onToggle={onToggle} onHide={onHide} />
+      {onResize && <ResizeHandle T={T} collapsed={collapsed} width={width} onResize={onResize} onToggle={onToggle} />}
     </aside>
   )
 }
 
 // The page keeps its own useTheme and passes it in: useTheme is per-component state, so a rail
 // with its own copy would toggle a theme the page never sees.
+// The sidebar's right edge: drag to resize, drag far left to collapse to icons, drag out of the
+// icon rail to expand again, double-click to toggle. Pointer capture keeps the drag alive when
+// the cursor runs over the page's iframes (the YouTube player would otherwise swallow it).
+function ResizeHandle({ T, collapsed, width, onResize, onToggle }) {
+  const [hot, setHot] = useState(false)
+  const down = (e) => {
+    e.preventDefault()
+    const handle = e.currentTarget
+    handle.setPointerCapture(e.pointerId)
+    const left = handle.parentElement.getBoundingClientRect().left
+    setHot(true)
+    document.body.style.cursor = 'col-resize'
+    document.body.style.userSelect = 'none'
+    const move = (ev) => {
+      const w = ev.clientX - left
+      if (w < COLLAPSE_BELOW) { if (!collapsed) onToggle?.(true) }
+      else { if (collapsed) onToggle?.(false); onResize(clampWidth(w)) }
+    }
+    const up = () => {
+      setHot(false)
+      document.body.style.cursor = ''
+      document.body.style.userSelect = ''
+      handle.removeEventListener('pointermove', move)
+      handle.removeEventListener('pointerup', up)
+      handle.removeEventListener('pointercancel', up)
+    }
+    handle.addEventListener('pointermove', move)
+    handle.addEventListener('pointerup', up)
+    handle.addEventListener('pointercancel', up)
+  }
+  return (
+    <div role="separator" aria-orientation="vertical" aria-label="resize the sidebar"
+      aria-valuenow={collapsed ? RAIL_WIDTH.collapsed : width} aria-valuemin={RAIL_WIDTH.min} aria-valuemax={RAIL_WIDTH.max}
+      tabIndex={0} title="drag to resize · double-click to collapse"
+      onPointerDown={down} onDoubleClick={() => onToggle?.()}
+      onKeyDown={(e) => {
+        if (e.key === 'ArrowLeft') onResize(clampWidth(width - 16))
+        if (e.key === 'ArrowRight') onResize(clampWidth(width + 16))
+      }}
+      onPointerEnter={() => setHot(true)} onPointerLeave={(e) => { if (!e.buttons) setHot(false) }}
+      style={{ position: 'absolute', top: 0, right: -3, width: 7, height: '100%', cursor: 'col-resize', zIndex: 7,
+        background: hot ? `${T.acc}55` : 'transparent', transition: 'background .12s', touchAction: 'none' }} />
+  )
+}
+
+// Hidden: only this small tab is left, pinned top-left, to bring the sidebar back.
+function ShowTab({ T, onShow }) {
+  return (
+    <button onClick={onShow} title={'show the sidebar (Ctrl+\\)'} aria-label="show the sidebar"
+      style={{ position: 'fixed', top: 12, left: 12, zIndex: 40, width: 36, height: 36, borderRadius: 10,
+        border: `1px solid ${T.line}`, background: T.panel, color: T.text, fontSize: 17, cursor: 'pointer',
+        boxShadow: '0 4px 14px rgba(0,0,0,.25)' }}>☰</button>
+  )
+}
+
 export default function AppShell({ T, theme, setTheme, children }) {
   const narrow = useNarrow(NARROW_PX)
   const [collapsed, setCollapsed] = useState(readCollapsed)
+  const [width, setWidth] = useState(readWidth)
+  const [hidden, setHidden] = useState(readHidden)
   const [open, setOpen] = useState(false)
   const [search, setSearch] = useState(() => location.search)
   useEffect(() => {
@@ -173,12 +287,30 @@ export default function AppShell({ T, theme, setTheme, children }) {
     return () => removeEventListener('popstate', sync)
   }, [])
   // The lab's docked assistant is position:fixed and re-measures its slot on resize.
-  useEffect(() => { dispatchEvent(new Event('resize')) }, [collapsed, narrow])
-  const toggle = () => setCollapsed(c => { writeCollapsed(!c); return !c })
+  useEffect(() => { dispatchEvent(new Event('resize')) }, [collapsed, narrow, width, hidden])
+  // toggle(true|false) sets it; toggle() flips it — the resize handle needs both.
+  const toggle = (want) => setCollapsed(c => {
+    const next = typeof want === 'boolean' ? want : !c
+    writeCollapsed(next)
+    return next
+  })
+  const resize = (w) => { setWidth(w); writeWidth(w) }
+  const hide = (value) => { setHidden(value); writeHidden(value) }
+  // Ctrl+\ (Cmd+\ on a Mac) hides and shows it from anywhere, as in editors with a side bar.
+  useEffect(() => {
+    const key = (e) => {
+      if ((e.ctrlKey || e.metaKey) && e.key === '\\') { e.preventDefault(); setHidden(h => { writeHidden(!h); return !h }) }
+    }
+    addEventListener('keydown', key)
+    return () => removeEventListener('keydown', key)
+  }, [])
   return (
     <div style={{ display: narrow ? 'block' : 'flex', minHeight: '100vh', background: T.bg, color: T.text }}>
-      <Sidebar T={T} theme={theme} setTheme={setTheme} active={activeItem(search)} collapsed={collapsed}
-        onToggle={toggle} narrow={narrow} open={open} onOpen={setOpen} onPick={item => navigate(item, search)} />
+      {!narrow && hidden
+        ? <ShowTab T={T} onShow={() => hide(false)} />
+        : <Sidebar T={T} theme={theme} setTheme={setTheme} active={activeItem(search)} collapsed={collapsed}
+            onToggle={toggle} narrow={narrow} open={open} onOpen={setOpen} onPick={item => navigate(item, search)}
+            width={width} onResize={resize} onHide={narrow ? undefined : () => hide(true)} />}
       <main style={{ flex: 1, minWidth: 0 }}>{children}</main>
     </div>
   )

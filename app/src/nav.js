@@ -58,5 +58,31 @@ export function writeCollapsed(value, storage = globalThis.localStorage) {
   try { storage?.setItem(COLLAPSE_KEY, value ? '1' : '0') } catch { /* private window */ }
 }
 
-export const RAIL_WIDTH = { open: 216, collapsed: 64 }
+export const RAIL_WIDTH = { open: 216, collapsed: 64, min: 180, max: 380 }
+
+// The dragged width and whether the sidebar is hidden outright, both remembered per browser.
+// Storage can throw (private windows, blocked site data), so every access is guarded.
+const WIDTH_KEY = 'kedu.sidebar.width'
+const HIDDEN_KEY = 'kedu.sidebar.hidden'
+
+export const clampWidth = (w) => Math.round(Math.min(RAIL_WIDTH.max, Math.max(RAIL_WIDTH.min, Number(w) || RAIL_WIDTH.open)))
+
+export function readWidth(storage = globalThis.localStorage) {
+  try { return clampWidth(storage?.getItem(WIDTH_KEY) ?? RAIL_WIDTH.open) } catch { return RAIL_WIDTH.open }
+}
+
+export function writeWidth(value, storage = globalThis.localStorage) {
+  try { storage?.setItem(WIDTH_KEY, String(clampWidth(value))) } catch { /* private window */ }
+}
+
+export function readHidden(storage = globalThis.localStorage) {
+  try { return storage?.getItem(HIDDEN_KEY) === '1' } catch { return false }
+}
+
+export function writeHidden(value, storage = globalThis.localStorage) {
+  try { storage?.setItem(HIDDEN_KEY, value ? '1' : '0') } catch { /* private window */ }
+}
+
+// Dragging the edge past this collapses the sidebar to its icon rail instead of a cramped width.
+export const COLLAPSE_BELOW = 130
 export const NARROW_PX = 760

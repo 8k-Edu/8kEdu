@@ -264,7 +264,9 @@ function Moments({ T, concepts, chapters, active, onPick, checked, setChecked })
   )
 }
 
-function Transcript({ T, cues, chapters, time, seek, onAsk }) {
+// Shared with the study guide, which shows a fetched transcript the same way; there selecting a
+// passage has nothing to mint into, so onAsk is optional and the hint changes with it.
+export function Transcript({ T, cues, chapters = [], time, seek, onAsk, maxHeight = 300 }) {
   const box = useRef(null)
   const [pinned, setPinned] = useState(true) // auto-follow playback
 
@@ -304,6 +306,7 @@ function Transcript({ T, cues, chapters, time, seek, onAsk }) {
   }, [activeRow, pinned])
 
   const onMouseUp = () => {
+    if (!onAsk) return
     const sel = window.getSelection()
     const text = sel?.toString().trim()
     if (!text || text.length < 4) return
@@ -318,7 +321,9 @@ function Transcript({ T, cues, chapters, time, seek, onAsk }) {
     <div>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', margin: '10px 0 6px' }}>
         <span style={{ fontSize: 12, color: T.muted }}>
-          transcript — <b style={{ color: T.text }}>select any passage</b> to turn that moment into a widget
+          {onAsk
+            ? <>transcript — <b style={{ color: T.text }}>select any passage</b> to turn that moment into a widget</>
+            : <>transcript — <b style={{ color: T.text }}>click a timestamp</b> to jump there; it follows the video</>}
         </span>
         {!pinned && (
           <button onClick={() => setPinned(true)} style={{
@@ -329,7 +334,7 @@ function Transcript({ T, cues, chapters, time, seek, onAsk }) {
       </div>
       {chapters.length > 0 && <Chapters T={T} chapters={chapters} time={time} seek={seek} />}
       <div ref={box} onMouseUp={onMouseUp} onWheel={() => setPinned(false)} style={{
-        maxHeight: 300, overflowY: 'auto', background: T.panel, border: `1px solid ${T.line}`,
+        maxHeight, overflowY: 'auto', background: T.panel, border: `1px solid ${T.line}`,
         borderRadius: 10, padding: '8px 10px',
       }}>
         {rows.slice(from, to).map((r, j) => {
