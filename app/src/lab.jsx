@@ -1251,8 +1251,9 @@ export function Lecture({ videoId, role }) {
             {concepts.length} moment{concepts.length === 1 ? '' : 's'} · {chapters.length} chapter{chapters.length === 1 ? '' : 's'}
             {duration ? ` · ${formatTimelineTime(duration)}` : ''}
           </span>
-          <button onClick={() => go(`view=study&v=${videoId}`)} style={{ background: 'transparent', border: `1px solid ${T.line}`,
-            color: T.muted, borderRadius: 999, padding: '4px 11px', fontSize: 11.5, cursor: 'pointer' }}>read as a study guide →</button>
+          {/* the study guide plays and reads only YouTube-hosted lectures */}
+          {!isUpload(videoId) && <button onClick={() => go(`view=study&v=${videoId}`)} style={{ background: 'transparent', border: `1px solid ${T.line}`,
+            color: T.muted, borderRadius: 999, padding: '4px 11px', fontSize: 11.5, cursor: 'pointer' }}>read as a study guide →</button>}
           {!isUpload(videoId) && <a href={`https://www.youtube.com/watch?v=${videoId}`} target="_blank" rel="noreferrer"
             style={{ fontSize: 11.5, color: T.faint, textDecoration: 'none' }}>watch on YouTube ↗</a>}
         </div>

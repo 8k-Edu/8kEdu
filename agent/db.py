@@ -483,6 +483,9 @@ def library_videos():
             "count(*) as widgets, array_agg(distinct co.widget) as widget_kinds "
             "from concepts co left join videos v on v.video_id=co.video_id "
             "where co.widget is not null and co.widget <> 'none' "
+            # The gallery is public and an upload's id is what keeps it private (serve.py
+            # upload_file). By id, not videos.source, so it holds before the migration too.
+            "and co.video_id not like 'up-%' "
             "group by co.video_id, v.genre, v.title, v.channel_name "
             "order by count(*) desc")
         return [dict(r) for r in cur.fetchall()]

@@ -115,6 +115,26 @@ class UploadTests(unittest.TestCase):
         self.assertEqual(list(Path(self.tmp.name).glob("up-*")), [])
         self.assertEqual(Captured.jobs, [])
 
+    def test_an_undeclared_oversized_stream_is_cut_off(self):
+        """A generator body goes out chunked with no Content-Length, so only the running byte
+        count can stop it — the guard a client lying about its size would hit."""
+        def chunks():
+            yield MP4
+            for _ in range(20):
+                yield b"\x00" * (128 * 1024)
+        r = self._post(chunks())
+        self.assertEqual(r.status_code, 413)
+        self.assertEqual(list(Path(self.tmp.name).glob("up-*")), [])
+        self.assertEqual(list((Path(self.tmp.name) / ".uploads").iterdir()), [])
+        self.assertEqual(Captured.jobs, [])
+
+    def test_a_file_refused_by_a_quota_race_is_not_left_behind(self):
+        with patch.object(serve, "_ingest_quota_left", return_value=True), \
+                patch.object(serve, "_claim_ingest", return_value="limit reached"):
+            r = self._post(MP4)
+        self.assertEqual(r.status_code, 429)
+        self.assertEqual(list(Path(self.tmp.name).glob("up-*")), [])
+
     def test_uploads_share_the_daily_quota(self):
         codes = [self._post(MP4 + bytes([i])).status_code for i in range(3)]
         self.assertEqual(codes, [200, 200, 429])
