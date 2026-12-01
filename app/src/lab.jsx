@@ -1,14 +1,14 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import QRCode from 'qrcode'
-import { WIDGETS } from './widgets.jsx'
-import { buildDeckHtml, buildMarkdown, buildNotebook, download } from './exporters.js'
+import { useWidget } from './PluginWidget.jsx'
+import { ankiUrl, buildDeckHtml, buildMarkdown, buildNotebook, download } from './exporters.js'
 import { restore, signInEmail, signInGoogle, signInGuest, signOut } from './supa.js'
 import { Timeline } from './Timeline.jsx'
 import { conceptKey, hasTimelineDuration, latestPlayerDuration, mergeConcepts, resolveTimelineDuration } from './timeline.js'
 import { buildRefinementRequest, nextRefinementRevision, widgetInstanceKey } from './refinement.js'
 import { RightRail, useRailOpen } from './RightRail.jsx'
+import AppShell from './Sidebar.jsx'
 import { ALLOW, SOURCES, emptyHint, enginesFor } from './engines.js'
-import { appRoot } from './route.js'
 import {
   CATALOG, KIND_COLOR, P, Pill, Stamp, SurfaceBar, formatTimelineTime, go, mono, useNarrow, useTheme,
 } from './surface.jsx'
@@ -1164,7 +1164,7 @@ export function Lecture({ videoId, role }) {
   }
 
   const active = selected
-  const Widget = active ? WIDGETS[active.widget] : null
+  const Widget = useWidget(active?.widget)
 
   const controls = (
     <span style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap', justifyContent: 'flex-end', minWidth: 0 }}>
@@ -1193,13 +1193,12 @@ export function Lecture({ videoId, role }) {
   )
 
   return (
-    <div style={{ minHeight: '100vh', background: T.bg, color: T.text }}>
+    <AppShell T={T} theme={theme} setTheme={setTheme}>
     <div style={{ maxWidth: 1860, margin: '0 auto', padding: '18px 24px 96px', display: 'grid',
       gridTemplateColumns: railOpen && wide && !touchMode ? 'minmax(0, 1fr) minmax(360px, 30%)' : 'minmax(0, 1fr)',
       gap: 18, alignItems: 'start', position: 'relative' }}>
     <div style={{ display: 'flex', flexDirection: 'column', gap: 14, minWidth: 0 }}>
-      <SurfaceBar T={T} theme={theme} setTheme={setTheme} crumb={`lab · ${videoId}`} right={controls}
-        onExit={() => { history.pushState({}, '', appRoot(location.pathname)); dispatchEvent(new PopStateEvent('popstate')) }} />
+      <SurfaceBar T={T} right={controls} />
 
       <header style={{ marginTop: 10 }}>
         <div style={{ fontFamily: mono, fontSize: 12, letterSpacing: '.2em', textTransform: 'uppercase', color: T.acc }}>
@@ -1278,6 +1277,8 @@ export function Lecture({ videoId, role }) {
                   const html = buildDeckHtml(concepts.filter(c => checked.has(c.time)), videoId, 'Interactive lecture notes')
                   window.open(URL.createObjectURL(new Blob([html], { type: 'text/html' })), '_blank')
                 }],
+                ['🃏 anki', () => Object.assign(document.createElement('a'),
+                  { href: ankiUrl(P, videoId, [...checked]), download: '' }).click()],
               ].sort(([a], [b]) =>
                 (b === roleCfg?.primary ? 1 : 0) - (a === roleCfg?.primary ? 1 : 0)
               ).map(([label, fn]) => {
@@ -1327,10 +1328,18 @@ export function Lecture({ videoId, role }) {
                   <div style={{ fontSize: 17.5, fontWeight: 650, letterSpacing: '-.01em' }}>{active.title}</div>
                   <div style={{ fontSize: 13, color: T.muted, marginTop: 4, lineHeight: 1.5 }}>{active.explanation}</div>
                 </div>
+                <span style={{ display: 'flex', flexDirection: 'column', gap: 6, alignItems: 'stretch' }}>
                 <button onClick={share} style={{
                   background: T.acc, color: T.accText, border: 'none', borderRadius: 8,
                   padding: '8px 14px', fontSize: 13, fontWeight: 600, whiteSpace: 'nowrap',
                 }}>share remix</button>
+                {Number.isFinite(active.time) && (
+                  <a href={ankiUrl(P, videoId, [active.time])} download title="an Anki card: the quote, the explanation, the frame and a link back to this second"
+                    style={{ border: `1px solid ${T.line}`, color: T.text, borderRadius: 8, padding: '6px 12px',
+                      fontSize: 12.5, fontWeight: 600, whiteSpace: 'nowrap', textDecoration: 'none', textAlign: 'center' }}>
+                    Export to Anki</a>
+                )}
+                </span>
               </div>
               {Widget ? (
                 <WidgetBoundary T={T} resetKey={widgetInstanceKey(active, refinementRevision)}>
@@ -1402,6 +1411,6 @@ export function Lecture({ videoId, role }) {
         hidden={touchMode}
         engine={engineSummary} />
     </div>
-    </div>
+    </AppShell>
   )
 }

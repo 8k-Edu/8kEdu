@@ -5,11 +5,13 @@ import { RightRail } from './RightRail.jsx'
 import { Lecture, specFromHash } from './lab.jsx'
 import { AgentDashboard, PerfDashboard, RecursiveDashboard } from './dashboards.jsx'
 import {
-  ArtifactCarousel, AttentionField, HeroDrop, HowItWorks, Logo, MarketBG, TypeTitle, VideoCarousel,
+  ArtifactCarousel, AttentionField, HeroDrop, HowItWorks, MarketBG, TypeTitle, VideoCarousel,
 } from './gallery.jsx'
 import { ConceptPage, ExploreFeed, ExploreGuides, StudyGuide } from './views.jsx'
 import Library from './Library.jsx'
 import EmbedView from './EmbedView.jsx'
+import About from './About.jsx'
+import AppShell from './Sidebar.jsx'
 import { KIND_COLOR, KitStyles, P, SurfaceBar, go, mono, useTheme } from './surface.jsx'
 import { appRoot, videoFromLocation } from './route.js'
 
@@ -79,30 +81,9 @@ function Landing({ onOpen }) {
     onOpen(id)
   }
   const rise = { hide: { opacity: 0, y: 16 }, show: { opacity: 1, y: 0, transition: { type: 'spring', stiffness: 120, damping: 18 } } }
-  const navLink = { textDecoration: 'none', color: T.text, background: T.panel,
-    border: `1px solid ${T.line}`, borderRadius: 999, padding: '7px 13px', fontSize: 13 }
   return (
-    <div style={{ minHeight: '100vh', background: T.bg }}>
+    <AppShell T={T} theme={theme} setTheme={setTheme}>
       <KitStyles acc={T.acc} />
-      <div style={{ position: 'relative', zIndex: 2, maxWidth: 1040, margin: '0 auto', padding: '18px 24px 0', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' }}>
-        <Logo size={30} wordColor={T.text} />
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-        <a href="?view=explore" aria-label="Explore every lecture as a study guide"
-          style={{ ...navLink, background: T.acc, borderColor: T.acc, color: T.accText, fontWeight: 800 }}>explore</a>
-        <a href="?view=learn" style={navLink}>learn</a>
-        <a href="?view=graph" title="Recursive Intelligence proof" aria-label="Open the Recursive Intelligence graph"
-          style={{ ...navLink, color: T.acc, background: T.acc + '12', borderColor: `${T.acc}66`, fontWeight: 750 }}>recursive graph</a>
-        <a href="?view=agent" style={{ ...navLink, display: 'flex', alignItems: 'center', gap: 7, borderColor: `${T.acc}55` }}>
-          <span className="edu-pulse" style={{ width: 8, height: 8, borderRadius: 4, background: T.acc, display: 'inline-block' }} />
-          agent live
-        </a>
-        <a href="?view=community" style={navLink}>community</a>
-        <button onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')} aria-label="toggle theme"
-          style={{ ...navLink, cursor: 'pointer' }}>
-          {theme === 'dark' ? '☀ light' : '☾ dark'}
-        </button>
-        </div>
-      </div>
       {/* HERO */}
       <div style={{ position: 'relative', overflow: 'hidden', borderBottom: `1px solid ${T.line}` }}>
         <AttentionField light={T.field} />
@@ -218,7 +199,7 @@ function Landing({ onOpen }) {
         </div>
       </div>
       <RightRail T={T} />
-    </div>
+    </AppShell>
   )
 }
 
@@ -527,9 +508,10 @@ export default function App() {
   if (view === 'learn') return <LearnView onExit={exitView} onOpen={open} />
   if (view === 'community') return <CommunityView onExit={exitView} onOpen={open} />
   if (view === 'study') return <StudyGuide key={videoId} videoId={videoId || 'kCc8FmEb1nY'} onExit={exitView} />
-  if (view === 'explore') return <ExploreFeed onExit={exitView} />
-  if (view === 'guides') return <ExploreGuides onExit={exitView} />
-  if (view === 'library') return <Library onExit={exitView} />
+  if (view === 'explore') return <ExploreFeed />
+  if (view === 'guides') return <ExploreGuides />
+  if (view === 'library') return <Library />
+  if (view === 'about') return <About />
   if (view === 'concept') return <ConceptPage slug={new URLSearchParams(location.search).get('c')} onExit={exitView} />
   if (view === 'embed') return <EmbedView />
   return videoId ? <Lecture key={`${videoId}-${role}`} videoId={videoId} role={role} /> : <Landing onOpen={open} />

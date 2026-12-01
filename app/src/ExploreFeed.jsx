@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react'
-import { P, Pill, SurfaceBar, go, jsonOr, mono, useNarrow, useTheme } from './surface.jsx'
+import { P, Pill, go, jsonOr, mono, useNarrow, useTheme } from './surface.jsx'
+import AppShell from './Sidebar.jsx'
 
 const API = `${P}/api/catalog`
 const PAGE = 20
@@ -248,7 +249,7 @@ function Feeds({ T, me, narrow, onClose, onChange }) {
   )
 }
 
-export default function ExploreFeed({ onExit }) {
+export default function ExploreFeed() {
   const [T, theme, setTheme] = useTheme()
   const narrow = useNarrow()
   const [me] = useState(followerId)
@@ -261,7 +262,14 @@ export default function ExploreFeed({ onExit }) {
   const [loading, setLoading] = useState(true)
   const [offline, setOffline] = useState(false)
   const [mine, setMine] = useState([])
-  const [showFeeds, setShowFeeds] = useState(false)
+  const [showFeeds, setShowFeeds] = useState(() => new URLSearchParams(location.search).has('feeds'))
+  useEffect(() => {
+    const sync = () => setShowFeeds(new URLSearchParams(location.search).has('feeds'))
+    addEventListener('popstate', sync)
+    return () => removeEventListener('popstate', sync)
+  }, [])
+  const openFeeds = () => go('view=explore&feeds=1')
+  const closeFeeds = () => go('view=explore')
   const [saved, setSaved] = useState(readSaved)
 
   const loadMine = useCallback(() => {
@@ -304,11 +312,9 @@ export default function ExploreFeed({ onExit }) {
   )
 
   return (
-    <div style={{ minHeight: '100vh', background: T.bg, color: T.text }}>
+    <AppShell T={T} theme={theme} setTheme={setTheme}>
       <div style={{ maxWidth: 1080, margin: '0 auto', padding: narrow ? '14px 16px 80px' : '18px 24px 80px' }}>
-        <SurfaceBar T={T} theme={theme} setTheme={setTheme} onExit={onExit} crumb="explore" />
-
-        <form onSubmit={e => { e.preventDefault(); setQuery(q.trim()) }} style={{ marginTop: 22 }}>
+        <form onSubmit={e => { e.preventDefault(); setQuery(q.trim()) }} style={{ marginTop: 8 }}>
           <input value={q} onChange={e => setQ(e.target.value)} placeholder="Search 53,000 lectures, talks and explainers"
             style={{ width: '100%', boxSizing: 'border-box', padding: '16px 22px', borderRadius: 999, border: `1px solid ${T.line}`,
               background: T.panel, color: T.text, fontSize: 17 }} />
@@ -318,19 +324,16 @@ export default function ExploreFeed({ onExit }) {
           <div style={{ display: 'flex', gap: 2, background: `${T.line}55`, borderRadius: 999, padding: 4 }}>
             {chip(tab === 'foryou' && !feedId, 'For you', () => pick('foryou'), 'fy')}
             {chip(tab === 'trending' && !feedId, 'Trending', () => pick('trending'), 'tr')}
-            {chip(false, '+ Feeds', () => setShowFeeds(true), 'fe')}
+            {chip(false, '+ Feeds', () => openFeeds(), 'fe')}
           </div>
           {mine.map(f => chip(feedId === f.id, f.name, () => pick('feed', f.id), f.id))}
-          <span style={{ flex: 1 }} />
-          <button onClick={() => go('view=guides')} style={{ background: 'transparent', border: `1px solid ${T.line}`, color: T.text,
-            borderRadius: 999, padding: '8px 14px', fontSize: 13.5, cursor: 'pointer', whiteSpace: 'nowrap' }}>study guides →</button>
         </div>
 
         {tab === 'foryou' && !feedId && !mine.length && !offline && (
           <div style={{ marginTop: 14, padding: '12px 16px', border: `1px dashed ${T.line}`, borderRadius: 14, color: T.sub, fontSize: 14,
             display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap' }}>
             Follow a few feeds and this page becomes yours. For now it shows the best of everything.
-            <button onClick={() => setShowFeeds(true)} style={{ background: T.acc, color: T.accText, border: 'none', borderRadius: 999,
+            <button onClick={() => openFeeds()} style={{ background: T.acc, color: T.accText, border: 'none', borderRadius: 999,
               padding: '6px 14px', fontWeight: 800, cursor: 'pointer' }}>pick feeds</button>
           </div>
         )}
@@ -349,7 +352,7 @@ export default function ExploreFeed({ onExit }) {
           )}
         </div>
       </div>
-      {showFeeds && <Feeds T={T} me={me} narrow={narrow} onClose={() => setShowFeeds(false)} onChange={loadMine} />}
-    </div>
+      {showFeeds && <Feeds T={T} me={me} narrow={narrow} onClose={closeFeeds} onChange={loadMine} />}
+    </AppShell>
   )
 }

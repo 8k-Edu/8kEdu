@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { WIDGETS } from './widgets'
+import { useWidget } from './PluginWidget.jsx'
 
 // Chrome-free single widget, for hosts that already have their own frame around it — today the
 // browser extension's side panel, which embeds this rather than shipping a second widget kit.
@@ -21,7 +21,7 @@ export default function EmbedView() {
     return () => removeEventListener('hashchange', onHash)
   }, [])
 
-  const Widget = spec ? WIDGETS[spec.widget] : null
+  const Widget = useWidget(spec?.widget)
   const shell = { padding: 14, background: '#0b0f0c', color: '#e6ebe4', minHeight: '100vh', boxSizing: 'border-box', font: '13px/1.5 system-ui, sans-serif' }
 
   if (!Widget) {

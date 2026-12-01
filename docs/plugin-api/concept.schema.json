@@ -1,0 +1,108 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/8k-Edu/8kEdu/blob/dev/docs/plugin-api/concept.schema.json",
+  "title": "8kEdu concept spec",
+  "description": "One teachable moment of a lecture and the widget that makes it touchable. analyze.py writes these to data/<videoId>/concepts.json, serve.py returns them from /api/widget, and the app renders them by `widget` kind. Built-in kinds have their params checked here; any other kind must match the plugin kind pattern and is rendered by a registered plugin. Checks the schema cannot express (matrix shapes, notebook cells that parse as Python) live in analyze.valid().",
+  "type": "object",
+  "required": ["has_concept", "widget", "params"],
+  "properties": {
+    "has_concept": { "const": true, "description": "False specs mean the model found nothing teachable; they are never stored." },
+    "widget": {
+      "type": "string",
+      "anyOf": [
+        { "$ref": "#/$defs/builtinKind" },
+        { "$ref": "#/$defs/pluginKind" }
+      ]
+    },
+    "title": { "type": "string" },
+    "explanation": { "type": "string" },
+    "params": { "type": "object", "minProperties": 1, "description": "Kind-specific; see the if/then rules below." },
+    "time": { "type": "number", "minimum": 0, "description": "Seconds into the video." },
+    "frame": { "type": "string", "pattern": "^[\\w.-]+\\.jpg$", "description": "Keyframe file under data/<videoId>/frames/." }
+  },
+  "additionalProperties": true,
+  "allOf": [
+    {
+      "if": { "properties": { "widget": { "const": "matrix_mul" } } },
+      "then": { "properties": { "params": {
+        "required": ["a", "b"],
+        "properties": { "a": { "$ref": "#/$defs/matrix" }, "b": { "$ref": "#/$defs/matrix" } }
+      } } }
+    },
+    {
+      "if": { "properties": { "widget": { "const": "attention" } } },
+      "then": { "properties": { "params": {
+        "required": ["q", "k"],
+        "properties": { "q": { "$ref": "#/$defs/matrix" }, "k": { "$ref": "#/$defs/matrix" } }
+      } } }
+    },
+    {
+      "if": { "properties": { "widget": { "const": "softmax" } } },
+      "then": { "properties": { "params": {
+        "required": ["logits"],
+        "properties": {
+          "logits": { "type": "array", "minItems": 2, "items": { "type": "number" } },
+          "temperature": { "type": "number", "exclusiveMinimum": 0 }
+        }
+      } } }
+    },
+    {
+      "if": { "properties": { "widget": { "const": "function_plot" } } },
+      "then": { "properties": { "params": {
+        "required": ["expr"],
+        "properties": {
+          "expr": { "type": "string", "pattern": "\\S", "description": "A JavaScript expression in x and the slider names." },
+          "sliders": { "$ref": "#/$defs/sliders" }
+        }
+      } } }
+    },
+    {
+      "if": { "properties": { "widget": { "const": "notebook" } } },
+      "then": { "properties": { "params": {
+        "required": ["cells"],
+        "properties": {
+          "cells": { "type": "array", "minItems": 1, "items": { "type": "string", "pattern": "\\S" } },
+          "sliders": { "$ref": "#/$defs/sliders" }
+        }
+      } } }
+    },
+    {
+      "if": { "properties": { "widget": { "const": "spreadsheet" } } },
+      "then": { "properties": { "params": {
+        "required": ["cells"],
+        "properties": {
+          "cells": { "type": "array", "minItems": 1, "items": { "type": "array", "minItems": 1 } }
+        }
+      } } }
+    }
+  ],
+  "$defs": {
+    "builtinKind": {
+      "enum": ["matrix_mul", "attention", "softmax", "function_plot", "notebook", "spreadsheet"],
+      "description": "Kept equal to analyze.ALLOWED by tests/test_plugin_api.py."
+    },
+    "pluginKind": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_]{1,39}$"
+    },
+    "matrix": {
+      "type": "array",
+      "minItems": 1,
+      "items": { "type": "array", "minItems": 1, "items": { "type": "number" } }
+    },
+    "sliders": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["name"],
+        "properties": {
+          "name": { "type": "string", "pattern": "^[A-Za-z_]\\w*$" },
+          "min": { "type": "number" },
+          "max": { "type": "number" },
+          "value": { "type": "number" },
+          "step": { "type": "number", "exclusiveMinimum": 0 }
+        }
+      }
+    }
+  }
+}
