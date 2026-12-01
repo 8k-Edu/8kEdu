@@ -63,7 +63,7 @@ class MigrationTests(unittest.TestCase):
 
     def test_rls_is_on_with_public_pipeline_reads(self):
         self.assertIn("enable row level security", self.sql)
-        self.assertRegex(self.sql, r"for select to anon, authenticated\s+using \(source = 'pipeline' or owner is null or owner = auth\.uid\(\)\)")
+        self.assertRegex(self.sql, r"for select to anon, authenticated\s+using \(source = 'pipeline' or owner = auth\.uid\(\)\)")
 
     def test_clients_cannot_insert_or_truncate(self):
         self.assertIsNone(re.search(r"for insert", self.sql))

@@ -20,19 +20,17 @@ alter table public.videos add constraint videos_source_check
 alter table public.videos drop constraint if exists videos_status_check;
 alter table public.videos add constraint videos_status_check
   check (status in ('queued', 'processing', 'ready', 'failed'));
--- An upload with no owner would fall under the public-read rule below.
-alter table public.videos drop constraint if exists videos_upload_has_owner;
-alter table public.videos add constraint videos_upload_has_owner
-  check (source <> 'upload' or owner is not null);
-
 create index if not exists videos_owner_idx on public.videos(owner) where owner is not null;
 
 alter table public.videos enable row level security;
 
+-- Legacy rows default to source 'pipeline', so they stay public without an owner. Keying on
+-- source rather than "owner is null" means an upload whose owner's account is deleted
+-- (owner set null) stays private instead of turning public.
 drop policy if exists videos_public_read on public.videos;
 create policy videos_public_read on public.videos
   for select to anon, authenticated
-  using (source = 'pipeline' or owner is null or owner = auth.uid());
+  using (source = 'pipeline' or owner = auth.uid());
 
 drop policy if exists videos_owner_update on public.videos;
 create policy videos_owner_update on public.videos
