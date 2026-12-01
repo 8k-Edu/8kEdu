@@ -39,6 +39,9 @@ const cloud = (session, c) => ({
   mode: 'cloud',
   client: c,
   token: session.access_token,
+  email: session.user.email || '',
+  // The server refuses guest sessions for anything that spends a paid model.
+  anonymous: !!session.user.is_anonymous,
 })
 
 function localGuest() {
@@ -61,9 +64,9 @@ export async function restore() {
   return existing ? { uid: existing, handle: existing, mode: 'local', client: null } : null
 }
 
-// Saving a generated widget writes to a store every visitor reads, so it takes a team
-// account. There is no sign-up here on purpose — accounts are provisioned in the Supabase
-// dashboard; guests keep full use of the app, their widgets just aren't kept.
+// Sign-up is open: Google, or an emailed sign-in link that creates the account on first use.
+// An account is what analyzing your own video takes (serve.py refuses guest sessions there);
+// what an account may do beyond that comes from the server's allowlists, never from sign-in.
 // One sign-in for the whole product. Google because it works both locally and on the hosted
 // dashboard — Sign in with ChatGPT cannot, since its redirect must be HTTP loopback, so that
 // stays a compute credential under "your own" rather than a second way to have an account.
@@ -89,6 +92,17 @@ export async function signInEmail(email, password) {
   const { data, error } = await c.auth.signInWithPassword({ email, password })
   if (error) return { error: error.message }
   return { identity: cloud(data.session, c) }
+}
+
+// Signs in, or signs up on first use. Supabase emails a link back to `redirectTo`.
+export async function signInMagicLink(email, redirectTo) {
+  const c = await client()
+  if (!c) return { error: 'accounts are not configured on this server' }
+  const { error } = await c.auth.signInWithOtp({
+    email,
+    options: { emailRedirectTo: redirectTo || window.location.href, shouldCreateUser: true },
+  })
+  return error ? { error: error.message } : { sent: true }
 }
 
 export async function signInGuest() {

@@ -17,6 +17,11 @@ test('anything else opens no video', () => {
   assert.equal(videoFromLocation('/v/short', ''), null)
 })
 
+test('an upload opens in-app by ?v= but never through a public share path', () => {
+  assert.equal(videoFromLocation('/8kedu/', '?v=up-0123456789ab'), 'up-0123456789ab')
+  assert.equal(videoFromLocation('/v/up-0123456789ab', ''), null)
+})
+
 test('appRoot strips only the share path', () => {
   assert.equal(appRoot('/8kedu/v/kCc8FmEb1nY'), '/8kedu/')
   assert.equal(appRoot('/v/kCc8FmEb1nY'), '/')

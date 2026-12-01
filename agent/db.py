@@ -102,6 +102,46 @@ def refund_credit(handle, model="", n=1):
         return balance
 
 
+# A refund row cancels one use, so a job that failed does not cost the learner a slot.
+_DAILY_USE_SQL = ("select coalesce(sum(case when reason=%s then 1 when reason=%s then -1 else 0 end), 0) "
+                  "from credit_ledger where user_id=%s and created_at >= date_trunc('day', now())")
+
+
+def daily_use(handle, reason):
+    """How many `reason` uses this learner has today (UTC), net of refunds."""
+    uid = ensure_learner(handle)
+    with conn() as c, c.cursor() as cur:
+        cur.execute(_DAILY_USE_SQL, (reason, reason + " refund", uid))
+        return int(cur.fetchone()[0])
+
+
+def claim_daily_use(handle, reason, limit, model=""):
+    """Record one `reason` use in credit_ledger if today's count is under `limit`.
+    Returns the new count, or None when the limit is reached. The learner row is locked first
+    so two requests at once cannot both take the last slot. delta is 0: a free-tier use
+    spends no credits, it is only counted."""
+    uid = ensure_learner(handle)
+    with conn() as c, c.cursor() as cur:
+        cur.execute("select 1 from learners where user_id=%s for update", (uid,))
+        cur.execute(_DAILY_USE_SQL, (reason, reason + " refund", uid))
+        used = int(cur.fetchone()[0])
+        if used >= limit:
+            c.rollback()
+            return None
+        cur.execute("insert into credit_ledger(user_id, delta, reason, model) values (%s,0,%s,%s)",
+                    (uid, reason, model))
+        c.commit()
+        return used + 1
+
+
+def release_daily_use(handle, reason, model=""):
+    uid = ensure_learner(handle)
+    with conn() as c, c.cursor() as cur:
+        cur.execute("insert into credit_ledger(user_id, delta, reason, model) values (%s,0,%s,%s)",
+                    (uid, reason + " refund", model))
+        c.commit()
+
+
 def set_goal(user_id, goal_text):
     with conn() as c, c.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
         cur.execute("select id from goals where user_id=%s and goal_text=%s and status='active'",
@@ -137,6 +177,27 @@ def ensure_video(video_id, title="", channel_name=""):
             "insert into videos(video_id,title,channel_name) values (%s,nullif(%s,''),%s) "
             "on conflict (video_id) do update set title=coalesce(nullif(excluded.title,''), videos.title)",
             (video_id, title, channel_name))
+        c.commit()
+
+
+def record_video(video_id, owner=None, source="pipeline", status="processing", title=""):
+    """Create or update a video's ownership row (supabase/migrations/*_video_ownership.sql).
+    `owner` is an auth.users id. An existing owner and source are never replaced: a YouTube
+    video stays a shared pipeline video whoever asks for it next."""
+    with conn() as c, c.cursor() as cur:
+        cur.execute(
+            "insert into videos(video_id, title, owner, source, status) "
+            "values (%s, nullif(%s,''), %s, %s, %s) "
+            "on conflict (video_id) do update set status=excluded.status, "
+            "owner=coalesce(videos.owner, excluded.owner), "
+            "title=coalesce(nullif(excluded.title,''), videos.title)",
+            (video_id, title, owner, source, status))
+        c.commit()
+
+
+def set_video_status(video_id, status):
+    with conn() as c, c.cursor() as cur:
+        cur.execute("update videos set status=%s where video_id=%s", (status, video_id))
         c.commit()
 
 
@@ -422,6 +483,9 @@ def library_videos():
             "count(*) as widgets, array_agg(distinct co.widget) as widget_kinds "
             "from concepts co left join videos v on v.video_id=co.video_id "
             "where co.widget is not null and co.widget <> 'none' "
+            # The gallery is public and an upload's id is what keeps it private (serve.py
+            # upload_file). By id, not videos.source, so it holds before the migration too.
+            "and co.video_id not like 'up-%' "
             "group by co.video_id, v.genre, v.title, v.channel_name "
             "order by count(*) desc")
         return [dict(r) for r in cur.fetchall()]
@@ -633,5 +697,5 @@ if os.environ.get("KEDU_DB_REST") == "1":
         ensure_learner, set_goal, active_goal, ensure_video, set_video_genre,
         concepts_count, is_cached, upsert_concepts, curriculum, add_to_curriculum,
         next_unprocessed, mark_curriculum, add_channel, monitored_channels,
-        mark_channel_checked, log_run, library_stats,
+        mark_channel_checked, log_run, library_stats, record_video, set_video_status,
     )

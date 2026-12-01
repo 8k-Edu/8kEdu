@@ -2,7 +2,9 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import QRCode from 'qrcode'
 import { useWidget } from './PluginWidget.jsx'
 import { ankiUrl, buildDeckHtml, buildMarkdown, buildNotebook, download } from './exporters.js'
-import { restore, signInEmail, signInGoogle, signInGuest, signOut } from './supa.js'
+import { restore, signInGuest, signOut } from './supa.js'
+import { SignIn } from './SignIn.jsx'
+import { dataUrl, isUpload } from './uploads.js'
 import { Timeline } from './Timeline.jsx'
 import { conceptKey, hasTimelineDuration, latestPlayerDuration, mergeConcepts, resolveTimelineDuration } from './timeline.js'
 import { buildRefinementRequest, nextRefinementRevision, widgetInstanceKey } from './refinement.js'
@@ -28,12 +30,12 @@ const jsonArray = async (url, init) => {
 const settledWithin = (promise, ms, fallback) =>
   Promise.race([promise, new Promise(resolve => setTimeout(() => resolve(fallback), ms))])
 
-const fetchBaseConcepts = (videoId, signal) => jsonArray(P + `/${videoId}/concepts.json`, { signal })
+const fetchBaseConcepts = (videoId, signal) => jsonArray(dataUrl(P, videoId, 'concepts.json'), { signal })
 // The static file only exists for a lecture ingest.py has processed. /api/transcript also
 // collects one on demand, and without cues the assistant has nothing to ground an answer in —
 // `grounded` is simply whether this array has anything in it.
 async function fetchCues(videoId, signal) {
-  const onDisk = await jsonArray(P + `/${videoId}/transcript.json`, { signal })
+  const onDisk = await jsonArray(dataUrl(P, videoId, 'transcript.json'), { signal })
   if (onDisk.length) return onDisk
   const collected = await jsonOr(
     P + `/api/transcript?video=${encodeURIComponent(videoId)}`, null, { signal })
@@ -69,6 +71,26 @@ export function specFromHash() {
   const m = location.hash.match(/#s=(.+)/)
   if (!m) return null
   try { return b64dec(m[1]) } catch { return null }
+}
+
+// An uploaded file has no YouTube player, so a plain <video> stands in behind the slice of the
+// YT.Player interface useYouTube relies on.
+function fileVideoPlayer(holder, src, startAt, onDuration) {
+  const video = document.createElement('video')
+  Object.assign(video, { src, controls: true, preload: 'metadata', playsInline: true })
+  Object.assign(video.style, { width: '100%', aspectRatio: '16 / 9', display: 'block', background: '#000' })
+  const api = {
+    getCurrentTime: () => video.currentTime,
+    getDuration: () => video.duration,
+    seekTo: (t) => { video.currentTime = t },
+    destroy: () => video.remove(),
+  }
+  video.addEventListener('loadedmetadata', () => {
+    onDuration(api)
+    if (startAt > 0) video.currentTime = startAt
+  })
+  holder?.appendChild(video)
+  return api
 }
 
 function useYouTube(videoId, startAt) {
@@ -107,7 +129,9 @@ function useYouTube(videoId, startAt) {
         },
       })
     }
-    if (window.YT?.Player) boot()
+    if (isUpload(videoId)) {
+      player.current = fileVideoPlayer(holder.current, dataUrl(P, videoId, 'video'), startAt, readDuration)
+    } else if (window.YT?.Player) boot()
     else {
       const s = document.createElement('script')
       s.src = 'https://www.youtube.com/iframe_api'
@@ -470,8 +494,6 @@ async function adoptChatGPTSession() {
 
 function AccountControl({ T, identity, onIdentity, flags, onFlags, me, refreshMe }) {
   const [open, setOpen] = useState(false)
-  const [email, setEmail] = useState('')
-  const [password, setPassword] = useState('')
   const [withEmail, setWithEmail] = useState(false)
   const [busy, setBusy] = useState(false)
   const [note, setNote] = useState('')
@@ -485,21 +507,6 @@ function AccountControl({ T, identity, onIdentity, flags, onFlags, me, refreshMe
     try {
       const result = await startChatGPTSignIn()
       if (result.error) setNote(result.error)
-    } finally { setBusy(false) }
-  }
-  const google = async () => {
-    setBusy(true); setNote('')
-    try {
-      const result = await signInGoogle()
-      if (result.error) setNote(result.error)
-    } finally { setBusy(false) }
-  }
-  const byEmail = async () => {
-    setBusy(true); setNote('')
-    try {
-      const result = await signInEmail(email.trim(), password)
-      if (result.error) { setNote(result.error); return }
-      onIdentity(result.identity); refreshMe(); setOpen(false); setPassword('')
     } finally { setBusy(false) }
   }
   const setGuestSaves = async (guest_saves) => {
@@ -568,17 +575,8 @@ function AccountControl({ T, identity, onIdentity, flags, onFlags, me, refreshMe
               </button>
             : (
               <>
-                <button onClick={google} disabled={busy}
-                  style={{ background: 'transparent', color: T.acc, border: `1px solid ${T.line}`, borderRadius: 6, padding: 6, fontSize: 12, cursor: 'pointer', opacity: busy ? .5 : 1 }}>
-                  Continue with Google
-                </button>
-                <div style={hint(T)}>Use Google on the hosted dashboard, where the ChatGPT redirect cannot reach a local server.</div>
-                <input value={email} onChange={e => setEmail(e.target.value)} type="email" placeholder="you@example.com" style={ccInput(T)} />
-                <input value={password} onChange={e => setPassword(e.target.value)} type="password" placeholder="password" style={ccInput(T)} />
-                <button onClick={byEmail} disabled={busy || !email || !password}
-                  style={{ background: 'transparent', color: T.acc, border: `1px solid ${T.line}`, borderRadius: 6, padding: 6, fontSize: 12, cursor: 'pointer', opacity: busy || !email || !password ? .5 : 1 }}>
-                  {busy ? '…' : 'sign in'}
-                </button>
+                <div style={hint(T)}>Use Google or an emailed link on the hosted dashboard, where the ChatGPT redirect cannot reach a local server.</div>
+                <SignIn T={T} compact onIdentity={(next) => { onIdentity(next); refreshMe(); setOpen(false) }} />
               </>
             )}
           {note && <div style={{ fontSize: 11, color: '#f85149', lineHeight: 1.4 }}>{note}</div>}
@@ -762,6 +760,25 @@ class WidgetBoundary extends React.Component {
 }
 
 // Chat box under a widget: type an instruction → edit the current widget.
+// Why a requested analysis did not start (or failed), worded as what to do next.
+function IngestRefusal({ T, proc, onIdentity }) {
+  const title = proc.signin ? 'Sign in to analyze this video'
+    : proc.limit_reached ? 'Daily limit reached'
+    : 'Analysis failed'
+  const body = proc.signin
+    ? 'Analyzing runs a paid vision model, so it takes a free account. Sign in with Google or email and this video starts as soon as you are back.'
+    : proc.limit_reached
+      ? `${proc.error}. Videos someone has already analyzed stay free to open and explore.`
+      : proc.error || 'something went wrong'
+  return (
+    <div role="status" style={{ border: `1px solid ${proc.signin ? T.acc : '#f85149'}66`, borderRadius: 8, padding: '9px 12px' }}>
+      <div style={{ fontWeight: 700, color: proc.signin ? T.acc : '#f85149' }}>{title}</div>
+      <div style={{ color: T.muted, fontSize: 12.5, marginTop: 3, lineHeight: 1.45 }}>{body}</div>
+      {proc.signin && <div style={{ marginTop: 10 }}><SignIn T={T} compact onIdentity={onIdentity} /></div>}
+    </div>
+  )
+}
+
 function RefineBox({ T, onRefine, busy }) {
   const [v, setV] = useState('')
   const send = () => { if (v.trim() && !busy) { onRefine(v.trim()); setV('') } }
@@ -934,8 +951,8 @@ export function Lecture({ videoId, role }) {
       else autoProcess()
     })
     fetchCues(videoId, signal).then(v => { if (!signal.aborted) setCues(v) })
-    jsonArray(P + `/${videoId}/chapters.json`, { signal }).then(v => { if (!signal.aborted) setChapters(v) })
-    jsonOr(P + `/${videoId}/metadata.json`, null, { signal }).then(v => { if (!signal.aborted) setMetadata(v) })
+    jsonArray(dataUrl(P, videoId, 'chapters.json'), { signal }).then(v => { if (!signal.aborted) setChapters(v) })
+    jsonOr(dataUrl(P, videoId, 'metadata.json'), null, { signal }).then(v => { if (!signal.aborted) setMetadata(v) })
     return () => controller.abort()
   }, [videoId])
 
@@ -1144,8 +1161,25 @@ export function Lecture({ videoId, role }) {
   const processVideo = async () => {
     setProc({ state: 'running', step: 'starting' })
     try {
-      await fetch(P + '/api/ingest', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ video: videoId }) })
+      // The landing auto-starts this on mount, before the session has been restored into state.
+      const token = identity?.token || (await restore())?.token
+      const started = await fetch(P + '/api/ingest', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+        body: JSON.stringify({ video: videoId }),
+      }).then(r => r.json())
+      // A refusal never becomes a job, so polling it would spin on "idle" forever.
+      if (started.state === 'error') {
+        // Signing in leaves the page (Google redirects), so remember to pick this back up.
+        if (started.signin) sessionStorage.setItem('8kedu-auto-process', videoId)
+        setProc(started)
+        if (analyzed) { setToast(started.error); setTimeout(() => setToast(null), 5000) }
+        return
+      }
     } catch { setProc({ state: 'error', error: 'ingest endpoint offline — run serve.py' }); return }
+    watchIngest()
+  }
+  const watchIngest = () => {
     const poll = setInterval(async () => {
       try {
         const s = await fetch(P + `/api/ingest/status?video=${videoId}`).then(r => r.json())
@@ -1155,9 +1189,9 @@ export function Lecture({ videoId, role }) {
           const [cs, ss] = await Promise.all([fetchBaseConcepts(videoId), fetchSavedWidgets(videoId, undefined, identity?.token)])
           setConcepts(cur => mergeConcepts(cs, [...ss, ...generatedHere(cur)]))
           if (cs.length || ss.length) setAnalyzed(true)
-          jsonArray(P + `/${videoId}/transcript.json`).then(setCues)
-          jsonArray(P + `/${videoId}/chapters.json`).then(setChapters)
-          jsonOr(P + `/${videoId}/metadata.json`, null).then(setMetadata)
+          jsonArray(dataUrl(P, videoId, 'transcript.json')).then(setCues)
+          jsonArray(dataUrl(P, videoId, 'chapters.json')).then(setChapters)
+          jsonOr(dataUrl(P, videoId, 'metadata.json'), null).then(setMetadata)
         } else if (s.state === 'error') { clearInterval(poll); setToast(`processing failed: ${s.error}`) }
       } catch { /* keep polling */ }
     }, 2500)
@@ -1178,7 +1212,7 @@ export function Lecture({ videoId, role }) {
       )}
       {/* an analyzed video still needs a way to re-fetch its keyframes; the panel below
           only renders before the first analysis, so this is the only route back */}
-      {analyzed && (proc?.state === 'running' ? (
+      {analyzed && !isUpload(videoId) && (proc?.state === 'running' ? (
         <span style={{ fontSize: 11.5, color: T.acc, display: 'inline-flex', alignItems: 'center', gap: 7, whiteSpace: 'nowrap' }}>
           <span className="kedu-spin" style={{ width: 11, height: 11, border: `2px solid ${T.acc}55`, borderTopColor: T.acc, borderRadius: '50%', display: 'inline-block' }} />
           {proc.step || 'starting'}…
@@ -1205,7 +1239,7 @@ export function Lecture({ videoId, role }) {
           8kEdu lab
         </div>
         <h1 style={{ fontSize: 'clamp(23px,3vw,33px)', letterSpacing: '-.03em', margin: '8px 0 0', textWrap: 'balance' }}>
-          {meta?.title || `Lecture ${videoId}`}
+          {meta?.title || metadata?.filename || `Lecture ${videoId}`}
         </h1>
         <div style={{ display: 'flex', gap: 8, alignItems: 'center', marginTop: 10, flexWrap: 'wrap' }}>
           {meta && <Pill T={T} color={T.acc}>{meta.channel}</Pill>}
@@ -1217,10 +1251,11 @@ export function Lecture({ videoId, role }) {
             {concepts.length} moment{concepts.length === 1 ? '' : 's'} · {chapters.length} chapter{chapters.length === 1 ? '' : 's'}
             {duration ? ` · ${formatTimelineTime(duration)}` : ''}
           </span>
-          <button onClick={() => go(`view=study&v=${videoId}`)} style={{ background: 'transparent', border: `1px solid ${T.line}`,
-            color: T.muted, borderRadius: 999, padding: '4px 11px', fontSize: 11.5, cursor: 'pointer' }}>read as a study guide →</button>
-          <a href={`https://www.youtube.com/watch?v=${videoId}`} target="_blank" rel="noreferrer"
-            style={{ fontSize: 11.5, color: T.faint, textDecoration: 'none' }}>watch on YouTube ↗</a>
+          {/* the study guide plays and reads only YouTube-hosted lectures */}
+          {!isUpload(videoId) && <button onClick={() => go(`view=study&v=${videoId}`)} style={{ background: 'transparent', border: `1px solid ${T.line}`,
+            color: T.muted, borderRadius: 999, padding: '4px 11px', fontSize: 11.5, cursor: 'pointer' }}>read as a study guide →</button>}
+          {!isUpload(videoId) && <a href={`https://www.youtube.com/watch?v=${videoId}`} target="_blank" rel="noreferrer"
+            style={{ fontSize: 11.5, color: T.faint, textDecoration: 'none' }}>watch on YouTube ↗</a>}
         </div>
       </header>
 
@@ -1373,7 +1408,12 @@ export function Lecture({ videoId, role }) {
 
       {ask && <AskBox T={T} ask={ask} busy={busy} onClose={() => setAsk(null)} onCreate={createWidget} />}
       {shareUrl && <ShareModal T={T} url={shareUrl} onClose={() => setShareUrl(null)} />}
-      {!analyzed && (
+      {!analyzed && isUpload(videoId) && (
+        <div style={{ fontSize: 13, color: T.muted, border: `1px solid ${T.line}`, borderRadius: 10, padding: '14px 16px' }}>
+          No widgets for this upload yet. If you just uploaded it, analysis may still be running — reload in a minute.
+        </div>
+      )}
+      {!analyzed && !isUpload(videoId) && (
         <div style={{ fontSize: 13, border: `1px solid ${T.line}`, borderRadius: 10, padding: '14px 16px', display: 'flex', flexDirection: 'column', gap: 10, background: T.quote }}>
           {proc?.state === 'running' ? (
             <div style={{ display: 'flex', alignItems: 'center', gap: 10, color: T.acc }}>
@@ -1382,6 +1422,8 @@ export function Lecture({ videoId, role }) {
             </div>
           ) : (
             <>
+              {proc?.state === 'error' && <IngestRefusal T={T} proc={proc}
+                onIdentity={(next) => { setIdentity(next); processVideo() }} />}
               <div style={{ color: T.text }}>This video isn't analyzed yet. Let the agent process it — it ingests the transcript + keyframes and mints interactive widgets.</div>
               <div style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
                 <button onClick={processVideo} style={{ background: T.acc, color: T.accText, border: 'none', borderRadius: 8, padding: '9px 16px', fontSize: 13, fontWeight: 700, cursor: 'pointer' }}>⚡ Process this video</button>

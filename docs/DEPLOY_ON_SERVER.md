@@ -113,7 +113,39 @@ KEDU_TEAM=@example.com                     # accounts allowed to change /api/fla
                                            # (addresses, or a whole domain as @example.com)
 # KEDU_SAVE_WIDGETS=0                      # stop persisting generated widgets entirely
 # KEDU_SAVE_NOTEBOOKS=1                    # share notebooks too — off by default, see §0
+
+# ── Analyze your own video ────────────────────────────────────────────────────
+# KEDU_INGEST_PER_DAY=2                    # free analyses (link or upload) per account per UTC day
+# KEDU_UPLOAD_MAX_MB=500                   # largest accepted upload
+# KEDU_ADMINS=you@example.com              # admins are not counted against the daily limit
 ```
+
+### Sign-in for "Analyze your own video"
+
+Analyzing a video, and any widget request on a cloud `--backend`, needs a real account.
+Anonymous Supabase sessions are refused, because anyone can mint them. Learners sign in with
+Google or an emailed link; the link also creates the account. Both are switched on in the
+Supabase dashboard, not in this repo:
+
+1. **Authentication → URL Configuration.** Set the Site URL to the hosted app, e.g.
+   `https://your.domain/8kedu/`, and add it to the Redirect URLs. Each sign-in returns to the
+   page that started it, so the URL must match.
+2. **Authentication → Sign In / Providers → Google.** Enable it, then paste the client ID and
+   secret of a Google Cloud OAuth client whose authorized redirect URI is
+   `https://<project-ref>.supabase.co/auth/v1/callback`.
+3. **Authentication → Sign In / Providers → Email.** Keep sign-ups enabled so the emailed link
+   can create accounts.
+
+Uploaded files land in `data/up-<12 hex>/`. The nginx rules below only match 11-character
+YouTube ids, and the build leaves `up-*` directories out of `dist/`, so uploads are served only
+through `serve.py` (`/api/upload/<id>/…`). That route checks no owner, because a `<video>`
+element cannot send a bearer token. The id is unguessable: it is a hash of the uploader and
+the file. If nginx has a client body limit, raise `client_max_body_size` to at least
+`KEDU_UPLOAD_MAX_MB` on `/api/upload`.
+
+`supabase/config.toml` mirrors this for a local `supabase start`. It reads
+`SUPABASE_AUTH_EXTERNAL_GOOGLE_CLIENT_ID` and `SUPABASE_AUTH_EXTERNAL_GOOGLE_SECRET` from the
+environment, and stays disabled until you set them.
 
 > **How it works:** `serve.py`/`analyze.py` read `KEDU_BACKEND=openrouter` +
 > `OPENROUTER_API_KEY`; `agent/brain.py` (the agent's reasoning) reads
