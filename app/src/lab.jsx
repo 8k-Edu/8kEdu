@@ -7,8 +7,8 @@ import { Timeline } from './Timeline.jsx'
 import { conceptKey, hasTimelineDuration, latestPlayerDuration, mergeConcepts, resolveTimelineDuration } from './timeline.js'
 import { buildRefinementRequest, nextRefinementRevision, widgetInstanceKey } from './refinement.js'
 import { RightRail, useRailOpen } from './RightRail.jsx'
+import AppShell from './Sidebar.jsx'
 import { ALLOW, SOURCES, emptyHint, enginesFor } from './engines.js'
-import { appRoot } from './route.js'
 import {
   CATALOG, KIND_COLOR, P, Pill, Stamp, SurfaceBar, formatTimelineTime, go, mono, useNarrow, useTheme,
 } from './surface.jsx'
@@ -1193,13 +1193,12 @@ export function Lecture({ videoId, role }) {
   )
 
   return (
-    <div style={{ minHeight: '100vh', background: T.bg, color: T.text }}>
+    <AppShell T={T} theme={theme} setTheme={setTheme}>
     <div style={{ maxWidth: 1860, margin: '0 auto', padding: '18px 24px 96px', display: 'grid',
       gridTemplateColumns: railOpen && wide && !touchMode ? 'minmax(0, 1fr) minmax(360px, 30%)' : 'minmax(0, 1fr)',
       gap: 18, alignItems: 'start', position: 'relative' }}>
     <div style={{ display: 'flex', flexDirection: 'column', gap: 14, minWidth: 0 }}>
-      <SurfaceBar T={T} theme={theme} setTheme={setTheme} crumb={`lab · ${videoId}`} right={controls}
-        onExit={() => { history.pushState({}, '', appRoot(location.pathname)); dispatchEvent(new PopStateEvent('popstate')) }} />
+      <SurfaceBar T={T} right={controls} />
 
       <header style={{ marginTop: 10 }}>
         <div style={{ fontFamily: mono, fontSize: 12, letterSpacing: '.2em', textTransform: 'uppercase', color: T.acc }}>
@@ -1402,6 +1401,6 @@ export function Lecture({ videoId, role }) {
         hidden={touchMode}
         engine={engineSummary} />
     </div>
-    </div>
+    </AppShell>
   )
 }

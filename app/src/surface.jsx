@@ -219,20 +219,23 @@ export function LiveWidget({ T, spec, onSeek }) {
   )
 }
 
+// Without onExit it is just the page's control strip: the sidebar (Sidebar.jsx) does navigation.
 export function SurfaceBar({ T, theme, setTheme, onExit, crumb, right }) {
   const link = { background: T.panel, border: `1px solid ${T.line}`, color: T.text, borderRadius: 999,
     padding: '6px 12px', fontSize: 12.5, cursor: 'pointer' }
   return (
     <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-      <button onClick={onExit} style={link}>← site</button>
-      <button onClick={() => go('view=explore')} style={link}>explore</button>
-      <button onClick={() => go('view=library')} style={link}>library</button>
+      {onExit && <>
+        <button onClick={onExit} style={link}>← site</button>
+        <button onClick={() => go('view=explore')} style={link}>explore</button>
+        <button onClick={() => go('view=library')} style={link}>library</button>
+      </>}
       {crumb && <span style={{ fontFamily: mono, fontSize: 12, color: T.faint }}>{crumb}</span>}
       <span style={{ marginLeft: 'auto', display: 'flex', gap: 10, alignItems: 'center' }}>
         {right}
-        <button onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')} style={link}>
+        {setTheme && <button onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')} style={link}>
           {theme === 'dark' ? '☀' : '☾'}
-        </button>
+        </button>}
       </span>
     </div>
   )

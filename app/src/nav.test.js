@@ -1,0 +1,111 @@
+import { after, before, describe, test } from 'node:test'
+import assert from 'node:assert/strict'
+import { fileURLToPath } from 'node:url'
+import React from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
+import react from '@vitejs/plugin-react'
+import { createServer } from 'vite'
+import {
+  DEFAULT_LECTURE, MORE_ITEMS, NAV_ITEMS, activeItem, labQuery, readCollapsed, writeCollapsed,
+} from './nav.js'
+
+const memory = () => {
+  const m = new Map()
+  return { getItem: k => (m.has(k) ? m.get(k) : null), setItem: (k, v) => m.set(k, String(v)) }
+}
+const broken = { getItem() { throw new Error('denied') }, setItem() { throw new Error('denied') } }
+
+test('every deep link resolves to the sidebar item that owns it', () => {
+  const cases = [
+    ['', 'home'],
+    ['?v=kCc8FmEb1nY', 'lab'],
+    ['?v=kCc8FmEb1nY&role=student', 'lab'],
+    ['?view=explore', 'explore'],
+    ['?view=explore&feeds=1', 'feeds'],
+    ['?view=library', 'library'],
+    ['?view=library&src=tristantube&watch=abc', 'library'],
+    ['?view=guides', 'guides'],
+    ['?view=study&v=kCc8FmEb1nY', 'guides'],
+    ['?view=concept&c=softmax', 'guides'],
+    ['?view=about', 'about'],
+    ['?view=agent', 'agent'],
+    ['?view=embed', null],
+  ]
+  for (const [search, id] of cases) assert.equal(activeItem(search), id, search)
+})
+
+test('every item id is unique and every query is a view the app routes', () => {
+  const items = [...NAV_ITEMS, ...MORE_ITEMS]
+  assert.equal(new Set(items.map(i => i.id)).size, items.length)
+  for (const item of items) {
+    if (item.id === 'home') continue
+    assert.equal(activeItem(`?${item.query}`), item.id, item.query)
+  }
+})
+
+test('the lab item reopens the last lecture and falls back to the sample', () => {
+  const store = memory()
+  assert.equal(labQuery('?view=explore', store), `v=${DEFAULT_LECTURE}`)
+  assert.equal(labQuery('?v=aircAruvnKk', store), 'v=aircAruvnKk')
+  assert.equal(labQuery('?view=library', store), 'v=aircAruvnKk')
+  assert.equal(labQuery('?v=not-an-id', store), 'v=aircAruvnKk')
+  assert.equal(labQuery('?view=library', broken), `v=${DEFAULT_LECTURE}`)
+})
+
+test('collapse state round-trips and survives a storage that throws', () => {
+  const store = memory()
+  assert.equal(readCollapsed(store), false)
+  writeCollapsed(true, store)
+  assert.equal(readCollapsed(store), true)
+  writeCollapsed(false, store)
+  assert.equal(readCollapsed(store), false)
+  assert.doesNotThrow(() => writeCollapsed(true, broken))
+  assert.equal(readCollapsed(broken), false)
+})
+
+describe('Sidebar rendering', () => {
+  let vite
+  let Sidebar
+  let THEMES
+
+  before(async () => {
+    vite = await createServer({
+      root: fileURLToPath(new URL('..', import.meta.url)),
+      configFile: false,
+      plugins: [react()],
+      server: { middlewareMode: true },
+      appType: 'custom',
+      logLevel: 'silent',
+    })
+    ;({ Sidebar } = await vite.ssrLoadModule('/src/Sidebar.jsx'))
+    ;({ THEMES } = await vite.ssrLoadModule('/src/surface.jsx'))
+  })
+  after(async () => { await vite?.close() })
+
+  const render = (props) => renderToStaticMarkup(React.createElement(Sidebar, {
+    T: THEMES.dark, theme: 'dark', setTheme() {}, onPick() {}, onToggle() {}, ...props,
+  }))
+
+  test('the expanded rail labels every item and marks only the active one', () => {
+    const html = render({ active: 'library', collapsed: false, narrow: false })
+    for (const item of [...NAV_ITEMS, ...MORE_ITEMS]) assert.ok(html.includes(item.label), item.label)
+    assert.equal(html.match(/aria-current="page"/g)?.length, 1)
+    assert.match(html, /aria-current="page" data-nav="library"/)
+    assert.match(html, /collapse the sidebar/)
+  })
+
+  test('the collapsed rail keeps icons and moves labels into tooltips', () => {
+    const html = render({ active: 'explore', collapsed: true, narrow: false })
+    assert.match(html, /title="Explore"/)
+    assert.doesNotMatch(html, />Explore</)
+    assert.match(html, /expand the sidebar/)
+  })
+
+  test('a narrow screen gets a top bar whose drawer opens on demand', () => {
+    const shut = render({ active: 'home', narrow: true, open: false })
+    assert.match(shut, /aria-label="menu"/)
+    assert.doesNotMatch(shut, /data-nav="library"/)
+    const open = render({ active: 'home', narrow: true, open: true })
+    assert.match(open, /data-nav="library"/)
+  })
+})

@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react'
-import { P, Pill, SurfaceBar, go, jsonOr, mono, useNarrow, useTheme } from './surface.jsx'
+import { P, Pill, go, jsonOr, mono, useNarrow, useTheme } from './surface.jsx'
+import AppShell from './Sidebar.jsx'
 
 // The middle-of-video frame rather than the uploader's A/B-tested thumbnail, as HackerTube does.
 const frame = (vid) => `https://i.ytimg.com/vi/${vid}/hq2.jpg`
@@ -44,7 +45,7 @@ function VideoCard({ T, v }) {
   )
 }
 
-function Sidebar({ T, overview, channels, p }) {
+function CategoryNav({ T, overview, channels, p }) {
   const item = (on) => ({ display: 'flex', width: '100%', gap: 8, background: on ? `${T.acc}22` : 'none', border: 'none',
     borderRadius: 8, padding: '5px 8px', color: on ? T.text : T.muted, fontSize: 12.5, cursor: 'pointer', textAlign: 'left' })
   const n = { fontFamily: mono, fontSize: 10.5, color: T.faint, marginLeft: 'auto' }
@@ -157,7 +158,7 @@ function Watch({ T, vid, narrow }) {
   )
 }
 
-export default function Library({ onExit }) {
+export default function Library() {
   const [T, theme, setTheme] = useTheme()
   const narrow = useNarrow()
   const [p, setP] = useState(params)
@@ -207,9 +208,8 @@ export default function Library({ onExit }) {
   const total = overview?.queue ? Object.values(overview.queue).reduce((a, b) => a + b, 0) : 0
 
   return (
-    <div style={{ minHeight: '100vh', background: T.bg, color: T.text }}>
-      <div style={{ maxWidth: 1320, margin: '0 auto', padding: '18px 24px 80px' }}>
-        <SurfaceBar T={T} theme={theme} setTheme={setTheme} onExit={onExit} crumb="library" />
+    <AppShell T={T} theme={theme} setTheme={setTheme}>
+      <div style={{ maxWidth: 1320, margin: '0 auto', padding: narrow ? '6px 16px 80px' : '18px 24px 80px' }}>
         {overview?.offline && <div style={{ color: T.faint, padding: '40px 0', fontSize: 14 }}>
           The catalog is offline. Set KEDU_CATALOG_DB_URL and run <code>uv run python -m catalog.importer</code>.</div>}
 
@@ -231,10 +231,10 @@ export default function Library({ onExit }) {
           <div style={{ display: 'grid', gridTemplateColumns: narrow ? '1fr' : '260px minmax(0,1fr)', gap: 24, marginTop: 20, alignItems: 'start' }}>
             {narrow && <details style={{ background: T.panel, border: `1px solid ${T.line}`, borderRadius: 12, padding: '8px 10px' }}>
               <summary style={{ cursor: 'pointer', fontSize: 13, fontWeight: 700 }}>browse {src === 'tristantube' ? 'tiers & channels' : 'categories'}</summary>
-              <Sidebar T={T} overview={overview} channels={channels} p={{ ...p, src }} />
+              <CategoryNav T={T} overview={overview} channels={channels} p={{ ...p, src }} />
             </details>}
             {!narrow && <aside style={{ position: 'sticky', top: 18, maxHeight: 'calc(100vh - 40px)', overflowY: 'auto' }}>
-              <Sidebar T={T} overview={overview} channels={channels} p={{ ...p, src }} />
+              <CategoryNav T={T} overview={overview} channels={channels} p={{ ...p, src }} />
             </aside>}
             <main style={{ minWidth: 0 }}>
               <h1 style={{ fontSize: 'clamp(22px,3vw,30px)', letterSpacing: '-.03em', margin: '0 0 6px' }}>{heading}</h1>
@@ -261,6 +261,6 @@ export default function Library({ onExit }) {
           </div>
         )}
       </div>
-    </div>
+    </AppShell>
   )
 }

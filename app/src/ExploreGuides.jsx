@@ -1,8 +1,9 @@
 import React, { useEffect, useMemo, useState } from 'react'
 import { RightRail } from './RightRail.jsx'
+import AppShell from './Sidebar.jsx'
 import { buildConceptIndex, liveConcepts } from './studyguide.js'
 import {
-  CATALOG, KIND_COLOR, P, Pill, SurfaceBar, formatTimelineTime, go, jsonOr, mono, thumb, useNarrow, useTheme, videoData,
+  CATALOG, KIND_COLOR, P, Pill, formatTimelineTime, go, jsonOr, mono, thumb, useNarrow, useTheme, videoData,
 } from './surface.jsx'
 
 const summarise = (concepts) => {
@@ -72,7 +73,7 @@ function Card({ T, item, votes, onVote, narrow }) {
   )
 }
 
-export default function ExploreGuides({ onExit }) {
+export default function ExploreGuides() {
   const [T, theme, setTheme] = useTheme()
   const narrow = useNarrow()
   const [items, setItems] = useState([])
@@ -136,11 +137,9 @@ export default function ExploreGuides({ onExit }) {
   const rail = { background: T.panel, border: `1px solid ${T.line}`, borderRadius: 14, padding: 14 }
 
   return (
-    <div style={{ minHeight: '100vh', background: T.bg, color: T.text }}>
-      <div style={{ maxWidth: 1180, margin: '0 auto', padding: '18px 24px 80px' }}>
-        <SurfaceBar T={T} theme={theme} setTheme={setTheme} onExit={onExit} crumb="study guides" />
-
-        <div style={{ marginTop: 26 }}>
+    <AppShell T={T} theme={theme} setTheme={setTheme}>
+      <div style={{ maxWidth: 1180, margin: '0 auto', padding: narrow ? '6px 16px 80px' : '18px 24px 80px' }}>
+        <div style={{ marginTop: 8 }}>
           <div style={{ fontFamily: mono, fontSize: 12, letterSpacing: '.2em', textTransform: 'uppercase', color: T.acc }}>explore</div>
           <h1 style={{ fontSize: 'clamp(26px,3.6vw,38px)', letterSpacing: '-.03em', margin: '8px 0 0' }}>
             Lectures, read as study guides.
@@ -190,6 +189,6 @@ export default function ExploreGuides({ onExit }) {
         </div>
       </div>
       <RightRail T={T} />
-    </div>
+    </AppShell>
   )
 }
