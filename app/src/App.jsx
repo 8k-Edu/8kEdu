@@ -7,7 +7,7 @@ import { AgentDashboard, PerfDashboard, RecursiveDashboard } from './dashboards.
 import {
   ArtifactCarousel, AttentionField, HeroDrop, HowItWorks, Logo, MarketBG, TypeTitle, VideoCarousel,
 } from './gallery.jsx'
-import { ConceptPage, ExploreFeed, StudyGuide } from './views.jsx'
+import { ConceptPage, ExploreFeed, ExploreGuides, StudyGuide } from './views.jsx'
 import Library from './Library.jsx'
 import EmbedView from './EmbedView.jsx'
 import { KIND_COLOR, KitStyles, P, SurfaceBar, go, mono, useTheme } from './surface.jsx'
@@ -527,6 +527,7 @@ export default function App() {
   if (view === 'community') return <CommunityView onExit={exitView} onOpen={open} />
   if (view === 'study') return <StudyGuide key={videoId} videoId={videoId || 'kCc8FmEb1nY'} onExit={exitView} />
   if (view === 'explore') return <ExploreFeed onExit={exitView} />
+  if (view === 'guides') return <ExploreGuides onExit={exitView} />
   if (view === 'library') return <Library onExit={exitView} />
   if (view === 'concept') return <ConceptPage slug={new URLSearchParams(location.search).get('c')} onExit={exitView} />
   if (view === 'embed') return <EmbedView />

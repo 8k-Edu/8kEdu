@@ -188,3 +188,31 @@ def test_proxy_failures_in_a_row_end_the_night():
     assert r.stop_reason == ""
     r._record(collect.Job("last"), collect.TRANSIENT, 503, "503", 10, None)
     assert "proxy failures" in r.stop_reason
+
+
+def test_a_long_transcript_is_sampled_across_its_whole_length():
+    from catalog import overview
+    cues = [{"text": f"line{i:05d}"} for i in range(20000)]
+    text = overview.transcript_text(cues, limit=10_000)
+    assert len(text) <= 10_000
+    assert "line00000" in text and "line19" in text  # the end is represented, not just the start
+
+
+def test_an_overview_reply_is_cleaned_or_refused():
+    from catalog import overview
+    good = overview.parse('```json\n{"summary": "S", "key_points": ["a", "", "b"], '
+                          '"topic": "T", "level": "Expert"}\n```')
+    assert good == {"summary": "S", "key_points": ["a", "b"], "topic": "T", "level": None}
+    assert overview.parse('{"summary": "S", "key_points": []}') is None
+    assert overview.parse("I cannot tell from this transcript.") is None
+
+
+def test_feed_ids_become_filters_and_unknown_ones_do_not():
+    from catalog import api
+    p = {}
+    assert "vc.category_id = %(f0)s" in api._feed_clause("cat:pure-mathematics", p, 0)
+    # Channel ids carry their own colon; only the first one separates the kind.
+    assert api._feed_clause("ch:tristantube:UCabc", p, 1) == "ch.id = %(f1)s"
+    assert p == {"f0": "pure-mathematics", "f1": "tristantube:UCabc"}
+    assert api._feed_clause("nonsense", {}, 0) is None
+    assert api._feed_clause("custom:x", {}, 0) is None
