@@ -90,7 +90,10 @@ def test_bad_requests_are_client_errors(client):
 def test_guids_are_stable_so_a_reimport_updates_instead_of_duplicating():
     one = anki.build_deck(VID, "x", CONCEPTS[:1], lambda t: "", lambda c: None)
     two = anki.build_deck(VID, "x", CONCEPTS[:1], lambda t: "", lambda c: None)
-    assert one == two
+    # Compare what is inside the zip: genanki stamps each member with the temp file's mtime,
+    # so two builds a second apart differ in their headers but not in their notes.
+    members = lambda b: {i.filename: zipfile.ZipFile(io.BytesIO(b)).read(i) for i in zipfile.ZipFile(io.BytesIO(b)).infolist()}
+    assert members(one) == members(two)
 
 
 def test_clock_and_tolerance():

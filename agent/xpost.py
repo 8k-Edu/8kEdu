@@ -21,7 +21,7 @@ from urllib.request import Request, urlopen
 
 # allow both `python -m agent.xpost` and `uv run agent/xpost.py`
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from agent import video_page, xclient  # noqa: E402
+from agent import trypostclient, video_page, xclient  # noqa: E402
 
 DATA = video_page.DATA
 # Runtime state under data/, so it is gitignored and kept out of the frontend build
@@ -282,7 +282,7 @@ def run_one(video_id: str, live: bool = False, title: str = "", use_llm: bool = 
     try:
         copy = generate_copy(video_id, entry["link"], (llm or _default_llm()) if use_llm else None)
         entry.update(text=copy["text"], copy_source=copy["source"], chars=x_length(copy["text"]))
-        client = client or xclient.XClient(live=live, log=log)
+        client = client or trypostclient.client(live=live, log=log)
         frame = keyframe(video_id)
         entry["media"] = frame.name if frame else None
         media_ids = []
@@ -297,6 +297,7 @@ def run_one(video_id: str, live: bool = False, title: str = "", use_llm: bool = 
             log(f"[xpost] no keyframe on disk for {video_id}; text-only post")
         posted = client.post(copy["text"], media_ids)
         entry["tweet_id"] = posted["id"]
+        entry["via"] = "trypost" if isinstance(client, trypostclient.TryPostClient) else "x"
         entry["status"] = "posted" if client.live else "dry_run"
         if client.live or check_link:
             entry["link_resolved"] = verify_link(entry["link"], video_id, opener)

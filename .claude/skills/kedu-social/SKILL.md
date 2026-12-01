@@ -30,13 +30,19 @@ uv run python -m agent.xpost --video <id> --live                      # real pos
 
 If X refuses the v1.1 media upload, posts go text-only and the log records `media_error`.
 
-## Schedulers for more platforms (decision pending with the user, as of 2026-12-01)
+## TryPost: our self-hosted scheduler (live since 2026-12-01)
 
-- **TryPost** (github.com/trypostit/trypost): AGPL, and free and fully featured when self-hosted. It's Laravel plus Postgres plus Redis in Docker, about 1–2 GB RAM.
-  - **Platforms:** X, LinkedIn, Bluesky, Mastodon, Threads, YouTube, Instagram, TikTok and more. Bluesky and Mastodon need no developer keys.
-  - **Agent access:** an MCP server at `{APP_URL}/mcp/trypost` (OAuth in a browser) and a REST API (`Authorization: Bearer`, Settings → API, 60 requests/min).
-  - **X still needs our own X app keys** even through TryPost.
-  - **Proposed:** self-host at a subdomain such as `post.8kedu.com`, then point the weekly job at TryPost's `POST /api/posts` so one run posts everywhere. Needs the user's go-ahead plus a DNS/ingress entry.
+- **Dashboard:** https://post.167-86-98-204.sslip.io (sslip.io needs no DNS; move to `post.8kedu.com` once its A record points at 167.86.98.204: add the host to `/home/projects/trypost-8kedu/k8s.yaml`, `/etc/nginx/sites-available/trypost.conf` and `APP_URL`).
+- **Login:** `admin@8kedu.com`; the password is in `/home/projects/trypost-8kedu/admin-login.txt` (mode 600). Never print it into chats or logs. Public sign-up is off (self-hosted TryPost only accepts invites).
+- **Run:** `docker compose -f /home/projects/trypost-8kedu/compose.yaml up -d` (containers trypost, trypost-pgsql, trypost-redis; restart unless-stopped). Secrets are in `trypost.env`/`pg.env` next to it, mode 600. Upstream checkout `/home/projects/trypost` is read-only reference.
+- **Path:** k8s ingress `trypost` (TLS, cert-manager letsencrypt-prod) → host nginx :8092 → container 127.0.0.1:8096. The container's nginx.conf is upstream's plus `fastcgi_param HTTPS on`, or Laravel builds http:// asset URLs.
+- **Real-time updates** (Reverb websockets) don't work: the published image bakes `localhost:8080` into the client. Pages refresh fine; rebuild the image with `VITE_REVERB_*` args if it matters.
+- **Code:** `agent/trypostclient.py` has XClient's interface. `trypostclient.client()` picks TryPost when `TRYPOST_URL` + `TRYPOST_API_KEY` are set, else X. Per connected channel: create a draft, attach the keyframe, then set status `publishing`. Only `status: connected` channels are used.
+- **Channels without developer keys:** Bluesky (handle + app password) and Mastodon (OAuth per instance). X, LinkedIn, Threads etc. need app keys in `trypost.env` (redirect `${APP_URL}/accounts/<platform>/callback`), then `docker compose up -d` again.
+- **MCP:** `{APP_URL}/mcp/trypost` (OAuth in a browser).
+
+## Other scheduler considered
+
 - **Postiz:** hosted MCP at `https://mcp.postiz.com/mcp`, key in a Bearer header. The user adds it themselves:
   `claude mcp add --transport http -s user postiz https://mcp.postiz.com/mcp --header "Authorization: Bearer <key>"`.
 
