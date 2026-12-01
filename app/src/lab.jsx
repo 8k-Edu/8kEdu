@@ -2,7 +2,8 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import QRCode from 'qrcode'
 import { useWidget } from './PluginWidget.jsx'
 import { ankiUrl, buildDeckHtml, buildMarkdown, buildNotebook, download } from './exporters.js'
-import { restore, signInEmail, signInGoogle, signInGuest, signOut } from './supa.js'
+import { restore, signInGuest, signOut } from './supa.js'
+import { SignIn } from './SignIn.jsx'
 import { Timeline } from './Timeline.jsx'
 import { conceptKey, hasTimelineDuration, latestPlayerDuration, mergeConcepts, resolveTimelineDuration } from './timeline.js'
 import { buildRefinementRequest, nextRefinementRevision, widgetInstanceKey } from './refinement.js'
@@ -470,8 +471,6 @@ async function adoptChatGPTSession() {
 
 function AccountControl({ T, identity, onIdentity, flags, onFlags, me, refreshMe }) {
   const [open, setOpen] = useState(false)
-  const [email, setEmail] = useState('')
-  const [password, setPassword] = useState('')
   const [withEmail, setWithEmail] = useState(false)
   const [busy, setBusy] = useState(false)
   const [note, setNote] = useState('')
@@ -485,21 +484,6 @@ function AccountControl({ T, identity, onIdentity, flags, onFlags, me, refreshMe
     try {
       const result = await startChatGPTSignIn()
       if (result.error) setNote(result.error)
-    } finally { setBusy(false) }
-  }
-  const google = async () => {
-    setBusy(true); setNote('')
-    try {
-      const result = await signInGoogle()
-      if (result.error) setNote(result.error)
-    } finally { setBusy(false) }
-  }
-  const byEmail = async () => {
-    setBusy(true); setNote('')
-    try {
-      const result = await signInEmail(email.trim(), password)
-      if (result.error) { setNote(result.error); return }
-      onIdentity(result.identity); refreshMe(); setOpen(false); setPassword('')
     } finally { setBusy(false) }
   }
   const setGuestSaves = async (guest_saves) => {
@@ -568,17 +552,8 @@ function AccountControl({ T, identity, onIdentity, flags, onFlags, me, refreshMe
               </button>
             : (
               <>
-                <button onClick={google} disabled={busy}
-                  style={{ background: 'transparent', color: T.acc, border: `1px solid ${T.line}`, borderRadius: 6, padding: 6, fontSize: 12, cursor: 'pointer', opacity: busy ? .5 : 1 }}>
-                  Continue with Google
-                </button>
-                <div style={hint(T)}>Use Google on the hosted dashboard, where the ChatGPT redirect cannot reach a local server.</div>
-                <input value={email} onChange={e => setEmail(e.target.value)} type="email" placeholder="you@example.com" style={ccInput(T)} />
-                <input value={password} onChange={e => setPassword(e.target.value)} type="password" placeholder="password" style={ccInput(T)} />
-                <button onClick={byEmail} disabled={busy || !email || !password}
-                  style={{ background: 'transparent', color: T.acc, border: `1px solid ${T.line}`, borderRadius: 6, padding: 6, fontSize: 12, cursor: 'pointer', opacity: busy || !email || !password ? .5 : 1 }}>
-                  {busy ? '…' : 'sign in'}
-                </button>
+                <div style={hint(T)}>Use Google or an emailed link on the hosted dashboard, where the ChatGPT redirect cannot reach a local server.</div>
+                <SignIn T={T} compact onIdentity={(next) => { onIdentity(next); refreshMe(); setOpen(false) }} />
               </>
             )}
           {note && <div style={{ fontSize: 11, color: '#f85149', lineHeight: 1.4 }}>{note}</div>}
@@ -763,12 +738,12 @@ class WidgetBoundary extends React.Component {
 
 // Chat box under a widget: type an instruction → edit the current widget.
 // Why a requested analysis did not start (or failed), worded as what to do next.
-function IngestRefusal({ T, proc }) {
+function IngestRefusal({ T, proc, onIdentity }) {
   const title = proc.signin ? 'Sign in to analyze this video'
     : proc.limit_reached ? 'Daily limit reached'
     : 'Analysis failed'
   const body = proc.signin
-    ? 'Analyzing runs a paid vision model, so it takes an account. Use the account menu at the top — Google or email — and this video starts as soon as you are back.'
+    ? 'Analyzing runs a paid vision model, so it takes a free account. Sign in with Google or email and this video starts as soon as you are back.'
     : proc.limit_reached
       ? `${proc.error}. Videos someone has already analyzed stay free to open and explore.`
       : proc.error || 'something went wrong'
@@ -776,6 +751,7 @@ function IngestRefusal({ T, proc }) {
     <div role="status" style={{ border: `1px solid ${proc.signin ? T.acc : '#f85149'}66`, borderRadius: 8, padding: '9px 12px' }}>
       <div style={{ fontWeight: 700, color: proc.signin ? T.acc : '#f85149' }}>{title}</div>
       <div style={{ color: T.muted, fontSize: 12.5, marginTop: 3, lineHeight: 1.45 }}>{body}</div>
+      {proc.signin && <div style={{ marginTop: 10 }}><SignIn T={T} compact onIdentity={onIdentity} /></div>}
     </div>
   )
 }
@@ -1417,7 +1393,8 @@ export function Lecture({ videoId, role }) {
             </div>
           ) : (
             <>
-              {proc?.state === 'error' && <IngestRefusal T={T} proc={proc} />}
+              {proc?.state === 'error' && <IngestRefusal T={T} proc={proc}
+                onIdentity={(next) => { setIdentity(next); processVideo() }} />}
               <div style={{ color: T.text }}>This video isn't analyzed yet. Let the agent process it — it ingests the transcript + keyframes and mints interactive widgets.</div>
               <div style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
                 <button onClick={processVideo} style={{ background: T.acc, color: T.accText, border: 'none', borderRadius: 8, padding: '9px 16px', fontSize: 13, fontWeight: 700, cursor: 'pointer' }}>⚡ Process this video</button>

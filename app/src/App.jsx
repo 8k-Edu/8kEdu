@@ -12,6 +12,7 @@ import Library from './Library.jsx'
 import EmbedView from './EmbedView.jsx'
 import About from './About.jsx'
 import AppShell from './Sidebar.jsx'
+import { AnalyzeOwn } from './AnalyzeOwn.jsx'
 import { KIND_COLOR, KitStyles, P, SurfaceBar, go, mono, useTheme } from './surface.jsx'
 import { appRoot, videoFromLocation } from './route.js'
 
@@ -112,6 +113,8 @@ function Landing({ onOpen }) {
           {err && <div style={{ color: '#e5484d', fontSize: 13, marginTop: 10 }}>{err}</div>}
         </motion.div>
       </div>
+
+      <AnalyzeOwn T={T} onOpen={onOpen} />
 
       {/* LOOK CLOSER — full-size artifact carousel */}
       <ArtifactCarousel T={T} />
