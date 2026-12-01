@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import argparse
+import ast
 import hashlib
 import json
+import math
 import re
 import subprocess
 import sys
@@ -12,6 +14,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable, Protocol
 
+import analyze
 from agent import db, kg
 from agent.kg import paired_quality_metrics
 
@@ -177,6 +180,185 @@ def run_paired_experiment(config: PairedExperimentConfig, *,
     }
 
 
+# ---------- output quality eval: scores a concepts.json without any model or database ----------
+
+REQUIRED_TEXT = ("title", "explanation")
+RATE_METRICS = ("valid_rate", "required_fields_rate", "time_in_range_rate",
+                "frame_known_rate", "widget_correct_rate")
+_IDENT = re.compile(r"(?<![\w.])[A-Za-z_]\w*")
+_JS_LITERALS = {"Math", "true", "false", "null", "Infinity", "NaN"}
+
+
+def _number(v) -> bool:
+    return isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
+
+
+def _matrix(m) -> bool:
+    """analyze.valid accepts ragged rows; the widgets index m[i][j] across a fixed width."""
+    return (isinstance(m, list) and bool(m) and all(isinstance(r, list) and r for r in m)
+            and len({len(r) for r in m}) == 1 and all(_number(v) for r in m for v in r))
+
+
+def _sliders_ok(sliders) -> bool:
+    for s in sliders or []:
+        if isinstance(s, str):
+            continue  # FunctionPlot gives bare names default bounds
+        if not (isinstance(s, dict) and isinstance(s.get("name"), str) and s["name"].isidentifier()):
+            return False
+        lo, hi, val = s.get("min", -5), s.get("max", 5), s.get("value", 1)
+        if not (_number(lo) and _number(hi) and _number(val) and lo <= val <= hi):
+            return False
+    return True
+
+
+def _slider_names(sliders) -> set[str]:
+    return {s if isinstance(s, str) else s.get("name") for s in sliders or []}
+
+
+def widget_correct(spec: dict) -> bool:
+    """Cheap checks the renderer would otherwise discover at runtime: every value it does
+    arithmetic on is a finite number, matrices are rectangular, and a function_plot's
+    expression only names `x`, its sliders and `Math` (it becomes `new Function('x', ...)`)."""
+    if not analyze.valid(dict(spec)):
+        return False
+    p, w = spec["params"], spec["widget"]
+    if w == "softmax":
+        t = p.get("temperature", 1)
+        return all(_number(v) for v in p["logits"]) and _number(t) and t > 0
+    if w == "matrix_mul":
+        return _matrix(p["a"]) and _matrix(p["b"])
+    if w == "attention":
+        v = p.get("v")
+        return (_matrix(p["q"]) and _matrix(p["k"])
+                and (v is None or (_matrix(v) and len(v) == len(p["k"]))))
+    if w == "function_plot":
+        if not _sliders_ok(p.get("sliders")):
+            return False
+        expr = re.sub(r"^\s*[A-Za-z_]\w*\s*=\s*", "", p["expr"])
+        allowed = {"x"} | _slider_names(p.get("sliders")) | _JS_LITERALS
+        return set(_IDENT.findall(re.sub(r"\d+(\.\d*)?([eE][-+]?\d+)?", "0", expr))) <= allowed
+    if w == "notebook":
+        return _sliders_ok(p.get("sliders"))
+    if w == "spreadsheet":
+        return True
+    return False
+
+
+def video_duration(video_dir: Path) -> float | None:
+    """Ingest's metadata.json when present; older ingests only left the transcript, chapters
+    and frame list, whose furthest timestamp is a lower bound on the real length."""
+    meta = video_dir / "metadata.json"
+    if meta.exists():
+        return float(json.loads(meta.read_text())["duration"])
+    ends = []
+    for name, key in (("transcript.json", "end"), ("chapters.json", "end"), ("frames.json", "time")):
+        f = video_dir / name
+        if f.exists():
+            ends += [row[key] for row in json.loads(f.read_text()) if _number(row.get(key))]
+    return max(ends) if ends else None
+
+
+def score_concepts(specs: list[dict], *, duration: float | None = None,
+                   frames: list[dict] | None = None) -> dict:
+    """Quality of one run's output. Rates are over all specs, so a run that emits fewer but
+    cleaner specs is not penalised for the count; `count` is reported for that."""
+    frame_files = {f["file"] for f in frames} if frames is not None else None
+    tallies = dict.fromkeys(RATE_METRICS, 0)
+    widgets: dict[str, int] = {}
+    problems = []
+    for i, spec in enumerate(specs):
+        spec = spec if isinstance(spec, dict) else {}
+        checks = {
+            "valid_rate": analyze.valid(dict(spec)),
+            "required_fields_rate": (all(isinstance(spec.get(k), str) and spec[k].strip()
+                                         for k in REQUIRED_TEXT)
+                                     and _number(spec.get("time")) and isinstance(spec.get("frame"), str)),
+            "time_in_range_rate": (_number(spec.get("time")) and spec["time"] >= 0
+                                   and (duration is None or spec["time"] <= duration)),
+            "frame_known_rate": frame_files is None or spec.get("frame") in frame_files,
+            "widget_correct_rate": widget_correct(spec),
+        }
+        for metric, ok in checks.items():
+            tallies[metric] += bool(ok)
+            if not ok:
+                problems.append({"index": i, "time": spec.get("time"), "check": metric.removesuffix("_rate")})
+        widgets[str(spec.get("widget"))] = widgets.get(str(spec.get("widget")), 0) + 1
+    n = len(specs)
+    rates = {m: round(tallies[m] / n, 3) if n else 0.0 for m in RATE_METRICS}
+    return {
+        "count": n,
+        **rates,
+        "quality_score": round(sum(rates.values()) / len(rates), 3),
+        "widgets": dict(sorted(widgets.items())),
+        "problems": problems,
+    }
+
+
+def score_file(path: Path) -> dict:
+    """Score a data/<id>/concepts*.json against its sibling ingest artifacts."""
+    path = Path(path)
+    frames_path = path.parent / "frames.json"
+    frames = json.loads(frames_path.read_text()) if frames_path.exists() else None
+    result = score_concepts(json.loads(path.read_text()),
+                            duration=video_duration(path.parent), frames=frames)
+    return {"path": str(path), **result}
+
+
+def pool_scores(scores: list[dict]) -> dict:
+    """Spec-weighted aggregate across videos, so one tiny video can't swing the run."""
+    total = sum(s["count"] for s in scores)
+    pooled = {m: round(sum(s[m] * s["count"] for s in scores) / total, 3) if total else 0.0
+              for m in RATE_METRICS}
+    return {"videos": len(scores), "count": total, **pooled,
+            "quality_score": round(sum(pooled.values()) / len(pooled), 3)}
+
+
+def compare_scores(base: dict, cand: dict, *, threshold: float = 0.05,
+                   max_count_drop: float = 0.25) -> list[str]:
+    """Regressions of `cand` against `base`; empty means no metric fell beyond tolerance."""
+    regressions = [
+        f"{m}: {base[m]:.3f} -> {cand[m]:.3f} (-{base[m] - cand[m]:.3f} > {threshold})"
+        for m in (*RATE_METRICS, "quality_score")
+        if base[m] - cand[m] > threshold + 1e-9
+    ]
+    if base["count"] and (base["count"] - cand["count"]) / base["count"] > max_count_drop:
+        regressions.append(f"count: {base['count']} -> {cand['count']} "
+                           f"(dropped more than {max_count_drop:.0%})")
+    return regressions
+
+
+def eval_main(argv: list[str]) -> int:
+    parser = argparse.ArgumentParser(
+        prog="python -m agent.paired",
+        description="Score concepts.json output quality, or compare two runs for regressions")
+    sub = parser.add_subparsers(dest="command", required=True)
+    score = sub.add_parser("score", help="score one or more data/<id>/concepts*.json")
+    score.add_argument("paths", nargs="+", type=Path)
+    score.add_argument("--min-score", type=float, default=0.0,
+                       help="exit 1 when the pooled quality_score is below this")
+    compare = sub.add_parser("compare", help="compare a candidate run against a baseline")
+    compare.add_argument("--base", nargs="+", type=Path, required=True)
+    compare.add_argument("--cand", nargs="+", type=Path, required=True)
+    compare.add_argument("--threshold", type=float, default=0.05,
+                         help="largest tolerated absolute drop in any rate (default 0.05)")
+    compare.add_argument("--max-count-drop", type=float, default=0.25,
+                         help="largest tolerated relative drop in spec count (default 0.25)")
+    args = parser.parse_args(argv)
+
+    if args.command == "score":
+        files = [score_file(p) for p in args.paths]
+        report = {"files": files, "pooled": pool_scores(files)}
+        print(json.dumps(report, indent=2))
+        return 1 if report["pooled"]["quality_score"] < args.min_score else 0
+
+    base = pool_scores([score_file(p) for p in args.base])
+    cand = pool_scores([score_file(p) for p in args.cand])
+    regressions = compare_scores(base, cand, threshold=args.threshold,
+                                 max_count_drop=args.max_count_drop)
+    print(json.dumps({"base": base, "cand": cand, "regressions": regressions}, indent=2))
+    return 1 if regressions else 0
+
+
 def _fresh_id() -> str:
     return hashlib.sha1(str(__import__("time").time_ns()).encode(), usedforsecurity=False).hexdigest()[:12]
 
@@ -217,4 +399,6 @@ def main() -> None:
 
 
 if __name__ == "__main__":
+    if sys.argv[1:2] in (["score"], ["compare"]):
+        sys.exit(eval_main(sys.argv[1:]))
     main()

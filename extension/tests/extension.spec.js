@@ -421,8 +421,9 @@ test('sign-in keeps talking to the local server on every source', async () => {
     // it found the local server, so it offers sign-in rather than complaining it is missing
     await expect(popup.locator('#siwcLabel')).toHaveText('Sign in with ChatGPT')
     await expect(popup.locator('#siwcBtn')).toBeEnabled()
-    const asked = own.received.filter((r) => r.path === '/api/siwc/status')
-    expect(asked.length).toBeGreaterThan(0)
+    // The status check can land after the label paints on a slow runner, so wait for it.
+    await expect.poll(() => own.received.filter((r) => r.path === '/api/siwc/status').length,
+      { timeout: 10_000 }).toBeGreaterThan(0)
   } finally {
     await ctx.close()
     own.close()

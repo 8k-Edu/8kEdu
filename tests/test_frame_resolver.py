@@ -101,14 +101,21 @@ class ResolveFrameTests(unittest.TestCase):
         self.assertEqual(source, "off")
 
     def test_read_only_directory_falls_back_to_the_cache_dir(self):
+        # Simulated rather than chmod 0o500: root (CI containers) bypasses directory
+        # permissions, so a chmod'd dir stays writable and the fallback never runs.
         cache = Path(self.tmp.name) / "cache"
-        os.chmod(self.frames, 0o500)
-        try:
-            with patch.dict(os.environ, {"KEDU_FRAME_CACHE_DIR": str(cache)}):
-                path, source, _ms = self._resolve(FakeStorage(data=b"\xff\xd8ro"))
-        finally:
-            os.chmod(self.frames, 0o700)
+        real_mkstemp = tempfile.mkstemp
+
+        def read_only_frames(*args, dir=None, **kwargs):
+            if Path(dir) == self.frames:
+                raise PermissionError(13, "Read-only file system", str(dir))
+            return real_mkstemp(*args, dir=dir, **kwargs)
+
+        with patch.dict(os.environ, {"KEDU_FRAME_CACHE_DIR": str(cache)}), \
+                patch.object(tempfile, "mkstemp", read_only_frames):
+            path, source, _ms = self._resolve(FakeStorage(data=b"\xff\xd8ro"))
         self.assertEqual(source, "remote")
+        self.assertEqual(list(self.frames.iterdir()), [])
         self.assertEqual(path.read_bytes(), b"\xff\xd8ro")
         self.assertEqual(path, cache / "vid" / "frames" / "f_000300.jpg")
 

@@ -15,6 +15,9 @@ data/*/user_concepts*.json*
 data/flags.json*
 data/xposts.jsonl
 data/pyodide-dist/
+# deploy.sh's staging builds and dated backups beside the live app/dist and app/dist-root
+app/dist*/
+data/.deployed-sha
 data/pyodide
 .env
 serve.log

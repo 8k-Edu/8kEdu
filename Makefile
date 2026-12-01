@@ -20,9 +20,7 @@ worktree-copy-env:
 		exit 1; \
 	fi
 
-# app/ tracks pnpm-lock.yaml but README and run.sh drive npm, and the lockfile is stale
-# (missing @supabase/supabase-js), so a frozen install fails. --no-package-lock installs
-# from package.json ranges without writing a second lockfile into the worktree.
+# app/package-lock.json is the lockfile CI and deploy install from (npm ci).
 install:
 	uv sync --frozen
-	cd app && npm install --no-package-lock --no-audit --no-fund
+	cd app && npm ci --no-audit --no-fund
