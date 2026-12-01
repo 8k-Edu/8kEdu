@@ -4,6 +4,8 @@ import {
   MORE_ITEMS, NARROW_PX, NAV_ITEMS, RAIL_WIDTH, activeItem, labQuery, readCollapsed, writeCollapsed,
 } from './nav.js'
 import { go, useNarrow } from './surface.jsx'
+import { SignIn } from './SignIn.jsx'
+import { restore, signOut } from './supa.js'
 
 const REPO = 'https://github.com/8k-Edu/8kEdu'
 
@@ -40,12 +42,47 @@ function Brand({ T, collapsed }) {
   )
 }
 
+// The account lives in the sidebar, as on alphaXiv, so every page — not only the lab — can sign
+// a visitor in. Google and the emailed link leave the page and return, so restore() on mount is
+// what notices them; a password sign-in reports back through onIdentity.
+function Account({ T, collapsed, small }) {
+  const [who, setWho] = useState(null)
+  const [open, setOpen] = useState(false)
+  useEffect(() => { restore().then(setWho).catch(() => setWho(null)) }, [])
+  const signedIn = who?.mode === 'cloud' && !who.anonymous && who.email
+  if (signedIn) {
+    return (
+      <button onClick={async () => { await signOut(); setWho(null) }} title={`${who.email} — sign out`} style={small}>
+        <span aria-hidden style={{ width: 22, textAlign: 'center' }}>●</span>
+        {!collapsed && <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{who.email}</span>}
+      </button>
+    )
+  }
+  return (
+    <div style={{ position: 'relative' }}>
+      <button onClick={() => setOpen(o => !o)} title="sign in" aria-expanded={open}
+        style={{ ...small, color: T.acc, fontWeight: 700 }}>
+        <span aria-hidden style={{ width: 22, textAlign: 'center' }}>→</span>
+        {!collapsed && 'Sign in'}
+      </button>
+      {open && (
+        <div style={{ position: 'absolute', bottom: '100%', left: 0, zIndex: 50, width: 300, marginBottom: 6,
+          background: T.panel, border: `1px solid ${T.line}`, borderRadius: 12, padding: 14,
+          boxShadow: '0 12px 32px rgba(0,0,0,.35)' }}>
+          <SignIn T={T} compact onIdentity={(next) => { setWho(next); setOpen(false) }} />
+        </div>
+      )}
+    </div>
+  )
+}
+
 function Footer({ T, theme, setTheme, collapsed, onToggle }) {
   const small = { display: 'flex', alignItems: 'center', gap: 12, width: '100%', border: 'none', background: 'transparent',
     color: T.muted, cursor: 'pointer', borderRadius: 10, padding: collapsed ? '9px 0' : '8px 12px', fontSize: 13,
     justifyContent: collapsed ? 'center' : 'flex-start', textDecoration: 'none', whiteSpace: 'nowrap' }
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 2, borderTop: `1px solid ${T.line}`, paddingTop: 8 }}>
+      <Account T={T} collapsed={collapsed} small={small} />
       <button onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')} title="toggle theme" style={small}>
         <span aria-hidden style={{ width: 22, textAlign: 'center' }}>{theme === 'dark' ? '☀' : '☾'}</span>
         {!collapsed && (theme === 'dark' ? 'Light theme' : 'Dark theme')}

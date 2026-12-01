@@ -1,8 +1,10 @@
 import React, { useEffect, useMemo, useState } from 'react'
 import { RightRail, openAssistant, useRailOpen } from './RightRail.jsx'
+import AppShell from './Sidebar.jsx'
+import { restore } from './supa.js'
 import { buildSections, guideSummary, slugify } from './studyguide.js'
 import {
-  CATALOG, KIND_COLOR, LiveWidget, Pill, Stamp, SurfaceBar, formatTimelineTime, go, mono,
+  CATALOG, KIND_COLOR, LiveWidget, P, Pill, Stamp, SurfaceBar, formatTimelineTime, go, jsonOr, mono,
   thumb, useNarrow, useTheme, useYouTube, videoData,
 } from './surface.jsx'
 
@@ -79,14 +81,58 @@ export default function StudyGuide({ videoId, onExit }) {
   const [copied, setCopied] = useState(false)
   const { holder, time, seek } = useYouTube(videoId)
 
+  // The catalog card: the real title and channel, plus the summary and key points written from
+  // the transcript — the page is useful before anyone has run the widget pipeline on the video.
+  const [card, setCard] = useState(null)
+  // A lecture nobody has ingested has no transcript.json on disk, but the server can fetch one
+  // from the transcript service on demand, so the assistant can still answer from the lecture.
+  const [fetched, setFetched] = useState(null)
+
   useEffect(() => { let live = true; videoData(videoId).then(d => live && setData(d)); return () => { live = false } }, [videoId])
+  useEffect(() => {
+    let live = true
+    setCard(null)
+    jsonOr(`${P}/api/catalog/video?vid=${encodeURIComponent(videoId)}`, null)
+      .then(c => live && setCard(c && !c.error ? c : null))
+    return () => { live = false }
+  }, [videoId])
+  const pullTranscript = async () => {
+    const got = await jsonOr(`${P}/api/transcript?video=${encodeURIComponent(videoId)}`, null)
+    setFetched(Array.isArray(got?.cues) ? got.cues : [])
+  }
+  useEffect(() => {
+    setFetched(null)
+    if (data && !(data.cues || []).length) pullTranscript()
+  }, [data, videoId]) // eslint-disable-line react-hooks/exhaustive-deps
+  const cues = (data?.cues || []).length ? data.cues : (fetched || [])
+
+  // Without this the assistant could only list matching transcript lines; with it the server
+  // answers from the lecture, the same way the lab's assistant does. The session rides along
+  // because a cloud model is only spent for a signed-in account.
+  const askLecture = async (question) => {
+    const who = await restore().catch(() => null)
+    const r = await fetch(`${P}/api/widget`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json',
+                 ...(who?.token ? { Authorization: `Bearer ${who.token}` } : {}) },
+      body: JSON.stringify({ video: videoId, time, ask: question, text: '', answer: true }),
+    })
+    const spec = await r.json()
+    if (spec.error) {
+      const err = new Error(spec.need_credits && !who?.token
+        ? 'Sign in (bottom of the sidebar) to ask this lecture.' : spec.error)
+      err.needTranscript = Boolean(spec.need_transcript)
+      throw err
+    }
+    return spec.answer || ''
+  }
 
   const sections = useMemo(
     () => (data ? buildSections(data.chapters, data.concepts, data.cues) : []), [data])
   const summary = useMemo(
     () => (data ? guideSummary(sections, data.concepts) : null), [sections, data])
 
-  const meta = known(videoId)
+  const meta = known(videoId) || (card && { title: card.title, channel: card.channel_name, tag: card.topic || card.tier })
   const playingIndex = sections.findIndex(s => time >= s.start && time < s.end)
 
   const cite = () => {
@@ -99,13 +145,13 @@ export default function StudyGuide({ videoId, onExit }) {
   const railCard = { background: T.panel, border: `1px solid ${T.line}`, borderRadius: 14, padding: 14 }
 
   return (
+    <AppShell T={T} theme={theme} setTheme={setTheme}>
     <div style={{ minHeight: '100vh', background: T.bg, color: T.text }}>
       <div style={{ maxWidth: railOpen && wide ? 1760 : 1180, margin: '0 auto', padding: '18px 24px 80px',
         display: 'grid', gap: 18, alignItems: 'start',
         gridTemplateColumns: railOpen && wide ? 'minmax(0, 1fr) minmax(340px, 30%)' : 'minmax(0, 1fr)' }}>
       <div style={{ minWidth: 0 }}>
-        <SurfaceBar T={T} theme={theme} setTheme={setTheme} onExit={onExit}
-          crumb={`study guide · ${videoId}`}
+        <SurfaceBar T={T}
           right={<button onClick={() => go(`v=${videoId}`)} style={{ background: T.panel, border: `1px solid ${T.line}`,
             color: T.text, borderRadius: 999, padding: '6px 12px', fontSize: 12.5, cursor: 'pointer' }}>open the lab →</button>} />
 
@@ -130,16 +176,28 @@ export default function StudyGuide({ videoId, onExit }) {
                 <Meta T={T} label="grounded to" value={formatTimelineTime(summary?.span || 0)} />
                 <Meta T={T} label="sections" value={summary?.sections ?? '—'} />
                 <Meta T={T} label="live widgets" value={summary?.moments ?? '—'} />
-                <Meta T={T} label="source" value="frames + transcript" />
+                <Meta T={T} label="source" value={sections.length ? 'frames + transcript'
+                  : cues.length ? 'transcript' : fetched ? 'no transcript' : 'fetching transcript…'} />
               </div>
               <div style={{ fontFamily: mono, fontSize: 11, letterSpacing: '.14em', textTransform: 'uppercase', color: T.faint }}>
                 overview
               </div>
+              {!sections.length && card?.summary ? (
+              <>
+                <p style={{ fontSize: 15, lineHeight: 1.75, color: T.sub, margin: '8px 0 0' }}>{card.summary}</p>
+                {card.key_points?.length > 0 && (
+                  <ul style={{ margin: '10px 0 0', paddingLeft: 18, color: T.sub, fontSize: 14, lineHeight: 1.7 }}>
+                    {card.key_points.map(k => <li key={k}>{k}</li>)}
+                  </ul>
+                )}
+              </>
+              ) : (
               <p style={{ fontSize: 15, lineHeight: 1.75, color: T.sub, margin: '8px 0 0' }}>
                 This walkthrough follows the lecture end to end. Every heading is a chapter of the video;
                 every widget below is the figure the teacher drew at that moment, rebuilt as something you can edit.
                 {summary?.highlights?.length ? ` It opens on ${summary.highlights.map(h => h.title.toLowerCase()).join(', ')}.` : ''}
               </p>
+              )}
               <div style={{ display: 'flex', gap: 8, marginTop: 14, flexWrap: 'wrap' }}>
                 <button onClick={openAssistant} style={{ background: T.acc, color: T.accText, border: 'none',
                   borderRadius: 999, padding: '7px 15px', fontSize: 12.5, fontWeight: 800, cursor: 'pointer' }}>
@@ -154,8 +212,13 @@ export default function StudyGuide({ videoId, onExit }) {
 
             {!data && <div style={{ color: T.faint, fontSize: 13, padding: '40px 0' }}>loading the pipeline data…</div>}
             {data && !sections.length && (
-              <div style={{ color: T.faint, fontSize: 13, padding: '40px 0' }}>
-                no concepts.json for <code>{videoId}</code> — run the pipeline on this video first.
+              <div style={{ color: T.muted, fontSize: 13.5, padding: '28px 0', lineHeight: 1.7 }}>
+                No interactive widgets for this lecture yet.{' '}
+                {cues.length ? 'The assistant has its transcript, so you can already ask about it. ' : ''}
+                <button onClick={() => go(`v=${videoId}`)} style={{ background: 'none', border: 'none', padding: 0,
+                  color: T.acc, fontSize: 13.5, cursor: 'pointer', textDecoration: 'underline' }}>
+                  Open it in the lab
+                </button>{' '}to build them.
               </div>
             )}
             {sections.map(s => (
@@ -200,8 +263,10 @@ export default function StudyGuide({ videoId, onExit }) {
           </aside>
         </div>
       </div>
-      <RightRail T={T} videoId={videoId} cues={data?.cues || []} concepts={data?.concepts} onSeek={seek} />
+      <RightRail T={T} videoId={videoId} cues={cues} concepts={data?.concepts} onSeek={seek}
+        onPullTranscript={pullTranscript} onAsk={askLecture} />
       </div>
     </div>
+    </AppShell>
   )
 }
