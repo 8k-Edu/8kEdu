@@ -101,8 +101,6 @@ def summary(video_id: str, data: Path | None = None) -> dict:
     specs = [c for c in concepts(video_id, data) if c.get("has_concept")]
     kinds = [WIDGET_NAMES.get(k, k.replace("_", " ")) for k in widget_kinds(specs)]
     title = metadata(video_id, data).get("title") or ""
-    if not title and specs:
-        title = specs[0].get("title") or ""
     return {"video_id": video_id, "title": title, "widgets": len(specs), "kinds": kinds,
             "specs": specs}
 
@@ -110,7 +108,8 @@ def summary(video_id: str, data: Path | None = None) -> dict:
 def preview(video_id: str, base: str | None = None, data: Path | None = None) -> dict:
     s = summary(video_id, data)
     if s["widgets"]:
-        title = f'{s["title"]} — interactive' if s["title"] else f"Interactive lecture on {SITE_NAME}"
+        title = (f'{s["title"]} — interactive' if s["title"]
+                 else f'{s["widgets"]} interactive widgets from one lecture')
         what = ", ".join(s["kinds"][:4])
         description = (f'{s["widgets"]} interactive widgets ({what}) built from this lecture. '
                        f"Pause on any moment and play with the idea.")

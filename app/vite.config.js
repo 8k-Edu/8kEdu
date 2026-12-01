@@ -30,11 +30,12 @@ const banner = () => ({
 // `<videoId>/(frames|crops)/…` so a future top-level route named /frames/… would not
 // silently 404.
 const PRIVATE_DATA = /^\/[^/]+\/(frames|crops)\//
-// Server-owned runtime state that also lives under data/: the widget store and the feature
-// flags. Reached through /api/*, never as a static file — baking a snapshot of either into
-// dist/ would publish stale widgets and quarantined content. See agent/widget_store.py.
-const RUNTIME_STATE = /^\/(flags\.json|[^/]+\/user_concepts)/
-const RUNTIME_FILES = /^(user_concepts|flags)\./
+// Server-owned runtime state that also lives under data/: the widget store, the feature
+// flags and the X post log. Reached through /api/* or /agent/*, never as a static file —
+// baking a snapshot into dist/ would publish stale widgets and quarantined content. See
+// agent/widget_store.py, agent/xpost.py.
+const RUNTIME_STATE = /^\/(flags\.json|xposts\.jsonl|[^/]+\/user_concepts)/
+const RUNTIME_FILES = /^(user_concepts|flags|xposts)\./
 // Operator state that data/ also holds: dotfiles (.cloud_endpoint.json carries the DGX key)
 // and the catalog's logs and locks. Never part of the site.
 const SECRET_FILES = /^\.|\.(log|lock)$/
