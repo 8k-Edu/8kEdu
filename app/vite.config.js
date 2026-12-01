@@ -40,6 +40,9 @@ const RUNTIME_FILES = /^(user_concepts|flags|xposts)\./
 // and the catalog's logs and locks. Never part of the site.
 const SECRET_FILES = /^\.|\.(log|lock)$/
 const SECRET_URL = /(^|\/)\.|\.(log|lock)$/
+// Learners' own uploads are private, reachable only through serve.py's /api/upload/<id>/.
+const UPLOAD_DIR = /^up-[0-9a-f]{12}$/
+const UPLOAD_URL = /^\/up-[0-9a-f]{12}\//
 const hideCachedFrames = () => {
   let outDir
   return {
@@ -48,7 +51,7 @@ const hideCachedFrames = () => {
     configureServer(server) {
       server.middlewares.use((req, res, next) => {
         const url = (req.url || '').split('?')[0]
-        if (PRIVATE_DATA.test(url) || RUNTIME_STATE.test(url) || SECRET_URL.test(url)) {
+        if (PRIVATE_DATA.test(url) || RUNTIME_STATE.test(url) || SECRET_URL.test(url) || UPLOAD_URL.test(url)) {
           res.statusCode = 404
           res.end()
           return
@@ -60,7 +63,7 @@ const hideCachedFrames = () => {
     closeBundle() {
       if (!outDir || !existsSync(outDir)) return
       for (const entry of readdirSync(outDir, { withFileTypes: true })) {
-        if (SECRET_FILES.test(entry.name)) {
+        if (SECRET_FILES.test(entry.name) || UPLOAD_DIR.test(entry.name)) {
           rmSync(path.join(outDir, entry.name), { recursive: true, force: true })
           continue
         }
