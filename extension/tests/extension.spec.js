@@ -287,8 +287,9 @@ test('a saved key is never echoed back into the field', async () => {
   await popup.click('#keySave')
 
   await expect(popup.locator('#keyValue')).toHaveValue('')
-  const body = api.received.find((r) => r.path === '/api/keys' && r.method === 'POST')?.body
-  expect(body.key).toBe('sk-live-should-not-persist')
+  // The field clears before the POST reaches the stub on a slow runner, so wait for the request.
+  const saved = () => api.received.find((r) => r.path === '/api/keys' && r.method === 'POST')?.body
+  await expect.poll(() => saved()?.key, { timeout: 10_000 }).toBe('sk-live-should-not-persist')
 })
 
 // The dashboard and the extension must tell one story about who you are. app/src/supa.js has two
@@ -382,7 +383,8 @@ test('the sign-in tab closes itself and hands back the session', async () => {
     const authTab = await opened
 
     // it is closed for them, rather than left open on a page that says nothing useful
-    await authTab.waitForEvent('close', { timeout: 10000 })
+    // The background polls the server's status before closing it; a CI runner can need >10s.
+    if (!authTab.isClosed()) await authTab.waitForEvent('close', { timeout: 30_000 })
     expect(ctx.pages().length).toBe(before)
 
     const held = await w.evaluate(() => chrome.storage.local.get(['token', 'handle', 'siwcAuthTab']))
