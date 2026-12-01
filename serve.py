@@ -23,14 +23,15 @@ from urllib.parse import urlparse
 from urllib.request import Request, urlopen
 
 import uvicorn
-from fastapi import FastAPI, Header
+from fastapi import FastAPI, Header, Query
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import HTMLResponse, JSONResponse
+from fastapi.responses import HTMLResponse, JSONResponse, Response
 from pydantic import BaseModel
 
 import urllib.error
 import urllib.parse
 
+import anki
 import siwc
 import transcripts
 from agent import flags, video_page, widget_store
@@ -1704,6 +1705,50 @@ def saved_widgets(video: str = DEFAULT_VIDEO,
         return JSONResponse(status_code=400, content={"error": str(e)})
     except widget_store.StoreUnavailable as e:
         return JSONResponse(status_code=503, content={"error": str(e)})
+
+
+def _moments_for(video: str) -> list[dict]:
+    try:
+        base = json.loads((DATA / video / "concepts.json").read_text())
+    except (OSError, ValueError):
+        base = []
+    try:
+        saved = widget_store.load(video)
+    except widget_store.StoreUnavailable:
+        saved = []
+    return [c for c in [*(base if isinstance(base, list) else []), *saved] if isinstance(c, dict)]
+
+
+def _local_frame(video: str, concept: dict) -> Path | None:
+    """Disk or the bucket only: an export must never start a yt-dlp download per card."""
+    name = concept.get("frame")
+    if not isinstance(name, str) or not re.fullmatch(r"[\w.-]+\.jpg", name):
+        near = nearest_frame(video, float(concept["time"]))
+        name = near["file"] if near else None
+    if not name:
+        return None
+    path, source, _ = resolve_frame(DATA / video / "frames" / name, video)
+    return path if source in ("local", "remote") else None
+
+
+@app.get("/api/anki")
+def export_anki(video: str = DEFAULT_VIDEO, t: list[float] = Query(default=[])):
+    """An Anki .apkg of this video's moments — the ones at `t` (repeatable), or all of them."""
+    if not re.fullmatch(r"[A-Za-z0-9_-]{11}", video or ""):
+        return JSONResponse(status_code=400, content={"error": f"unusable video id: {video!r}"})
+    moments = anki.pick_moments(_moments_for(video), t)
+    if not moments:
+        return JSONResponse(status_code=404, content={"error": "no moments to export"})
+    try:
+        title = json.loads((DATA / video / "metadata.json").read_text()).get("title") or video
+    except (OSError, ValueError, AttributeError):
+        title = video
+    deck = anki.build_deck(video, title, moments,
+                           quote_for=lambda at: _window_around(video, at, span=15.0),
+                           frame_for=lambda c: _local_frame(video, c))
+    suffix = f"-{int(t[0])}s" if len(t) == 1 else ""
+    return Response(deck, media_type="application/apkg", headers={
+        "Content-Disposition": f'attachment; filename="8kedu-{video}{suffix}.apkg"'})
 
 
 MAX_CUES = 20000

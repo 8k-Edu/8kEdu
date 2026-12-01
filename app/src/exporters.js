@@ -152,3 +152,11 @@ export function download(filename, content, type = 'text/plain') {
   a.click()
   URL.revokeObjectURL(url)
 }
+
+// The deck is built server-side (serve.py /api/anki): it needs the keyframes, which the
+// browser never has. `base` is the app's path prefix, '/8kedu' in production.
+export function ankiUrl(base, videoId, times = []) {
+  const q = new URLSearchParams({ video: videoId })
+  for (const t of times) if (Number.isFinite(t)) q.append('t', String(t))
+  return `${base}/api/anki?${q}`
+}
