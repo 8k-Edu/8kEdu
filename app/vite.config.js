@@ -35,6 +35,10 @@ const PRIVATE_DATA = /^\/[^/]+\/(frames|crops)\//
 // dist/ would publish stale widgets and quarantined content. See agent/widget_store.py.
 const RUNTIME_STATE = /^\/(flags\.json|[^/]+\/user_concepts)/
 const RUNTIME_FILES = /^(user_concepts|flags)\./
+// Operator state that data/ also holds: dotfiles (.cloud_endpoint.json carries the DGX key)
+// and the catalog's logs and locks. Never part of the site.
+const SECRET_FILES = /^\.|\.(log|lock)$/
+const SECRET_URL = /(^|\/)\.|\.(log|lock)$/
 const hideCachedFrames = () => {
   let outDir
   return {
@@ -43,7 +47,7 @@ const hideCachedFrames = () => {
     configureServer(server) {
       server.middlewares.use((req, res, next) => {
         const url = (req.url || '').split('?')[0]
-        if (PRIVATE_DATA.test(url) || RUNTIME_STATE.test(url)) {
+        if (PRIVATE_DATA.test(url) || RUNTIME_STATE.test(url) || SECRET_URL.test(url)) {
           res.statusCode = 404
           res.end()
           return
@@ -55,6 +59,10 @@ const hideCachedFrames = () => {
     closeBundle() {
       if (!outDir || !existsSync(outDir)) return
       for (const entry of readdirSync(outDir, { withFileTypes: true })) {
+        if (SECRET_FILES.test(entry.name)) {
+          rmSync(path.join(outDir, entry.name), { recursive: true, force: true })
+          continue
+        }
         if (!entry.isDirectory()) {
           if (RUNTIME_FILES.test(entry.name)) rmSync(path.join(outDir, entry.name), { force: true })
           continue
@@ -63,7 +71,7 @@ const hideCachedFrames = () => {
           rmSync(path.join(outDir, entry.name, dir), { recursive: true, force: true })
         }
         for (const file of readdirSync(path.join(outDir, entry.name))) {
-          if (RUNTIME_FILES.test(file)) rmSync(path.join(outDir, entry.name, file), { force: true })
+          if (RUNTIME_FILES.test(file) || SECRET_FILES.test(file)) rmSync(path.join(outDir, entry.name, file), { force: true })
         }
       }
     },
