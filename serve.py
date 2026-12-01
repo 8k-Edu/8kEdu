@@ -13,6 +13,7 @@ import json
 import os
 import re
 import secrets
+import shutil
 import subprocess
 import sys
 import threading
@@ -1106,7 +1107,8 @@ def _signed_in(authorization: str | None, what: str) -> str:
     try:
         return _authenticated_handle(authorization)
     except CloudUnavailable:
-        raise CloudUnavailable(f"{what} needs you to sign in — pick the server default to stay unauthenticated") from None
+        hint = "" if _default_is_metered() else " — pick the server default to stay unauthenticated"
+        raise CloudUnavailable(f"{what} needs you to sign in{hint}") from None
 
 
 def _resolve_engine(engine: str, model: str, authorization: str | None,
@@ -2341,6 +2343,7 @@ async def upload_video(request: IncomingRequest, filename: str = "",
             return _upload_refusal(415, f"that file is not a {ext} video")
         vid = "up-" + digest.hexdigest()[:12]
         dest = DATA / vid / f"video{ext}"
+        fresh = not dest.parent.exists()
         dest.parent.mkdir(parents=True, exist_ok=True)
         if not dest.exists():
             part.replace(dest)
@@ -2352,8 +2355,12 @@ async def upload_video(request: IncomingRequest, filename: str = "",
     limit = INGEST_MAX_FRAMES
     backend = _ingest_backend()
     owner = _owner_uid(ident["handle"])
-    return await run_in_threadpool(_start_ingest, vid, ident, lambda on_fail: _run_ingest(
+    started = await run_in_threadpool(_start_ingest, vid, ident, lambda on_fail: _run_ingest(
         vid, str(dest.resolve()), limit, backend, on_fail, owner=owner, source="upload"))
+    # The quota peek above can lose a race; a file nobody will analyze should not stay behind.
+    if fresh and isinstance(started, JSONResponse):
+        shutil.rmtree(dest.parent, ignore_errors=True)
+    return started
 
 
 _UPLOAD_FILES = {"concepts.json", "transcript.json", "chapters.json", "metadata.json"}
