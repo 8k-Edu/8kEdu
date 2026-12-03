@@ -37,7 +37,7 @@ import urllib.parse
 import anki
 import siwc
 import transcripts
-from agent import flags, video_page, widget_store
+from agent import flags, health, video_page, widget_store
 from catalog import api as catalog_api
 
 from analyze import (BACKEND_CHOICES, CLOUD_BACKENDS, OpenAIBackend, ResponsesBackend, compose_system,
@@ -2020,6 +2020,12 @@ def set_flags(req: FlagUpdate, authorization: str | None = Header(default=None))
 @app.get("/api/info")
 def get_info():
     return info
+
+
+@app.get("/health")
+@app.get("/api/health")
+def get_health():
+    return health.payload()
 
 
 # ---------- live ingest: drop a YouTube URL → ingest + analyze → widgets ----------

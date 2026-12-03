@@ -372,6 +372,8 @@ commands — not built yet.
 ## 9. Smoke test
 
 ```bash
+curl -s http://127.0.0.1:8756/health                       # {"ok":true,"sha":"...","uptime":123.4}
+curl -s http://127.0.0.1:8787/agent/health                 # same shape, agent API
 curl -s http://127.0.0.1:8756/api/info                      # {"backend":"openrouter",...}
 curl -s http://127.0.0.1:8787/pub/config                    # {"url":...,"anon_key":...}
 curl -s "http://127.0.0.1:8787/pub/feed?sort=hot" | head    # community feed
@@ -489,6 +491,46 @@ pm2 save
 ```
 
 The old `~/.pm2/logs/kedu-*` files can then be deleted.
+
+---
+
+## 11. Uptime alerts
+
+Both APIs expose a cheap, unauthenticated liveness route that touches no database, model or
+disk beyond one tiny file:
+
+| Route | Process | Payload |
+|---|---|---|
+| `GET /health` (also `GET /api/health`) | `serve.py` | `{"ok":true,"sha":"<deployed>","uptime":<seconds>}` |
+| `GET /agent/health` | `agent/api.py` | same shape |
+
+`sha` comes from `data/.deployed-sha`, which `scripts/deploy.sh` writes after a passing smoke
+check; it is omitted until the first deploy. `uptime` is seconds since that process started.
+The `/api/health` alias exists because nginx already proxies `/api/`; `/health` needs its own
+proxy rule if you want it on the root host.
+
+`.github/workflows/uptime.yml` runs every six hours (`cron: '17 */6 * * *'`) and on demand. Its
+`HEALTH_URLS` list is the place to correct paths if nginx routing changes:
+
+```text
+prod-site  https://8kedu.com/api/health
+prod-agent https://8kedu.com/agent/health
+dev-site   https://dev.perspectivity.co/8kedu/api/health
+dev-agent  https://dev.perspectivity.co/8kedu/agent/health
+```
+
+Each URL gets three retries and a 15 s timeout, and the body must parse as JSON with
+`"ok": true` — a static SPA fallback returning 200 does not count as healthy. On failure the
+workflow opens (or reuses) an issue titled **Production health check failing**, with the
+failing URLs and a UTC timestamp. While the issue stays open no new issue is created, so an
+outage does not produce an issue per run. When every URL passes again the workflow comments
+on that issue and closes it.
+
+Six hours is deliberate: billing rounds each job up to a full minute, so four runs a day cost
+about 120 min/month of the 2,000 included on GitHub Free. A more frequent check would shrink
+detection latency but spend that budget; up to six hours of unnoticed downtime is the accepted
+tradeoff. The job uses the built-in `GITHUB_TOKEN` (`issues: write`); no extra secret or paid
+service is needed.
 
 ---
 
