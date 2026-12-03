@@ -177,6 +177,26 @@ insert into learners(handle, credits) values ('server', 1000)
 on conflict (handle) do update set credits = 1000;
 ```
 
+After the video-ownership migration (`*_video_ownership.sql`), check RLS on staging with two
+real accounts. As account A, this must list A's uploads and every pipeline video, and the
+update against B's upload must change 0 rows:
+
+```sql
+begin;
+select set_config('request.jwt.claims', '{"sub":"<A-uuid>","role":"authenticated"}', true);
+set local role authenticated;
+select video_id, owner, source, status from public.videos;
+update public.videos set title = 'x' where video_id = '<B-upload-id>';
+rollback;
+
+set role anon;  -- must return only source = 'pipeline' rows
+select video_id, source from public.videos;
+reset role;
+```
+
+Repeat as B: A's uploads must be absent. An upload whose owner account was deleted stays
+invisible to everyone.
+
 ---
 
 ## 5. Build the frontend

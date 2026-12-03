@@ -5,10 +5,13 @@ from pathlib import Path
 from unittest.mock import patch
 
 import serve
+from agent import db_rest
 
 MIGRATION = next(Path(__file__).resolve().parent.parent.glob(
     "supabase/migrations/*_video_ownership.sql"))
+SQL = MIGRATION.read_text().lower()
 UID = "0b3f0c2e-8f0e-4c55-9d7c-3a1e2b4c5d6e"
+OTHER = "1c4d9b7a-2e3f-4a6b-8c0d-5e7f9a1b3c5d"
 
 
 class RecordingDB:
@@ -51,11 +54,134 @@ class OwnershipTests(unittest.TestCase):
         self.assertIsNone(serve._owner_uid("8kedu-admin"))
         self.assertIsNone(serve._owner_uid("demo"))
 
+    def test_rest_ingest_inserts_the_owner_source_and_status(self):
+        with patch.object(db_rest, "_select", return_value=[]), \
+                patch.object(db_rest, "_insert") as insert, \
+                patch.object(db_rest, "_update") as update:
+            db_rest.record_video("up-aaaaaaaaaaaa", owner=UID, source="upload",
+                                 status="processing", title="Mine")
+        insert.assert_called_once_with(
+            "videos",
+            {"video_id": "up-aaaaaaaaaaaa", "title": "Mine", "owner": UID,
+             "source": "upload", "status": "processing"},
+            prefer="return=minimal")
+        update.assert_not_called()
+
+    def test_rest_ingest_never_reassigns_an_existing_video(self):
+        existing = [{"video_id": "kCc8FmEb1nY"}]
+        with patch.object(db_rest, "_select", return_value=existing), \
+                patch.object(db_rest, "_insert") as insert, \
+                patch.object(db_rest, "_update") as update:
+            db_rest.record_video("kCc8FmEb1nY", owner=UID, source="pipeline",
+                                 status="ready", title="Lecture")
+        insert.assert_not_called()
+        update.assert_called_once_with(
+            "videos", {"video_id": "kCc8FmEb1nY"}, {"status": "ready", "title": "Lecture"})
+
+
+def _policy_bodies(sql):
+    return {m.group(1): m.group(2) for m in re.finditer(
+        r"create policy (\w+) on public\.videos(.*?);", sql, re.S)}
+
+
+def _matches(expr, row, uid):
+    expr = expr.strip()
+    if expr.startswith("(") and expr.endswith(")"):
+        expr = expr[1:-1]
+    for sep, combine in ((" or ", any), (" and ", all)):
+        parts = expr.split(sep)
+        if len(parts) > 1:
+            return combine(_matches(part, row, uid) for part in parts)
+    column, _, value = expr.partition("=")
+    wanted = uid if value.strip() == "auth.uid()" else value.strip().strip("'")
+    return wanted is not None and row.get(column.strip()) == wanted
+
+
+class Policy:
+    """One `create policy` statement, evaluated the way Postgres would for a single row."""
+
+    def __init__(self, body):
+        self.command = re.search(r"\bfor (\w+)", body).group(1)
+        self.using = self._clause(body, "using")
+        self.check = self._clause(body, "with check") or self.using
+
+    @staticmethod
+    def _clause(body, keyword):
+        found = re.search(rf"\b{keyword}\s*\((.*?)\)\s*(?:with check|$)", body, re.S)
+        return found.group(1).strip() if found else None
+
+    def allows(self, row, uid, after=None):
+        if self.command == "insert":
+            return _matches(self.check, row, uid)
+        if self.command in ("select", "delete"):
+            return _matches(self.using, row, uid)
+        if self.command == "update":
+            return (_matches(self.using, row, uid)
+                    and _matches(self.check, after or row, uid))
+        return False
+
+
+POLICIES = {name: Policy(body) for name, body in _policy_bodies(SQL).items()}
+
+
+def can(command, row, uid, after=None):
+    return any(p.command == command and p.allows(row, uid, after) for p in POLICIES.values())
+
+
+class RLSPolicyTests(unittest.TestCase):
+    """The migration's predicates, read out of the SQL and evaluated against rows."""
+
+    def test_weekly_pipeline_videos_stay_public(self):
+        row = {"owner": None, "source": "pipeline", "status": "ready"}
+        for uid in (None, UID, OTHER):
+            self.assertTrue(can("select", row, uid))
+
+    def test_an_upload_is_readable_only_by_its_owner(self):
+        row = {"owner": UID, "source": "upload", "status": "processing"}
+        self.assertTrue(can("select", row, UID))
+        self.assertFalse(can("select", row, OTHER))
+        self.assertFalse(can("select", row, None))
+
+    def test_an_upload_whose_owner_is_gone_is_readable_by_no_one(self):
+        row = {"owner": None, "source": "upload", "status": "ready"}
+        for uid in (None, UID, OTHER):
+            self.assertFalse(can("select", row, uid))
+
+    def test_only_the_owner_can_rename_or_delete_an_upload(self):
+        row = {"owner": UID, "source": "upload"}
+        renamed = {**row, "title": "new"}
+        self.assertTrue(can("update", row, UID, renamed))
+        self.assertTrue(can("delete", row, UID))
+        self.assertFalse(can("update", row, OTHER, {**row, "title": "new"}))
+        self.assertFalse(can("delete", row, OTHER))
+
+    def test_the_check_stops_a_row_moving_to_another_owner_or_to_pipeline(self):
+        row = {"owner": UID, "source": "upload"}
+        for hijack in ({**row, "owner": OTHER}, {**row, "source": "pipeline"}):
+            self.assertFalse(can("update", row, UID, hijack))
+
+    def test_a_pipeline_video_is_not_its_owner_s_to_edit(self):
+        row = {"owner": UID, "source": "pipeline"}
+        self.assertFalse(can("update", row, UID, {**row, "title": "x"}))
+        self.assertFalse(can("delete", row, UID))
+
+    def test_no_client_can_insert(self):
+        self.assertNotIn("insert", POLICIES)
+        self.assertFalse(can("insert", {"owner": UID, "source": "upload"}, UID))
+
+    def test_only_the_title_column_is_writable_by_clients(self):
+        self.assertIn("grant update (title) on public.videos to authenticated", SQL)
+
+    def test_only_signed_in_users_can_edit_and_anonymous_readers_can_read(self):
+        self.assertRegex(SQL, r"for select to anon, authenticated")
+        self.assertRegex(SQL, r"for update to authenticated")
+        self.assertRegex(SQL, r"for delete to authenticated")
+
 
 class MigrationTests(unittest.TestCase):
     """The SQL is not applied in tests; these pin the properties the issue asks for."""
 
-    sql = MIGRATION.read_text().lower()
+    sql = SQL
 
     def test_existing_rows_default_to_public_pipeline_videos(self):
         self.assertIn("source text not null default 'pipeline'", self.sql)
