@@ -22,6 +22,7 @@ data/pyodide
 .env
 serve.log
 nohup.out
+logs/
 .venv/
 node_modules/
 __pycache__/
