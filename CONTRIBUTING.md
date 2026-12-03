@@ -11,6 +11,28 @@ source for them and wins if the two ever disagree.
 4. Open the PR into `dev`.
 5. Merge with a merge commit, then delete the branch.
 
+## Bugs
+
+Bugs live in Linear, team **8KE**, with the `bug` label. File through the GitHub form
+(`.github/ISSUE_TEMPLATE/bug.yml`) and link any existing Linear issue; Linear syncs the two, so
+triage and discussion happen in Linear, not in the GitHub thread.
+
+Priority is severity: **P0** outage, data loss, or the pipeline is down; **P1** a main flow is
+wrong with no workaround; **P2** a flow is wrong but has a workaround; **P3** cosmetic. Set it
+during triage, not when filing.
+
+**Weekly triage (30 minutes).** Work the new `bug` issues oldest first: reproduce or ask for the
+missing step, close duplicates and non-bugs with a reason, set priority and an owner. P0/P1 go to
+Todo now; P2/P3 stay in Backlog until they have a slot. A fix is Done only after it is checked on
+`dev`.
+
+**Bug bash — the last 3 days before a release.**
+
+1. Feature freeze; only `fix:` and `docs:` PRs merge into `dev`.
+2. Triage every open P0/P1, plus anything filed since the last release, and re-check severity.
+3. Verify each fix on `dev` by hand; browser-chrome behavior goes through `brave-probe.mjs`.
+4. Close the loop: comment the verification on the Linear issue, then move it to Done.
+
 ## Commit messages
 
 Conventional commits: a short imperative subject with a type prefix, then a body that explains
