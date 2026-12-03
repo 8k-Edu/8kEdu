@@ -23,7 +23,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
-from agent import db, kg, tools
+from agent import db, health, kg, tools
 
 # Load .env early so AGENT_HANDLE (and everything else) is set before routes fire.
 db.load_env()
@@ -38,6 +38,11 @@ DOCKER_HOST = "unix:///Users/azehady/.orbstack/run/docker.sock"
 def _handle() -> str:
     """Learner identity for this process. Isolates state on a shared Supabase."""
     return os.environ.get("AGENT_HANDLE", "demo")
+
+
+@app.get("/agent/health")
+def healthcheck():
+    return health.payload()
 
 
 @app.get("/agent/state")
