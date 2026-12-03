@@ -460,6 +460,36 @@ Before you enable it:
 - **The first successful run prunes old backups.** It deletes any older `app/dist*.bak-*`, including ones made by hand, so copy aside any you want to keep.
 - **Rehearse on a copy first.** Every live-facing knob can be overridden: `KEDU_DEPLOY_ROOT`, `KEDU_DEPLOY_BRANCH`, `KEDU_PM2`, `KEDU_SMOKE_URL` and `KEDU_DEPLOY_LOCK`. For example, `KEDU_DEPLOY_ROOT=/tmp/copy KEDU_PM2="echo pm2" KEDU_SMOKE_URL=http://127.0.0.1:9/ scripts/deploy.sh` exercises the rollback without touching the live checkout.
 
+### pm2 log rotation
+
+pm2 writes to `~/.pm2/logs` and never rotates it, so on a long-lived box the files grow until the
+disk fills. Instead, the two apps write to `/home/projects/8kEdu/logs/` (`out_file`/`error_file` in
+`deploy/ecosystem.config.js`), and `deploy/logrotate-8kedu` rotates those files daily, keeps 14
+compressed copies, and uses `copytruncate` because pm2 holds the descriptors open. The paths in
+that file must match the checkout pm2 runs from.
+
+Install once:
+
+```bash
+mkdir -p /home/projects/8kEdu/logs        # as the pm2 user, so it can write there
+sudo cp deploy/logrotate-8kedu /etc/logrotate.d/8kedu
+sudo logrotate -d /etc/logrotate.d/8kedu  # dry run: prints the plan, changes nothing
+```
+
+Ubuntu/Debian already run `logrotate.timer` daily, so no cron entry is needed.
+
+pm2 keeps the old log paths until the processes are re-registered from the ecosystem file, and
+`scripts/deploy.sh` only runs `pm2 restart`, which does not re-read `out_file`. Do this once after
+the change lands:
+
+```bash
+pm2 delete kedu-serve kedu-api
+pm2 start deploy/ecosystem.config.js
+pm2 save
+```
+
+The old `~/.pm2/logs/kedu-*` files can then be deleted.
+
 ---
 
 ## Troubleshooting
