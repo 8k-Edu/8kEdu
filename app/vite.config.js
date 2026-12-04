@@ -40,6 +40,13 @@ const RUNTIME_FILES = /^(user_concepts|flags|xposts)\./
 // and the catalog's logs and locks. Never part of the site.
 const SECRET_FILES = /^\.|\.(log|lock)$/
 const SECRET_URL = /(^|\/)\.|\.(log|lock)$/
+// These guards are about data/ — publicDir — but the middleware below sees every request, and
+// Vite serves its own plumbing from paths a dotfile rule matches: the optimized dependencies
+// live at /node_modules/.vite/deps/*.js. Blocking those 404s React itself, so the page boots
+// to an empty <div id="root"> with nothing in the console but three bare 404s. It only looked
+// fine while a browser still held the old modules; any cold dep cache — a fresh clone, a new
+// dependency, a cleared .vite — served a blank page.
+const VITE_INTERNAL = /^\/(@|node_modules\/)/
 // Learners' own uploads are private, reachable only through serve.py's /api/upload/<id>/.
 const UPLOAD_DIR = /^up-[0-9a-f]{12}$/
 const UPLOAD_URL = /^\/up-[0-9a-f]{12}\//
@@ -51,6 +58,7 @@ const hideCachedFrames = () => {
     configureServer(server) {
       server.middlewares.use((req, res, next) => {
         const url = (req.url || '').split('?')[0]
+        if (VITE_INTERNAL.test(url)) { next(); return }
         if (PRIVATE_DATA.test(url) || RUNTIME_STATE.test(url) || SECRET_URL.test(url) || UPLOAD_URL.test(url)) {
           res.statusCode = 404
           res.end()
