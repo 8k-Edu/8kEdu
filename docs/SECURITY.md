@@ -213,6 +213,38 @@ the process reloads `.env`.
 - **After any exposure** — remove the value from logs and `data/xposts.jsonl`, rotate it, check
   `git log -S` for the value, and use gitleaks (`detect --redact`) before rewriting history.
 
+### BYOK limits
+
+Key-backed work is limited in memory, per identity, by a sliding window. The identity is the
+same handle that owns the key: an 8kEdu account handle, or `_this-machine` for the
+unauthenticated local/extension path (`_byo_handle`). Over the limit returns HTTP `429` with a
+`Retry-After` header and a `retry_after` field; nothing reaches the provider.
+
+| What is limited | Env | Default |
+|---|---|---|
+| Set/clear a key (`POST /api/keys`, `POST /api/openrouter-key`) | `KEDU_BYOK_KEY_LIMIT` / `KEDU_BYOK_KEY_WINDOW` | 20 per 600 s |
+| Analysis requests routed to a learner's key (`/api/widget`, `/api/region`, `/api/frame-widget`) | `KEDU_BYOK_ANALYSIS_LIMIT` / `KEDU_BYOK_ANALYSIS_WINDOW` | 60 per 600 s |
+
+"Analysis routed to a learner's key" means a `byok:*` engine, or the cloud path when the
+learner holds an OpenRouter key. Local keyless providers (`ollama`, `lmstudio`) are not
+limited by this limiter. The check runs at request entry, so a cached answer still counts:
+this is abuse control on the endpoint, not a measure of provider spend.
+
+There is no key-verification endpoint. A key is exercised only when an analysis request uses
+it; on top of that, `/api/engines` lists a provider's models with the held key (model list
+only, 6 s timeout, no logging or echoing of the key). The limiter does **not** bound:
+
+- provider-side spend or quota — the learner's provider bills them directly, and a key can be
+  used elsewhere;
+- calls made directly to a provider with a key the learner obtained from this server;
+- concurrent requests already in flight when the limit is reached;
+- multiple server processes — each process has its own counters, so a multi-worker deploy
+  multiplies the effective limit.
+
+Keys remain memory-only: never written to disk, never returned by any endpoint, and upstream
+errors pass through `agent/redact.py` plus an exact replacement of any key held by that
+handle before they are logged or stored (`_redacted_error`).
+
 ### Residual risks
 
 | Severity | Risk |

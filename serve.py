@@ -18,7 +18,7 @@ import subprocess
 import sys
 import threading
 import time
-from collections import OrderedDict
+from collections import OrderedDict, deque
 from pathlib import Path
 from urllib.parse import urlparse
 from urllib.request import Request, urlopen
@@ -161,6 +161,80 @@ def _store_key(handle: str, provider: str, key: str) -> None:
             held.pop(provider, None)
         if not held:
             _byok_keys.pop(handle, None)
+
+
+def _env_positive_int(name: str, default: int) -> int:
+    try:
+        return max(1, int(os.environ.get(name, default)))
+    except (TypeError, ValueError):
+        return default
+
+
+class _WindowLimiter:
+    """At most `limit` events per identity per `window` seconds. Memory-only, like the keys:
+    the limit is abuse control, not a quota, and a restart is a clean slate."""
+
+    def __init__(self, limit: int, window: float, max_identities: int = 10_000):
+        self.limit = max(1, int(limit))
+        self.window = max(1.0, float(window))
+        self._max_identities = max(1, int(max_identities))
+        self._events: dict[str, deque] = {}
+        self._lock = threading.Lock()
+
+    def hit(self, identity: str) -> int | None:
+        """Record one event; return seconds to wait when the identity is over the limit."""
+        now = time.monotonic()
+        cutoff = now - self.window
+        with self._lock:
+            events = self._events.get(identity)
+            if events is None:
+                if len(self._events) >= self._max_identities:
+                    self._sweep(cutoff)
+                events = self._events.setdefault(identity, deque())
+            while events and events[0] <= cutoff:
+                events.popleft()
+            if len(events) >= self.limit:
+                return max(1, int(events[0] + self.window - now) + 1)
+            events.append(now)
+            return None
+
+    def _sweep(self, cutoff: float) -> None:
+        for identity, events in list(self._events.items()):
+            while events and events[0] <= cutoff:
+                events.popleft()
+            if not events:
+                del self._events[identity]
+        if len(self._events) >= self._max_identities:
+            self._events.pop(next(iter(self._events)))
+
+
+BYOK_KEY_LIMIT = _env_positive_int("KEDU_BYOK_KEY_LIMIT", 20)
+BYOK_KEY_WINDOW = _env_positive_int("KEDU_BYOK_KEY_WINDOW", 600)
+BYOK_ANALYSIS_LIMIT = _env_positive_int("KEDU_BYOK_ANALYSIS_LIMIT", 60)
+BYOK_ANALYSIS_WINDOW = _env_positive_int("KEDU_BYOK_ANALYSIS_WINDOW", 600)
+
+_byok_key_limiter = _WindowLimiter(BYOK_KEY_LIMIT, BYOK_KEY_WINDOW)
+_byok_analysis_limiter = _WindowLimiter(BYOK_ANALYSIS_LIMIT, BYOK_ANALYSIS_WINDOW)
+
+
+def _too_many(retry_after: int, what: str) -> JSONResponse:
+    return JSONResponse(
+        status_code=429,
+        content={"ok": False, "error": f"too many {what} — try again in {retry_after}s",
+                 "retry_after": retry_after},
+        headers={"Retry-After": str(retry_after)},
+    )
+
+
+def _redacted_error(error: Exception, handle: str, limit: int | None = None) -> str:
+    """An upstream error can quote the credential it rejected. Replace the exact held key
+    before the generic patterns, which cannot know a provider's arbitrary key format."""
+    text = str(error)
+    for key in _keys_for(handle).values():
+        if key:
+            text = text.replace(key, "[redacted]")
+    return redact(text, limit)
+
 _auth_cache: dict[str, dict] = {}
 _auth_lock = threading.Lock()
 _AUTH_TTL_MAX = 300  # recheck with Supabase at least this often, whatever the JWT claims
@@ -811,7 +885,7 @@ def _transcript_lines(cues: list[dict], at: float) -> str:
     return "\n".join(stamped[lo:hi + 1])
 
 
-def _transcript_answer(req, use, model_name):
+def _transcript_answer(req, use, model_name, handle: str = ""):
     """Answer a question from the transcript alone.
 
     A lecture nobody has ingested has no keyframes, and every backend's ask() needs a frame —
@@ -845,7 +919,7 @@ def _transcript_answer(req, use, model_name):
             system="You answer a student's question about the lecture they are watching, briefly "
                    "and in plain sentences.")
     except Exception as error:  # noqa: BLE001 - fall back to the no-manifest message
-        print(f"! transcript answer failed for {req.video}: {redact(error, 140)}")
+        print(f"! transcript answer failed for {req.video}: {_redacted_error(error, handle, 140)}")
         # A swap refusal is actionable; "no keyframe manifest" would blame the wrong thing.
         swap = _swap_refused(error, model_name)
         return {"error": swap, "model_locked": True} if swap else None
@@ -1281,6 +1355,31 @@ def _server_default(authorization: str | None, model: str = ""):
     return backend, True, chosen
 
 
+def _key_backed(req, handle: str) -> bool:
+    """Whether this request will spend a learner's own provider key, which is the work the
+    BYOK limiter covers. A local provider that needs no key is excluded."""
+    if (req.engine or "").startswith("byok:"):
+        provider = BYOK_PROVIDERS.get(req.engine.split(":", 1)[1])
+        return bool(provider and provider["auth"] != "none")
+    if req.cloud and not (req.engine or req.model):
+        return "openrouter" in _keys_for(handle)
+    return False
+
+
+def _byok_limited(req, handle: str, authorization: str | None = None,
+                  origin: str | None = None) -> JSONResponse | None:
+    if not _key_backed(req, handle):
+        return None
+    identity = handle
+    if (req.engine or "").startswith("byok:"):
+        try:
+            identity = _byo_handle(authorization, origin)
+        except CloudUnavailable:
+            pass
+    retry_after = _byok_analysis_limiter.hit(identity)
+    return _too_many(retry_after, "requests with your own key") if retry_after else None
+
+
 def _pick_engine(req, authorization: str | None, origin: str | None):
     """(backend, metered, model_name, handle) for a generation request. Raises CloudUnavailable.
     When the call is metered the handle is the signed-in payer, never the shared demo learner."""
@@ -1320,7 +1419,7 @@ def _metered_answer(req, use, model_name, metered: bool, handle: str):
         if credits_left is None:
             return _out_of_credits(handle)
     try:
-        answered = _transcript_answer(req, use, model_name)
+        answered = _transcript_answer(req, use, model_name, handle)
     except Exception:
         if credits_left is not None:
             _db.refund_credit(handle, model_name, 1)
@@ -1389,6 +1488,9 @@ def make_widget(req: Ask, authorization: str | None = Header(default=None),
             except CloudUnavailable:
                 pass
         return _refused(e, signed)
+    limited = _byok_limited(req, handle, authorization, origin)
+    if limited:
+        return limited
 
     if req.answer:
         # A question, not a passage. An ingested lecture has keyframes, so without this the
@@ -1482,7 +1584,7 @@ def make_widget(req: Ask, authorization: str | None = Header(default=None),
     except Exception as e:
         if metered and _db and credits_left is not None:
             _db.refund_credit(handle, model_name, 1)
-        ev.update(cache_hit=False, spec_valid=False, error=redact(e, 200),
+        ev.update(cache_hit=False, spec_valid=False, error=_redacted_error(e, handle, 200),
                   t_backend_ask_ms=_ms(t0), t_total_ms=_ms(t_start))
         _fire_event(ev)
         raise
@@ -1568,6 +1670,9 @@ def make_region_widget(req: RegionAsk, authorization: str | None = Header(defaul
         use, metered, model_name, handle = _pick_engine(req, authorization, origin)
     except CloudUnavailable as e:
         return _refused(e)
+    limited = _byok_limited(req, handle, authorization, origin)
+    if limited:
+        return limited
     ev = {"handle": handle, "video_id": req.video, "t_s": req.time,
           "frame_file": fr["file"], "kind": "region", "model": model_name}
     owner = _owner_for(authorization)
@@ -1628,7 +1733,7 @@ def make_region_widget(req: RegionAsk, authorization: str | None = Header(defaul
     except Exception as e:
         if metered and _db and credits_left is not None:
             _db.refund_credit(handle, model_name, 1)
-        ev.update(spec_valid=False, error=redact(e, 200),
+        ev.update(spec_valid=False, error=_redacted_error(e, handle, 200),
                   t_backend_ask_ms=_ms(t0), t_total_ms=_ms(t_start))
         _fire_event(ev)
         readable = _ask_failure(e, model_name)
@@ -1746,6 +1851,9 @@ def make_frame_widget(req: FrameAsk, authorization: str | None = Header(default=
         use, metered, model_name, handle = _pick_engine(req, authorization, origin)
     except CloudUnavailable as e:
         return _refused(e)
+    limited = _byok_limited(req, handle, authorization, origin)
+    if limited:
+        return limited
 
     key = _moment_key(req.video, req.time)
     crop, box = _capture_region(img, req)
@@ -1795,7 +1903,7 @@ def make_frame_widget(req: FrameAsk, authorization: str | None = Header(default=
     except Exception as e:
         if metered and _db and credits_left is not None:
             _db.refund_credit(handle, model_name, 1)
-        ev.update(spec_valid=False, error=redact(e, 200),
+        ev.update(spec_valid=False, error=_redacted_error(e, handle, 200),
                   t_backend_ask_ms=_ms(t0), t_total_ms=_ms(t_start))
         _fire_event(ev)
         readable = _ask_failure(e, model_name)
@@ -2523,6 +2631,9 @@ def set_openrouter_key(req: KeyReq, authorization: str | None = Header(default=N
         h = _authenticated_handle(authorization)
     except CloudUnavailable as error:
         return {"ok": False, "error": error.reason}
+    retry_after = _byok_key_limiter.hit(h)
+    if retry_after:
+        return _too_many(retry_after, "key changes")
     key = req.key.strip()
     if key and not key.startswith("sk-or-"):
         return {"ok": False, "error": "OpenRouter keys start with sk-or-"}
@@ -2566,6 +2677,9 @@ def set_key(req: ProviderKeyReq, authorization: str | None = Header(default=None
         handle = _byo_handle(authorization, origin)
     except CloudUnavailable as error:
         return {"ok": False, "error": error.reason}
+    retry_after = _byok_key_limiter.hit(handle)
+    if retry_after:
+        return _too_many(retry_after, "key changes")
     key = req.key.strip()
     if key and provider["prefix"] and not key.startswith(provider["prefix"]):
         return {"ok": False, "error": f"{provider['label']} keys start with {provider['prefix']}"}
