@@ -423,7 +423,7 @@ export function Composite({ params, onState }) {
 // Primary: jsDelivr CDN (matches installed pyodide npm version). Fallback: local
 // vendor under data/pyodide-dist/ (served by Vite's publicDir) — keeps the demo alive
 // if the CDN is unreachable. Populate the local dir with scripts/vendor-pyodide.sh.
-const PYODIDE_CDN = 'https://cdn.jsdelivr.net/pyodide/v314.0.2/full/'
+const PYODIDE_CDN = 'https://cdn.jsdelivr.net/pyodide/v314.0.8/full/'
 const PYODIDE_LOCAL = '/pyodide-dist/'
 
 async function pickIndexURL() {
