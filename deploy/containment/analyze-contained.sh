@@ -9,9 +9,12 @@
 # Usage: analyze-contained.sh VIDEO_ID [LIMIT]
 set -euo pipefail
 cd "$(dirname "$0")/../.."
+source deploy/containment/common.sh
 
 VID="${1:?usage: analyze-contained.sh VIDEO_ID [LIMIT]}"
 LIMIT="${2:-12}"
+require_video_id "$VID"
+require_limit "$LIMIT"
 SB=kedu-analyze-sandbox; GW_IMG=kedu-egress-gw; GW=kedu-gw
 NET_INT=kedu-internal; NET_EXT=kedu-egress
 
@@ -26,17 +29,21 @@ docker image inspect "$GW_IMG" >/dev/null 2>&1 || docker build -q -f deploy/cont
 # networks: internal (no internet) + egress (internet, gateway only)
 docker network create --internal "$NET_INT" >/dev/null 2>&1 || true
 docker network create "$NET_EXT"            >/dev/null 2>&1 || true
+require_internal_network "$NET_INT"   # a pre-existing non-internal network would defeat isolation
 
 # long-lived, auto-restarting gateway shared across drops
 if ! docker ps --format '{{.Names}}' | grep -qx "$GW"; then
   docker rm -f "$GW" >/dev/null 2>&1 || true
-  docker run -d --restart unless-stopped --name "$GW" --network "$NET_INT" "$GW_IMG" >/dev/null
-  docker network connect "$NET_EXT" "$GW" 2>/dev/null || true
+  docker run -d --restart unless-stopped --name "$GW" \
+    --security-opt no-new-privileges --network "$NET_INT" "$GW_IMG" >/dev/null
   sleep 2
 fi
+# reattach every run: a recreated egress network or a failed first connect self-heals
+docker network connect "$NET_EXT" "$GW" 2>/dev/null || true
 
 # the contained reasoning run — only OPENROUTER_API_KEY crosses in, egress via gateway only
 exec docker run --rm --network "$NET_INT" \
+  --user "$(id -u):$(id -g)" --cap-drop ALL --security-opt no-new-privileges \
   -e HTTPS_PROXY="http://$GW:3128" -e https_proxy="http://$GW:3128" \
   -e HTTP_PROXY="http://$GW:3128"  -e http_proxy="http://$GW:3128" \
   -e KEDU_ALLOW_CLOUD=1 -e OPENROUTER_API_KEY="$KEY" -e OPENROUTER_MODEL="$MODEL" \
