@@ -16,3 +16,15 @@ def no_catalog_transcripts(monkeypatch):
     """serve.py asks the catalog database before the grabber; tests must not reach one."""
     from catalog import api as catalog_api
     monkeypatch.setattr(catalog_api, "transcript", lambda vid: None)
+
+
+@pytest.fixture(autouse=True)
+def fresh_byok_limiters(monkeypatch):
+    """Rate-limit state must not leak between tests, the same way held keys do not."""
+    import serve
+    monkeypatch.setattr(
+        serve, "_byok_key_limiter",
+        serve._WindowLimiter(serve.BYOK_KEY_LIMIT, serve.BYOK_KEY_WINDOW))
+    monkeypatch.setattr(
+        serve, "_byok_analysis_limiter",
+        serve._WindowLimiter(serve.BYOK_ANALYSIS_LIMIT, serve.BYOK_ANALYSIS_WINDOW))

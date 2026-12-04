@@ -32,6 +32,17 @@ def test_headers_query_parameters_and_known_prefixes_are_redacted():
     assert "api.example" in out
 
 
+def test_byok_provider_key_prefixes_are_redacted():
+    # Built at runtime so the literal never looks like a committed credential to gitleaks.
+    keys = ("gsk_" + "testtest", "xai-" + "testtest", "csk-" + "testtest",
+            "pplx-" + "testtest", "AIza" + "testtest")
+
+    out = redact.redact("provider said: " + " ".join(keys))
+
+    for key in keys:
+        assert key not in out
+
+
 def test_plain_prose_is_left_alone():
     assert redact.redact("the token is invalid") == "the token is invalid"
 
