@@ -4,6 +4,7 @@ import { useWidget } from './PluginWidget.jsx'
 import { ankiUrl, buildDeckHtml, buildMarkdown, buildNotebook, download } from './exporters.js'
 import { restore, signInGuest, signOut } from './supa.js'
 import { SignIn } from './SignIn.jsx'
+import { adoptChatGPTSession, startChatGPTSignIn } from './siwc.js'
 import { dataUrl, isUpload } from './uploads.js'
 import { Timeline } from './Timeline.jsx'
 import { conceptKey, hasTimelineDuration, latestPlayerDuration, mergeConcepts, resolveTimelineDuration } from './timeline.js'
@@ -475,28 +476,6 @@ const panelStyle = (T, align = 'right') => ({
 
 const hint = (T) => ({ fontSize: 11, color: T.faint, lineHeight: 1.45 })
 
-// Sign in with ChatGPT runs in the local server because its redirect must be HTTP loopback on
-// 127.0.0.1. The server sends the browser back here when it is done, so the learner lands on
-// the moment they left rather than on a dead callback tab.
-async function startChatGPTSignIn() {
-  const started = await fetch(P + '/api/siwc/start', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ return_to: window.location.href }),
-  }).then(r => r.json()).catch(() => ({ ok: false, error: 'local 8kEdu server is not running' }))
-  if (!started.ok) return started
-  window.location.href = started.url
-  return { pending: true }
-}
-
-// A session the server already holds — after the redirect back, or in another tab.
-async function adoptChatGPTSession() {
-  const state = await fetch(P + '/api/siwc/status').then(r => r.ok ? r.json() : null).catch(() => null)
-  return state?.signed_in && state.token
-    ? { token: state.token, handle: state.email || 'chatgpt', mode: 'cloud', client: null }
-    : null
-}
-
 function AccountControl({ T, identity, onIdentity, flags, onFlags, me, refreshMe }) {
   const [open, setOpen] = useState(false)
   const [withEmail, setWithEmail] = useState(false)
@@ -764,7 +743,6 @@ class WidgetBoundary extends React.Component {
   }
 }
 
-// Chat box under a widget: type an instruction → edit the current widget.
 // Why a requested analysis did not start (or failed), worded as what to do next.
 function IngestRefusal({ T, proc, onIdentity }) {
   const title = proc.signin ? 'Sign in to analyze this video'
@@ -1093,8 +1071,12 @@ export function Lecture({ videoId, role }) {
     })
     const spec = await r.json()
     if (spec.error) {
-      const err = new Error(spec.error)
+      // Same wall as the study guide: a guest who has run out of metered credits is being
+      // asked for an account, so let the rail open one rather than reporting a dead end.
+      const needSignIn = Boolean(spec.need_credits) && !identity?.token
+      const err = new Error(needSignIn ? 'Sign in to ask this lecture.' : spec.error)
       err.needTranscript = Boolean(spec.need_transcript)
+      err.needSignIn = needSignIn
       throw err
     }
     return spec.answer || ''

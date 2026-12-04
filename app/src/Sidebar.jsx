@@ -1,12 +1,12 @@
 import React, { useEffect, useState } from 'react'
-import { createPortal } from 'react-dom'
 import markUrl from './assets/mark.png'
 import {
   COLLAPSE_BELOW, MORE_ITEMS, NARROW_PX, NAV_ITEMS, RAIL_WIDTH, activeItem, clampWidth, labQuery, readCollapsed,
   readHidden, readWidth, writeCollapsed, writeHidden, writeWidth,
 } from './nav.js'
 import { go, useNarrow } from './surface.jsx'
-import { SignIn } from './SignIn.jsx'
+import { IDENTITY_EVENT, SignInDialog } from './SignInDialog.jsx'
+import { adoptChatGPTSession, isLocalOrigin, signOutChatGPT } from './siwc.js'
 import { restore, signOut } from './supa.js'
 
 const REPO = 'https://github.com/8k-Edu/8kEdu'
@@ -50,13 +50,33 @@ function Brand({ T, collapsed }) {
 function Account({ T, collapsed, small }) {
   const [who, setWho] = useState(null)
   const [open, setOpen] = useState(false)
-  useEffect(() => { restore().then(setWho).catch(() => setWho(null)) }, [])
-  const signedIn = who?.mode === 'cloud' && !who.anonymous && who.email
+  // Who we are has two sources: the account (Supabase) and, on a local page, a ChatGPT plan
+  // session the local server is already holding — a ChatGPT sign-in completes there and
+  // redirects back, so restore() alone never notices it and this button kept saying "Sign in".
+  const read = () => (isLocalOrigin() ? adoptChatGPTSession().catch(() => null) : Promise.resolve(null))
+    .then(found => found || restore())
+    .then(setWho)
+    .catch(() => setWho(null))
+  useEffect(() => { read() }, [])
+  // A sign-in can now start anywhere — the rail, a page, this button — so re-read who we are
+  // whenever one lands rather than only on mount.
+  useEffect(() => {
+    addEventListener(IDENTITY_EVENT, read)
+    return () => removeEventListener(IDENTITY_EVENT, read)
+  }, [])  // eslint-disable-line react-hooks/exhaustive-deps
+  const name = who?.email || (who?.token ? who.handle : '')
+  const signedIn = who?.mode === 'cloud' && !who.anonymous && name
   if (signedIn) {
     return (
-      <button onClick={async () => { await signOut(); setWho(null) }} title={`${who.email} — sign out`} style={small}>
+      <button onClick={async () => {
+        // Sign out of both, or the plan stays connected in the local server with nothing on
+        // screen saying so.
+        if (isLocalOrigin()) await signOutChatGPT()
+        await signOut()
+        setWho(null)
+      }} title={`${name} — sign out`} style={small}>
         <span aria-hidden style={{ width: 22, textAlign: 'center' }}>●</span>
-        {!collapsed && <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{who.email}</span>}
+        {!collapsed && <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{name}</span>}
       </button>
     )
   }
@@ -69,59 +89,6 @@ function Account({ T, collapsed, small }) {
       {open && <SignInDialog T={T} onClose={() => setOpen(false)}
         onIdentity={(next) => { setWho(next); setOpen(false) }} />}
     </>
-  )
-}
-
-// A centred dialog rather than a popover: the sidebar is too narrow to hold the form, and a
-// popover anchored in it was clipped by the page beside it.
-function SignInDialog({ T, onClose, onIdentity }) {
-  const [chatgpt, setChatgpt] = useState(false)
-  useEffect(() => {
-    const esc = (e) => { if (e.key === 'Escape') onClose() }
-    addEventListener('keydown', esc)
-    return () => removeEventListener('keydown', esc)
-  }, [onClose])
-  return createPortal(
-    <div onClick={onClose} role="presentation" style={{ position: 'fixed', inset: 0, zIndex: 1000,
-      background: 'rgba(0,0,0,.55)', display: 'grid', placeItems: 'center', padding: 16 }}>
-      <div onClick={e => e.stopPropagation()} role="dialog" aria-modal="true" aria-label="Sign in to 8kEdu"
-        style={{ width: 'min(400px, 100%)', background: T.bg, border: `1px solid ${T.line}`, borderRadius: 16,
-          padding: 22, boxShadow: '0 24px 60px rgba(0,0,0,.5)', color: T.text }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
-          <span style={{ fontSize: 19, fontWeight: 800, letterSpacing: '-.02em' }}>Sign in to 8kEdu</span>
-          <button onClick={onClose} aria-label="close" style={{ background: 'none', border: 'none',
-            color: T.muted, fontSize: 20, cursor: 'pointer', lineHeight: 1 }}>×</button>
-        </div>
-        <div style={{ fontSize: 13, color: T.muted, lineHeight: 1.6, marginBottom: 16 }}>
-          Ask any lecture, save moments, and analyze your own videos. New accounts start with 20 free answers.
-        </div>
-        <SignIn T={T} onIdentity={onIdentity} />
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10, margin: '16px 0 12px', color: T.faint, fontSize: 11.5 }}>
-          <span style={{ flex: 1, height: 1, background: T.line }} />or use your own plan<span style={{ flex: 1, height: 1, background: T.line }} />
-        </div>
-        <button onClick={() => setChatgpt(c => !c)} aria-expanded={chatgpt}
-          style={{ width: '100%', background: 'transparent', color: T.text, border: `1px solid ${T.line}`,
-            borderRadius: 8, padding: '10px 12px', fontSize: 13.5, fontWeight: 650, cursor: 'pointer' }}>
-          Continue with ChatGPT
-        </button>
-        {chatgpt && (
-          // Spending a ChatGPT plan is only open to apps that run on the learner's own machine
-          // (its sign-in must return to 127.0.0.1); a hosted site needs OpenAI's partner approval.
-          <div style={{ marginTop: 10, fontSize: 12.5, color: T.sub, lineHeight: 1.65,
-            background: T.panel, border: `1px solid ${T.line}`, borderRadius: 10, padding: 12 }}>
-            ChatGPT sign-in spends <b>your own ChatGPT plan</b>, and OpenAI only allows that from an app
-            running on your computer for now. Install the 8kEdu Chrome extension, choose
-            <b> Your ChatGPT plan</b>, and sign in there — every lecture on YouTube then works with it.
-            Signing in with ChatGPT right here on 8kedu.com is coming once OpenAI approves it.
-            <div style={{ marginTop: 8 }}>
-              <a href="?view=about" onClick={(e) => { e.preventDefault(); onClose(); go('view=about') }}
-                style={{ color: T.acc }}>How to get the extension →</a>
-            </div>
-          </div>
-        )}
-      </div>
-    </div>,
-    document.body,
   )
 }
 

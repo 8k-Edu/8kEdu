@@ -120,9 +120,12 @@ export default function StudyGuide({ videoId, onExit }) {
     })
     const spec = await r.json()
     if (spec.error) {
-      const err = new Error(spec.need_credits && !who?.token
-        ? 'Sign in (bottom of the sidebar) to ask this lecture.' : spec.error)
+      // A guest out of credits needs an account, not a sentence pointing at a button that is
+      // hidden on a narrow screen. The rail opens the sign-in itself from this flag.
+      const needSignIn = Boolean(spec.need_credits) && !who?.token
+      const err = new Error(needSignIn ? 'Sign in to ask this lecture.' : spec.error)
       err.needTranscript = Boolean(spec.need_transcript)
+      err.needSignIn = needSignIn
       throw err
     }
     return spec.answer || ''
