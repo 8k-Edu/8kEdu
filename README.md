@@ -324,7 +324,9 @@ of the same guarantee:
 - [`deploy/containment/`](deploy/containment/): Docker plus a filtering proxy for a cloud box.
 
 Off by default. `KEDU_CONTAINED=1` runs the analyze step in the cloud sandbox; the video download
-stays host-side either way, since YouTube's rotating CDN can't be allowlisted.
+stays host-side either way, since YouTube's rotating CDN can't be allowlisted. The enforcement
+matrix, residual risks, and allowlist verification commands are in
+[docs/SECURITY.md](docs/SECURITY.md#containment-and-egress).
 
 ## Data provenance
 

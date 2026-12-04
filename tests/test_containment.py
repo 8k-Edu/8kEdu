@@ -1,0 +1,93 @@
+import os
+import subprocess
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+CONTAINMENT = ROOT / "deploy" / "containment"
+COMMON = CONTAINMENT / "common.sh"
+
+
+def bash(script: str, env: dict | None = None) -> subprocess.CompletedProcess:
+    return subprocess.run(
+        ["bash", "-c", f'set -euo pipefail\nsource "{COMMON}"\n{script}'],
+        capture_output=True, text=True, env=env,
+    )
+
+
+def test_containment_scripts_parse():
+    scripts = sorted(CONTAINMENT.glob("*.sh"))
+    assert scripts
+    for script in scripts:
+        subprocess.run(["bash", "-n", str(script)], check=True)
+
+
+def test_video_id_accepts_only_pipeline_ids():
+    for vid in ("kCc8FmEb1nY", "up-0123456789ab", "a_b-c_D1234"):
+        assert bash(f'valid_video_id "{vid}"').returncode == 0, vid
+    for vid in ("", "short", "kCc8FmEb1nY/../..", "up-0123456789AB", "../../etc/passwd"):
+        assert bash(f'valid_video_id "{vid}"').returncode != 0, vid
+
+
+def test_video_id_guard_stops_before_docker(monkeypatch):
+    result = bash('require_video_id "../../etc"; echo reached')
+    assert result.returncode == 2
+    assert "reached" not in result.stdout
+
+
+def test_limit_guard():
+    assert bash('require_limit 12').returncode == 0
+    for limit in ("0", "-1", "12; rm -rf /", "x"):
+        assert bash(f'require_limit "{limit}"').returncode == 2, limit
+
+
+def _fake_docker(tmp_path, value: str, env: dict) -> dict:
+    binary = tmp_path / "docker"
+    binary.write_text(f'#!/bin/sh\nprintf "%s\\n" "{value}"\n')
+    binary.chmod(0o755)
+    return {**env, "PATH": f"{tmp_path}:{env['PATH']}"}
+
+
+def test_internal_network_guard_fails_closed(tmp_path):
+    base = {k: v for k, v in os.environ.items() if k != "PATH"}
+    base["PATH"] = os.environ["PATH"]
+
+    ok = bash('require_internal_network kedu-internal',
+              env=_fake_docker(tmp_path, "true", base))
+    assert ok.returncode == 0, ok.stderr
+
+    for value in ("false", ""):
+        refused = bash('require_internal_network kedu-internal',
+                       env=_fake_docker(tmp_path, value, base))
+        assert refused.returncode == 2
+        assert "not internal" in refused.stderr
+
+
+def test_squid_allowlist_is_exact_and_deny_by_default():
+    conf = (CONTAINMENT / "squid.conf").read_text()
+    assert "acl openrouter dstdomain openrouter.ai" in conf
+    assert ".openrouter.ai" not in conf
+    assert conf.index("http_access allow CONNECT openrouter SSL_ports") < \
+        conf.index("http_access deny all")
+    assert "ssl_bump" not in conf
+    assert "access_log stdio:/dev/stdout" in conf
+
+
+def test_reasoner_drops_privileges_and_never_skips_tls_checks():
+    script = (CONTAINMENT / "analyze-contained.sh").read_text()
+    assert "--cap-drop ALL" in script
+    assert "--security-opt no-new-privileges" in script
+    assert '--user "$(id -u):$(id -g)"' in script
+    for path in CONTAINMENT.glob("*.sh"):
+        assert "--no-check-certificates" not in path.read_text()
+
+
+def test_reasoner_image_ships_every_local_import():
+    dockerfile = (CONTAINMENT / "Dockerfile.analyze").read_text()
+    assert "COPY analyze.py siwc.py" in dockerfile
+    assert "import siwc" in (ROOT / "analyze.py").read_text()
+
+
+def test_build_context_never_includes_env_secrets():
+    ignored = (ROOT / ".dockerignore").read_text().splitlines()
+    assert ".env" in ignored
+    assert ".env.*" in ignored
