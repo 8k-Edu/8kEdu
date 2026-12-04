@@ -277,10 +277,28 @@ class ServeSiwcTests(unittest.TestCase):
         self.serve = serve
         serve._siwc_session.clear()
         serve._siwc_pending.clear()
+        self.siwc_on = patch.dict(os.environ, {"KEDU_SIWC": "1"})
+        self.siwc_on.start()
+        self.addCleanup(self.siwc_on.stop)
 
     def tearDown(self):
         self.serve._siwc_session.clear()
         self.serve._siwc_pending.clear()
+
+    def test_siwc_is_off_unless_explicitly_enabled(self):
+        env = {k: v for k, v in os.environ.items() if k != "KEDU_SIWC"}
+        with patch.dict(os.environ, env, clear=True):
+            state = self.serve.siwc_status(origin="chrome-extension://abcdef")
+            started = self.serve.siwc_start(origin="chrome-extension://abcdef")
+
+        self.assertFalse(state["enabled"])
+        self.assertFalse(state["signed_in"])
+        self.assertNotIn("token", state)
+        self.assertFalse(started["ok"])
+        self.assertIn("KEDU_SIWC=1", started["error"])
+
+    def test_siwc_can_be_enabled_for_local_use(self):
+        self.assertTrue(self.serve.siwc_status(origin="chrome-extension://abcdef")["enabled"])
 
     def _sign_in(self):
         self.serve._siwc_remember(
@@ -320,7 +338,7 @@ class ServeSiwcTests(unittest.TestCase):
 
     def test_the_engine_is_off_when_the_server_is_not_local(self):
         self._sign_in()
-        with patch.object(self.serve, "BYO_ENABLED", False):
+        with patch.object(self.serve, "_siwc_enabled", return_value=False):
             self.assertNotIn("siwc", [e["id"] for e in self.serve.engine_catalogue()])
             with self.assertRaises(self.serve.CloudUnavailable):
                 self.serve._resolve_engine("siwc", "", None, "chrome-extension://abcdef")
@@ -471,6 +489,9 @@ class SignInResumeTests(unittest.TestCase):
         self.serve = serve
         serve._siwc_session.clear()
         serve._siwc_pending.clear()
+        self.siwc_on = patch.dict(os.environ, {"KEDU_SIWC": "1"})
+        self.siwc_on.start()
+        self.addCleanup(self.siwc_on.stop)
 
     def tearDown(self):
         self.serve._siwc_session.clear()
@@ -831,6 +852,9 @@ class ChatGPTAccountTests(unittest.TestCase):
         self.serve = serve
         serve._siwc_session.clear()
         serve._auth_cache.clear()
+        self.siwc_on = patch.dict(os.environ, {"KEDU_SIWC": "1"})
+        self.siwc_on.start()
+        self.addCleanup(self.siwc_on.stop)
 
     def tearDown(self):
         self.serve._siwc_session.clear()

@@ -162,12 +162,13 @@ docker logs kedu-gw 2>&1 | grep -E 'TCP_(TUNNEL|DENIED)' | tail -20
   are read from the environment and used server-side only. `/pub/config` exposes the Supabase
   URL and publishable key by design; the secret key, DB password and provider keys are never
   returned by an endpoint.
-- **Learner credentials.** BYOK API keys, the Sign-in-with-ChatGPT session and server-side
-  preferences live in process memory (`serve.py` `_byok_keys`, `_siwc_session`, `_prefs`) and
-  are lost on restart. They are never written to disk and never returned — endpoints report
-  only which providers are held. The operator-set cloud endpoint is the exception: its key is
-  written to the gitignored `data/.cloud_endpoint.json`, now created `0600`; reads expose only
-  the endpoint and model, and a URL carrying `user:password@` is rejected.
+- **Learner credentials.** BYOK API keys, the optional Sign-in-with-ChatGPT session and
+  server-side preferences live in process memory (`serve.py` `_byok_keys`, `_siwc_session`,
+  `_prefs`) and are lost on restart. They are never written to disk and never returned —
+  endpoints report only which providers are held. The operator-set cloud endpoint is the
+  exception: its key is written to the gitignored `data/.cloud_endpoint.json`, now created
+  `0600`; reads expose only the endpoint and model, and a URL carrying `user:password@` is
+  rejected.
 - **Error text.** `agent/redact.py` removes URL userinfo, bearer/basic headers, credential-like
   query or JSON fields, JWTs and known key prefixes. It is applied to client-facing errors and
   stored/logged errors in `serve.py`, `agent/api.py`, `agent/loop.py`, `agent/curator.py`,
@@ -262,7 +263,7 @@ handle before they are logged or stored (`_redacted_error`).
 | Low | **The audit log is not tamper-evident.** It is Docker stdout: no signatures, no retention policy, and it is lost when the gateway container is removed. Ship it to append-only storage if it is used as evidence. |
 | Low | **The reasoner can write anywhere in its mounted video directory.** It runs as the host uid, so it cannot write outside `data/<videoId>`, but it can replace that video's frames or specs. Treat generated concepts as untrusted input to the host. |
 | High | `/api/login` has no rate limiting or lockout and is reachable on the hosted site. A weak `KEDU_ADMIN_PASS` can be brute-forced; the resulting admin token lasts 30 days and cannot be revoked without a restart. Use a long random password and rate-limit or IP-allowlist the route at nginx. |
-| High | If `KEDU_BYO` is left at its default (`1`) on a shared server, `/api/siwc/status` returns this machine's minted 8kEdu session bearer and email to any caller that omits `Origin` (curl, a non-browser client), because a missing Origin is treated as a trusted local caller. Set `KEDU_BYO=0` on anything that is not the learner's own machine, or block `/api/siwc/*` at nginx. |
+| High | Setting `KEDU_SIWC=1` on a shared server re-opens the hosted token exposure: `/api/siwc/status` returns this machine's minted 8kEdu session bearer and email to any caller that omits `Origin` (curl, a non-browser client), because a missing Origin is treated as a trusted local caller. SIWC is off by default; only enable it on the learner's own machine, or block `/api/siwc/*` at nginx. |
 | High | `agent/api.py` is proxied publicly at `/agent/*` and `/pub/*` with `allow_origins=["*"]`. Its write endpoints (`/agent/tick`, `/agent/kg/build`, `/pub/artifact`, `/pub/vote`, `/pub/fork`) need no account, so any visitor can start agent work or write community rows. It is a demo surface, not an authenticated one. |
 | Medium | `.env` is executed as shell by `run.sh`. Anyone who can write the file can run commands as the service user; keep it `0600` and owned by that user. `data/.cloud_endpoint.json` holds a key and needs the same protection. |
 | Medium | Extension bearer tokens and the dashboard's Supabase session are stored unencrypted in `chrome.storage.local` (extension) and localStorage (dashboard SDK). Any code running as the same OS user or extension can read them; sign-out clears the extension copy but not the Supabase refresh token. |

@@ -281,8 +281,12 @@ _siwc_refresh_lock = threading.Lock()  # a rotated refresh token makes a concurr
 _siwc_session: dict = {}   # tokens — memory only, like BYOK keys
 _siwc_pending: dict = {}   # the one in-flight sign-in
 
-# A tunnelled server would hand this plan to everyone who can reach it, and the loopback
-# redirect cannot complete off-machine anyway, so a non-local deploy must set KEDU_SIWC=0.
+def _siwc_enabled() -> bool:
+    # Off unless explicitly opted in: a tunnelled server would hand one plan to everyone who
+    # can reach it, and the loopback redirect cannot complete off-machine anyway.
+    return os.environ.get("KEDU_SIWC", "0") == "1"
+
+
 BYO_ENABLED = os.environ.get("KEDU_BYO", "1") != "0"
 BYO_LOCAL_ORIGINS = {f"http://{host}:{port}"
                       for host in ("localhost", "127.0.0.1")
@@ -465,8 +469,8 @@ class SiwcStartReq(BaseModel):
 @app.post("/api/siwc/start")
 def siwc_start(req: SiwcStartReq | None = None, origin: str | None = Header(default=None)):
     """Begin the loopback OAuth and hand back the URL for the extension to open."""
-    if not BYO_ENABLED:
-        return {"ok": False, "error": "ChatGPT sign-in is off on this server (KEDU_SIWC=0)"}
+    if not _siwc_enabled():
+        return {"ok": False, "error": "ChatGPT sign-in is off on this server (set KEDU_SIWC=1 to enable)"}
     if not _byo_origin_ok(origin):
         return {"ok": False, "error": "refused: this page may not start a ChatGPT sign-in"}
     with _siwc_lock:
@@ -495,7 +499,7 @@ def siwc_start(req: SiwcStartReq | None = None, origin: str | None = Header(defa
 @app.get("/api/siwc/status")
 def siwc_status(origin: str | None = Header(default=None)):
     """Whether this machine holds a ChatGPT session — never the token itself."""
-    if not BYO_ENABLED:
+    if not _siwc_enabled():
         return {"enabled": False, "signed_in": False}
     if not _byo_origin_ok(origin):
         return {"enabled": False, "signed_in": False, "error": "refused"}
@@ -1227,7 +1231,7 @@ def engine_catalogue() -> list[dict]:
     with _siwc_lock:
         siwc_live = bool(_siwc_session.get("access_token"))
         siwc_chosen = _siwc_session.get("model", "")
-    if BYO_ENABLED and siwc_live:
+    if _siwc_enabled() and siwc_live:
         models = _siwc_models()
         out.append({"id": "siwc", "label": "ChatGPT plan · BYOS",
                     "model": siwc_chosen or _siwc_default_model(models),
@@ -1313,8 +1317,8 @@ def _resolve_engine(engine: str, model: str, authorization: str | None,
         # No Supabase handle: requiring one would defeat the point of spending your own
         # subscription. The Origin check is what stands in for it, because any page the
         # learner is visiting can otherwise reach this server.
-        if not BYO_ENABLED:
-            raise CloudUnavailable("ChatGPT sign-in is off on this server (KEDU_SIWC=0)")
+        if not _siwc_enabled():
+            raise CloudUnavailable("ChatGPT sign-in is off on this server (set KEDU_SIWC=1 to enable)")
         if not _byo_origin_ok(origin):
             raise CloudUnavailable("refused: this page may not spend your ChatGPT plan")
         with _siwc_lock:
