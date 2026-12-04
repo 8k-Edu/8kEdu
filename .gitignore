@@ -71,3 +71,7 @@ data/catalog-*.log
 # learners' own uploads and their staging area (serve.py /api/upload) — never committed
 data/up-*/
 data/.uploads/
+
+# Credential files downloaded from a provider console (Google OAuth client JSON, etc).
+# Never belongs in the repo; the values go in .env or the provider dashboard.
+secrets/
