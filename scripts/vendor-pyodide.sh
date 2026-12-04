@@ -5,7 +5,7 @@
 # Run once: bash scripts/vendor-pyodide.sh
 set -euo pipefail
 
-VERSION="314.0.2"
+VERSION="314.0.8"
 URL="https://github.com/pyodide/pyodide/releases/download/${VERSION}/pyodide-${VERSION}.tar.bz2"
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 DEST="${ROOT}/data/pyodide-dist"
