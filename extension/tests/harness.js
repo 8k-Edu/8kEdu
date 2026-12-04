@@ -93,7 +93,6 @@ export async function stubApi(siwc = {}) {
           { id: 'default', label: 'server default · stub', model: 'stub-model', models: [], available: true },
           { id: 'lmstudio', label: 'LM Studio · on this machine', model: 'local-model', models: ['local-model'], available: true },
           { id: 'ollama', label: 'Ollama · on this machine', model: '', models: [], available: false },
-          { id: 'siwc', label: 'your ChatGPT plan', model: 'gpt-6.1-sol', models: ['gpt-6.1-sol'], available: true },
           { id: 'byok:openai', label: 'your OpenAI key', model: 'gpt-5', models: [], available: true },
           { id: 'openrouter', label: 'OpenRouter · metered', model: 'google/gemini-2.5-flash', models: [], metered: true, available: true },
         ] }))

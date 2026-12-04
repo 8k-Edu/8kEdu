@@ -29,9 +29,10 @@ empty body. The code treats an empty reply as normal and falls through to step 3
 
 1. `chrome://extensions` → enable **Developer mode** → **Load unpacked** → pick this directory.
 2. Open any YouTube lecture. A bar appears under the player.
-3. Open the toolbar popup to choose **local** or **cloud**; the server line tests the
-   connection automatically and shows the live backend and model, so you know the wiring is
-   good before you try it on a video.
+3. Open the toolbar popup to choose **local**, **your own** or **8kEdu**; for **your own**,
+   paste a provider key (OpenAI, Anthropic, Gemini or OpenRouter) in the popup. The server line
+   tests the connection automatically and shows the live backend and model, so you know the
+   wiring is good before you try it on a video.
 
 By default the toolbar icon opens this popup, whose **Toggle panel** item opens — or closes —
 the panel, moving the page in and out of theater mode either way.
@@ -83,9 +84,10 @@ Two things it cannot reload for you, because they do not come from the extension
 
 ### The dev profile
 
-`npm run dev` keeps its browser profile in `.web-ext-profile/` (gitignored), so the local/cloud
-choice and sign-in survive between runs. That persistence is `--keep-profile-changes`, which is
-what web-ext means by "insecure for daily use": it disables browser auto-updates in that profile
+`npm run dev` keeps its browser profile in `.web-ext-profile/` (gitignored), so the source
+choice and stored preferences survive between runs. That persistence is
+`--keep-profile-changes`, which is what web-ext means by "insecure for daily use": it disables
+browser auto-updates in that profile
 and lets a local process attach over the debug channel. That channel is how the reload works, but
 it makes the profile a tool, not a browser — every dev has their own, and nobody should sign into
 their real accounts or browse with it.

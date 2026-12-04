@@ -108,10 +108,7 @@
               <div id="whoSub" class="faint truncate">widgets save as guest</div>
             </div>
           </div>
-          <button id="siwcBtn" class="btn block" type="button">
-            <span id="siwcLabel">Sign in with ChatGPT</span>
-          </button>
-          <p id="siwcNote" class="faint"></p>
+          <p class="faint">Add an OpenAI, Anthropic, Gemini or OpenRouter key in the toolbar popup under <b>your own</b>.</p>
           <div id="credits" class="credits" hidden>
             <div class="row">
               <span class="label grow">Credits</span>
@@ -131,8 +128,8 @@
             <button type="button" data-source="cloud">your own</button>
             <button type="button" data-source="kedu">8kEdu</button>
           </div>
-          <!-- "your own" means a ChatGPT plan or an API key; the popup offers both, so the
-               panel has to as well or the same source means different things in two places. -->
+          <!-- The popup offers the same provider-key picker, so "your own" cannot mean two
+               different things depending on which surface is open. -->
           <div id="byoRow" hidden>
             <button class="connect" id="keyBtn" type="button">
               <span class="ico">⚿</span>

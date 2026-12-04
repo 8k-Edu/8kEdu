@@ -9,7 +9,7 @@ let worker
 let page
 
 test.beforeEach(async () => {
-  api = await stubApi({ status: { enabled: true, signed_in: false } })
+  api = await stubApi({ status: { enabled: false, signed_in: false } })
   ;({ context, worker } = await launch(api.origin))
   page = await context.newPage()
   await page.goto(WATCH)
@@ -219,26 +219,26 @@ test('the engine list is filtered to the chosen source', async () => {
   await expect(popup.locator('#engine option[value="ollama"]')).toBeDisabled()
 
   await popup.click('#sources button[data-source="cloud"]')
-  await expect.poll(ids).toEqual(['siwc', 'byok:openai'])
+  await expect.poll(ids).toEqual(['byok:openai'])
 
   // The 8kEdu source deliberately points at the real remote, which the stub is not, so what
   // matters here is that none of the local server's engines survive the switch.
   await popup.click('#sources button[data-source="kedu"]')
-  await expect.poll(async () => (await ids()).some((id) => id.startsWith('byok:') || id === 'siwc'))
+  await expect.poll(async () => (await ids()).some((id) => id.startsWith('byok:')))
     .toBe(false)
 })
 
 // Switching sources must not leave another source's engine in the flat keys background.js reads,
-// or a request meant for the 8kEdu server would carry `siwc`, which only the local server has.
+// or a request meant for the 8kEdu server would carry a byok engine, which only the local server has.
 test('switching sources never leaves another source engine staged', async () => {
   const popup = await openPopup(context, worker)
   const staged = () => popup.evaluate(() => chrome.storage.local.get(['engine', 'source']))
 
   await popup.click('#sources button[data-source="cloud"]')
-  await expect.poll(async () => (await staged()).engine).toBe('siwc')
+  await expect.poll(async () => (await staged()).engine).toBe('byok:openai')
 
   await popup.click('#sources button[data-source="kedu"]')
-  await expect.poll(async () => (await staged()).engine).not.toBe('siwc')
+  await expect.poll(async () => (await staged()).engine).not.toBe('byok:openai')
   expect((await staged()).source).toBe('kedu')
 })
 
@@ -391,12 +391,11 @@ test('the sign-in tab closes itself and hands back the session', async () => {
       route.fulfill({ contentType: 'text/html', body: '<h3>8kEdu: signed in.</h3>' }))
 
     const panel = await openPanel(ctx, w)
-    await panel.click('#tabs button[data-tab="settings"]')
-    await expect(panel.locator('#siwcBtn')).toBeEnabled()
-
     const before = ctx.pages().length
     const opened = ctx.waitForEvent('page')
-    await panel.click('#siwcBtn')
+    const reply = await panel.evaluate(() =>
+      chrome.runtime.sendMessage({ kind: 'siwcSignIn' }))
+    expect(reply.result.ok).toBe(true)
     const authTab = await opened
 
     // it is closed for them, rather than left open on a page that says nothing useful
@@ -503,10 +502,10 @@ test('a refused sign-in surfaces its reason instead of looking like success', as
   const { context: ctx, worker: w } = await launch(broken.origin)
   try {
     const panel = await openPanel(ctx, w)
-    await panel.click('#tabs button[data-tab="settings"]')
-    await panel.click('#siwcBtn')
+    const reply = await panel.evaluate(() =>
+      chrome.runtime.sendMessage({ kind: 'siwcSignIn' }))
 
-    await expect(panel.locator('#siwcNote')).toContainText('port 1455 is busy')
+    expect(reply.result).toEqual({ ok: false, error: 'port 1455 is busy' })
   } finally {
     await ctx.close()
     broken.close()
@@ -532,7 +531,7 @@ test('the panel offers the same three sources, filtered the same way', async () 
   await expect.poll(ids).toEqual(['default', 'lmstudio', 'ollama'])
 
   await panel.click('#sources button[data-source="cloud"]')
-  await expect.poll(ids).toEqual(['siwc', 'byok:openai'])
+  await expect.poll(ids).toEqual(['byok:openai'])
 })
 
 // Settings chosen here must reach the dashboard, which reads them from the server.
@@ -586,6 +585,15 @@ test('the panel carries the toolbar settings', async () => {
 
 // "your own" means a provider key either way. The panel and the popup must offer the same
 // providers, or the same source means two different things depending on which surface you open.
+test('the panel points at the popup key picker instead of a ChatGPT sign-in', async () => {
+  const panel = await openPanel(context, worker)
+  await panel.click('#gear')
+
+  await expect(panel.locator('#siwcBtn')).toHaveCount(0)
+  await expect(panel.locator('body')).not.toContainText('Sign in with ChatGPT')
+  await expect(panel.locator('#pane-settings')).toContainText('toolbar popup under your own')
+})
+
 test('both surfaces offer the same things under "your own"', async () => {
   const live = await stubApi({
     status: { enabled: true, signed_in: false },

@@ -64,7 +64,6 @@ window.KeduConfig = (() => {
     // local server" while it was running.
     ownBase: (own) => trim(own?.api || OWN.api),
     prefs: (api) => get(trim(api) + '/api/prefs'),
-    siwcStatus: (api) => get(trim(api) + '/api/siwc/status'),
     read: () => chrome.storage.local.get(KEYS),
     write: (patch) => chrome.storage.local.set(patch),
     info: (api) => get(trim(api) + '/api/info'),
