@@ -588,7 +588,7 @@ class LocalOwnerKeyTests(unittest.TestCase):
                 "byok:openai", "", None, "chrome-extension://abc")
 
         self.assertFalse(metered)  # the learner pays their provider directly
-        self.assertEqual(model, self.serve.BYOK_PROVIDERS["openai"]["model"])
+        self.assertEqual(model, self.serve.BYOK_PROVIDERS["openai"]["default_model"])
 
     def test_the_key_never_comes_back_out(self):
         with self._unauthenticated():

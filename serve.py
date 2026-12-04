@@ -41,8 +41,8 @@ from agent import flags, health, video_page, widget_store
 from agent.redact import redact
 from catalog import api as catalog_api
 
-from analyze import (BACKEND_CHOICES, CLOUD_BACKENDS, OpenAIBackend, ResponsesBackend, compose_system,
-                     detect_genre, extract_json, make_backend, openrouter_backend,
+from analyze import (BACKEND_CHOICES, CLOUD_BACKENDS, AnthropicBackend, OpenAIBackend, ResponsesBackend,
+                     compose_system, detect_genre, extract_json, make_backend, openrouter_backend,
                      resolve_frame, valid)
 
 app = FastAPI()
@@ -62,19 +62,83 @@ _byok_keys: dict[str, dict[str, str]] = {}
 _byok_lock = threading.Lock()
 
 BYOK_PROVIDERS = {
-    "openrouter": {"label": "your OpenRouter key", "prefix": "sk-or-",
-                   "base_url": "https://openrouter.ai/api/v1",
-                   "model": "google/gemini-2.5-flash"},
-    "openai": {"label": "your OpenAI key", "prefix": "sk-",
-               "base_url": "https://api.openai.com/v1", "model": "gpt-5"},
-    "gemini": {"label": "your Gemini key", "prefix": "",
+    "openai": {"id": "openai", "label": "OpenAI", "prefix": "sk-",
+               "base_url": "https://api.openai.com/v1", "default_model": "gpt-5",
+               "models": ["gpt-5"], "vision": True,
+               "docs": "https://platform.openai.com/api-keys", "auth": "bearer", "discover": True},
+    "gemini": {"id": "gemini", "label": "Google Gemini", "prefix": "",
                "base_url": "https://generativelanguage.googleapis.com/v1beta/openai/",
-               "model": "gemini-3-pro-preview"},
-    # Anthropic's OpenAI-compatible layer is documented as a capability-testing shim rather
-    # than a production surface, so Claude through OpenRouter is the steadier route.
-    "anthropic": {"label": "your Anthropic key", "prefix": "sk-ant-",
-                  "base_url": "https://api.anthropic.com/v1/",
-                  "model": "claude-sonnet-4-5-20250929"},
+               "default_model": "gemini-3-pro-preview", "models": ["gemini-3-pro-preview"],
+               "vision": True, "docs": "https://aistudio.google.com/app/apikey",
+               "auth": "bearer", "discover": True},
+    "openrouter": {"id": "openrouter", "label": "OpenRouter", "prefix": "sk-or-",
+                   "base_url": "https://openrouter.ai/api/v1",
+                   "default_model": "google/gemini-2.5-flash",
+                   "models": ["google/gemini-2.5-flash"], "vision": True,
+                   "docs": "https://openrouter.ai/keys", "auth": "bearer", "discover": True},
+    "opencode": {"id": "opencode", "label": "OpenCode Console", "prefix": "",
+                 "base_url": "https://opencode.ai/inference/openai/v1",
+                 "models_url": "https://opencode.ai/inference/v1/models",
+                 "default_model": "nemotron-3.5-super-vl-free",
+                 "models": ["nemotron-3.5-super-vl-free", "deepseek-v4.1-flash-free"],
+                 "vision": True, "docs": "https://opencode.ai/console",
+                 "auth": "bearer", "discover": True},
+    # Native Messages API, not the OpenAI-compatible testing shim — see analyze.AnthropicBackend.
+    "anthropic": {"id": "anthropic", "label": "Anthropic", "prefix": "sk-ant-",
+                  "base_url": "https://api.anthropic.com/v1", "default_model": "claude-sonnet-4-6",
+                  "models": ["claude-sonnet-4-6"], "vision": True,
+                  "docs": "https://console.anthropic.com/settings/keys",
+                  "auth": "x-api-key", "discover": False, "api": "anthropic"},
+    "groq": {"id": "groq", "label": "Groq", "prefix": "gsk_",
+             "base_url": "https://api.groq.com/openai/v1",
+             "default_model": "meta-llama/llama-4-scout-17b-16e-instruct",
+             "models": ["meta-llama/llama-4-scout-17b-16e-instruct"], "vision": True,
+             "docs": "https://console.groq.com/keys", "auth": "bearer", "discover": True},
+    "xai": {"id": "xai", "label": "xAI", "prefix": "xai-",
+            "base_url": "https://api.x.ai/v1", "default_model": "grok-4",
+            "models": ["grok-4"], "vision": True,
+            "docs": "https://console.x.ai", "auth": "bearer", "discover": True},
+    "deepseek": {"id": "deepseek", "label": "DeepSeek", "prefix": "sk-",
+                 "base_url": "https://api.deepseek.com/v1", "default_model": "deepseek-chat",
+                 "models": ["deepseek-chat"], "vision": False,
+                 "docs": "https://platform.deepseek.com/api_keys",
+                 "auth": "bearer", "discover": True},
+    "mistral": {"id": "mistral", "label": "Mistral", "prefix": "",
+                "base_url": "https://api.mistral.ai/v1", "default_model": "mistral-large-latest",
+                "models": ["mistral-large-latest"], "vision": False,
+                "docs": "https://console.mistral.ai/api-keys",
+                "auth": "bearer", "discover": True},
+    "together": {"id": "together", "label": "Together", "prefix": "",
+                 "base_url": "https://api.together.xyz/v1",
+                 "default_model": "Qwen/Qwen2.5-VL-72B-Instruct",
+                 "models": ["Qwen/Qwen2.5-VL-72B-Instruct"], "vision": True,
+                 "docs": "https://api.together.ai/settings/api-keys",
+                 "auth": "bearer", "discover": True},
+    "fireworks": {"id": "fireworks", "label": "Fireworks", "prefix": "",
+                  "base_url": "https://api.fireworks.ai/inference/v1",
+                  "default_model": "accounts/fireworks/models/llama-v3p3-70b-instruct",
+                  "models": ["accounts/fireworks/models/llama-v3p3-70b-instruct"],
+                  "vision": False, "docs": "https://fireworks.ai/account/api-keys",
+                  "auth": "bearer", "discover": True},
+    "cerebras": {"id": "cerebras", "label": "Cerebras", "prefix": "csk-",
+                 "base_url": "https://api.cerebras.ai/v1", "default_model": "llama-3.3-70b",
+                 "models": ["llama-3.3-70b"], "vision": False,
+                 "docs": "https://cloud.cerebras.ai",
+                 "auth": "bearer", "discover": True},
+    "perplexity": {"id": "perplexity", "label": "Perplexity", "prefix": "pplx-",
+                   "base_url": "https://api.perplexity.ai", "default_model": "sonar",
+                   "models": ["sonar"], "vision": False,
+                   "docs": "https://www.perplexity.ai/settings/api",
+                   "auth": "bearer", "discover": False},
+    "ollama": {"id": "ollama", "label": "Ollama", "prefix": "",
+               "base_url": "http://localhost:11434/v1", "default_model": "llama3.2-vision",
+               "models": ["llama3.2-vision"], "vision": True,
+               "docs": "https://ollama.com/library", "auth": "none", "discover": True},
+    "lmstudio": {"id": "lmstudio", "label": "LM Studio", "prefix": "",
+                 "base_url": "http://localhost:1234/v1", "default_model": "local-model",
+                 "models": ["local-model"], "vision": False,
+                 "docs": "https://lmstudio.ai/docs/app/api",
+                 "auth": "none", "discover": True},
 }
 
 
@@ -969,12 +1033,10 @@ OLLAMA_URL = os.environ.get("KEDU_OLLAMA_URL", "http://127.0.0.1:11434/v1")
 LOADED_HINT = re.compile(r"loaded", re.I)
 
 
-def _model_rows(base_url: str, api_key: str = "") -> list[dict]:
-    """[{id, label, loaded}] a provider advertises, loaded first. Best effort — a provider that
-    will not answer simply offers no list, and the caller can still name a model by hand."""
+def _model_rows_at(url: str, api_key: str = "") -> list[dict]:
     try:
         headers = {"Authorization": f"Bearer {api_key}"} if api_key else {}
-        with urlopen(Request(base_url.rstrip("/") + "/models", headers=headers), timeout=6) as r:
+        with urlopen(Request(url, headers=headers), timeout=6) as r:
             payload = json.loads(r.read())
     except Exception:
         return []
@@ -990,13 +1052,30 @@ def _model_rows(base_url: str, api_key: str = "") -> list[dict]:
     return rows
 
 
+def _model_rows(base_url: str, api_key: str = "") -> list[dict]:
+    """[{id, label, loaded}] a provider advertises, loaded first. Best effort — a provider that
+    will not answer simply offers no list, and the caller can still name a model by hand."""
+    return _model_rows_at(base_url.rstrip("/") + "/models", api_key)
+
+
 def _loaded_model(base_url: str, api_key: str = "") -> str | None:
     """Which model this provider currently has resident, when it says."""
     return next((r["id"] for r in _model_rows(base_url, api_key) if r["loaded"]), None)
 
 
-def _discover_models(base_url: str, api_key: str = "") -> list[str]:
-    return [r["id"] for r in _model_rows(base_url, api_key)]
+def _discover_models(base_url: str, api_key: str = "", models_url: str = "") -> list[str]:
+    url = models_url or base_url.rstrip("/") + "/models"
+    return [r["id"] for r in _model_rows_at(url, api_key)]
+
+
+def _provider_models(provider: dict, api_key: str = "") -> list[str]:
+    """Discovery where the provider documents it, static defaults otherwise. A provider that
+    will not answer still has a model to offer, rather than an empty picker."""
+    if provider.get("discover"):
+        found = _discover_models(provider["base_url"], api_key, provider.get("models_url", ""))
+        if found:
+            return found
+    return list(provider["models"])
 
 
 _or_models_cache: list[str] = []
@@ -1102,9 +1181,9 @@ def engines(authorization: str | None = Header(default=None),
         with _byok_lock:
             saved = (_byok_models.get(handle) or {}).get(pid)
         out.append({"id": f"byok:{pid}", "label": f"{provider['label']} · BYOK",
-                    "model": saved or provider["model"],
-                    "models": _discover_models(provider["base_url"], _keys_for(handle)[pid]),
-                    "metered": False, "auth": True, "available": True})
+                    "model": saved or provider["default_model"],
+                    "models": _provider_models(provider, _keys_for(handle)[pid]),
+                    "metered": False, "auth": provider["auth"] != "none", "available": True})
     return {"engines": out}
 
 
@@ -1147,13 +1226,15 @@ def _resolve_engine(engine: str, model: str, authorization: str | None,
         except CloudUnavailable:
             raise CloudUnavailable(f"{provider['label']} needs you to sign in") from None
         key = _keys_for(handle).get(pid)
-        if not key:
-            raise CloudUnavailable(f"no {provider['label']} is set — add one in the extension")
+        if not key and provider["auth"] != "none":
+            raise CloudUnavailable(f"no {provider['label']} key is set — add one in the extension")
         with _byok_lock:
             saved = (_byok_models.get(handle) or {}).get(pid)
-        chosen = model or saved or provider["model"]
+        chosen = model or saved or provider["default_model"]
         # The learner is paying their provider directly, so nothing here is metered.
-        return OpenAIBackend(provider["base_url"], key, chosen), False, chosen
+        if provider.get("api") == "anthropic":
+            return AnthropicBackend(provider["base_url"], key, chosen), False, chosen
+        return OpenAIBackend(provider["base_url"], key or "none", chosen), False, chosen
     if engine == "siwc":
         # No Supabase handle: requiring one would defeat the point of spending your own
         # subscription. The Origin check is what stands in for it, because any page the
@@ -2464,10 +2545,13 @@ def list_keys(authorization: str | None = Header(default=None),
     try:
         handle = _byo_handle(authorization, origin)
     except CloudUnavailable as error:
-        return {"providers": [], "held": [], "error": error.reason}
+        return {"ok": False, "providers": [], "held": [], "error": error.reason}
     held = _keys_for(handle)
-    return {"held": sorted(held), "providers": [
-        {"id": pid, "label": p["label"], "model": p["model"], "held": pid in held}
+    return {"ok": True, "held": sorted(held), "providers": [
+        {"id": pid, "label": p["label"], "prefix": p["prefix"], "docs": p["docs"],
+         "vision": p["vision"], "default_model": p["default_model"],
+         "models": list(p["models"]), "held": pid in held,
+         "needs_key": p["auth"] != "none"}
         for pid, p in BYOK_PROVIDERS.items()]}
 
 
@@ -2484,7 +2568,7 @@ def set_key(req: ProviderKeyReq, authorization: str | None = Header(default=None
         return {"ok": False, "error": error.reason}
     key = req.key.strip()
     if key and provider["prefix"] and not key.startswith(provider["prefix"]):
-        return {"ok": False, "error": f"{provider['label']} should start with {provider['prefix']}"}
+        return {"ok": False, "error": f"{provider['label']} keys start with {provider['prefix']}"}
     _store_key(handle, req.provider, key)
     if req.model:
         with _byok_lock:
