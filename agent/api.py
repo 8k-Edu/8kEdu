@@ -19,11 +19,11 @@ import urllib.request
 from pathlib import Path
 
 import uvicorn
-from fastapi import FastAPI
+from fastapi import FastAPI, Header, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
-from agent import db, health, kg, tools
+from agent import db, health, identity, kg, tools
 from agent.redact import redact
 
 # Load .env early so AGENT_HANDLE (and everything else) is set before routes fire.
@@ -41,6 +41,38 @@ def _handle() -> str:
     return os.environ.get("AGENT_HANDLE", "demo")
 
 
+def _caller(authorization: str | None) -> dict | None:
+    if not isinstance(authorization, str) or not authorization.strip():
+        return None
+    verified = identity.verify(authorization)
+    if not verified:
+        raise HTTPException(status_code=401, detail="session expired — sign in again")
+    return verified
+
+
+def _require_operator(authorization: str | None) -> dict:
+    verified = _caller(authorization)
+    if verified is None:
+        raise HTTPException(status_code=401, detail="sign in required")
+    if not identity.is_operator(verified):
+        raise HTTPException(status_code=403, detail="operator access required")
+    return verified
+
+
+def _owner(authorization: str | None) -> str:
+    """Who a published artifact belongs to. Anonymous publishing stays open, but cannot
+    claim a signed-in user's handle."""
+    verified = _caller(authorization)
+    return verified["handle"] if verified else "anon"
+
+
+def _voter(authorization: str | None, supplied: str) -> str:
+    verified = _caller(authorization)
+    if verified:
+        return verified["uid"]
+    return f"anon:{(supplied or 'demo').strip()[:64]}"
+
+
 @app.get("/agent/health")
 def healthcheck():
     return health.payload()
@@ -56,8 +88,9 @@ def state():
 
 
 @app.post("/agent/tick")
-def tick():
+def tick(authorization: str | None = Header(default=None)):
     """Fire one heartbeat and return the decision — the agent wakes on demand for the demo."""
+    _require_operator(authorization)
     from agent import loop
     try:
         user_id = db.ensure_learner(_handle())
@@ -105,8 +138,11 @@ def _pctile(sorted_values, p):
 
 
 @app.get("/agent/perf")
-def perf(limit: int = 50, scope: str = "mine"):
-    """Recent widget_events + p50/p90/p99. scope='mine' filters to AGENT_HANDLE; 'all' returns global."""
+def perf(limit: int = 50, scope: str = "mine", authorization: str | None = Header(default=None)):
+    """Recent widget_events + p50/p90/p99. scope='mine' filters to AGENT_HANDLE; anything
+    else is the global view and needs an operator."""
+    if scope != "mine":
+        _require_operator(authorization)
     try:
         handle = _handle() if scope == "mine" else None
         events = db.recent_widget_events(handle=handle, limit=limit)
@@ -241,7 +277,8 @@ def graph(topic: str = "ai_stem"):
 
 
 @app.post("/agent/kg/build")
-def graph_build(req: GraphBuild):
+def graph_build(req: GraphBuild, authorization: str | None = Header(default=None)):
+    _require_operator(authorization)
     try:
         return kg.build_graph(req.topic, req.video_ids)
     except Exception as e:
@@ -257,7 +294,8 @@ def recursion(topic: str = "ai_stem", limit: int = 30):
 
 
 @app.post("/agent/recursion/replay")
-def recursion_replay(req: RecursionReplay):
+def recursion_replay(req: RecursionReplay, authorization: str | None = Header(default=None)):
+    _require_operator(authorization)
     try:
         return kg.replay_benchmark(req.topic, req.target_video_id, req.add_to_graph)
     except Exception as e:
@@ -337,13 +375,14 @@ class Publish(BaseModel):
     widget: str = ""
     title: str = ""
     spec: dict
-    owner: str = "demo"
 
 
 @app.post("/pub/artifact")
-def pub_publish(req: Publish):
+def pub_publish(req: Publish, authorization: str | None = Header(default=None)):
+    owner = _owner(authorization)
     try:
-        aid = db.publish_artifact(req.owner, req.video_id, req.t_s, req.widget, req.title, req.spec)
+        aid = db.publish_artifact(owner, req.video_id, req.t_s,
+                                  req.widget, req.title, req.spec)
         return {"ok": True, "id": aid}
     except Exception as e:
         return {"ok": False, "error": redact(e, 200)}
@@ -359,26 +398,27 @@ def pub_feed(sort: str = "hot"):
 
 class Vote(BaseModel):
     artifact_id: int
-    voter: str = "demo"
+    voter: str = ""
 
 
 @app.post("/pub/vote")
-def pub_vote(req: Vote):
+def pub_vote(req: Vote, authorization: str | None = Header(default=None)):
+    voter = _voter(authorization, req.voter)
     try:
-        return {"ok": True, "votes": db.vote(req.artifact_id, req.voter)}
+        return {"ok": True, "votes": db.vote(req.artifact_id, voter)}
     except Exception as e:
         return {"ok": False, "error": redact(e, 200)}
 
 
 class Fork(BaseModel):
     artifact_id: int
-    owner: str = "demo"
 
 
 @app.post("/pub/fork")
-def pub_fork(req: Fork):
+def pub_fork(req: Fork, authorization: str | None = Header(default=None)):
+    owner = _owner(authorization)
     try:
-        nid = db.fork_artifact(req.artifact_id, req.owner)
+        nid = db.fork_artifact(req.artifact_id, owner)
         return {"ok": bool(nid), "id": nid}
     except Exception as e:
         return {"ok": False, "error": redact(e, 200)}

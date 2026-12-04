@@ -2,6 +2,15 @@ import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import { formatTimelineTime as fmt } from './timeline.js'
 import { KitStyles, P, StatTile, SurfaceBar, mono, useNarrow, useTheme } from './surface.jsx'
+import { restore } from './supa.js'
+
+const authHeaders = (token) => token ? { Authorization: `Bearer ${token}` } : {}
+
+function useSessionToken() {
+  const [token, setToken] = useState(null)
+  useEffect(() => { restore().then(identity => setToken(identity?.token || null)) }, [])
+  return token
+}
 
 // ————— P3: the agent, live — judges SEE the autonomy —————
 const ACTION_STYLE = {
@@ -79,6 +88,7 @@ export function AgentDashboard({ onExit }) {
   const [contain, setContain] = useState(null)
   const [ticking, setTicking] = useState(false)
   const [err, setErr] = useState(null)
+  const token = useSessionToken()
 
   const load = async () => {
     try {
@@ -94,8 +104,12 @@ export function AgentDashboard({ onExit }) {
 
   const wake = async () => {
     setTicking(true)
-    try { await fetch(P + '/agent/tick', { method: 'POST' }); await load() }
-    catch (e) { setErr('tick failed') } finally { setTicking(false) }
+    try {
+      const response = await fetch(P + '/agent/tick', { method: 'POST', headers: authHeaders(token) })
+      const data = await response.json()
+      if (!data.ok) throw new Error(data.error || 'tick needs an operator account')
+      await load()
+    } catch (e) { setErr(e.message || 'tick failed') } finally { setTicking(false) }
   }
 
   const runs = state?.runs || []
@@ -381,6 +395,7 @@ export function RecursiveDashboard({ onExit }) {
   const [selected, setSelected] = useState(null)
   const [busy, setBusy] = useState(null)
   const [err, setErr] = useState(null)
+  const token = useSessionToken()
   const recursiveTopic = new URLSearchParams(window.location.search).get('topic') || 'ai_stem_pair_p20260719a'
   const pairedTopic = recursiveTopic.startsWith('ai_stem_pair_')
 
@@ -410,7 +425,11 @@ export function RecursiveDashboard({ onExit }) {
     setBusy(kind)
     setErr(null)
     try {
-      const response = await fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) })
+      const response = await fetch(path, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...authHeaders(token) },
+        body: JSON.stringify(payload),
+      })
       const data = await response.json()
       if (!data.ok) throw new Error(data.error || `${kind} failed`)
       await load()
@@ -710,15 +729,18 @@ export function PerfDashboard({ onExit }) {
   const [data, setData] = useState(null)
   const [err, setErr] = useState(null)
   const [scope, setScope] = useState('mine')
+  const token = useSessionToken()
 
   const load = async () => {
     try {
-      const r = await fetch(P + `/agent/perf?scope=${scope}&limit=50`)
+      const r = await fetch(P + `/agent/perf?scope=${scope}&limit=50`, { headers: authHeaders(token) })
       const d = await r.json()
-      if (d.ok) { setData(d); setErr(null) } else setErr(d.error || 'unknown error')
-    } catch (e) { setErr('agent api offline — start agent/api.py') }
+      if (d.ok) { setData(d); setErr(null) } else setErr(d.error || d.detail || 'unknown error')
+    } catch (e) {
+      setErr('agent api offline — start agent/api.py')
+    }
   }
-  useEffect(() => { load(); const id = setInterval(load, 2000); return () => clearInterval(id) }, [scope])
+  useEffect(() => { load(); const id = setInterval(load, 2000); return () => clearInterval(id) }, [scope, token])
 
   const events = data?.events || []
   const agg = data?.aggregates || {}
