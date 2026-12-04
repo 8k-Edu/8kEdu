@@ -19,12 +19,11 @@ const shot = async (name, siwc) => {
   api.close()
 }
 
-// The real server only lists siwc/byok once something is connected, so a signed-out shot must
+// The real server only lists a BYOK engine once a key is connected, so a signed-out shot must
 // show an empty catalogue or it would not be the empty state at all.
-const BASE = { status: { enabled: true, signed_in: false } }
+const BASE = { status: { enabled: false, signed_in: false } }
 const NOTHING = { ...BASE, engines: { engines: [] } }
 const CONNECTED = {
-  status: { enabled: true, signed_in: true, model: 'gpt-6.1-sol' },
   keys: { held: ['openai'], providers: [{ id: 'openai', label: 'your OpenAI key' }] },
 }
 
@@ -65,7 +64,7 @@ test('lab moments tab', async () => {
 })
 
 test('panel settings', async () => {
-  const api = await stubApi({ status: { enabled: true, signed_in: false } })
+  const api = await stubApi({ status: { enabled: false, signed_in: false } })
   const { context, worker } = await launch(api.origin)
   const panel = await context.newPage()
   await panel.setViewportSize({ width: 400, height: 760 })

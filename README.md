@@ -89,7 +89,7 @@ sidebar (collapsible, a hamburger menu on phones) links the main views.
 | Path | Contents |
 |---|---|
 | `ingest.py`, `analyze.py`, `serve.py` | the pipeline: download and keyframes, vision backends and spec generation, live API |
-| `siwc.py`, `transcripts.py` | Sign in with ChatGPT, and transcript collection |
+| `siwc.py`, `transcripts.py` | the optional Sign in with ChatGPT flow, and transcript collection |
 | `agent/` | heartbeat, curator, dashboard API, concept graph, persistence, keyframe storage |
 | `catalog/` | curated lecture catalog: import, nightly transcript collection, API, schema |
 | `app/` | React dashboard; the widget kit is `app/src/widgets.jsx` |
@@ -235,13 +235,13 @@ Under **Where widgets are made** there are three answers, and each carries its o
 | source | runs on | pays |
 |---|---|---|
 | local | your machine: LM Studio, Ollama, or whatever the server was started on | nothing |
-| your own | your ChatGPT plan, or an API key you paste | you, directly |
+| your own | an API key you paste (OpenAI, Anthropic, Gemini, OpenRouter) | you, directly |
 | 8kEdu | the 8kEdu server | credits on your account |
 
-Sign in with ChatGPT is the account for the whole product, and it runs through the *local*
-server whatever source is selected: its OAuth redirect must be HTTP loopback on `127.0.0.1`, so
-it cannot complete anywhere else. Plans and keys are held in that process's memory only, never
-written to disk. Set `KEDU_BYO=0` on any server that is not the learner's own machine.
+Provider keys run through the *local* server whatever source is selected: they are held in that
+process's memory only, never written to disk. Sign in with ChatGPT is frozen off by default; set
+`KEDU_SIWC=1` only on the learner's own machine if you want the old ChatGPT-plan path back.
+Set `KEDU_BYO=0` on any server that is not the learner's own machine.
 
 **Load unpacked is a first install only.** After changing anything, press **reload** on the
 extension's card; loading it again just creates a duplicate. Details are in
@@ -275,7 +275,7 @@ in `.env.example`; the groups are:
 - **Saved widgets.** `KEDU_SAVE_WIDGETS`, `KEDU_SAVE_NOTEBOOKS`.
 - **Cloud inference.** `OPENROUTER_API_KEY`, `OPENROUTER_MODEL`; `HF_TOKEN` for gated model
   downloads; `APIFY_USER_ID` for YouTube discovery.
-- **Bring your own.** `KEDU_BYO`, `KEDU_SIWC_TIMEOUT`.
+- **Bring your own.** `KEDU_BYO`, `KEDU_SIWC`, `KEDU_SIWC_TIMEOUT`.
 - **Roles.** `KEDU_ADMINS`, `KEDU_TEAM`.
 - **Transcript collection.** `KEDU_TRANSCRIPT_URL`, `KEDU_TRANSCRIPT_KEY`.
 - **Curated catalog.** `KEDU_CATALOG_DB_URL`.

@@ -1,6 +1,6 @@
 const { MODES, OWN, SOURCES, CREDIT_FULL, trim, modeOf, read, write, info,
         engines: enginesCall, billing: billingCall, addressFor, enginesFor, EMPTY_HINT,
-        ownBase: ownBaseOf, siwcStatus, apiFor, appFor } = window.KeduConfig
+        ownBase: ownBaseOf, apiFor, appFor } = window.KeduConfig
 const $ = (sel) => document.querySelector(sel)
 const ARC = 157
 const BUCKET = 60 // a minute of lecture counts as covered if any moment lands in it
@@ -570,26 +570,8 @@ for (const b of document.querySelectorAll('#sources button')) {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ source, engine: $('#engine').value, model: $('#model').value }),
     }).catch(() => {})
-    paintSignIn()
   })
 }
-
-// Signing in with ChatGPT is the account, not a per-source credential, and it always runs
-// against the local server: the OAuth redirect is loopback-only.
-
-// The worker stores the session when a ChatGPT sign-in completes, which is the only signal the
-// panel gets that it finished. Without this the picker keeps whatever it had, so a learner who
-// just signed in still sees "nothing connected".
-chrome.storage.onChanged.addListener(async (changes, area) => {
-  if (area !== 'local' || !changes.token || !changes.token.newValue) return
-  source = 'cloud'
-  cfg = { ...cfg, source, engine: '', model: '' }
-  await write({ source })
-  paintMode()
-  await paintSignIn()
-  await loadEngines()
-})
-
 
 // Keys are held by the local server, whatever source is selected — same contract as the popup.
 async function keysRefresh() {
@@ -629,30 +611,6 @@ $('#keySave').addEventListener('click', async () => {
   if (out?.ok) { $('#keyForm').hidden = true; await keysRefresh(); loadEngines() }
 })
 
-async function paintSignIn() {
-  const { data } = await siwcStatus(ownBase())
-  const on = Boolean(data?.signed_in)
-  $('#siwcLabel').textContent = on ? 'ChatGPT connected — sign out' : 'Sign in with ChatGPT'
-  $('#siwcBtn').classList.toggle('on', on)
-  $('#siwcBtn').disabled = data?.enabled === false
-  $('#siwcNote').textContent = data?.enabled === false
-    ? `Can't reach your local 8kEdu server at ${ownBase()}.`
-    : (data?.email || '')
-}
-
-$('#siwcBtn').addEventListener('click', async () => {
-  const { data } = await siwcStatus(ownBase())
-  if (data?.signed_in) {
-    await fetch(ownBase() + '/api/siwc/signout', { method: 'POST' }).catch(() => {})
-    await paintSignIn()
-    return loadEngines()
-  }
-  const [tab] = await chrome.tabs.query({ active: true, currentWindow: true })
-  const reply = await chrome.runtime.sendMessage({ kind: 'siwcSignIn', returnTabId: tab?.id })
-    .catch(() => null)
-  const started = reply?.ok ? reply.result : { ok: false, error: 'the worker did not answer' }
-  if (!started?.ok) $('#siwcNote').textContent = started?.error || 'could not start the sign-in'
-})
 $('#engine').addEventListener('change', () => fillModels('', true))
 $('#model').addEventListener('change', () => {
   write({ model: $('#model').value })
@@ -692,7 +650,6 @@ async function boot() {
   engineModel = (stored.model || serverModel || '').replace(/^.*\//, '')
   paintEngineChip(Boolean(serverModel))
   await loadEngines()
-  paintSignIn()
   paintContext()
   paintPanelState()
   // Theater on open: the watch page keeps comments out of the way while the panel is up. Icon
