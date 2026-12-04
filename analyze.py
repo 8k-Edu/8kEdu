@@ -21,11 +21,13 @@ import hashlib
 import json
 import os
 import urllib.error
+import urllib.request
 
 import siwc
 import re
 import time
 from pathlib import Path
+from types import SimpleNamespace
 
 MLX_MODEL = os.environ.get("KEDU_MLX_MODEL", "mlx-community/Qwen2.5-VL-7B-Instruct-4bit")
 
@@ -444,6 +446,105 @@ class OpenAIBackend:
         if last:
             raise last
         return ""
+
+
+class AnthropicClient:
+    """The subset of `client.chat.completions.create` that OpenAIBackend uses, translated to
+    Anthropic's native Messages API. The native API has no response_format, so both json_schema
+    and json_object degrade to a strict JSON instruction in the system prompt."""
+
+    def __init__(self, base_url: str, api_key: str, timeout: float = 60.0):
+        self.base_url = base_url.rstrip("/")
+        self.api_key = api_key
+        self.timeout = timeout
+        self.chat = SimpleNamespace(completions=SimpleNamespace(create=self._create))
+
+    def _create(self, *, model: str, messages: list[dict], max_tokens: int | None = None,
+                temperature: float | None = None, response_format: dict | None = None,
+                **_: object):
+        system: list[str] = []
+        turns: list[dict] = []
+        for message in messages:
+            role = message.get("role")
+            if role == "system":
+                system.append(_anthropic_text(message.get("content") or ""))
+                continue
+            if role not in ("user", "assistant"):
+                raise ValueError(f"unsupported role {role!r}")
+            turns.append({"role": role, "content": _anthropic_blocks(message.get("content") or "")})
+
+        instruction = _json_instruction(response_format)
+        if instruction:
+            system.append(instruction)
+
+        payload = {"model": model, "messages": turns,
+                   "max_tokens": int(max_tokens or 4096)}
+        if system:
+            payload["system"] = "\n\n".join(filter(None, system))
+        if temperature is not None:
+            payload["temperature"] = temperature
+        request = urllib.request.Request(
+            self.base_url + "/messages",
+            data=json.dumps(payload).encode(),
+            headers={"content-type": "application/json", "x-api-key": self.api_key,
+                     "anthropic-version": "2023-06-01"},
+            method="POST",
+        )
+        with urllib.request.urlopen(request, timeout=self.timeout) as response:
+            body = json.loads(response.read())
+        text = "".join(block.get("text", "") for block in body.get("content", [])
+                       if block.get("type") == "text")
+        return SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content=text))])
+
+
+def _anthropic_text(content) -> str:
+    if isinstance(content, str):
+        return content
+    return "\n".join(part.get("text", "") for part in content if part.get("type") == "text")
+
+
+def _anthropic_blocks(content) -> list[dict]:
+    if isinstance(content, str):
+        return [{"type": "text", "text": content}]
+    blocks = []
+    for part in content:
+        kind = part.get("type")
+        if kind == "text":
+            blocks.append({"type": "text", "text": part.get("text", "")})
+        elif kind == "image_url":
+            url = (part.get("image_url") or {}).get("url", "")
+            if url.startswith("data:"):
+                header, _, data = url.partition(",")
+                media_type = header[5:].split(";")[0] or "image/jpeg"
+                blocks.append({"type": "image", "source": {
+                    "type": "base64", "media_type": media_type, "data": data}})
+            elif url:
+                blocks.append({"type": "image", "source": {"type": "url", "url": url}})
+        else:
+            raise ValueError(f"unsupported content part {kind!r}")
+    return blocks
+
+
+def _json_instruction(response_format: dict | None) -> str:
+    if not response_format:
+        return ""
+    strict = "Reply with only one JSON object and no surrounding prose or code fences."
+    schema = None
+    if response_format.get("type") == "json_schema":
+        schema = (response_format.get("json_schema") or {}).get("schema")
+    if schema:
+        return strict + " It must conform to this JSON schema: " + json.dumps(
+            schema, separators=(",", ":"))
+    return strict
+
+
+class AnthropicBackend(OpenAIBackend):
+    def __init__(self, base_url: str, api_key: str, model: str):
+        self.model = model
+        self.model_name = model
+        self.call_count = 0
+        self.client = AnthropicClient(
+            base_url, api_key, timeout=float(os.environ.get("KEDU_TIMEOUT", "60")))
 
 
 class ResponsesBackend:
