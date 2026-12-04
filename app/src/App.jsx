@@ -226,7 +226,14 @@ function CommunityView({ onExit, onOpen }) {
   useEffect(() => { load() }, [sort])
   const setVotes = (id, n) => setItems(x => x.map(a => a.id === id ? { ...a, votes: n } : a))
   const upvoteVia = async (id, voter) => {
-    const r = await fetch(P + '/pub/vote', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ artifact_id: id, voter: voter?.uid || `me-${Math.floor(Date.now() / 1)}` }) })
+    const r = await fetch(P + '/pub/vote', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...(voter?.token ? { Authorization: `Bearer ${voter.token}` } : {}),
+      },
+      body: JSON.stringify({ artifact_id: id, voter: voter?.uid || `me-${Math.floor(Date.now() / 1)}` }),
+    })
     const d = await r.json(); if (d.ok) setVotes(id, d.votes)
   }
   const upvote = async (id) => {
@@ -247,7 +254,17 @@ function CommunityView({ onExit, onOpen }) {
     try { await upvoteVia(id, voter) } catch (e) {}
   }
   const remix = async (id) => {
-    try { await fetch(P + '/pub/fork', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ artifact_id: id }) }); load() } catch (e) {}
+    try {
+      await fetch(P + '/pub/fork', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(me?.token ? { Authorization: `Bearer ${me.token}` } : {}),
+        },
+        body: JSON.stringify({ artifact_id: id }),
+      })
+      load()
+    } catch (e) {}
   }
   return (
     <div style={{ minHeight: '100vh', background: T.bg, color: T.text }}>

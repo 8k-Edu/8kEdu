@@ -991,14 +991,16 @@ export function Lecture({ videoId, role }) {
     published.current = encoded
     fetch(P + '/pub/artifact', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: {
+        'Content-Type': 'application/json',
+        ...(identity?.token ? { Authorization: `Bearer ${identity.token}` } : {}),
+      },
       body: JSON.stringify({
         video_id: videoId,
         t_s: spec.time ?? 0,
         widget: spec.widget ?? '',
         title: spec.title ?? '',
         spec,
-        ...(identity?.handle ? { owner: identity.handle } : {}),
       }),
     }).catch(() => {})
   }

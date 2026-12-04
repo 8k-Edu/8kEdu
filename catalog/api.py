@@ -3,12 +3,13 @@ Tristan's tier list, followable feeds, and any video's card, HN discussion and t
 import re
 import threading
 
-from fastapi import APIRouter, Query
+from fastapi import APIRouter, Header, Query
 from fastapi.responses import JSONResponse
 from psycopg2.extras import RealDictCursor
 from psycopg2.pool import ThreadedConnectionPool
 from pydantic import BaseModel
 
+from agent import identity
 from catalog import store
 
 router = APIRouter(prefix="/api/catalog")
@@ -241,16 +242,30 @@ KIND_ORDER = ("array_position(array['area','custom','category','tier','channel']
               " case when f.kind = 'tier' then f.id end")
 
 
-def _me(follower: str) -> str:
-    return follower if FOLLOWER.fullmatch(follower or "") else ""
+def _browser_follower(follower: str) -> str:
+    """A per-browser label for signed-out visitors. `auth-` is reserved for verified
+    sessions so a client cannot name itself after an account."""
+    return follower if FOLLOWER.fullmatch(follower or "") and not follower.startswith("auth-") else ""
+
+
+def _caller(follower: str, authorization: str | None = None) -> tuple[str | None, bool]:
+    """(follower key, whether a bearer token was verified). A bad token yields no key."""
+    if identity.bearer(authorization):
+        verified = identity.verify(authorization)
+        return (verified["handle"] if verified else None), bool(verified)
+    return _browser_follower(follower), False
+
+
+def _me(follower: str, authorization: str | None = None) -> str:
+    return _caller(follower, authorization)[0] or ""
 
 
 @router.get("/feeds")
 def feeds(follower: str = "", q: str = "", mine: bool = False,
-          limit: int = Query(60, ge=1, le=400)):
+          limit: int = Query(60, ge=1, le=400), authorization: str | None = Header(default=None)):
     """Discover: every followable feed, the most followed first. Yours: the ones you follow
     or made."""
-    me = _me(follower)
+    me = _me(follower, authorization)
     where, p = [], {"me": me, "limit": limit}
     if mine:
         where.append("(fo.following or (f.kind = 'custom' and f.owner = %(me)s))")
@@ -272,8 +287,10 @@ class NewFeed(BaseModel):
 
 
 @router.post("/feeds")
-def create_feed(req: NewFeed):
-    me = _me(req.follower)
+def create_feed(req: NewFeed, authorization: str | None = Header(default=None)):
+    me, verified = _caller(req.follower, authorization)
+    if identity.bearer(authorization) and not verified:
+        return JSONResponse(status_code=401, content={"error": "session expired — sign in again"})
     name, words = req.name.strip()[:80], req.keywords.strip()[:300]
     if not me or not name or not words:
         return JSONResponse(status_code=400, content={"error": "a feed needs a name and keywords"})
@@ -294,8 +311,10 @@ class Follow(BaseModel):
 
 
 @router.post("/follow")
-def follow(req: Follow):
-    me = _me(req.follower)
+def follow(req: Follow, authorization: str | None = Header(default=None)):
+    me, verified = _caller(req.follower, authorization)
+    if identity.bearer(authorization) and not verified:
+        return JSONResponse(status_code=401, content={"error": "session expired — sign in again"})
     if not me or not _feed_clause(req.feed_id, {}, 0):
         return JSONResponse(status_code=400, content={"error": "unknown feed"})
     if req.on:
@@ -311,9 +330,11 @@ def follow(req: Follow):
 
 @router.get("/feed")
 def feed(tab: str = "foryou", follower: str = "", feed_id: str = "", q: str = "",
-         offset: int = Query(0, ge=0), limit: int = Query(20, ge=1, le=60)):
+         offset: int = Query(0, ge=0), limit: int = Query(20, ge=1, le=60),
+         authorization: str | None = Header(default=None)):
     """Explore's cards. foryou: the feeds you follow (everything, before you follow any);
     trending: what HN keeps recommending; a feed_id: that one feed."""
+    me = _me(follower, authorization)
     where, p = [], {}
     if feed_id:
         clause = _feed_clause(feed_id, p, 0)
@@ -326,7 +347,7 @@ def feed(tab: str = "foryou", follower: str = "", feed_id: str = "", q: str = ""
         sort = "trending"
     else:
         followed = [r["feed_id"] for r in _query(
-            "select feed_id from catalog_follow where follower = %(m)s", {"m": _me(follower)})]
+            "select feed_id from catalog_follow where follower = %(m)s", {"m": me})]
         clauses = [c for c in (_feed_clause(f, p, i) for i, f in enumerate(followed)) if c]
         if clauses:
             where.append("(" + " or ".join(clauses) + ")")
