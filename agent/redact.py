@@ -19,7 +19,8 @@ _RULES = (
     (re.compile(r"\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}"),
      "[redacted-jwt]"),
     (re.compile(r"\b(sk-or-v1-|sk-ant-|sk-proj-|sk-|sb_secret_|sb_publishable_|sbp_|"
-                r"hf_|ghp_|github_pat_|xox[baprs]-)[A-Za-z0-9._-]{6,}"),
+                r"hf_|ghp_|github_pat_|xox[baprs]-|gsk_|xai-|csk-|pplx-|AIza)"
+                r"[A-Za-z0-9._-]{6,}"),
      r"\1[redacted]"),
 )
 
