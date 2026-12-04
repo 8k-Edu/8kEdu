@@ -32,6 +32,16 @@ def test_headers_query_parameters_and_known_prefixes_are_redacted():
     assert "api.example" in out
 
 
+def test_byok_provider_key_prefixes_are_redacted():
+    keys = ("gsk_livegroqkey123456", "xai-livexai123456", "csk-livecerebras123456",
+            "pplx-liveperplexity123456", "AIzaSyLiveGeminiKey1234567890")
+
+    out = redact.redact("provider said: " + " ".join(keys))
+
+    for key in keys:
+        assert key not in out
+
+
 def test_plain_prose_is_left_alone():
     assert redact.redact("the token is invalid") == "the token is invalid"
 
