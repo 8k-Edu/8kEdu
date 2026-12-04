@@ -33,6 +33,20 @@ Todo now; P2/P3 stay in Backlog until they have a slot. A fix is Done only after
 3. Verify each fix on `dev` by hand; browser-chrome behavior goes through `brave-probe.mjs`.
 4. Close the loop: comment the verification on the Linear issue, then move it to Done.
 
+## Dependencies
+
+Dependabot opens weekly PRs, grouped for minor/patch updates. Cooldowns keep us off
+fresh releases: 3 days for patches, 7 for minors, 30 for majors. `uv` also refuses to
+resolve anything published in the last 7 days (`exclude-newer` in `pyproject.toml`), so
+a bad upload has time to be yanked before it reaches a lockfile. Override that once for
+a deliberate hotfix with `UV_EXCLUDE_NEWER=false uv lock`.
+
+- Merge minor/patch PRs once CI is green.
+- Never auto-merge a major. Read the changelog, check for breaking changes, and run the
+  full Python, app and extension suites on its own PR.
+- One lockfile per package directory (`package-lock.json` for npm); do not add a second
+  package manager's lockfile alongside it.
+
 ## Commit messages
 
 Conventional commits: a short imperative subject with a type prefix, then a body that explains
