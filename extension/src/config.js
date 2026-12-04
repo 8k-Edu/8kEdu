@@ -3,8 +3,7 @@
 // storage contract, endpoints, credit ceiling — lives here so the two cannot drift.
 window.KeduConfig = (() => {
   // Where widgets are made is one choice with three answers. "local" and "your own" are the
-  // same machine — Sign in with ChatGPT needs a loopback redirect and API keys are held in that
-  // process — so only 8kEdu talks to a remote.
+  // same machine — API keys are held in that process — so only 8kEdu talks to a remote.
   const OWN = { api: 'http://localhost:8756', app: 'http://localhost:5173' }
   // The hosted dashboard moved to its own domain; its API has not followed yet, so the two
   // halves of this address genuinely point at different hosts.
@@ -12,7 +11,7 @@ window.KeduConfig = (() => {
   const MODES = { local: OWN, cloud: KEDU }  // the older two-way contract, still read on upgrade
   const SOURCES = [
     { id: 'local', label: 'local', hint: 'your own machine' },
-    { id: 'cloud', label: 'your own', hint: 'your ChatGPT plan or API key' },
+    { id: 'cloud', label: 'your own', hint: 'your own provider key' },
     { id: 'kedu', label: '8kEdu', hint: 'metered, uses credits' },
   ]
   const ALLOW = {
@@ -22,7 +21,7 @@ window.KeduConfig = (() => {
   }
   const EMPTY_HINT = {
     local: 'Start LM Studio or Ollama, or run a local backend.',
-    cloud: 'Connect ChatGPT or add an API key.',
+    cloud: 'Add a provider key.',
     kedu: 'Could not reach the 8kEdu server.',
   }
   const CREDIT_FULL = 20
@@ -31,9 +30,8 @@ window.KeduConfig = (() => {
   const trim = (url) => String(url || '').replace(/\/$/, '')
   const modeOf = (url) => (/localhost|127\.0\.0\.1/.test(url) ? 'local' : 'cloud')
   const addressFor = (source, own) => (source === 'kedu' ? KEDU : (own || OWN))
-  // Which server answers for a source. "local" and "your own" are both this machine — the
-  // ChatGPT session and API keys live in that process, so asking 8kEdu for them returns
-  // nothing and the picker looks empty.
+  // Which server answers for a source. "local" and "your own" are both this machine — API keys
+  // live in that process, so asking 8kEdu for them returns nothing and the picker looks empty.
   const apiFor = (source, own) => trim(addressFor(source, own).api)
   const appFor = (source, own) => trim(addressFor(source, own).app)
   const enginesFor = (source, catalogue) => (catalogue || []).filter(e => ALLOW[source]?.(e.id))

@@ -99,7 +99,11 @@ export async function stubApi(siwc = {}) {
         ] }))
       } else if (url.pathname === '/api/keys') {
         res.end(JSON.stringify(req.method === 'POST' ? { ok: true, held: ['openai'] } : (siwc.keys ?? {
-          held: [], providers: [{ id: 'openai', label: 'your OpenAI key' }],
+          held: [], providers: [{
+            id: 'openai', label: 'OpenAI', prefix: 'sk-', vision: true,
+            docs: 'https://platform.openai.com/api-keys', default_model: 'gpt-5',
+            models: [], held: false,
+          }],
         })))
       } else if (url.pathname.startsWith('/api/siwc/')) {
         // No entry means a server built before BYOS existed, which 404s these.

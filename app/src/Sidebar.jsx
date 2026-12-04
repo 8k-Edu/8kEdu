@@ -7,6 +7,7 @@ import {
 } from './nav.js'
 import { go, useNarrow } from './surface.jsx'
 import { SignIn } from './SignIn.jsx'
+import { ProviderPicker } from './Byok.jsx'
 import { restore, signOut } from './supa.js'
 
 const REPO = 'https://github.com/8k-Edu/8kEdu'
@@ -75,7 +76,6 @@ function Account({ T, collapsed, small }) {
 // A centred dialog rather than a popover: the sidebar is too narrow to hold the form, and a
 // popover anchored in it was clipped by the page beside it.
 function SignInDialog({ T, onClose, onIdentity }) {
-  const [chatgpt, setChatgpt] = useState(false)
   useEffect(() => {
     const esc = (e) => { if (e.key === 'Escape') onClose() }
     addEventListener('keydown', esc)
@@ -85,7 +85,8 @@ function SignInDialog({ T, onClose, onIdentity }) {
     <div onClick={onClose} role="presentation" style={{ position: 'fixed', inset: 0, zIndex: 1000,
       background: 'rgba(0,0,0,.55)', display: 'grid', placeItems: 'center', padding: 16 }}>
       <div onClick={e => e.stopPropagation()} role="dialog" aria-modal="true" aria-label="Sign in to 8kEdu"
-        style={{ width: 'min(400px, 100%)', background: T.bg, border: `1px solid ${T.line}`, borderRadius: 16,
+        style={{ width: 'min(400px, 100%)', maxHeight: 'calc(100vh - 32px)', overflowY: 'auto',
+          background: T.bg, border: `1px solid ${T.line}`, borderRadius: 16,
           padding: 22, boxShadow: '0 24px 60px rgba(0,0,0,.5)', color: T.text }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
           <span style={{ fontSize: 19, fontWeight: 800, letterSpacing: '-.02em' }}>Sign in to 8kEdu</span>
@@ -97,28 +98,12 @@ function SignInDialog({ T, onClose, onIdentity }) {
         </div>
         <SignIn T={T} onIdentity={onIdentity} />
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, margin: '16px 0 12px', color: T.faint, fontSize: 11.5 }}>
-          <span style={{ flex: 1, height: 1, background: T.line }} />or use your own plan<span style={{ flex: 1, height: 1, background: T.line }} />
+          <span style={{ flex: 1, height: 1, background: T.line }} />or use your own provider key<span style={{ flex: 1, height: 1, background: T.line }} />
         </div>
-        <button onClick={() => setChatgpt(c => !c)} aria-expanded={chatgpt}
-          style={{ width: '100%', background: 'transparent', color: T.text, border: `1px solid ${T.line}`,
-            borderRadius: 8, padding: '10px 12px', fontSize: 13.5, fontWeight: 650, cursor: 'pointer' }}>
-          Continue with ChatGPT
-        </button>
-        {chatgpt && (
-          // Spending a ChatGPT plan is only open to apps that run on the learner's own machine
-          // (its sign-in must return to 127.0.0.1); a hosted site needs OpenAI's partner approval.
-          <div style={{ marginTop: 10, fontSize: 12.5, color: T.sub, lineHeight: 1.65,
-            background: T.panel, border: `1px solid ${T.line}`, borderRadius: 10, padding: 12 }}>
-            ChatGPT sign-in spends <b>your own ChatGPT plan</b>, and OpenAI only allows that from an app
-            running on your computer for now. Install the 8kEdu Chrome extension, choose
-            <b> Your ChatGPT plan</b>, and sign in there — every lecture on YouTube then works with it.
-            Signing in with ChatGPT right here on 8kedu.com is coming once OpenAI approves it.
-            <div style={{ marginTop: 8 }}>
-              <a href="?view=about" onClick={(e) => { e.preventDefault(); onClose(); go('view=about') }}
-                style={{ color: T.acc }}>How to get the extension →</a>
-            </div>
-          </div>
-        )}
+        <div style={{ fontSize: 11.5, color: T.faint, lineHeight: 1.5, marginBottom: 8 }}>
+          Billed to your own provider account — no 8kEdu account needed.
+        </div>
+        <ProviderPicker T={T} />
       </div>
     </div>,
     document.body,

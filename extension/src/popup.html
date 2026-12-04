@@ -25,15 +25,6 @@
       </div>
       <button id="signOut" class="link" type="button" hidden>sign out</button>
     </section>
-    <section id="signInRow">
-      <button id="siwcBtn" class="connect primary" type="button">
-        <span class="ico">◍</span>
-        <span class="grow"><span id="siwcLabel">Sign in with ChatGPT</span>
-          <small id="siwcHint" class="faint">signs in and connects your plan</small></span>
-        <span id="siwcAction" class="hint">connect</span>
-      </button>
-      <p id="siwcNote" class="faint"></p>
-    </section>
 
     <section class="group">
       <div class="label">This lecture</div>
@@ -76,22 +67,9 @@
       </div>
 
       <div id="pane-cloud" class="pane" hidden>
-        <p id="planNote" class="faint"></p>
-        <button class="connect" id="keyBtn" type="button">
-          <span class="ico">⚿</span>
-          <span class="grow">API key
-            <small id="keyHint" class="faint">OpenAI, Anthropic, Gemini, OpenRouter</small></span>
-          <span id="keyAction" class="hint">add</span>
-        </button>
-        <div id="keyForm" hidden>
-          <select id="keyProvider"></select>
-          <input id="keyValue" type="password" placeholder="paste your key" spellcheck="false" />
-          <div class="row">
-            <button id="keySave" class="btn primary grow" type="button">save</button>
-            <button id="keyCancel" class="btn grow" type="button">cancel</button>
-          </div>
-          <p id="keyNote" class="faint">Held in memory by your local server only — never written to disk.</p>
-        </div>
+        <p id="planNote" class="faint">Billed to your own provider account, never to 8kEdu credits.</p>
+        <div id="byoList" class="byo"></div>
+        <p id="keyNote" class="faint">Held in memory by your local server only — never written to disk.</p>
       </div>
 
       <div id="pane-kedu" class="pane" hidden>

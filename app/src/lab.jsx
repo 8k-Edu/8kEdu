@@ -4,6 +4,7 @@ import { useWidget } from './PluginWidget.jsx'
 import { ankiUrl, buildDeckHtml, buildMarkdown, buildNotebook, download } from './exporters.js'
 import { restore, signInGuest, signOut } from './supa.js'
 import { SignIn } from './SignIn.jsx'
+import { ProviderPicker } from './Byok.jsx'
 import { dataUrl, isUpload } from './uploads.js'
 import { Timeline } from './Timeline.jsx'
 import { conceptKey, hasTimelineDuration, latestPlayerDuration, mergeConcepts, resolveTimelineDuration } from './timeline.js'
@@ -468,28 +469,14 @@ const pillStyle = (T) => ({
 // the leftmost in the header, so a right-anchored panel would run off the left of the screen.
 const panelStyle = (T, align = 'right') => ({
   position: 'absolute', [align]: 0, top: '135%', zIndex: 30, background: T.panel,
-  width: 'min(268px, calc(100vw - 24px))',
+  width: 'min(268px, calc(100vw - 24px))', maxHeight: 'min(70vh, 520px)', overflowY: 'auto',
   border: `1px solid ${T.line}`, borderRadius: 10, padding: 12, display: 'flex',
   flexDirection: 'column', gap: 9, boxShadow: '0 10px 30px #000a',
 })
 
 const hint = (T) => ({ fontSize: 11, color: T.faint, lineHeight: 1.45 })
 
-// Sign in with ChatGPT runs in the local server because its redirect must be HTTP loopback on
-// 127.0.0.1. The server sends the browser back here when it is done, so the learner lands on
-// the moment they left rather than on a dead callback tab.
-async function startChatGPTSignIn() {
-  const started = await fetch(P + '/api/siwc/start', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ return_to: window.location.href }),
-  }).then(r => r.json()).catch(() => ({ ok: false, error: 'local 8kEdu server is not running' }))
-  if (!started.ok) return started
-  window.location.href = started.url
-  return { pending: true }
-}
-
-// A session the server already holds — after the redirect back, or in another tab.
+// A session the server already holds — after signing in from the extension, or in another tab.
 async function adoptChatGPTSession() {
   const state = await fetch(P + '/api/siwc/status').then(r => r.ok ? r.json() : null).catch(() => null)
   return state?.signed_in && state.token
@@ -497,23 +484,15 @@ async function adoptChatGPTSession() {
     : null
 }
 
-function AccountControl({ T, identity, onIdentity, flags, onFlags, me, refreshMe }) {
+function AccountControl({ T, identity, onIdentity, flags, onFlags, me, refreshMe, onKeysChanged }) {
   const [open, setOpen] = useState(false)
   const [withEmail, setWithEmail] = useState(false)
-  const [busy, setBusy] = useState(false)
   const [note, setNote] = useState('')
   // One ladder — guest, learner, team, admin — derived from the single account on the server.
   const role = me?.role || 'guest'
   const signedIn = role !== 'guest'
   const privileged = role === 'team' || role === 'admin'
 
-  const chatgpt = async () => {
-    setBusy(true); setNote('')
-    try {
-      const result = await startChatGPTSignIn()
-      if (result.error) setNote(result.error)
-    } finally { setBusy(false) }
-  }
   const setGuestSaves = async (guest_saves) => {
     setNote('')
     const next = await fetch(P + '/api/flags', {
@@ -565,14 +544,10 @@ function AccountControl({ T, identity, onIdentity, flags, onFlags, me, refreshMe
               ? 'Widgets you make are kept on this video’s timeline for everyone. Sign in to keep yours under your own name.'
               : 'Guest widgets aren’t being kept right now — sign in to save yours to the timeline.'}
           </div>
-          <button onClick={chatgpt} disabled={busy}
-            style={{ background: T.acc, color: T.accText, border: 'none', borderRadius: 6, padding: '8px 6px', fontSize: 12.5, fontWeight: 600, cursor: 'pointer', opacity: busy ? .5 : 1 }}>
-            {busy ? '…' : 'Continue with ChatGPT'}
-          </button>
-          <div style={hint(T)}>
-            Signs you in and connects your ChatGPT plan in one step, then brings you back here.
-            Needs the local 8kEdu server — its sign-in redirect only works on this machine.
+          <div style={{ fontSize: 11.5, color: T.muted, lineHeight: 1.45 }}>
+            Add one of your own provider keys — no 8kEdu account needed.
           </div>
+          <ProviderPicker T={T} token={identity?.token} onChange={onKeysChanged} />
           {!withEmail
             ? <button onClick={() => setWithEmail(true)}
                 style={{ background: 'transparent', color: T.muted, border: 'none', fontSize: 11.5, cursor: 'pointer', textDecoration: 'underline' }}>
@@ -580,7 +555,7 @@ function AccountControl({ T, identity, onIdentity, flags, onFlags, me, refreshMe
               </button>
             : (
               <>
-                <div style={hint(T)}>Use Google or an emailed link on the hosted dashboard, where the ChatGPT redirect cannot reach a local server.</div>
+                <div style={hint(T)}>Use Google or an emailed link to save widgets under your own name.</div>
                 <SignIn T={T} compact onIdentity={(next) => { onIdentity(next); refreshMe(); setOpen(false) }} />
               </>
             )}
@@ -592,7 +567,7 @@ function AccountControl({ T, identity, onIdentity, flags, onFlags, me, refreshMe
 }
 
 function CloudControl({ T, identity, cloud, setCloud, enableCloud, billing, refreshBilling, onIdentity,
-                       source, catalogue, engineId, modelId, onChoose }) {
+                       source, catalogue, engineId, modelId, onChoose, onKeysChanged }) {
   const available = useMemo(() => enginesFor(source, catalogue), [source, catalogue])
   const chosen = useMemo(() => available.find(e => e.id === engineId) || null, [available, engineId])
   const chosenModels = chosen?.models || []
@@ -680,6 +655,14 @@ function CloudControl({ T, identity, cloud, setCloud, enableCloud, billing, refr
             ))}
           </div>
 
+          {source === 'cloud' && (
+            <>
+              <div style={{ height: 1, background: T.line, margin: '2px 0' }} />
+              <div style={{ fontSize: 11.5, color: T.muted }}>Your provider keys</div>
+              <ProviderPicker T={T} token={identity?.token} onChange={onKeysChanged} />
+            </>
+          )}
+
           {available.length ? (
             <>
               <label style={{ fontSize: 11.5, color: T.muted }}>Engine</label>
@@ -737,7 +720,7 @@ function CloudControl({ T, identity, cloud, setCloud, enableCloud, billing, refr
             </>
           )}
           {source === 'cloud' && !unready && (
-            <div style={hint(T)}>Billed to your own ChatGPT plan or API key, not to 8kEdu credits.</div>
+            <div style={hint(T)}>Billed to your own provider account, not to 8kEdu credits.</div>
           )}
         </div>
       )}
@@ -862,6 +845,9 @@ export function Lecture({ videoId, role }) {
     if (!identity?.token) { setBilling(null); return }
     fetch(P + '/api/billing', { headers: { Authorization: `Bearer ${identity.token}` } }).then(r => r.json()).then(setBilling).catch(() => setBilling(null))
   }, [identity?.token])
+  const reloadEngines = useCallback(() => {
+    jsonOr(P + '/api/engines', { engines: [] }).then(cat => setCatalogue(cat.engines || []))
+  }, [])
   useEffect(() => {
     adoptChatGPTSession().then(found => found ? setIdentity(found) : restore().then(setIdentity))
   }, [])
@@ -1209,9 +1195,11 @@ export function Lecture({ videoId, role }) {
 
   const controls = (
     <span style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap', justifyContent: 'flex-end', minWidth: 0 }}>
-      <AccountControl T={T} identity={identity} onIdentity={setIdentity} flags={featureFlags} onFlags={setFeatureFlags} me={me} refreshMe={refreshMe} />
+      <AccountControl T={T} identity={identity} onIdentity={setIdentity} flags={featureFlags} onFlags={setFeatureFlags} me={me} refreshMe={refreshMe}
+        onKeysChanged={reloadEngines} />
       <CloudControl T={T} identity={identity} cloud={cloud} setCloud={setCloud} enableCloud={enableCloud} billing={billing} refreshBilling={refreshBilling} onIdentity={setIdentity}
-        source={source} catalogue={catalogue} engineId={engineId} modelId={modelId} onChoose={chooseEngine} />
+        source={source} catalogue={catalogue} engineId={engineId} modelId={modelId} onChoose={chooseEngine}
+        onKeysChanged={reloadEngines} />
       {roleCfg && (
         <span style={{ fontSize: 11.5, color: '#d2a8ff', border: '1px solid #8957e555', borderRadius: 999, padding: '3px 10px', whiteSpace: 'nowrap' }}>
           {roleCfg.icon} {roleCfg.label}
