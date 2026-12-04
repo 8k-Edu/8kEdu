@@ -11,7 +11,7 @@
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.110.7",
-    "framer-motion": "^12.42.2",
+    "framer-motion": "^14.9.0",
     "pyodide": "314.0.2",
     "qrcode": "^1.5.4",
     "react": "^18.3.1",
