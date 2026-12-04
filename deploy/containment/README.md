@@ -50,8 +50,10 @@ Sample audit log (`TCP_TUNNEL` = allowed, `TCP_DENIED` = blocked):
 ## Files
 | File | What |
 |---|---|
-| `Dockerfile.analyze` | the contained reasoner — `analyze.py` + `openai`/`pillow` only |
+| `Dockerfile.analyze` | the contained reasoner — `analyze.py` + `siwc.py` + `openai`/`pillow` only |
 | `Dockerfile.egress` + `squid.conf` | the allowlist gateway (openrouter.ai:443 only) |
+| `common.sh` | shared input/network guards used by both scripts |
+| `analyze-contained.sh` | the `KEDU_CONTAINED=1` entry point used by `serve.py` |
 | `contain-analyze-cloud.sh` | one command: build → isolate → reason → 4-way proof → audit |
 
 ## Limitations (state them — they're a credibility win)
