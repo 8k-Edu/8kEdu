@@ -5,7 +5,7 @@
 // table is repeated in extension/src/popup.js — change both together.
 export const SOURCES = [
   { id: 'local', label: '🖥 local', hint: 'your own machine' },
-  { id: 'cloud', label: '🔑 your own', hint: 'your ChatGPT plan or API key' },
+  { id: 'cloud', label: '🔑 your own', hint: 'your own provider key' },
   { id: 'kedu', label: '☁ 8kEdu', hint: 'metered, uses credits' },
 ]
 
@@ -20,6 +20,6 @@ export const enginesFor = (source, catalogue) =>
 
 export function emptyHint(source) {
   if (source === 'local') return 'Start LM Studio or Ollama, or run a local backend.'
-  if (source === 'cloud') return 'Connect ChatGPT or add an API key in the extension popup.'
+  if (source === 'cloud') return 'Add an OpenAI, Anthropic, Gemini or OpenRouter key.'
   return 'Could not reach the 8kEdu server.'
 }
