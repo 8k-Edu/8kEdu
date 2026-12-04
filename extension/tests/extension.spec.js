@@ -383,8 +383,13 @@ test('the sign-in tab closes itself and hands back the session', async () => {
     const authTab = await opened
 
     // it is closed for them, rather than left open on a page that says nothing useful
-    // The background polls the server's status before closing it; a CI runner can need >10s.
-    if (!authTab.isClosed()) await authTab.waitForEvent('close', { timeout: 30_000 })
+    // Poll instead of waitForEvent: the tab can close between isClosed() and listener
+    // registration, which would leave the test waiting for an event that already fired.
+    const deadline = Date.now() + 60_000
+    while (!authTab.isClosed() && Date.now() < deadline) {
+      await new Promise((resolve) => setTimeout(resolve, 250))
+    }
+    expect(authTab.isClosed()).toBe(true)
     expect(ctx.pages().length).toBe(before)
 
     const held = await w.evaluate(() => chrome.storage.local.get(['token', 'handle', 'siwcAuthTab']))
