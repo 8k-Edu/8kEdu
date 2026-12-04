@@ -22,6 +22,7 @@ from urllib.request import Request, urlopen
 # allow both `python -m agent.xpost` and `uv run agent/xpost.py`
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from agent import trypostclient, video_page, xclient  # noqa: E402
+from agent.redact import redact
 
 DATA = video_page.DATA
 # Runtime state under data/, so it is gitignored and kept out of the frontend build
@@ -291,8 +292,8 @@ def run_one(video_id: str, live: bool = False, title: str = "", use_llm: bool = 
                 media_id = client.upload_media(frame)
                 media_ids = [media_id] if media_id else []
             except xclient.XError as e:  # a failed image shouldn't cost the week's post
-                log(f"[xpost] keyframe upload failed, posting text-only: {e}")
-                entry["media_error"] = str(e)[:200]
+                entry["media_error"] = redact(e, 200)
+                log(f"[xpost] keyframe upload failed, posting text-only: {entry['media_error']}")
         else:
             log(f"[xpost] no keyframe on disk for {video_id}; text-only post")
         posted = client.post(copy["text"], media_ids)
@@ -302,7 +303,7 @@ def run_one(video_id: str, live: bool = False, title: str = "", use_llm: bool = 
         if client.live or check_link:
             entry["link_resolved"] = verify_link(entry["link"], video_id, opener)
     except Exception as e:
-        entry.update(status="error", error=str(e)[:300])
+        entry.update(status="error", error=redact(e, 300))
         log(f"[xpost] {video_id} failed: {entry['error']}")
     return record(entry)
 
@@ -365,7 +366,7 @@ def weekly_job(live: bool | None = None, force: bool = False, **kw) -> dict | No
         ensure_analyzed(video)
     except Exception as e:
         return record({"ts": _now(), "video_id": video["id"], "trigger": "weekly", "live": live,
-                       "status": "error", "error": f"ingest/analyze failed: {str(e)[:250]}"})
+                       "status": "error", "error": redact(f"ingest/analyze failed: {e}", 250)})
     return run_one(video["id"], live=live, title=video.get("title", ""), trigger="weekly", **kw)
 
 

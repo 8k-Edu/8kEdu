@@ -24,6 +24,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
 from agent import db, health, kg, tools
+from agent.redact import redact
 
 # Load .env early so AGENT_HANDLE (and everything else) is set before routes fire.
 db.load_env()
@@ -32,7 +33,7 @@ app = FastAPI()
 app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
 
 ROOT = Path(__file__).resolve().parent.parent
-DOCKER_HOST = "unix:///Users/azehady/.orbstack/run/docker.sock"
+DOCKER_HOST = "unix:///var/run/docker.sock"
 
 
 def _handle() -> str:
@@ -51,7 +52,7 @@ def state():
         user_id = db.ensure_learner(_handle())
         return {"ok": True, **db.dashboard_state(user_id)}
     except Exception as e:
-        return {"ok": False, "error": str(e)[:200]}
+        return {"ok": False, "error": redact(e, 200)}
 
 
 @app.post("/agent/tick")
@@ -67,7 +68,7 @@ def tick():
         decision = loop.tick(user_id, goal)
         return {"ok": True, "decision": decision}
     except Exception as e:
-        return {"ok": False, "error": str(e)[:200]}
+        return {"ok": False, "error": redact(e, 200)}
 
 
 _containment_cache = {"data": None}
@@ -93,7 +94,7 @@ def library():
     try:
         return {"ok": True, "videos": db.library_videos()}
     except Exception as e:
-        return {"ok": False, "error": str(e)[:200], "videos": []}
+        return {"ok": False, "error": redact(e, 200), "videos": []}
 
 
 def _pctile(sorted_values, p):
@@ -140,7 +141,7 @@ def perf(limit: int = 50, scope: str = "mine"):
             },
         }
     except Exception as e:
-        return {"ok": False, "error": str(e)[:200], "events": [], "aggregates": {}}
+        return {"ok": False, "error": redact(e, 200), "events": [], "aggregates": {}}
 
 
 # vllm-metal exposes a Prometheus /metrics endpoint per engine (vision :8000, brain :8001).
@@ -209,7 +210,7 @@ def containment():
                            capture_output=True, text=True, timeout=20, env=env)
         out["active"] = "8kedu" in r.stdout and "user-added" in r.stdout
     except Exception as e:
-        out["error"] = str(e)[:120]
+        out["error"] = redact(e, 120)
     try:
         r = subprocess.run(["nemoclaw", "scoutclaw", "logs", "--tail", "150"],
                            capture_output=True, text=True, timeout=20, env=env)
@@ -236,7 +237,7 @@ def graph(topic: str = "ai_stem"):
     try:
         return {"ok": True, **kg.graph_snapshot(topic)}
     except Exception as e:
-        return {"ok": False, "error": str(e)[:240], "nodes": [], "edges": [], "summary": {}}
+        return {"ok": False, "error": redact(e, 240), "nodes": [], "edges": [], "summary": {}}
 
 
 @app.post("/agent/kg/build")
@@ -244,7 +245,7 @@ def graph_build(req: GraphBuild):
     try:
         return kg.build_graph(req.topic, req.video_ids)
     except Exception as e:
-        return {"ok": False, "error": str(e)[:240]}
+        return {"ok": False, "error": redact(e, 240)}
 
 
 @app.get("/agent/recursion")
@@ -252,7 +253,7 @@ def recursion(topic: str = "ai_stem", limit: int = 30):
     try:
         return {"ok": True, "topic": topic, "runs": kg.recursion_runs(topic, limit)}
     except Exception as e:
-        return {"ok": False, "error": str(e)[:240], "runs": []}
+        return {"ok": False, "error": redact(e, 240), "runs": []}
 
 
 @app.post("/agent/recursion/replay")
@@ -260,7 +261,7 @@ def recursion_replay(req: RecursionReplay):
     try:
         return kg.replay_benchmark(req.topic, req.target_video_id, req.add_to_graph)
     except Exception as e:
-        return {"ok": False, "error": str(e)[:240]}
+        return {"ok": False, "error": redact(e, 240)}
 
 
 # ---------- R1: dynamic curriculum (Duolingo-style) ----------
@@ -297,7 +298,7 @@ def learn_propose(req: Propose):
         return {"ok": True, "goal_id": goal_id, "subject": req.subject, "kind": req.kind,
                 "paths": paths, "titles": titles}
     except Exception as e:
-        return {"ok": False, "error": str(e)[:200]}
+        return {"ok": False, "error": redact(e, 200)}
 
 
 class Choose(BaseModel):
@@ -312,7 +313,7 @@ def learn_choose(req: Choose):
         n = db.choose_path(req.goal_id, req.path_id, req.titles)
         return {"ok": True, "units": n, **learn_course(req.goal_id)}
     except Exception as e:
-        return {"ok": False, "error": str(e)[:200]}
+        return {"ok": False, "error": redact(e, 200)}
 
 
 @app.get("/agent/learn/course")
@@ -345,7 +346,7 @@ def pub_publish(req: Publish):
         aid = db.publish_artifact(req.owner, req.video_id, req.t_s, req.widget, req.title, req.spec)
         return {"ok": True, "id": aid}
     except Exception as e:
-        return {"ok": False, "error": str(e)[:200]}
+        return {"ok": False, "error": redact(e, 200)}
 
 
 @app.get("/pub/feed")
@@ -353,7 +354,7 @@ def pub_feed(sort: str = "hot"):
     try:
         return {"ok": True, "items": db.feed(sort)}
     except Exception as e:
-        return {"ok": False, "error": str(e)[:200], "items": []}
+        return {"ok": False, "error": redact(e, 200), "items": []}
 
 
 class Vote(BaseModel):
@@ -366,7 +367,7 @@ def pub_vote(req: Vote):
     try:
         return {"ok": True, "votes": db.vote(req.artifact_id, req.voter)}
     except Exception as e:
-        return {"ok": False, "error": str(e)[:200]}
+        return {"ok": False, "error": redact(e, 200)}
 
 
 class Fork(BaseModel):
@@ -380,7 +381,7 @@ def pub_fork(req: Fork):
         nid = db.fork_artifact(req.artifact_id, req.owner)
         return {"ok": bool(nid), "id": nid}
     except Exception as e:
-        return {"ok": False, "error": str(e)[:200]}
+        return {"ok": False, "error": redact(e, 200)}
 
 
 def main():
