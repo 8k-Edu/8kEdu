@@ -96,6 +96,7 @@ SUPABASE_DB_URL=postgresql://postgres.<project-ref>:<db-password>@aws-0-us-east-
 
 # ── Cloud inference via OpenRouter (NO local model needed) ────────────────────
 KEDU_ALLOW_CLOUD=1                         # unlocks cloud backends (cost guard)
+# KEDU_CONTAINED=1                         # run analyze in the Docker egress sandbox (needs Docker)
 KEDU_BACKEND=openrouter
 OPENROUTER_API_KEY=sk-or-v1-xxxxxxxx       # <-- your OpenRouter key
 OPENROUTER_MODEL=google/gemini-2.5-flash   # any OpenRouter vision model

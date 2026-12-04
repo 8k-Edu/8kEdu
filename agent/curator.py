@@ -23,6 +23,7 @@ from pathlib import Path
 # allow both `python -m agent.curator` and `uv run agent/curator.py`
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from agent import db, brain, tools
+from agent.redact import redact
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -98,14 +99,14 @@ def tick():
                        "title": fresh["title"][:60], "widgets": n}
     except Exception as e:
         status = "error"
-        actions = {"genre": genre, "query": query, "error": str(e)[:160]}
+        actions = {"genre": genre, "query": query, "error": redact(e, 160)}
 
     try:
         # log under a distinct system learner so it shows on the dashboard without polluting a course
         uid = db.ensure_learner("curator")
         db.log_run(uid, "curator", decided, actions, status)
     except Exception as e:
-        print("[curator] log failed:", str(e)[:100])
+        print("[curator] log failed:", redact(e, 100))
     print(f"[curator] {genre:12} [{status}] {str(actions)[:100]}")
     xpost_tick()
     return actions
@@ -120,7 +121,7 @@ def xpost_tick():
     try:
         entry = xpost.weekly_job()
     except Exception as e:
-        entry = {"status": "error", "error": str(e)[:160]}
+        entry = {"status": "error", "error": redact(e, 160)}
     if entry is None:
         return None
     status = "error" if entry.get("status") == "error" else "ok"
@@ -129,7 +130,7 @@ def xpost_tick():
     try:
         db.log_run(db.ensure_learner("curator"), "xpost", decided, entry, status)
     except Exception as e:
-        print("[curator] xpost log failed:", str(e)[:100])
+        print("[curator] xpost log failed:", redact(e, 100))
     print(f"[curator] xpost        [{entry.get('status')}] {entry.get('video_id')}")
     return entry
 
@@ -147,7 +148,7 @@ def main():
         try:
             tick()
         except Exception as e:
-            print("[curator] tick error:", str(e)[:120])
+            print("[curator] tick error:", redact(e, 120))
         time.sleep(args.interval)
 
 

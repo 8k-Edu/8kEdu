@@ -13,7 +13,7 @@ cd "$(dirname "$0")"
 # silently ignored.
 [ -f .env ] && set -a && . ./.env && set +a
 
-LOGDIR="/tmp/8kedu-logs"; mkdir -p "$LOGDIR"
+LOGDIR="/tmp/8kedu-logs"; mkdir -p "$LOGDIR"; chmod 700 "$LOGDIR" 2>/dev/null || true
 
 stop() {
   echo "stopping 8kEdu services…"

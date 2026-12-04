@@ -19,7 +19,14 @@ data/pyodide-dist/
 app/dist*/
 data/.deployed-sha
 data/pyodide
+# never commit env files or their backups
 .env
+.env.*
+!.env.example
+.envrc
+.direnv/
+*.pem
+*.key
 serve.log
 nohup.out
 logs/
@@ -43,10 +50,6 @@ dist/
 # personal Claude Code overrides (permissions, machine-specific settings)
 .claude/settings.local.json
 skills-lock.json
-
-# never commit env backups
-.env.bak*
-.env.*.bak
 
 # pnpm content-addressable store — never track
 .pnpm-store/

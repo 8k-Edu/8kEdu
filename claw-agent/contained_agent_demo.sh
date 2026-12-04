@@ -12,7 +12,7 @@
 #
 # Usage: bash claw-agent/contained_agent_demo.sh
 set -uo pipefail
-export DOCKER_HOST="${DOCKER_HOST:-unix:///Users/azehady/.orbstack/run/docker.sock}"
+export DOCKER_HOST="${DOCKER_HOST:-unix://${HOME}/.orbstack/run/docker.sock}"
 SB=scoutclaw
 VID=kCc8FmEb1nY
 say() { printf "\n\033[1;32m▶ %s\033[0m\n" "$*"; }

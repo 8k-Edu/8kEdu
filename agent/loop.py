@@ -12,6 +12,7 @@ import time
 # allow both `python -m agent.loop` and `uv run agent/loop.py`
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from agent import db, brain, tools
+from agent.redact import redact
 
 db.load_env()  # so AGENT_HANDLE is resolvable at argparse time
 
@@ -73,7 +74,7 @@ def _act(action, decision, user_id, goal):
                 checked.append({"channel": ch["channel_id"], "source": res.get("source", "?"),
                                 "seen": len(vids), "new": len(new_uploads)})
             except Exception as e:  # one bad channel must not sink the whole MONITOR tick
-                checked.append({"channel": ch["channel_id"], "error": str(e)[:100]})
+                checked.append({"channel": ch["channel_id"], "error": redact(e, 100)})
         return {"channels_checked": checked, "new_uploads": new_uploads}
     return {"note": f"no-op for {action}"}
 
@@ -95,21 +96,21 @@ def tick(user_id, goal):
             raise ValueError("model returned no action")
     except Exception as e:
         decision = heuristic_decision(planned, ready, channels)
-        decision["fallback_reason"] = str(e)[:100]
+        decision["fallback_reason"] = redact(e, 100)
     action = decision.get("action", "IDLE")
 
     status, actions = "ok", {}
     try:
         actions = _act(action, decision, user_id, goal)
     except Exception as e:
-        status, actions = "error", {"error": str(e)[:160], "action": action}
+        status, actions = "error", {"error": redact(e, 160), "action": action}
 
     try:
         run = db.log_run(user_id, "curriculum", decision, actions, status)
         stamp = str(run["woke_at"])[11:19]
     except Exception as e:  # even a DB hiccup shouldn't crash the heartbeat
         stamp = "--:--:--"
-        print("[tick] log_run failed:", str(e)[:100])
+        print("[tick] log_run failed:", redact(e, 100))
     print(f"[tick] {stamp}  {action:13} [{status}] {decision.get('why', '')[:60]}")
     if actions:
         print(f"        → {str(actions)[:110]}")
@@ -135,7 +136,7 @@ def main():
         try:
             tick(user_id, goal)
         except Exception as e:
-            print("[tick] error:", str(e)[:120])
+            print("[tick] error:", redact(e, 120))
         time.sleep(args.interval)
 
 

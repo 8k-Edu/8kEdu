@@ -6,5 +6,5 @@ RUN apt-get update && apt-get install -y --no-install-recommends curl ca-certifi
     && rm -rf /var/lib/apt/lists/*
 RUN pip install --no-cache-dir "openai>=1.30" pillow
 WORKDIR /sandbox
-COPY analyze.py .
+COPY analyze.py siwc.py ./
 ENTRYPOINT ["python", "analyze.py"]
