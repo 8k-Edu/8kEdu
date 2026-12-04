@@ -38,6 +38,7 @@ import anki
 import siwc
 import transcripts
 from agent import flags, health, video_page, widget_store
+from agent.redact import redact
 from catalog import api as catalog_api
 
 from analyze import (BACKEND_CHOICES, CLOUD_BACKENDS, OpenAIBackend, ResponsesBackend, compose_system,
@@ -115,6 +116,10 @@ def _load_cloud_cfg() -> None:
         _cloud_cfg = json.loads(_CLOUD_CFG_FILE.read_text())
     except Exception:
         _cloud_cfg = {}
+    try:
+        os.chmod(_CLOUD_CFG_FILE, 0o600)
+    except OSError:
+        pass
 
 
 _load_cloud_cfg()
@@ -125,7 +130,7 @@ def _public_cloud_cfg() -> dict:
     with _cloud_cfg_lock:
         cfg = dict(_cloud_cfg)
     return {"configured": bool(cfg.get("base_url")),
-            "base_url": cfg.get("base_url", ""), "model": cfg.get("model", "")}
+            "base_url": redact(cfg.get("base_url", "")), "model": cfg.get("model", "")}
 
 
 # --- Sign in with ChatGPT (BYOS) -----------------------------------------------------------
@@ -312,7 +317,7 @@ def _siwc_await_callback(challenge: dict, host_id: str, issued: str | None,
     except Exception as error:  # noqa: BLE001 - reported through /status, never raised here
         with _siwc_lock:
             _siwc_pending.clear()
-            _siwc_pending["error"] = str(error)
+            _siwc_pending["error"] = redact(error, 300)
 
 
 class SiwcStartReq(BaseModel):
@@ -489,6 +494,8 @@ def _paying_handle(authorization: str | None, what: str) -> str:
 def _fire_event(payload: dict) -> None:
     if not _db:
         return
+    if isinstance(payload.get("error"), str):
+        payload = {**payload, "error": redact(payload["error"])}
     _db.enqueue_widget_event(payload)
 
 
@@ -565,10 +572,10 @@ def _persisted(spec: dict, video: str, owner: str | None, ev: dict,
         entry = widget_store.save(video, spec, owner or "", replaces=replaces,
                                   replaces_key=replaces_key)
     except widget_store.SaveRejected as e:
-        return {**spec, "saved": False, "save_error": str(e)}
+        return {**spec, "saved": False, "save_error": redact(e)}
     except (widget_store.StoreUnavailable, OSError) as e:
         # Losing the save must never cost the learner the generation they just waited for.
-        _fire_event({**ev, "kind": "save", "error": str(e)[:200]})
+        _fire_event({**ev, "kind": "save", "error": redact(e, 200)})
         return {**spec, "saved": False, "save_error": "this widget couldn't be saved"}
     return {**spec, "id": entry["id"], "saved": True}
 
@@ -774,7 +781,7 @@ def _transcript_answer(req, use, model_name):
             system="You answer a student's question about the lecture they are watching, briefly "
                    "and in plain sentences.")
     except Exception as error:  # noqa: BLE001 - fall back to the no-manifest message
-        print(f"! transcript answer failed for {req.video}: {str(error)[:140]}")
+        print(f"! transcript answer failed for {req.video}: {redact(error, 140)}")
         # A swap refusal is actionable; "no keyframe manifest" would blame the wrong thing.
         swap = _swap_refused(error, model_name)
         return {"error": swap, "model_locked": True} if swap else None
@@ -1267,8 +1274,10 @@ def _ask_failure(e: Exception, asked: str = "") -> dict | None:
         return {"error": e.reason, "signin": True}
     if isinstance(e, urllib.error.HTTPError) and e.code == 429:
         return {"error": "your ChatGPT plan hit its usage limit — wait, or pick another engine"}
-    if isinstance(e, (siwc.SiwcError, urllib.error.URLError)):
-        return {"error": f"ChatGPT could not answer: {e}"[:200]}
+    if isinstance(e, siwc.SiwcError):
+        return {"error": "ChatGPT could not answer — try again, or pick another engine"}
+    if isinstance(e, urllib.error.URLError):
+        return {"error": "could not reach ChatGPT — check your connection, or pick another engine"}
     return None
 
 
@@ -1392,7 +1401,7 @@ def make_widget(req: Ask, authorization: str | None = Header(default=None),
     except Exception as e:
         if metered and _db and credits_left is not None:
             _db.refund_credit(handle, model_name, 1)
-        ev.update(cache_hit=False, spec_valid=False, error=str(e)[:200],
+        ev.update(cache_hit=False, spec_valid=False, error=redact(e, 200),
                   t_backend_ask_ms=_ms(t0), t_total_ms=_ms(t_start))
         _fire_event(ev)
         raise
@@ -1538,7 +1547,7 @@ def make_region_widget(req: RegionAsk, authorization: str | None = Header(defaul
     except Exception as e:
         if metered and _db and credits_left is not None:
             _db.refund_credit(handle, model_name, 1)
-        ev.update(spec_valid=False, error=str(e)[:200],
+        ev.update(spec_valid=False, error=redact(e, 200),
                   t_backend_ask_ms=_ms(t0), t_total_ms=_ms(t_start))
         _fire_event(ev)
         readable = _ask_failure(e, model_name)
@@ -1705,7 +1714,7 @@ def make_frame_widget(req: FrameAsk, authorization: str | None = Header(default=
     except Exception as e:
         if metered and _db and credits_left is not None:
             _db.refund_credit(handle, model_name, 1)
-        ev.update(spec_valid=False, error=str(e)[:200],
+        ev.update(spec_valid=False, error=redact(e, 200),
                   t_backend_ask_ms=_ms(t0), t_total_ms=_ms(t_start))
         _fire_event(ev)
         readable = _ask_failure(e, model_name)
@@ -1768,9 +1777,9 @@ def saved_widgets(video: str = DEFAULT_VIDEO,
                  **_attribution(row.get("owner", ""), caller)}
                 for row in widget_store.load(video)]
     except widget_store.BadVideoId as e:
-        return JSONResponse(status_code=400, content={"error": str(e)})
+        return JSONResponse(status_code=400, content={"error": redact(e)})
     except widget_store.StoreUnavailable as e:
-        return JSONResponse(status_code=503, content={"error": str(e)})
+        return JSONResponse(status_code=503, content={"error": redact(e)})
 
 
 def _moments_for(video: str) -> list[dict]:
@@ -1848,7 +1857,7 @@ def _store_transcript(video: str, found: dict) -> None:
                            channel=found.get("channel", ""),
                            grabber_source=found.get("source", ""))
     except Exception as error:  # noqa: BLE001 - collection must not depend on the database
-        print(f"! transcript not stored for {video}: {str(error)[:120]}")
+        print(f"! transcript not stored for {video}: {redact(error, 120)}")
 
 
 def _window_around(video: str, time_s: float, span: float = 35.0) -> str:
@@ -1894,8 +1903,8 @@ def _ensure_transcript(video: str) -> list[dict]:
     try:
         found = transcripts.fetch(video)
     except transcripts.Unavailable as error:
-        print(f"! no transcript for {video}: {error}")
-        _transcript_miss[video] = str(error)
+        print(f"! no transcript for {video}: {redact(error, 160)}")
+        _transcript_miss[video] = redact(error)
         return []
     finally:
         transcripts.release(video)
@@ -2014,7 +2023,7 @@ def set_flags(req: FlagUpdate, authorization: str | None = Header(default=None))
     try:
         return flags.update(changes)
     except OSError as e:
-        return JSONResponse(status_code=503, content={"error": f"could not save flags: {e}"})
+        return JSONResponse(status_code=503, content={"error": f"could not save flags: {redact(e)}"})
 
 
 @app.get("/api/info")
@@ -2067,7 +2076,7 @@ def _track_video(vid: str, status: str, owner: str | None = None, source: str = 
         else:
             _db.set_video_status(vid, status)
     except Exception as e:  # noqa: BLE001
-        print(f"! video row not updated for {vid}: {str(e)[:120]}")
+        print(f"! video row not updated for {vid}: {redact(e, 120)}")
 
 
 def _run_ingest(vid: str, url: str, limit: int, backend: str, on_fail=None,
@@ -2083,7 +2092,7 @@ def _run_ingest(vid: str, url: str, limit: int, backend: str, on_fail=None,
         try:
             on_fail()
         except Exception as e:  # noqa: BLE001 - a lost refund must not mask the job's failure
-            print(f"! ingest quota not refunded for {vid}: {str(e)[:120]}")
+            print(f"! ingest quota not refunded for {vid}: {redact(e, 120)}")
 
 
 def _ingest_and_analyze(vid: str, source_args: list[str], limit: int, backend: str) -> bool:
@@ -2132,7 +2141,7 @@ def _ingest_and_analyze(vid: str, source_args: list[str], limit: int, backend: s
     except subprocess.TimeoutExpired:
         _set_job(vid, state="error", error="timed out")
     except Exception as e:
-        _set_job(vid, state="error", error=str(e)[:200])
+        _set_job(vid, state="error", error=redact(e, 200))
     return False
 
 
@@ -2187,7 +2196,7 @@ def _claim_ingest(ident: dict) -> str | None:
         try:
             used = _db.claim_daily_use(ident["handle"], INGEST_REASON, limit)
         except Exception as e:  # noqa: BLE001 - fail closed: no ledger, no spend
-            print(f"! ingest quota check failed: {str(e)[:120]}")
+            print(f"! ingest quota check failed: {redact(e, 120)}")
             return "billing is offline — try again shortly"
         return None if used is not None else refusal
     with _ingest_mem_lock:
@@ -2600,8 +2609,11 @@ def set_cloud_endpoint(req: CloudEndpointReq, authorization: str | None = Header
     base_url = req.base_url.strip()
     global _cloud_cfg
     if base_url:
-        if not re.match(r"^https?://", base_url):
+        parsed = urlparse(base_url)
+        if parsed.scheme not in ("http", "https") or not parsed.netloc:
             return {"ok": False, "error": "endpoint must start with http:// or https://"}
+        if parsed.username or parsed.password:
+            return {"ok": False, "error": "put the credential in the key field, not the URL"}
         cfg = {"base_url": base_url, "model": req.model.strip() or "default", "api_key": req.api_key.strip()}
     else:
         cfg = {}
@@ -2609,7 +2621,8 @@ def set_cloud_endpoint(req: CloudEndpointReq, authorization: str | None = Header
         _cloud_cfg = cfg
         try:
             _CLOUD_CFG_FILE.write_text(json.dumps(cfg))
-        except Exception:
+            os.chmod(_CLOUD_CFG_FILE, 0o600)
+        except OSError:
             pass
     return {"ok": True, **_public_cloud_cfg()}
 

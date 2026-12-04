@@ -9,6 +9,7 @@ import subprocess
 from pathlib import Path
 import urllib.request
 from agent import db
+from agent.redact import redact
 
 ROOT = Path(__file__).resolve().parent.parent
 DATA = ROOT / "data"
@@ -91,8 +92,9 @@ def _monitor_apify(channel_url: str, max_items: int):
     payload = json.dumps({"startUrls": [{"url": channel_url}], "maxResults": max_items,
                           "type": "video"}).encode()
     req = urllib.request.Request(
-        f"https://api.apify.com/v2/acts/streamers~youtube-scraper/run-sync-get-dataset-items?token={token}",
-        data=payload, headers={"Content-Type": "application/json"})
+        "https://api.apify.com/v2/acts/streamers~youtube-scraper/run-sync-get-dataset-items",
+        data=payload,
+        headers={"Content-Type": "application/json", "Authorization": f"Bearer {token}"})
     with urllib.request.urlopen(req, timeout=120) as r:
         items = json.loads(r.read())
     return [{"id": it.get("id"), "title": it.get("title")} for it in items[:max_items] if it.get("id")]
@@ -120,10 +122,10 @@ def monitor_channel(channel: str, max_items: int = 3):
         if vids:
             return {"source": "apify", "videos": vids}
     except Exception as e:
-        apify_err = str(e)[:120]
+        apify_err = redact(e, 120)
         try:
             vids = _monitor_ytdlp(url, max_items)
             return {"source": "yt-dlp (apify fallback)", "videos": vids, "apify_error": apify_err}
         except Exception as e2:
-            return {"error": f"apify: {apify_err} | yt-dlp: {str(e2)[:120]}", "videos": []}
+            return {"error": f"apify: {apify_err} | yt-dlp: {redact(e2, 120)}", "videos": []}
     return {"source": "apify", "videos": []}

@@ -230,7 +230,7 @@ class FlagEndpointTests(SavedWidgetTestCase):
             self.assertFalse(flags.load()["guest_saves"])
 
     def test_a_domain_entry_admits_the_whole_team_without_listing_it(self):
-        with self._as("azehady@perspectivity.co", team="@perspectivity.co"):
+        with self._as("bob@perspectivity.co", team="@perspectivity.co"):
             updated = serve.set_flags(serve.FlagUpdate(guest_saves=False),
                                       authorization="Bearer t")
         self.assertEqual(updated["guest_saves"], False)

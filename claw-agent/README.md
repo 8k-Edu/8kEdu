@@ -39,7 +39,7 @@ live DB and accessed via [`agent/db.py`](../agent/db.py).
 
 ## Run it
 ```bash
-export DOCKER_HOST="unix:///Users/azehady/.orbstack/run/docker.sock"   # OrbStack socket
+export DOCKER_HOST="unix://${HOME}/.orbstack/run/docker.sock"   # OrbStack socket
 
 # 1. apply the policy (already applied as policy version 4)
 nemoclaw scoutclaw policy-add 8kedu --from-file claw-agent/policies/8kedu.yaml --yes
