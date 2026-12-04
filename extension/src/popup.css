@@ -194,33 +194,62 @@ footer a { color: var(--acc); text-decoration: none; font-size: 12.5px; font-wei
 /* --- source panes -------------------------------------------------------- */
 .pane { margin-top: 10px; }
 
-.connect {
+.byo {
   display: flex;
-  align-items: center;
-  gap: 10px;
-  width: 100%;
-  margin-bottom: 6px;
-  padding: 9px 10px;
+  flex-direction: column;
+  gap: 6px;
+  margin: 8px 0;
+}
+
+.byoRow {
+  padding: 7px 9px;
   border: 1px solid var(--line);
   border-radius: var(--r-sm);
   background: var(--bg);
-  color: var(--ink);
+}
+
+.byoRow.on { border-color: var(--acc-line); background: var(--acc-soft); }
+
+.byoHead { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+
+.byoName { font-size: 13px; font-weight: 600; }
+
+.byoTag {
+  padding: 1px 5px;
+  border: 1px solid var(--line);
+  border-radius: var(--pill);
+  font-size: 9.5px;
+  letter-spacing: .05em;
+  text-transform: uppercase;
+  color: var(--faint);
+}
+
+.byoTag.on { border-color: var(--acc); color: var(--acc); }
+
+.byoActions {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.byoActions a { font-size: 10.5px; color: var(--acc); text-decoration: none; }
+
+.byoActions button {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--acc);
   font: inherit;
-  font-size: 13px;
-  text-align: left;
+  font-size: 11.5px;
+  font-weight: 600;
   cursor: pointer;
 }
 
-.connect:hover { background: var(--sunk); }
-.connect small { display: block; font-size: 11px; margin-top: 1px; }
-.connect .hint { margin-left: auto; flex: none; font-size: 11.5px; color: var(--acc); font-weight: 600; }
-.connect.on { border-color: var(--acc-line); background: var(--acc-soft); }
-.connect.on .ico { color: var(--acc); }
+.byoForm { margin-top: 8px; }
 
-#keyForm { margin: 2px 0 4px; }
-
-#keyForm select,
-#keyForm input {
+.byoForm input,
+.byoForm select {
   width: 100%;
   margin-bottom: 6px;
   padding: 7px 9px;
@@ -244,18 +273,6 @@ footer a { color: var(--acc); text-decoration: none; font-size: 12.5px; font-wei
 /* The hidden attribute has to beat the flex/grid display rules above it. */
 [hidden] { display: none !important; }
 
-/* --- account + sign-in, at the top where the primary action belongs ------- */
-#signInRow { padding: 0 14px 12px; }
-
-.connect.primary {
-  border-color: var(--acc-line);
-  background: var(--acc-soft);
-  font-weight: 600;
-}
-
-.connect.primary .hint { color: var(--acc); }
-.connect.on { border-color: var(--acc-line); background: var(--acc-soft); }
-
 .link {
   flex: none;
   border: 0;
@@ -267,7 +284,6 @@ footer a { color: var(--acc); text-decoration: none; font-size: 12.5px; font-wei
   text-decoration: underline;
 }
 
-#siwcNote { margin: 8px 0 0; font-size: 11px; line-height: 1.45; }
 #planNote { margin: 0 0 8px; font-size: 11px; line-height: 1.45; }
 
 #keduNote { margin: 0 0 8px; font-size: 11px; line-height: 1.45; }

@@ -135,6 +135,13 @@ const openPopup = async (ctx, w) => {
   return popup
 }
 
+const openPanel = async (ctx, w) => {
+  const panel = await ctx.newPage()
+  await panel.goto(`chrome-extension://${w.url().split('/')[2]}/src/panel.html`)
+  await panel.waitForTimeout(600)
+  return panel
+}
+
 test('the popup reports the backend it can reach', async () => {
   const popup = await openPopup(context, worker)
 
@@ -248,31 +255,37 @@ test('a local source with nothing running says what to start', async () => {
   }
 })
 
-test('your own, with a server that has no BYOS, points at the local server', async () => {
-  const old = await stubApi()  // no siwc routes at all, as an older server answers
+test('an older server without providers still offers the fixed list', async () => {
+  const old = await stubApi({ keys: { held: [] } })
   const { context: ctx, worker: w } = await launch(old.origin)
   try {
     const popup = await openPopup(ctx, w)
-    await expect(popup.locator('#siwcNote')).toContainText('local 8kEdu server')
-    await expect(popup.locator('#siwcBtn')).toBeDisabled()
+    await popup.click('#sources button[data-source="cloud"]')
+
+    await expect(popup.locator('#byoList [data-provider="openai"]')).toBeVisible()
+    await expect(popup.locator('#byoList [data-provider="openrouter"]')).toBeVisible()
+    await expect(popup.locator('body')).not.toContainText('ChatGPT plan')
   } finally {
     await ctx.close()
     old.close()
   }
 })
 
-test('a connected ChatGPT reads as connected, with sign-out as the action', async () => {
+test('a held key reads as added, with clear as the action', async () => {
   const live = await stubApi({
-    status: { enabled: true, signed_in: true, model: 'gpt-6.1-sol' },
-    engines: { engines: [{ id: 'siwc', label: 'your ChatGPT plan', model: 'gpt-6.1-sol', models: ['gpt-6.1-sol'] }] },
+    keys: {
+      held: ['openai'],
+      providers: [{ id: 'openai', label: 'OpenAI', vision: true, docs: 'https://platform.openai.com/api-keys', held: true }],
+    },
   })
   const { context: ctx, worker: w } = await launch(live.origin)
   try {
     const popup = await openPopup(ctx, w)
+    await popup.click('#sources button[data-source="cloud"]')
 
-    await expect(popup.locator('#siwcLabel')).toHaveText('ChatGPT connected')
-    await expect(popup.locator('#siwcAction')).toHaveText('sign out')
-    await expect(popup.locator('#signInRow')).toBeHidden()  // nothing left to offer
+    await expect(popup.locator('[data-provider="openai"] .byoTag.on')).toHaveText('added')
+    await expect(popup.locator('[data-key-clear="openai"]')).toBeVisible()
+    await expect(popup.locator('[data-key-add="openai"]')).toHaveText('change')
   } finally {
     await ctx.close()
     live.close()
@@ -282,14 +295,15 @@ test('a connected ChatGPT reads as connected, with sign-out as the action', asyn
 test('a saved key is never echoed back into the field', async () => {
   const popup = await openPopup(context, worker)
   await popup.click('#sources button[data-source="cloud"]')
-  await popup.click('#keyBtn')
-  await popup.fill('#keyValue', 'sk-live-should-not-persist')
-  await popup.click('#keySave')
+  await popup.click('[data-key-add="openai"]')
+  await popup.fill('#byoKey', 'sk-live-should-not-persist')
+  await popup.click('#byoSave')
 
-  await expect(popup.locator('#keyValue')).toHaveValue('')
   // The field clears before the POST reaches the stub on a slow runner, so wait for the request.
   const saved = () => api.received.find((r) => r.path === '/api/keys' && r.method === 'POST')?.body
   await expect.poll(() => saved()?.key, { timeout: 10_000 }).toBe('sk-live-should-not-persist')
+  await expect(popup.locator('#byoKey')).toHaveCount(0)
+  await expect(popup.locator('body')).not.toContainText('sk-live-should-not-persist')
 })
 
 // The dashboard and the extension must tell one story about who you are. app/src/supa.js has two
@@ -364,7 +378,7 @@ test('the bar is not trapped inside an absolutely positioned container', async (
 
 // The loopback callback page is a dead end: the sign-in is already finished by the time it
 // renders, so leaving the learner staring at it is the bug. The background owns the tab because
-// opening it closes the popup, taking any popup-side waiting with it.
+// opening it closes the surface, taking any surface-side waiting with it.
 test('the sign-in tab closes itself and hands back the session', async () => {
   const live = await stubApi({
     start: { ok: true, url: 'http://127.0.0.1:1455/auth/callback?code=ac_x&state=s' },
@@ -376,10 +390,13 @@ test('the sign-in tab closes itself and hands back the session', async () => {
     await ctx.route('http://127.0.0.1:1455/**', (route) =>
       route.fulfill({ contentType: 'text/html', body: '<h3>8kEdu: signed in.</h3>' }))
 
-    const popup = await openPopup(ctx, w)
+    const panel = await openPanel(ctx, w)
+    await panel.click('#tabs button[data-tab="settings"]')
+    await expect(panel.locator('#siwcBtn')).toBeEnabled()
+
     const before = ctx.pages().length
     const opened = ctx.waitForEvent('page')
-    await popup.click('#siwcBtn')
+    await panel.click('#siwcBtn')
     const authTab = await opened
 
     // it is closed for them, rather than left open on a page that says nothing useful
@@ -412,10 +429,10 @@ test('a callback this extension did not start is left alone', async () => {
   expect(stray.isClosed()).toBe(false)
 })
 
-// Who you are and where widgets are made are separate questions. The ChatGPT session, API keys
-// and prefs live on the local server, so selecting the 8kEdu source must not make the popup ask
-// a remote server for them — that is what reported "start your local server" while it was running.
-test('sign-in keeps talking to the local server on every source', async () => {
+// Where widgets are made is a separate question from where the keys live. API keys and prefs
+// live on the local server, so selecting the 8kEdu source must not make the popup ask a remote
+// server for them — that is what reported "start your local server" while it was running.
+test('keys keep talking to the local server on every source', async () => {
   const own = await stubApi({ status: { enabled: true, signed_in: false } })
   const { context: ctx, worker: w } = await launch(own.origin)
   try {
@@ -425,11 +442,9 @@ test('sign-in keeps talking to the local server on every source', async () => {
     await popup.click('#sources button[data-source="kedu"]')
     await popup.waitForTimeout(800)
 
-    // it found the local server, so it offers sign-in rather than complaining it is missing
-    await expect(popup.locator('#siwcLabel')).toHaveText('Sign in with ChatGPT')
-    await expect(popup.locator('#siwcBtn')).toBeEnabled()
-    // The status check can land after the label paints on a slow runner, so wait for it.
-    await expect.poll(() => own.received.filter((r) => r.path === '/api/siwc/status').length,
+    // the picker is populated from the local server, not from 8kEdu
+    await expect(popup.locator('#byoList [data-provider="openai"]')).toHaveCount(1)
+    await expect.poll(() => own.received.filter((r) => r.path === '/api/keys').length,
       { timeout: 10_000 }).toBeGreaterThan(0)
   } finally {
     await ctx.close()
@@ -440,13 +455,6 @@ test('sign-in keeps talking to the local server on every source', async () => {
 // Reloading the extension strands every YouTube tab already open: the old content script is
 // gone and a new one only arrives on navigation. The panel asked that tab, got silence, and told
 // the learner to open YouTube — while they were looking at YouTube.
-const openPanel = async (ctx, w) => {
-  const panel = await ctx.newPage()
-  await panel.goto(`chrome-extension://${w.url().split('/')[2]}/src/panel.html`)
-  await panel.waitForTimeout(600)
-  return panel
-}
-
 test('a stranded YouTube tab is told to reload, not told to open YouTube', async () => {
   const panel = await openPanel(context, worker)
 
@@ -494,10 +502,11 @@ test('a refused sign-in surfaces its reason instead of looking like success', as
   })
   const { context: ctx, worker: w } = await launch(broken.origin)
   try {
-    const popup = await openPopup(ctx, w)
-    await popup.click('#siwcBtn')
+    const panel = await openPanel(ctx, w)
+    await panel.click('#tabs button[data-tab="settings"]')
+    await panel.click('#siwcBtn')
 
-    await expect(popup.locator('#siwcNote')).toContainText('port 1455 is busy')
+    await expect(panel.locator('#siwcNote')).toContainText('port 1455 is busy')
   } finally {
     await ctx.close()
     broken.close()
@@ -575,12 +584,12 @@ test('the panel carries the toolbar settings', async () => {
   await expect(panel.locator('#closePanel')).toBeVisible()
 })
 
-// "your own" means a ChatGPT plan OR an API key. The panel offered only the plan, so the same
-// source meant two different things depending on which surface you opened.
+// "your own" means a provider key either way. The panel and the popup must offer the same
+// providers, or the same source means two different things depending on which surface you open.
 test('both surfaces offer the same things under "your own"', async () => {
   const live = await stubApi({
     status: { enabled: true, signed_in: false },
-    keys: { held: [], providers: [{ id: 'openai', label: 'your OpenAI key' }] },
+    keys: { held: [], providers: [{ id: 'openai', label: 'OpenAI' }] },
   })
   const { context: ctx, worker: w } = await launch(live.origin)
   try {
@@ -588,12 +597,11 @@ test('both surfaces offer the same things under "your own"', async () => {
     await panel.click('#gear')
     await panel.click('#sources button[data-source="cloud"]')
     await expect(panel.locator('#keyBtn')).toBeVisible()
-    await expect(panel.locator('#siwcBtn')).toBeVisible()
 
     const popup = await openPopup(ctx, w)
     await popup.click('#sources button[data-source="cloud"]')
-    await expect(popup.locator('#keyBtn')).toBeVisible()
-    await expect(popup.locator('#siwcBtn')).toBeVisible()
+    await expect(popup.locator('#byoList [data-provider="openai"]')).toBeVisible()
+    await expect(popup.locator('#siwcBtn')).toHaveCount(0)
   } finally {
     await ctx.close()
     live.close()

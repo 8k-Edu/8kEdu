@@ -16,10 +16,10 @@ const $ = (sel) => document.querySelector(sel)
 const api = $('#api')
 const app = $('#app')
 const base = () => trim(api.value)
-// Where widgets are made is a separate question from who you are. The ChatGPT session, your
-// API keys and this machine's prefs are all held by the local server — asking the 8kEdu server
-// for them just because that source is selected is how sign-in reported "start your local
-// server" while it was running.
+// Where widgets are made is a separate question from where widgets are saved. Your API keys and
+// this machine's prefs are held by the local server — asking the 8kEdu server for them just
+// because that source is selected is how a key store once reported "start your local server"
+// while it was running.
 const ownBase = () => ownBaseOf(own)
 
 let source = 'local'
@@ -48,7 +48,7 @@ async function pick(name) {
   paint()
   await check()
   await loadEngines()
-  byoRefresh()
+  keysRefresh()
   if (name === 'kedu') billing()
 }
 
@@ -195,7 +195,7 @@ function emptyLabel() {
 
 function emptyHint() {
   if (source === 'local') return 'Start LM Studio or Ollama, then reopen this popup.'
-  if (source === 'cloud') return 'Connect ChatGPT or add an API key above.'
+  if (source === 'cloud') return 'Add a provider key above.'
   return 'Could not reach the 8kEdu server.'
 }
 
@@ -221,7 +221,7 @@ function fillModels(preferred) {
   }
   const bits = []
   if (e?.metered) bits.push('uses your 8kEdu credits')
-  if (e?.id === 'siwc') bits.push('billed to your ChatGPT plan')
+  if (e?.id === 'siwc') bits.push('billed to your own account')
   if (e?.id?.startsWith('byok:')) bits.push('billed to your own key')
   if (e?.id === 'openrouter') bits.push('only models that accept images are listed')
   $('#engineNote').textContent = bits.join(' · ')
@@ -252,85 +252,194 @@ function remember() {
   }
 }
 
-// --- your own: ChatGPT plan and API keys ---------------------------------------------------
-async function siwcStatus() {
-  try {
-    const r = await fetch(ownBase() + '/api/siwc/status')
-    if (!r.ok) throw new Error(`HTTP ${r.status}`)
-    return await r.json()
-  } catch {
-    return { enabled: false, signed_in: false }
+// The same fixed list as app/src/byok.js, for a server built before /api/keys described
+// providers. Once the server sends providers, those win.
+const FALLBACK_PROVIDERS = [
+  { id: 'openai', label: 'OpenAI', prefix: 'sk-', vision: true, docs: 'https://platform.openai.com/api-keys', default_model: 'gpt-5' },
+  { id: 'anthropic', label: 'Anthropic', prefix: 'sk-ant-', vision: true, docs: 'https://console.anthropic.com/settings/keys', default_model: 'claude-sonnet-4-5-20250929' },
+  { id: 'gemini', label: 'Gemini', prefix: '', vision: true, docs: 'https://aistudio.google.com/apikey', default_model: 'gemini-3-pro-preview' },
+  { id: 'openrouter', label: 'OpenRouter', prefix: 'sk-or-', vision: true, docs: 'https://openrouter.ai/keys', default_model: 'google/gemini-2.5-flash' },
+]
+
+let providers = []
+let held = []
+let editing = ''
+
+const normaliseProvider = (p) => {
+  const known = FALLBACK_PROVIDERS.find(f => f.id === p.id)
+  return {
+    id: p.id,
+    label: p.label || p.id,
+    prefix: p.prefix ?? known?.prefix ?? '',
+    docs: p.docs || known?.docs || '',
+    vision: typeof p.vision === 'boolean' ? p.vision : known?.vision === true,
+    models: Array.isArray(p.models) ? p.models : [],
+    defaultModel: p.default_model || p.model || known?.default_model || '',
+    held: p.held === true,
   }
 }
 
-async function byoRefresh() {
-  const state = await siwcStatus()
-  const on = !!state.signed_in
-  // One sign-in covers both surfaces: the server holds the session, so adopting it here means
-  // the learner never signs in twice for the same account.
-  if (on && state.token) {
-    await chrome.storage.local.set({ token: state.token, handle: state.email || 'chatgpt' })
-    chrome.storage.local.get(['token', 'handle'], paintAccount)
-  }
-  $('#siwcBtn').classList.toggle('on', on)
-  $('#siwcLabel').textContent = on ? 'ChatGPT connected' : 'Sign in with ChatGPT'
-  $('#siwcHint').textContent = on
-    ? (state.email || state.model || 'your ChatGPT plan')
-    : 'signs you in and connects your plan'
-  $('#siwcAction').textContent = on ? 'sign out' : 'connect'
-  $('#siwcBtn').disabled = state.enabled === false
-  $('#siwcBtn').classList.toggle('primary', !on)
-  $('#signInRow').hidden = on
-  $('#planNote').textContent = on
-    ? 'Your ChatGPT plan is connected — pick it as the engine below.'
-    : 'Sign in with ChatGPT at the top to use your plan, or add a key.'
+const modelsFor = (p) => [...new Set([p.defaultModel, ...p.models].filter(Boolean))]
 
-  const note = $('#siwcNote')
-  if (state.enabled === false) {
-    note.textContent = `Can't reach your local 8kEdu server at ${ownBase()}.`
-    note.className = 'warnText'
-  } else if (state.pending) {
-    note.textContent = 'waiting for you to authorize in the browser…'
-    note.className = 'faint'
+function tag(text, on) {
+  const el = document.createElement('span')
+  el.className = `byoTag${on ? ' on' : ''}`
+  el.textContent = text
+  return el
+}
+
+function providerForm(p) {
+  const form = document.createElement('div')
+  form.className = 'byoForm'
+  form.id = 'byoForm'
+
+  const models = modelsFor(p)
+  let model
+  if (models.length) {
+    model = document.createElement('select')
+    model.id = 'byoModel'
+    for (const m of models) {
+      const option = document.createElement('option')
+      option.value = m
+      option.textContent = m
+      model.append(option)
+    }
   } else {
-    note.textContent = state.error || ''
-    note.className = state.error ? 'warnText' : 'faint'
+    model = document.createElement('input')
+    model.id = 'byoModel'
+    model.placeholder = p.defaultModel ? `${p.defaultModel} (default)` : 'model (optional)'
+    model.spellcheck = false
   }
-  await keysRefresh()
+  model.setAttribute('aria-label', `${p.label} model`)
+  form.append(model)
+
+  const key = document.createElement('input')
+  key.id = 'byoKey'
+  key.type = 'password'
+  key.placeholder = p.prefix ? `paste your key (${p.prefix}…)` : 'paste your key'
+  key.spellcheck = false
+  key.autocomplete = 'off'
+  key.setAttribute('aria-label', `${p.label} key`)
+  form.append(key)
+
+  const row = document.createElement('div')
+  row.className = 'row'
+  const save = document.createElement('button')
+  save.type = 'button'
+  save.id = 'byoSave'
+  save.className = 'btn primary grow'
+  save.textContent = 'save'
+  save.disabled = true
+  key.addEventListener('input', () => { save.disabled = !key.value.trim() })
+  save.addEventListener('click', () => {
+    const value = key.value.trim()
+    key.value = ''
+    saveKey(p, value, model.value || '')
+  })
+  const cancel = document.createElement('button')
+  cancel.type = 'button'
+  cancel.id = 'byoCancel'
+  cancel.className = 'btn grow'
+  cancel.textContent = 'cancel'
+  cancel.addEventListener('click', () => { editing = ''; paintProviders() })
+  row.append(save, cancel)
+  form.append(row)
+  return form
+}
+
+function providerRow(p) {
+  const isHeld = held.includes(p.id)
+  const row = document.createElement('div')
+  row.className = `byoRow${isHeld ? ' on' : ''}`
+  row.dataset.provider = p.id
+
+  const head = document.createElement('div')
+  head.className = 'byoHead'
+  const name = document.createElement('span')
+  name.className = 'byoName'
+  name.textContent = p.label
+  head.append(name)
+  if (p.vision) head.append(tag('vision'))
+  if (isHeld) head.append(tag('added', true))
+
+  const actions = document.createElement('span')
+  actions.className = 'byoActions'
+  if (p.docs) {
+    const docs = document.createElement('a')
+    docs.href = p.docs
+    docs.target = '_blank'
+    docs.rel = 'noopener noreferrer'
+    docs.textContent = 'docs ↗'
+    actions.append(docs)
+  }
+  const edit = document.createElement('button')
+  edit.type = 'button'
+  edit.dataset.keyAdd = p.id
+  edit.textContent = isHeld ? 'change' : 'add'
+  edit.addEventListener('click', () => { editing = p.id; paintProviders() })
+  actions.append(edit)
+  if (isHeld) {
+    const clear = document.createElement('button')
+    clear.type = 'button'
+    clear.dataset.keyClear = p.id
+    clear.textContent = 'clear'
+    clear.addEventListener('click', () => saveKey(p, '', ''))
+    actions.append(clear)
+  }
+  head.append(actions)
+  row.append(head)
+  if (editing === p.id) row.append(providerForm(p))
+  return row
+}
+
+function paintProviders() {
+  const list = $('#byoList')
+  if (!list) return
+  list.replaceChildren(...providers.map(providerRow))
+  $('#planNote').textContent = held.length
+    ? `${held.map(id => providers.find(p => p.id === id)?.label || id).join(', ')} added — billed to your own provider account.`
+    : 'Billed to your own provider account, never to 8kEdu credits.'
 }
 
 async function keysRefresh() {
-  const select = $('#keyProvider')
   try {
     const r = await fetch(ownBase() + '/api/keys', { headers: await authHeaders() })
-    const held = await r.json()
-    if (!select.options.length) {
-      for (const p of held.providers || []) {
-        const o = document.createElement('option')
-        o.value = p.id
-        o.textContent = p.label
-        select.appendChild(o)
-      }
-    }
-    const names = (held.held || [])
-    $('#keyBtn').classList.toggle('on', names.length > 0)
-    $('#keyHint').textContent = names.length
-      ? `${names.join(', ')} connected`
-      : 'OpenAI, Anthropic, Gemini, OpenRouter'
-    $('#keyAction').textContent = names.length ? 'change' : 'add'
-  } catch { /* an older server has no key store */ }
+    if (!r.ok) throw new Error(`HTTP ${r.status}`)
+    const out = await r.json()
+    const listed = Array.isArray(out.providers) ? out.providers : []
+    providers = (listed.length ? listed : FALLBACK_PROVIDERS).map(normaliseProvider)
+    held = Array.isArray(out.held) ? out.held : providers.filter(p => p.held).map(p => p.id)
+  } catch {
+    providers = FALLBACK_PROVIDERS.map(normaliseProvider)
+    held = []
+  }
+  paintProviders()
 }
 
-// Opening the auth tab closes this popup, so the background runs the flow: it owns the tab,
-// closes the dead callback page, and returns the learner to the tab they were on.
-async function siwcSignIn() {
-  const note = $('#siwcNote')
-  note.textContent = 'opening ChatGPT…'
+async function saveKey(provider, value, model) {
+  const note = $('#keyNote')
+  note.textContent = value ? 'saving…' : `clearing ${provider.label}…`
   note.className = 'faint'
-  const [tab] = await chrome.tabs.query({ active: true, currentWindow: true })
-  const started = await askWorker({ kind: 'siwcSignIn', returnTabId: tab?.id })
-  if (!started?.ok) {
-    note.textContent = started?.error || 'could not start the sign-in'
+  try {
+    const r = await fetch(ownBase() + '/api/keys', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...(await authHeaders()) },
+      body: JSON.stringify({ provider: provider.id, key: value, ...(model ? { model } : {}) }),
+    })
+    const out = await r.json()
+    if (!out.ok) {
+      note.textContent = out.error || 'could not save that key'
+      note.className = 'warnText'
+      paintProviders()
+      return
+    }
+    editing = ''
+    note.textContent = value ? 'saved for this session' : `${provider.label} cleared`
+    note.className = 'faint'
+    await keysRefresh()
+    loadEngines()
+  } catch (error) {
+    note.textContent = `could not save — ${error.message}`
     note.className = 'warnText'
   }
 }
@@ -342,43 +451,11 @@ $('#gear').addEventListener('click', () => {
     [{ background: 'var(--acc-soft)' }, { background: 'transparent' }], { duration: 900 })
 })
 
-$('#siwcBtn').addEventListener('click', async () => {
-  if ((await siwcStatus()).signed_in) {
-    await fetch(ownBase() + '/api/siwc/signout', { method: 'POST' })
-    await byoRefresh()
-    loadEngines()
-  } else {
-    siwcSignIn()
-  }
-})
-
-$('#keyBtn').addEventListener('click', () => { $('#keyForm').hidden = !$('#keyForm').hidden })
-$('#keyCancel').addEventListener('click', () => { $('#keyForm').hidden = true; $('#keyValue').value = '' })
-
-$('#keySave').addEventListener('click', async () => {
-  const body = { provider: $('#keyProvider').value, key: $('#keyValue').value.trim() }
-  $('#keyValue').value = ''  // never leave a key sitting in the DOM
-  try {
-    const r = await fetch(ownBase() + '/api/keys', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', ...(await authHeaders()) },
-      body: JSON.stringify(body),
-    })
-    const out = await r.json()
-    $('#keyNote').textContent = out.ok ? 'saved for this session' : out.error
-    $('#keyNote').className = out.ok ? 'faint' : 'warnText'
-    if (out.ok) { $('#keyForm').hidden = true; await keysRefresh(); loadEngines() }
-  } catch (error) {
-    $('#keyNote').textContent = `could not save — ${error.message}`
-    $('#keyNote').className = 'warnText'
-  }
-})
-
 $('#signOut').addEventListener('click', async () => {
   await fetch(ownBase() + '/api/siwc/signout', { method: 'POST' }).catch(() => {})
   await chrome.storage.local.set({ token: '', handle: '', mode: '' })
   chrome.storage.local.get(['token', 'handle'], paintAccount)
-  await byoRefresh()
+  await keysRefresh()
   loadEngines()
 })
 
@@ -450,12 +527,6 @@ for (const b of document.querySelectorAll('[data-open]')) {
   })
 }
 
-// Signing in is what makes "your own" usable, so land the learner on it rather than leaving
-// them on a source that now has the wrong answer.
-chrome.storage.onChanged.addListener(async (changes, area) => {
-  if (area !== 'local' || !changes.token?.newValue) return
-  await pick('cloud')
-})
 $('#panelOnClick')?.addEventListener('change', (e) => {
   chrome.storage.local.set({ panelOnClick: e.target.checked })
 })
@@ -475,5 +546,5 @@ load()
   .then(paintPanelState)
   .then(check)
   .then(loadEngines)
-  .then(byoRefresh)
+  .then(keysRefresh)
   .then(() => { if (source === 'kedu') billing() })
