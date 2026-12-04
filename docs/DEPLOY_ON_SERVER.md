@@ -554,6 +554,189 @@ service is needed.
 
 ---
 
+## Database backups
+
+`scripts/backup-db.sh` writes a full logical `pg_dump` of the Supabase Postgres database to a
+timestamped, gzipped SQL file. It is independent of Supabase's own backups and of the build
+backups `scripts/deploy.sh` keeps — the copy you control and can restore yourself.
+
+### Install the matching client
+
+```bash
+sudo apt-get install -y postgresql-client
+pg_dump --version
+```
+
+`pg_dump` refuses to dump a server newer than itself, so install the client for the project's
+Postgres major (`postgresql-client-17`, for example) or point `KEDU_PG_DUMP` at that binary:
+
+```bash
+KEDU_PG_DUMP=/usr/lib/postgresql/17/bin/pg_dump scripts/backup-db.sh --dry-run
+```
+
+Use a direct or session-mode connection (port 5432), not the transaction pooler on 6543:
+`pg_dump` needs a session for its snapshot. The `SUPABASE_DB_URL` in `.env` already uses 5432.
+
+### Configure
+
+The script loads `.env` from the repo root, so `SUPABASE_DB_URL` needs no extra wiring. All
+knobs are optional:
+
+```bash
+# .env
+SUPABASE_DB_URL=postgresql://...        # source database
+# BACKUP_DB_URL=postgresql://...        # override the source, e.g. the direct (non-pooler) host
+# KEDU_BACKUP_DIR=/home/projects/8kEdu/backups/db
+# KEDU_BACKUP_KEEP=14
+```
+
+If the URL has no inline password, give the cron/systemd user a `.pgpass` (`chmod 600`) or set
+`PGPASSFILE`; the script passes `--no-password`, so a missing password fails immediately instead
+of waiting for a TTY.
+
+Create the directory as the service user, readable only by it:
+
+```bash
+mkdir -p /home/projects/8kEdu/backups/db
+chmod 700 /home/projects/8kEdu/backups/db
+```
+
+Dumps are written `kedu-YYYYMMDDTHHMMSSZ.sql.gz` with mode 600 (`umask 077`). They contain auth
+users and learner records, so treat them as secrets. A run writes to a hidden `.partial` file,
+checks it is non-empty and valid gzip, then renames it into place.
+Only after a good dump does it prune: it keeps the newest `KEDU_BACKUP_KEEP` files (default 14)
+and deletes older `kedu-*.sql.gz` files. A failed dump never triggers pruning.
+
+### Run it
+
+```bash
+scripts/backup-db.sh --dry-run      # validate URL, pg_dump, gzip and paths; no connection
+scripts/backup-db.sh                # take one dump now
+scripts/backup-db.sh --dir /mnt/backups/kedu --keep 30
+```
+
+`--dry-run` also prints the `pg_dump` version and never echoes the connection string.
+
+### Schedule it
+
+Cron (run as the user that owns the checkout; `.env` is loaded by the script):
+
+```bash
+mkdir -p /home/projects/8kEdu/logs
+```
+
+```cron
+15 3 * * * /home/projects/8kEdu/scripts/backup-db.sh >> /home/projects/8kEdu/logs/db-backup.log 2>&1
+```
+
+Add that file to `/etc/logrotate.d/8kedu`, or use journald via systemd, which rotates for you:
+
+```ini
+# /etc/systemd/system/kedu-db-backup.service
+[Unit]
+Description=8kEdu nightly Postgres backup
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=<service-user>
+ExecStart=/home/projects/8kEdu/scripts/backup-db.sh
+
+# /etc/systemd/system/kedu-db-backup.timer
+[Unit]
+Description=Nightly 8kEdu Postgres backup
+
+[Timer]
+OnCalendar=*-*-* 03:15:00
+Persistent=true
+RandomizedDelaySec=15min
+
+[Install]
+WantedBy=timers.target
+```
+
+```bash
+sudo systemctl daemon-reload
+sudo systemctl enable --now kedu-db-backup.timer
+systemctl list-timers kedu-db-backup.timer
+journalctl -u kedu-db-backup -n 50 --no-pager
+```
+
+`Persistent=true` runs a missed backup after downtime. The first successful run prunes old
+`kedu-*.sql.gz` files beyond the retention count, including ones made by hand.
+
+### Disk budget
+
+The dump grows with the database (transcripts are the large table). Check before trusting the
+retention window:
+
+```bash
+du -sh /home/projects/8kEdu/backups/db
+ls -lh /home/projects/8kEdu/backups/db | tail
+df -h /home/projects/8kEdu
+```
+
+A dump needs roughly its final size plus the same again while the `.partial` file exists. If
+the volume is tight, lower `KEDU_BACKUP_KEEP`, move `KEDU_BACKUP_DIR` to a larger mount, or
+archive dumps off the box. Fourteen compressed dumps is only a default, not a promise that
+they fit.
+
+### Restore drill
+
+Restore into a scratch database, never production. `RESTORE_DB_URL` has no default and the
+script refuses to run if it matches `SUPABASE_DB_URL` or `BACKUP_DB_URL`:
+
+```bash
+# A local throwaway Postgres is enough; a second Supabase project works too.
+createdb kedu_restore
+export RESTORE_DB_URL=postgresql://localhost/kedu_restore
+
+scripts/restore-db.sh --dry-run /home/projects/8kEdu/backups/db/kedu-<timestamp>.sql.gz
+scripts/restore-db.sh /home/projects/8kEdu/backups/db/kedu-<timestamp>.sql.gz
+```
+
+It prints row counts for `learners`, `videos`, `concepts`, `transcripts` and `kg_concept`.
+Compare those with production using the same counts (production may be higher by however much
+was written after the dump was taken; a restored count above production means something is
+wrong):
+
+```bash
+psql "$SUPABASE_DB_URL" -X -P pager=off -c \
+  "select 'learners', count(*) from public.learners union all
+   select 'videos', count(*) from public.videos union all
+   select 'concepts', count(*) from public.concepts union all
+   select 'transcripts', count(*) from public.transcripts union all
+   select 'kg_concept', count(*) from public.kg_concept;"
+```
+
+Then spot-check real rows (`select video_id, title from public.videos order by ingested_at desc
+limit 5`) and drop the scratch database:
+
+```bash
+dropdb kedu_restore
+```
+
+Run this drill quarterly and after any schema migration that changes a key table. Record the
+date and the counts; a backup nobody has restored is a guess.
+
+The dump is plain SQL with `--clean --if-exists`, so restoring it into a non-empty scratch
+database will drop and recreate the dumped objects. That is why the URL must be a scratch one.
+
+### What is not covered
+
+- **Supabase Storage objects.** The frames bucket is not in the database dump; the dump carries
+  only the `storage` metadata rows. Back up the bucket separately if those objects matter.
+- **`data/` on disk** — saved widgets, flags, keyframes and transcripts. See §0; it is stateful
+  and needs its own backup.
+- **Supabase project settings** — auth providers, redirect URLs, API keys and dashboard
+  configuration. Recreate these from this guide.
+- **Off-site copies.** A dump on the same host is not disaster recovery. Copy encrypted dumps
+  to object storage or another machine, and keep at least one copy outside the provider.
+- **Point-in-time recovery.** These are nightly logical snapshots, so up to a day of writes can
+  be lost. Supabase's paid backups/PITR can narrow that window; this script does not replace it.
+
+---
+
 ## Troubleshooting
 
 - **`uv sync` tried to build mlx** → you're on macOS, or an old checkout. On Linux the
