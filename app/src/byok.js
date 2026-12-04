@@ -23,13 +23,18 @@ export const normaliseProvider = (p) => {
   }
 }
 
+export const fallbackProviders = () => FALLBACK_PROVIDERS.map(normaliseProvider)
+
 export function keyState(body) {
   const listed = Array.isArray(body?.providers) ? body.providers : []
-  const providers = listed.length ? listed.map(normaliseProvider) : FALLBACK_PROVIDERS
+  const providers = listed.length ? listed.map(normaliseProvider) : fallbackProviders()
   const held = Array.isArray(body?.held)
     ? body.held
     : providers.filter(p => p.held).map(p => p.id)
   return { providers, held }
 }
 
-export const modelsFor = (p) => [...new Set([p.defaultModel, ...p.models].filter(Boolean))]
+export const modelsFor = (p) => {
+  const models = Array.isArray(p?.models) ? p.models : []
+  return [...new Set([p?.defaultModel, ...models].filter(Boolean))]
+}

@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react'
 import { P } from './surface.jsx'
-import { FALLBACK_PROVIDERS, keyState, modelsFor } from './byok.js'
+import { fallbackProviders, keyState, modelsFor } from './byok.js'
 
 const authHeaders = (token) => (token ? { Authorization: `Bearer ${token}` } : {})
 
@@ -11,7 +11,7 @@ async function readKeys(token) {
 }
 
 export function ProviderPicker({ T, token, onChange }) {
-  const [providers, setProviders] = useState(FALLBACK_PROVIDERS)
+  const [providers, setProviders] = useState(fallbackProviders)
   const [held, setHeld] = useState([])
   const [offline, setOffline] = useState(false)
   const [editing, setEditing] = useState('')
@@ -27,7 +27,7 @@ export function ProviderPicker({ T, token, onChange }) {
       setHeld(next.held)
       setOffline(false)
     } catch {
-      setProviders(FALLBACK_PROVIDERS)
+      setProviders(fallbackProviders())
       setHeld([])
       setOffline(true)
     }

@@ -35,3 +35,10 @@ test('models keep the default first and drop duplicates', () => {
     modelsFor({ defaultModel: 'a', models: ['b', 'a', 'c'] }),
     ['a', 'b', 'c'])
 })
+
+test('a first render before /api/keys resolves still has a model list', () => {
+  const { providers } = keyState(undefined)
+  assert.doesNotThrow(() => providers.forEach(modelsFor))
+  assert.doesNotThrow(() => modelsFor({}))
+  assert.deepEqual(modelsFor(providers.find(p => p.id === 'openai')), ['gpt-5'])
+})
