@@ -40,6 +40,9 @@ const RUNTIME_FILES = /^(user_concepts|flags|xposts)\./
 // and the catalog's logs and locks. Never part of the site.
 const SECRET_FILES = /^\.|\.(log|lock)$/
 const SECRET_URL = /(^|\/)\.|\.(log|lock)$/
+// Vite's own dev paths contain dot segments (/node_modules/.vite, /@vite/client); the
+// secret filter must not swallow them.
+const VITE_INTERNAL = /^\/(@vite|@fs|node_modules|src)\//
 // Learners' own uploads are private, reachable only through serve.py's /api/upload/<id>/.
 const UPLOAD_DIR = /^up-[0-9a-f]{12}$/
 const UPLOAD_URL = /^\/up-[0-9a-f]{12}\//
@@ -51,6 +54,7 @@ const hideCachedFrames = () => {
     configureServer(server) {
       server.middlewares.use((req, res, next) => {
         const url = (req.url || '').split('?')[0]
+        if (VITE_INTERNAL.test(url)) { next(); return }
         if (PRIVATE_DATA.test(url) || RUNTIME_STATE.test(url) || SECRET_URL.test(url) || UPLOAD_URL.test(url)) {
           res.statusCode = 404
           res.end()
