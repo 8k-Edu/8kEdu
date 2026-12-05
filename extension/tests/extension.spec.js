@@ -142,6 +142,16 @@ const openPanel = async (ctx, w) => {
   return panel
 }
 
+const openProviders = async (popup) => {
+  await popup.click('#providerTrigger')
+  await expect(popup.locator('#providerPanel')).toBeVisible()
+}
+
+const pickProvider = async (popup, id) => {
+  await openProviders(popup)
+  await popup.click(`#providerList [data-provider="${id}"]`)
+}
+
 test('the popup reports the backend it can reach', async () => {
   const popup = await openPopup(context, worker)
 
@@ -261,10 +271,140 @@ test('an older server without providers still offers the fixed list', async () =
   try {
     const popup = await openPopup(ctx, w)
     await popup.click('#sources button[data-source="cloud"]')
+    await openProviders(popup)
 
-    await expect(popup.locator('#byoList [data-provider="openai"]')).toBeVisible()
-    await expect(popup.locator('#byoList [data-provider="openrouter"]')).toBeVisible()
+    await expect(popup.locator('#providerList [data-provider="openai"]')).toBeVisible()
+    await expect(popup.locator('#providerList [data-provider="openrouter"]')).toBeVisible()
+    await expect(popup.locator('#providerList [data-provider="opencode"]'))
+      .toContainText('OpenCode Console')
     await expect(popup.locator('body')).not.toContainText('ChatGPT plan')
+  } finally {
+    await ctx.close()
+    old.close()
+  }
+})
+
+test('the offline fallback can choose OpenCode without the server', async () => {
+  const old = await stubApi({ keys: { held: [] } })
+  const { context: ctx, worker: w } = await launch(old.origin)
+  try {
+    const popup = await openPopup(ctx, w)
+    await popup.click('#sources button[data-source="cloud"]')
+    await pickProvider(popup, 'opencode')
+
+    await expect(popup.locator('#providerTriggerLabel')).toHaveText('OpenCode Console')
+    await expect(popup.locator('#byoModel')).toHaveValue('deepseek-v4.1-flash')
+    await expect(popup.locator('#byoKey')).toBeVisible()
+  } finally {
+    await ctx.close()
+    old.close()
+  }
+})
+
+test('the selected provider replaces the static model list with discovered models', async () => {
+  const live = await stubApi({
+    keys: {
+      held: [],
+      providers: [{
+        id: 'opencode', label: 'OpenCode Console', vision: true,
+        docs: 'https://opencode.ai/console', default_model: 'deepseek-v4.1-flash',
+        models: [], held: false,
+      }],
+    },
+    models: {
+      opencode: {
+        ok: true, provider: 'opencode', discovered: true,
+        models: ['deepseek-v4.1-flash', 'qwen3.8-flash', 'claude-haiku-4-5'],
+      },
+    },
+  })
+  const { context: ctx, worker: w } = await launch(live.origin)
+  try {
+    const popup = await openPopup(ctx, w)
+    await popup.click('#sources button[data-source="cloud"]')
+    await pickProvider(popup, 'opencode')
+
+    const models = () => popup.locator('#byoModel option')
+      .evaluateAll((options) => options.map((option) => option.value))
+    await expect.poll(models).toEqual([
+      'deepseek-v4.1-flash', 'qwen3.8-flash', 'claude-haiku-4-5',
+    ])
+    await expect(popup.locator('#byoModel')).toHaveValue('deepseek-v4.1-flash')
+
+    const calls = live.received.filter((r) => r.path === '/api/keys/models')
+    expect(calls.at(-1).search).toBe('?provider=opencode')
+    expect(calls.at(-1).search).not.toContain('key')
+
+    await popup.fill('#byoKey', 'sk-test-not-real')
+    await popup.click('#byoSave')
+    await expect.poll(
+      () => live.received.filter((r) => r.path === '/api/keys/models').length,
+      { timeout: 10_000 }).toBeGreaterThan(calls.length)
+  } finally {
+    await ctx.close()
+    live.close()
+  }
+})
+
+test('the provider picker filters by label and id, case-insensitively', async () => {
+  const old = await stubApi({ keys: { held: [] } })
+  const { context: ctx, worker: w } = await launch(old.origin)
+  try {
+    const popup = await openPopup(ctx, w)
+    await popup.click('#sources button[data-source="cloud"]')
+    await openProviders(popup)
+
+    const options = popup.locator('#providerList [data-provider]')
+    await expect(options).toHaveCount(5)
+
+    await popup.fill('#providerSearch', 'OPENCODE')
+    await expect(options).toHaveCount(1)
+    await expect(options.first()).toHaveAttribute('data-provider', 'opencode')
+
+    await popup.fill('#providerSearch', 'zzz')
+    await expect(options).toHaveCount(0)
+    await expect(popup.locator('#providerEmpty')).toBeVisible()
+  } finally {
+    await ctx.close()
+    old.close()
+  }
+})
+
+test('the provider picker works from the keyboard', async () => {
+  const old = await stubApi({ keys: { held: [] } })
+  const { context: ctx, worker: w } = await launch(old.origin)
+  try {
+    const popup = await openPopup(ctx, w)
+    await popup.click('#sources button[data-source="cloud"]')
+
+    await openProviders(popup)
+    await expect(popup.locator('#providerSearch')).toBeFocused()
+    await popup.keyboard.press('ArrowDown')
+    await popup.keyboard.press('Enter')
+
+    await expect(popup.locator('#providerTriggerLabel')).toHaveText('Anthropic')
+    await expect(popup.locator('#byoKey')).toBeVisible()
+
+    await openProviders(popup)
+    await popup.keyboard.press('Escape')
+    await expect(popup.locator('#providerPanel')).toBeHidden()
+    await expect(popup.locator('#providerTrigger')).toBeFocused()
+  } finally {
+    await ctx.close()
+    old.close()
+  }
+})
+
+test('clicking outside closes the provider picker', async () => {
+  const old = await stubApi({ keys: { held: [] } })
+  const { context: ctx, worker: w } = await launch(old.origin)
+  try {
+    const popup = await openPopup(ctx, w)
+    await popup.click('#sources button[data-source="cloud"]')
+    await openProviders(popup)
+
+    await popup.click('header .brand')
+    await expect(popup.locator('#providerPanel')).toBeHidden()
   } finally {
     await ctx.close()
     old.close()
@@ -282,10 +422,18 @@ test('a held key reads as added, with clear as the action', async () => {
   try {
     const popup = await openPopup(ctx, w)
     await popup.click('#sources button[data-source="cloud"]')
+    await openProviders(popup)
 
-    await expect(popup.locator('[data-provider="openai"] .byoTag.on')).toHaveText('added')
+    await expect(popup.locator('#providerList [data-provider="openai"] .byoTag.on')).toHaveText('added')
+    await popup.click('#providerList [data-provider="openai"]')
+    await expect(popup.locator('#providerTriggerLabel')).toHaveText('OpenAI')
     await expect(popup.locator('[data-key-clear="openai"]')).toBeVisible()
     await expect(popup.locator('[data-key-add="openai"]')).toHaveText('change')
+
+    await popup.locator('[data-key-clear="openai"]').click()
+    const cleared = () => live.received.find((r) => r.path === '/api/keys' && r.method === 'POST')?.body
+    await expect.poll(cleared, { timeout: 10_000 })
+      .toEqual({ provider: 'openai', key: '' })
   } finally {
     await ctx.close()
     live.close()
@@ -295,7 +443,7 @@ test('a held key reads as added, with clear as the action', async () => {
 test('a saved key is never echoed back into the field', async () => {
   const popup = await openPopup(context, worker)
   await popup.click('#sources button[data-source="cloud"]')
-  await popup.click('[data-key-add="openai"]')
+  await pickProvider(popup, 'openai')
   await popup.fill('#byoKey', 'sk-live-should-not-persist')
   await popup.click('#byoSave')
 
@@ -441,8 +589,9 @@ test('keys keep talking to the local server on every source', async () => {
     await popup.click('#sources button[data-source="kedu"]')
     await popup.waitForTimeout(800)
 
-    // the picker is populated from the local server, not from 8kEdu
-    await expect(popup.locator('#byoList [data-provider="openai"]')).toHaveCount(1)
+    // the picker is populated from the local server, not from 8kEdu — it stays in the DOM
+    // while its panel is closed, so the 8kEdu pane never has to be left to count it
+    await expect(popup.locator('#providerList [data-provider="openai"]')).toHaveCount(1)
     await expect.poll(() => own.received.filter((r) => r.path === '/api/keys').length,
       { timeout: 10_000 }).toBeGreaterThan(0)
   } finally {
@@ -608,7 +757,8 @@ test('both surfaces offer the same things under "your own"', async () => {
 
     const popup = await openPopup(ctx, w)
     await popup.click('#sources button[data-source="cloud"]')
-    await expect(popup.locator('#byoList [data-provider="openai"]')).toBeVisible()
+    await openProviders(popup)
+    await expect(popup.locator('#providerList [data-provider="openai"]')).toBeVisible()
     await expect(popup.locator('#siwcBtn')).toHaveCount(0)
   } finally {
     await ctx.close()

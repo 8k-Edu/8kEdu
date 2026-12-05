@@ -68,7 +68,25 @@
 
       <div id="pane-cloud" class="pane" hidden>
         <p id="planNote" class="faint">Billed to your own provider account, never to 8kEdu credits.</p>
-        <div id="byoList" class="byo"></div>
+        <div id="byoList" class="byo">
+          <div class="picker">
+            <button type="button" id="providerTrigger" class="pickerTrigger" role="combobox"
+                    aria-haspopup="listbox" aria-expanded="false" aria-controls="providerList"
+                    aria-label="Provider">
+              <span id="providerTriggerLabel">Choose a provider…</span>
+              <span class="pickerChevron" aria-hidden="true">⌄</span>
+            </button>
+            <div id="providerPanel" class="pickerPanel" hidden>
+              <input id="providerSearch" type="search" role="searchbox" aria-label="Search providers"
+                     aria-controls="providerList" aria-autocomplete="list"
+                     placeholder="Search providers…" autocomplete="off" spellcheck="false" />
+              <ul id="providerList" class="pickerList" role="listbox" aria-label="Providers"></ul>
+              <p id="providerEmpty" class="pickerEmpty faint" hidden>No providers match that search.</p>
+            </div>
+          </div>
+          <div id="providerDetail" class="providerDetail" hidden></div>
+          <div id="providerFormSlot"></div>
+        </div>
         <p id="keyNote" class="faint">Held in memory by your local server only — never written to disk.</p>
       </div>
 
