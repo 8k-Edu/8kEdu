@@ -2,6 +2,7 @@ import http from 'node:http'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { chromium } from '@playwright/test'
+import { hideChromiumFromDock } from '../scripts/dockless-chromium.mjs'
 
 export const EXTENSION = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 
@@ -150,6 +151,7 @@ export async function stubApi(siwc = {}) {
 // Stable Chrome dropped --load-extension, and the headless shell cannot run extensions at all.
 // Full Chromium under the new headless mode is the one combination that loads one.
 export async function launch(api) {
+  hideChromiumFromDock(chromium.executablePath())
   const context = await chromium.launchPersistentContext('', {
     channel: 'chromium',
     headless: !process.env.KEDU_HEADED,
