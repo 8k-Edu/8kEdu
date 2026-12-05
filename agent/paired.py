@@ -10,9 +10,10 @@ import math
 import re
 import subprocess
 import sys
+from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Callable, Protocol
+from typing import Any, Callable, Protocol
 
 import analyze
 from agent import db, kg
@@ -59,24 +60,25 @@ class PairedExperimentConfig:
 @dataclass(frozen=True)
 class ConditionResult:
     mode: str
-    run: dict
-    specs: list[dict]
+    run: dict[str, Any]
+    specs: list[dict[str, Any]]
 
 
 class ExperimentStore(Protocol):
-    def prepare(self, config: PairedExperimentConfig) -> list[dict]: ...
+    def prepare(self, config: PairedExperimentConfig) -> list[dict[str, Any]]: ...
     def assert_target_absent(self, config: PairedExperimentConfig) -> None: ...
     def finalize(self, config: PairedExperimentConfig, cold: ConditionResult,
-                 warm: ConditionResult, metrics: dict) -> None: ...
-    def admit(self, config: PairedExperimentConfig, specs: list[dict]) -> dict | None: ...
-    def summary(self, config: PairedExperimentConfig) -> dict: ...
+                 warm: ConditionResult, metrics: dict[str, Any]) -> None: ...
+    def admit(self, config: PairedExperimentConfig,
+              specs: list[dict[str, Any]]) -> dict[str, Any] | None: ...
+    def summary(self, config: PairedExperimentConfig) -> dict[str, Any]: ...
 
 
 ConditionRunner = Callable[[PairedExperimentConfig, str], ConditionResult]
 
 
 class KgExperimentStore:
-    def prepare(self, config: PairedExperimentConfig) -> list[dict]:
+    def prepare(self, config: PairedExperimentConfig) -> list[dict[str, Any]]:
         frames_path = ROOT / config.data_dir / config.target_video_id / "frames.json"
         frames = json.loads(frames_path.read_text())
         if len(frames) != config.expected_frames:
@@ -114,12 +116,13 @@ class KgExperimentStore:
             raise RuntimeError("held-out target entered memory before the pair completed")
 
     def finalize(self, config: PairedExperimentConfig, cold: ConditionResult,
-                 warm: ConditionResult, metrics: dict) -> None:
+                 warm: ConditionResult, metrics: dict[str, Any]) -> None:
         persisted = kg.finalize_paired_experiment(config.topic, config.experiment_id, metrics)
         cold.run.update(persisted["cold"])
         warm.run.update(persisted["warm"])
 
-    def admit(self, config: PairedExperimentConfig, specs: list[dict]) -> dict:
+    def admit(self, config: PairedExperimentConfig,
+              specs: list[dict[str, Any]]) -> dict[str, Any]:
         kg.ingest_specs(config.topic, config.target_video_id, specs)
         kg.mark_paired_target_admitted(config.topic, config.experiment_id)
         return {
@@ -127,7 +130,7 @@ class KgExperimentStore:
             "warm": kg.paired_condition_run(config.topic, config.experiment_id, "warm"),
         }
 
-    def summary(self, config: PairedExperimentConfig) -> dict:
+    def summary(self, config: PairedExperimentConfig) -> dict[str, Any]:
         return kg.graph_snapshot(config.topic)["summary"]
 
 
@@ -143,7 +146,7 @@ def run_analysis_condition(config: PairedExperimentConfig, mode: str) -> Conditi
 
 def run_paired_experiment(config: PairedExperimentConfig, *,
                           store: ExperimentStore | None = None,
-                          condition_runner: ConditionRunner | None = None) -> dict:
+                          condition_runner: ConditionRunner | None = None) -> dict[str, Any]:
     """Run both conditions before persisting metrics and admitting the target."""
     store = store or KgExperimentStore()
     condition_runner = condition_runner or run_analysis_condition
@@ -155,7 +158,7 @@ def run_paired_experiment(config: PairedExperimentConfig, *,
     metrics = paired_quality_metrics(cold.specs, warm.specs, seed_nodes)
     store.finalize(config, cold, warm, metrics)
     admitted = store.admit(config, warm.specs)
-    if admitted:
+    if admitted is not None:
         cold.run.update(admitted["cold"])
         warm.run.update(admitted["warm"])
 
@@ -215,7 +218,7 @@ def _slider_names(sliders) -> set[str]:
     return {s if isinstance(s, str) else s.get("name") for s in sliders or []}
 
 
-def widget_correct(spec: dict) -> bool:
+def widget_correct(spec: dict[str, Any]) -> bool:
     """Cheap checks the renderer would otherwise discover at runtime: every value it does
     arithmetic on is a finite number, matrices are rectangular, and a function_plot's
     expression only names `x`, its sliders and `Math` (it becomes `new Function('x', ...)`)."""
@@ -224,7 +227,7 @@ def widget_correct(spec: dict) -> bool:
     p, w = spec["params"], spec["widget"]
     if w == "softmax":
         t = p.get("temperature", 1)
-        return all(_number(v) for v in p["logits"]) and _number(t) and t > 0
+        return all(_number(v) for v in p["logits"]) and _number(t) and bool(t > 0)
     if w == "matrix_mul":
         return _matrix(p["a"]) and _matrix(p["b"])
     if w == "attention":
@@ -250,16 +253,16 @@ def video_duration(video_dir: Path) -> float | None:
     meta = video_dir / "metadata.json"
     if meta.exists():
         return float(json.loads(meta.read_text())["duration"])
-    ends = []
+    ends: list[float] = []
     for name, key in (("transcript.json", "end"), ("chapters.json", "end"), ("frames.json", "time")):
         f = video_dir / name
         if f.exists():
-            ends += [row[key] for row in json.loads(f.read_text()) if _number(row.get(key))]
+            ends += [float(row[key]) for row in json.loads(f.read_text()) if _number(row.get(key))]
     return max(ends) if ends else None
 
 
-def score_concepts(specs: list[dict], *, duration: float | None = None,
-                   frames: list[dict] | None = None) -> dict:
+def score_concepts(specs: Sequence[Any], *, duration: float | None = None,
+                   frames: list[dict[str, Any]] | None = None) -> dict[str, Any]:
     """Quality of one run's output. Rates are over all specs, so a run that emits fewer but
     cleaner specs is not penalised for the count; `count` is reported for that."""
     frame_files = {f["file"] for f in frames} if frames is not None else None
@@ -294,7 +297,7 @@ def score_concepts(specs: list[dict], *, duration: float | None = None,
     }
 
 
-def score_file(path: Path) -> dict:
+def score_file(path: Path) -> dict[str, Any]:
     """Score a data/<id>/concepts*.json against its sibling ingest artifacts."""
     path = Path(path)
     frames_path = path.parent / "frames.json"
@@ -304,7 +307,7 @@ def score_file(path: Path) -> dict:
     return {"path": str(path), **result}
 
 
-def pool_scores(scores: list[dict]) -> dict:
+def pool_scores(scores: list[dict[str, Any]]) -> dict[str, Any]:
     """Spec-weighted aggregate across videos, so one tiny video can't swing the run."""
     total = sum(s["count"] for s in scores)
     pooled = {m: round(sum(s[m] * s["count"] for s in scores) / total, 3) if total else 0.0
@@ -313,7 +316,7 @@ def pool_scores(scores: list[dict]) -> dict:
             "quality_score": round(sum(pooled.values()) / len(pooled), 3)}
 
 
-def compare_scores(base: dict, cand: dict, *, threshold: float = 0.05,
+def compare_scores(base: dict[str, Any], cand: dict[str, Any], *, threshold: float = 0.05,
                    max_count_drop: float = 0.25) -> list[str]:
     """Regressions of `cand` against `base`; empty means no metric fell beyond tolerance."""
     regressions = [

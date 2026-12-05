@@ -14,7 +14,7 @@ import secrets
 import time
 import urllib.error
 from pathlib import Path
-from typing import Callable, NamedTuple
+from typing import Any, Callable, NamedTuple
 from urllib.parse import parse_qsl, quote, urlsplit, urlunsplit
 from urllib.request import Request, urlopen
 
@@ -53,7 +53,7 @@ def percent(value) -> str:
     return quote(str(value), safe="~")
 
 
-def signature(method: str, url: str, params: dict, consumer_secret: str,
+def signature(method: str, url: str, params: dict[str, str], consumer_secret: str,
               token_secret: str) -> str:
     """HMAC-SHA1 over the signature base string. `params` holds the oauth_* values plus any
     query or form-encoded parameters; JSON and multipart bodies are never part of it."""
@@ -65,7 +65,7 @@ def signature(method: str, url: str, params: dict, consumer_secret: str,
     return base64.b64encode(digest).decode()
 
 
-def authorization(method: str, url: str, creds: Credentials, form: dict | None = None,
+def authorization(method: str, url: str, creds: Credentials, form: dict[str, str] | None = None,
                   nonce: str | None = None, timestamp: str | None = None) -> str:
     parts = urlsplit(url)
     bare_url = urlunsplit((parts.scheme, parts.netloc.lower(), parts.path, "", ""))
@@ -102,7 +102,8 @@ class XClient:
         if live and self.creds.missing():
             raise XError("live posting needs " + ", ".join(self.creds.missing()) + " in .env")
 
-    def _send(self, method: str, url: str, body: bytes, content_type: str, shown) -> dict:
+    def _send(self, method: str, url: str, body: bytes, content_type: str,
+              shown: object) -> dict[str, Any]:
         if not self.live:
             self.log("[x dry-run] " + json.dumps({
                 "method": method, "url": url,
@@ -133,14 +134,14 @@ class XClient:
         if not self.live:
             return None
         media_id = out.get("media_id_string")
-        if not media_id:
+        if not isinstance(media_id, str) or not media_id:
             raise XError(f"media upload returned no id: {str(out)[:200]}")
         return media_id
 
-    def post(self, text: str, media_ids: list[str] | None = None) -> dict:
+    def post(self, text: str, media_ids: list[str] | None = None) -> dict[str, Any]:
         """POST /2/tweets. Returns {"id", "text", "dry_run"}; id is None in a dry run."""
-        payload: dict = {"text": text}
-        if media_ids:
+        payload: dict[str, Any] = {"text": text}
+        if media_ids is not None and len(media_ids) > 0:
             payload["media"] = {"media_ids": media_ids}
         out = self._send("POST", TWEETS_URL, json.dumps(payload).encode(), "application/json",
                          payload)

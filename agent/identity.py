@@ -2,6 +2,7 @@
 who counts as an operator. The browser may send a token, never an identity."""
 import json
 import os
+from typing import Any
 from urllib.request import Request, urlopen
 
 
@@ -12,7 +13,7 @@ def bearer(authorization: str | None) -> str:
     return token.strip() if scheme.lower() == "bearer" else ""
 
 
-def verify_token(token: str, timeout: float = 10) -> dict | None:
+def verify_token(token: str, timeout: float = 10) -> dict[str, Any] | None:
     """The user behind a Supabase access token, or None when it is missing or rejected."""
     if not token:
         return None
@@ -40,7 +41,7 @@ def verify_token(token: str, timeout: float = 10) -> dict | None:
     }
 
 
-def verify(authorization: str | None, timeout: float = 10) -> dict | None:
+def verify(authorization: str | None, timeout: float = 10) -> dict[str, Any] | None:
     return verify_token(bearer(authorization), timeout=timeout)
 
 
@@ -58,6 +59,6 @@ def on_list(email: str, var: str) -> bool:
                for entry in allowlist(var))
 
 
-def is_operator(identity: dict) -> bool:
+def is_operator(identity: dict[str, Any]) -> bool:
     email = identity.get("email", "")
     return on_list(email, "KEDU_ADMINS") or on_list(email, "KEDU_TEAM")

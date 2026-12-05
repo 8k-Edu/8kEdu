@@ -16,6 +16,7 @@ import re
 import threading
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import Any
 
 from agent import flags
 
@@ -56,7 +57,7 @@ def _path(video: str) -> Path:
     return _dir(video) / FILENAME
 
 
-def load(video: str) -> list[dict]:
+def load(video: str) -> list[dict[str, Any]]:
     """Every saved widget for this video, oldest timestamp first.
 
     Raises rather than returning [] on damaged content: an empty list here would let the
@@ -70,17 +71,17 @@ def load(video: str) -> list[dict]:
     return _parse(raw, video)
 
 
-def _parse(raw: str, video: str) -> list[dict]:
+def _parse(raw: str, video: str) -> list[dict[str, Any]]:
     try:
         rows = json.loads(raw)
     except json.JSONDecodeError as e:
         raise StoreUnavailable(f"{video}/{FILENAME} is not valid JSON: {e}") from e
     if not isinstance(rows, list) or not all(isinstance(r, dict) for r in rows):
         raise StoreUnavailable(f"{video}/{FILENAME} is not an array of specs")
-    return rows
+    return [r for r in rows if isinstance(r, dict)]
 
 
-def spec_id(video: str, spec: dict) -> str:
+def spec_id(video: str, spec: dict[str, Any]) -> str:
     """Content-addressed, so re-generating the same widget replaces instead of duplicating.
 
     Deliberately not the inference-cache key: that one rotates with PROMPT_VERSION and the
@@ -92,8 +93,8 @@ def spec_id(video: str, spec: dict) -> str:
     return hashlib.sha256(key.encode()).hexdigest()[:32]
 
 
-def save(video: str, spec: dict, owner: str, replaces: str = "",
-         replaces_key: str = "") -> dict:
+def save(video: str, spec: dict[str, Any], owner: str, replaces: str = "",
+         replaces_key: str = "") -> dict[str, Any]:
     if not _switch("KEDU_SAVE_WIDGETS"):
         raise SaveRejected("saving generated widgets is switched off")
     if not owner:
@@ -130,7 +131,7 @@ def save(video: str, spec: dict, owner: str, replaces: str = "",
     return entry
 
 
-def _read_for_write(video: str) -> list[dict]:
+def _read_for_write(video: str) -> list[dict[str, Any]]:
     """Quarantine damaged content before it can be overwritten, and refuse this write —
     the next one starts from a clean file, and the bad bytes stay around to look at."""
     path = _path(video)
@@ -150,20 +151,20 @@ def _read_for_write(video: str) -> list[dict]:
         raise
 
 
-def _superseded_by(row: dict, entry: dict, owner: str, replaces: str) -> bool:
+def _superseded_by(row: dict[str, Any], entry: dict[str, Any], owner: str, replaces: str) -> bool:
     if row.get("id") == entry["id"]:
-        return row.get("owner") == owner
-    return bool(replaces) and row.get("id") == replaces and row.get("owner") == owner
+        return bool(row.get("owner") == owner)
+    return bool(replaces and row.get("id") == replaces and row.get("owner") == owner)
 
 
-def _check_caps(rows: list[dict], owner: str) -> None:
+def _check_caps(rows: list[dict[str, Any]], owner: str) -> None:
     if len(rows) >= MAX_PER_VIDEO:
         raise SaveRejected(f"this video already holds {MAX_PER_VIDEO} saved widgets")
     if sum(1 for r in rows if r.get("owner") == owner) >= MAX_PER_OWNER:
         raise SaveRejected(f"you already saved {MAX_PER_OWNER} widgets on this video")
 
 
-def _write(video: str, rows: list[dict]) -> None:
+def _write(video: str, rows: list[dict[str, Any]]) -> None:
     directory = _dir(video)
     tmp = directory / f"{FILENAME}.tmp"
     try:

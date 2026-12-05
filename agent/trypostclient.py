@@ -13,7 +13,7 @@ import json
 import os
 import urllib.error
 from pathlib import Path
-from typing import Callable
+from typing import Any, Callable
 from urllib.request import Request, urlopen
 
 from agent.xclient import XError, _multipart
@@ -39,7 +39,7 @@ class TryPostClient:
             raise XError("live posting through TryPost needs TRYPOST_URL and TRYPOST_API_KEY in .env")
 
     def _call(self, method: str, path: str, body: bytes | None = None,
-              content_type: str = "application/json") -> dict:
+              content_type: str = "application/json") -> dict[str, Any]:
         url = f"{self.base}/api{path}"
         req = Request(url, data=body, method=method, headers={
             "Authorization": f"Bearer {self.key}", "Accept": "application/json",
@@ -53,7 +53,7 @@ class TryPostClient:
         except (urllib.error.URLError, TimeoutError) as e:
             raise XError(f"TryPost {method} {path} failed: {e}") from e
 
-    def accounts(self) -> list[dict]:
+    def accounts(self) -> list[dict[str, Any]]:
         """Connected channels that can post now (a disconnected one would only fail)."""
         rows = self._call("GET", "/social-accounts").get("data") or []
         return [a for a in rows if str(a.get("status", "")).lower() in ("connected", "active")]
@@ -63,7 +63,7 @@ class TryPostClient:
         self._media = Path(path)
         return None
 
-    def post(self, text: str, media_ids: list[str] | None = None) -> dict:
+    def post(self, text: str, media_ids: list[str] | None = None) -> dict[str, Any]:
         if not self.live:
             self.log("[trypost dry-run] " + json.dumps({
                 "url": f"{self.base or '<TRYPOST_URL>'}/api/posts", "to": "every connected channel",
