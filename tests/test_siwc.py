@@ -1,6 +1,6 @@
 import base64
-import base64
 import contextlib
+import email.message
 import io
 import json
 import os
@@ -11,6 +11,7 @@ import unittest
 import urllib.error
 import urllib.parse
 import urllib.request
+from typing import override
 from unittest.mock import patch
 
 import siwc
@@ -21,7 +22,28 @@ def _stream(events):
     return contextlib.closing(body)
 
 
-def _id_token(claims: dict) -> str:
+def _body(value: object) -> dict[str, object]:
+    """Route handlers may return a dict or a FastAPI response; these tests call them directly."""
+    assert isinstance(value, dict), value
+    return dict(value)
+
+
+def _as_rows(value: object) -> list[dict[str, object]]:
+    assert isinstance(value, list), value
+    return [_body(row) for row in value]
+
+
+def _as_items(value: object) -> list[object]:
+    assert isinstance(value, list), value
+    return list(value)
+
+
+def _text(value: object) -> str:
+    assert isinstance(value, str), value
+    return value
+
+
+def _id_token(claims: dict[str, object]) -> str:
     payload = base64.urlsafe_b64encode(json.dumps(claims).encode()).decode().rstrip("=")
     return f"header.{payload}.signature"
 
@@ -107,6 +129,7 @@ class AuthorizeTests(unittest.TestCase):
 
 
 class ExchangeTests(unittest.TestCase):
+    @override
     def setUp(self):
         self.ch = siwc.new_challenge()
 
@@ -141,6 +164,7 @@ class ListenerTests(unittest.TestCase):
     redirect really is 1455 is pinned by AuthorizeTests.
     """
 
+    @override
     def setUp(self):
         with socket.socket() as probe:
             probe.bind(("127.0.0.1", 0))
@@ -166,7 +190,7 @@ class ListenerTests(unittest.TestCase):
 
 class DetailTests(unittest.TestCase):
     def test_the_http_body_survives_because_it_names_the_refusal(self):
-        e = urllib.error.HTTPError("u", 400, "Bad Request", {}, io.BytesIO(
+        e = urllib.error.HTTPError("u", 400, "Bad Request", email.message.Message(), io.BytesIO(
             b'{"error":{"message":"model does not support image inputs"}}'))
         self.assertIn("does not support image inputs", siwc.detail(e))
 
@@ -194,6 +218,7 @@ class ResponsesBackendTests(unittest.TestCase):
 
     FRAME = __import__("pathlib").Path("data/A5w-dEgIU1M/captures/c_1153_ba2f2bf115c5.jpg")
 
+    @override
     def setUp(self):
         if not self.FRAME.exists():
             self.skipTest("test capture not on this machine")
@@ -272,17 +297,19 @@ class ServeSiwcTests(unittest.TestCase):
     the Origin header, not a Supabase handle — requiring one would defeat the point of
     spending your own plan."""
 
+    @override
     def setUp(self):
         import serve
         self.serve = serve
-        serve._siwc_session.clear()
+        serve._siwc_session = {}
         serve._siwc_pending.clear()
         self.siwc_on = patch.dict(os.environ, {"KEDU_SIWC": "1"})
         self.siwc_on.start()
         self.addCleanup(self.siwc_on.stop)
 
+    @override
     def tearDown(self):
-        self.serve._siwc_session.clear()
+        self.serve._siwc_session = {}
         self.serve._siwc_pending.clear()
 
     def test_siwc_is_off_unless_explicitly_enabled(self):
@@ -295,7 +322,7 @@ class ServeSiwcTests(unittest.TestCase):
         self.assertFalse(state["signed_in"])
         self.assertNotIn("token", state)
         self.assertFalse(started["ok"])
-        self.assertIn("KEDU_SIWC=1", started["error"])
+        self.assertIn("KEDU_SIWC=1", _text(started["error"]))
 
     def test_siwc_can_be_enabled_for_local_use(self):
         self.assertTrue(self.serve.siwc_status(origin="chrome-extension://abcdef")["enabled"])
@@ -361,7 +388,7 @@ class ServeSiwcTests(unittest.TestCase):
             self.serve._siwc_await_callback(challenge, "urn:uuid:x", "oaiapp_real")
 
         self.assertFalse(self.serve._siwc_session)
-        self.assertIn("state mismatch", self.serve._siwc_pending["error"])
+        self.assertIn("state mismatch", _text(self.serve._siwc_pending["error"]))
 
     def test_a_good_callback_signs_in(self):
         challenge = siwc.new_challenge()
@@ -404,6 +431,7 @@ class RetryDisciplineTests(unittest.TestCase):
 
     FRAME = __import__("pathlib").Path("data/A5w-dEgIU1M/captures/c_1153_ba2f2bf115c5.jpg")
 
+    @override
     def setUp(self):
         if not self.FRAME.exists():
             self.skipTest("test capture not on this machine")
@@ -423,7 +451,7 @@ class RetryDisciplineTests(unittest.TestCase):
         return len(calls)
 
     def _http(self, code):
-        return urllib.error.HTTPError("u", code, "x", {}, io.BytesIO(b"{}"))
+        return urllib.error.HTTPError("u", code, "x", email.message.Message(), io.BytesIO(b"{}"))
 
     def test_a_400_is_a_format_refusal_so_the_cascade_runs(self):
         self.assertEqual(self._attempts(self._http(400)), 3)
@@ -457,44 +485,51 @@ class AskFailureTests(unittest.TestCase):
     """A sign-in that expired mid-request must read as "sign in again", not as a 500 — and
     must not light up the metered-cloud credits UI, which is a different problem entirely."""
 
+    @override
     def setUp(self):
         import serve
         self.serve = serve
 
     def test_an_expired_signin_is_actionable_not_a_500(self):
         out = self.serve._ask_failure(self.serve.CloudUnavailable("ChatGPT sign-in expired"))
+        assert out is not None
 
-        self.assertIn("expired", out["error"])
+        self.assertIn("expired", _text(out["error"]))
         self.assertTrue(out["signin"])
         self.assertNotIn("need_credits", out)  # that drives the metered-cloud UI
 
     def test_a_plan_cap_names_the_limit(self):
-        out = self.serve._ask_failure(
-            urllib.error.HTTPError("u", 429, "Too Many Requests", {}, io.BytesIO(b"{}")))
+        out = self.serve._ask_failure(urllib.error.HTTPError(
+            "u", 429, "Too Many Requests", email.message.Message(), io.BytesIO(b"{}")))
+        assert out is not None
 
-        self.assertIn("usage limit", out["error"])
+        self.assertIn("usage limit", _text(out["error"]))
         self.assertNotIn("need_credits", out)
 
     def test_a_stream_failure_is_reported_readably(self):
-        self.assertIn("ChatGPT could not answer",
-                      self.serve._ask_failure(siwc.SiwcError("no vision"))["error"])
+        out = self.serve._ask_failure(siwc.SiwcError("no vision"))
+        assert out is not None
+
+        self.assertIn("ChatGPT could not answer", _text(out["error"]))
 
     def test_an_unrelated_bug_still_raises_rather_than_being_dressed_up(self):
         self.assertIsNone(self.serve._ask_failure(ValueError("a real bug")))
 
 
 class SignInResumeTests(unittest.TestCase):
+    @override
     def setUp(self):
         import serve
         self.serve = serve
-        serve._siwc_session.clear()
+        serve._siwc_session = {}
         serve._siwc_pending.clear()
         self.siwc_on = patch.dict(os.environ, {"KEDU_SIWC": "1"})
         self.siwc_on.start()
         self.addCleanup(self.siwc_on.stop)
 
+    @override
     def tearDown(self):
-        self.serve._siwc_session.clear()
+        self.serve._siwc_session = {}
         self.serve._siwc_pending.clear()
 
     def test_clicking_again_resumes_instead_of_blaming_our_own_listener(self):
@@ -512,17 +547,19 @@ class SignInResumeTests(unittest.TestCase):
             out = self.serve.siwc_start(origin="chrome-extension://a")
 
         self.assertFalse(out["ok"])
-        self.assertIn("busy", out["error"])
+        self.assertIn("busy", _text(out["error"]))
 
 
 class RefreshRaceTests(unittest.TestCase):
+    @override
     def setUp(self):
         import serve
         self.serve = serve
-        serve._siwc_session.clear()
+        serve._siwc_session = {}
 
+    @override
     def tearDown(self):
-        self.serve._siwc_session.clear()
+        self.serve._siwc_session = {}
 
     def test_concurrent_calls_refresh_once(self):
         """A rotated refresh token makes the second refresh fail, which would sign the
@@ -564,11 +601,13 @@ class LocalOwnerKeyTests(unittest.TestCase):
     demanding one is the double sign-in this design removes. The Origin check stands in for
     the account, so it guards both setting a key and spending it."""
 
+    @override
     def setUp(self):
         import serve
         self.serve = serve
         serve._byok_keys.clear()
 
+    @override
     def tearDown(self):
         self.serve._byok_keys.clear()
 
@@ -582,7 +621,7 @@ class LocalOwnerKeyTests(unittest.TestCase):
                 self.serve.ProviderKeyReq(provider="openai", key="sk-live-openai"),
                 None, "chrome-extension://abc")
 
-        self.assertTrue(out["ok"])
+        self.assertTrue(_body(out)["ok"])
         self.assertEqual(self.serve._keys_for(self.serve.LOCAL_HANDLE), {"openai": "sk-live-openai"})
 
     def test_a_web_page_may_not_set_a_key(self):
@@ -591,7 +630,7 @@ class LocalOwnerKeyTests(unittest.TestCase):
                 self.serve.ProviderKeyReq(provider="openai", key="sk-live-openai"),
                 None, "https://evil.example")
 
-        self.assertFalse(out["ok"])
+        self.assertFalse(_body(out)["ok"])
         self.assertEqual(self.serve._byok_keys, {})
 
     def test_a_web_page_may_not_spend_a_key_the_owner_set(self):
@@ -619,7 +658,8 @@ class LocalOwnerKeyTests(unittest.TestCase):
                          self.serve.engines(None, "chrome-extension://abc")])
 
         self.assertNotIn("sk-live-openai", blob)
-        self.assertIn("openai", self.serve.list_keys(None, "chrome-extension://abc")["held"])
+        self.assertIn("openai", _as_items(_body(
+            self.serve.list_keys(None, "chrome-extension://abc"))["held"]))
 
     def test_the_engine_is_off_when_the_server_is_not_local(self):
         with patch.object(self.serve, "BYO_ENABLED", False), self._unauthenticated():
@@ -627,10 +667,11 @@ class LocalOwnerKeyTests(unittest.TestCase):
                 self.serve.ProviderKeyReq(provider="openai", key="sk-live-openai"),
                 None, "chrome-extension://abc")
 
-        self.assertFalse(out["ok"])
+        self.assertFalse(_body(out)["ok"])
 
 
 class LocalEngineTests(unittest.TestCase):
+    @override
     def setUp(self):
         import serve
         self.serve = serve
@@ -648,6 +689,8 @@ class LocalEngineTests(unittest.TestCase):
         use, metered, _ = self.serve._resolve_engine("ollama", "llama3.2-vision", None)
 
         self.assertFalse(metered)
+        from analyze import OpenAIBackend
+        assert isinstance(use, OpenAIBackend)
         self.assertIn("11434", str(use.client.base_url))
 
 
@@ -656,17 +699,19 @@ class SharedPrefsTests(unittest.TestCase):
     disagreed structurally: the dashboard could only send `cloud: true/false` and so could not
     name siwc, byok or ollama at all."""
 
+    @override
     def setUp(self):
         import serve
         self.serve = serve
         serve._prefs.clear()
         serve._byok_keys.clear()
-        serve._siwc_session.clear()
+        serve._siwc_session = {}
 
+    @override
     def tearDown(self):
         self.serve._prefs.clear()
         self.serve._byok_keys.clear()
-        self.serve._siwc_session.clear()
+        self.serve._siwc_session = {}
 
     def _set(self, origin, **fields):
         return self.serve.set_prefs(self.serve.PrefsReq(**fields), None, origin)
@@ -700,13 +745,15 @@ class DashboardEngineTests(unittest.TestCase):
     """/api/widget and /api/region now take the same explicit engine the extension sends, while
     the old cloud flag keeps working for tabs and callers that still send it."""
 
+    @override
     def setUp(self):
         import serve
         self.serve = serve
-        serve._siwc_session.clear()
+        serve._siwc_session = {}
 
+    @override
     def tearDown(self):
-        self.serve._siwc_session.clear()
+        self.serve._siwc_session = {}
 
     def test_the_request_models_carry_an_engine(self):
         for model in (self.serve.Ask(text="t", time=1), self.serve.RegionAsk(
@@ -730,7 +777,7 @@ class DashboardEngineTests(unittest.TestCase):
                 None, "chrome-extension://abc")
 
         metered.assert_not_called()
-        self.assertEqual(out["error"], "stop here")
+        self.assertEqual(_body(out)["error"], "stop here")
         self.assertEqual(chosen[0][0], "siwc")
         self.assertEqual(chosen[0][3], "chrome-extension://abc")  # origin is threaded through
 
@@ -747,7 +794,7 @@ class DashboardEngineTests(unittest.TestCase):
                 self.serve.RegionAsk(text="t", time=1, x=0, y=0, w=1, h=1, engine="byok:openai"),
                 None, "chrome-extension://abc")
 
-        self.assertEqual(out["error"], "stop here")
+        self.assertEqual(_body(out)["error"], "stop here")
         self.assertEqual(chosen[0][0], "byok:openai")
 
     def test_the_cloud_flag_alone_still_routes_the_old_way(self):
@@ -760,21 +807,23 @@ class DashboardEngineTests(unittest.TestCase):
             out = self.serve.make_widget(self.serve.Ask(text="t", time=1, cloud=True), None, None)
 
         metered.assert_called_once()
-        self.assertEqual(out["error"], "metered path")
+        self.assertEqual(_body(out)["error"], "metered path")
 
 
 class RoleTests(unittest.TestCase):
     """One account, one ladder. Before this, saving used a Supabase session while anything
     privileged used a separate operator password — two logins for the same person."""
 
+    @override
     def setUp(self):
         import serve
         self.serve = serve
-        serve._siwc_session.clear()
+        serve._siwc_session = {}
         serve._byok_keys.clear()
 
+    @override
     def tearDown(self):
-        self.serve._siwc_session.clear()
+        self.serve._siwc_session = {}
         self.serve._byok_keys.clear()
 
     def _as(self, email, admins="", team=""):
@@ -847,17 +896,19 @@ class ChatGPTAccountTests(unittest.TestCase):
     a session through the same cache a Supabase sign-in uses, so every bearer-taking endpoint
     works unchanged and one sign-in covers both surfaces."""
 
+    @override
     def setUp(self):
         import serve
         self.serve = serve
-        serve._siwc_session.clear()
+        serve._siwc_session = {}
         serve._auth_cache.clear()
         self.siwc_on = patch.dict(os.environ, {"KEDU_SIWC": "1"})
         self.siwc_on.start()
         self.addCleanup(self.siwc_on.stop)
 
+    @override
     def tearDown(self):
-        self.serve._siwc_session.clear()
+        self.serve._siwc_session = {}
         self.serve._auth_cache.clear()
 
     def _id_token(self, **claims):
@@ -911,6 +962,7 @@ class ReturnToTests(unittest.TestCase):
     """The loopback listener redirects the browser to whatever this returns, so an unchecked
     value is an open redirect."""
 
+    @override
     def setUp(self):
         import serve
         self.serve = serve
@@ -945,13 +997,14 @@ class MomentAttributionTests(unittest.TestCase):
     timeline becoming a list of who was here. The raw owner is a Supabase uuid or an email and
     must not leave the server."""
 
+    @override
     def setUp(self):
         import serve
         self.serve = serve
         from agent import widget_store
         self.store = widget_store
 
-    def _rows(self, caller):
+    def _rows(self, caller: str) -> list[dict[str, object]]:
         rows = [
             {"id": "a", "title": "Mine", "time": 1, "widget": "softmax", "owner": "auth-me"},
             {"id": "b", "title": "Theirs", "time": 2, "widget": "softmax", "owner": "auth-you"},
@@ -960,7 +1013,7 @@ class MomentAttributionTests(unittest.TestCase):
         ]
         with patch.object(self.serve.widget_store, "load", return_value=rows), \
                 patch.object(self.serve, "_owner_for", return_value=caller):
-            return self.serve.saved_widgets("vid", None)
+            return _as_rows(self.serve.saved_widgets("vid", None))
 
     def test_your_own_moments_are_marked_and_nobody_else_is_named(self):
         out = self._rows("auth-me")
