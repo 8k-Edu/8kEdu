@@ -146,6 +146,8 @@ BYOK_PROVIDERS = {
 
 
 _byok_models: dict[str, dict[str, str]] = {}
+_byok_models_cache: dict[tuple[str, str], tuple[float, list[str]]] = {}
+BYOK_MODELS_TTL = 300
 
 
 def _keys_for(handle: str) -> dict[str, str]:
@@ -1121,7 +1123,9 @@ LOADED_HINT = re.compile(r"loaded", re.I)
 
 def _model_rows_at(url: str, api_key: str = "") -> list[dict]:
     try:
-        headers = {"Authorization": f"Bearer {api_key}"} if api_key else {}
+        headers = {"User-Agent": "8kEdu/0.1 (+https://8kedu.com)"}
+        if api_key:
+            headers["Authorization"] = f"Bearer {api_key}"
         with urlopen(Request(url, headers=headers), timeout=6) as r:
             payload = json.loads(r.read())
     except Exception:
@@ -2678,6 +2682,43 @@ def list_keys(authorization: str | None = Header(default=None),
          "models": list(p["models"]), "held": pid in held,
          "needs_key": p["auth"] != "none"}
         for pid, p in BYOK_PROVIDERS.items()]}
+
+
+@app.get("/api/keys/models")
+def key_models(provider: str, authorization: str | None = Header(default=None),
+               origin: str | None = Header(default=None)):
+    """The full model list for one provider, discovered with the held key (or the server's
+    env key for catalogue-only reads). Cached so opening the picker is not a network call
+    every time; keys themselves are never returned."""
+    p = BYOK_PROVIDERS.get(provider)
+    if not p:
+        return {"ok": False, "error": f"unknown provider {provider!r}"}
+    try:
+        handle = _byo_handle(authorization, origin)
+    except CloudUnavailable as error:
+        return {"ok": False, "error": error.reason}
+    key = _keys_for(handle).get(provider)
+    cache_id = handle
+    if not key:
+        env_name = {"openrouter": "OPENROUTER_API_KEY",
+                    "opencode": "OPENCODE_API_KEY"}.get(provider)
+        key = os.environ.get(env_name, "") if env_name else ""
+        cache_id = f"env:{env_name}" if key else ""
+    if p["auth"] == "none" or not key:
+        return {"ok": True, "provider": provider, "models": list(p["models"]),
+                "discovered": False}
+    now = time.monotonic()
+    with _byok_lock:
+        hit = _byok_models_cache.get((provider, cache_id))
+    if hit and now - hit[0] < BYOK_MODELS_TTL:
+        return {"ok": True, "provider": provider, "models": hit[1], "discovered": True}
+    found = _provider_models(p, key)
+    if not found:
+        return {"ok": True, "provider": provider, "models": list(p["models"]),
+                "discovered": False}
+    with _byok_lock:
+        _byok_models_cache[(provider, cache_id)] = (now, found)
+    return {"ok": True, "provider": provider, "models": found, "discovered": True}
 
 
 @app.post("/api/keys")
