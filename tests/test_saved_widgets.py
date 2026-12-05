@@ -13,8 +13,10 @@ import tempfile
 import time
 import unittest
 from pathlib import Path
+from typing import override
 from unittest.mock import patch
 
+from fastapi.responses import JSONResponse
 from PIL import Image
 
 import serve
@@ -23,6 +25,39 @@ from agent import flags, widget_store
 SPEC = ('{"has_concept":true,"widget":"softmax","title":"Softmax",'
         '"explanation":"Normalize logits","params":{"logits":[1,2]}}')
 ANSWER_ONLY = '{"has_concept":true,"explanation":"just prose, no widget"}'
+
+
+def _body(response: object) -> dict[str, object]:
+    if isinstance(response, JSONResponse):
+        raise AssertionError(f"unexpected error response: {response.body!r}")
+    if not isinstance(response, dict):
+        raise AssertionError(f"expected an object response, got {type(response).__name__}")
+    return {str(key): item for key, item in response.items()}
+
+
+def _listed(response: object) -> list[dict[str, object]]:
+    if isinstance(response, JSONResponse):
+        raise AssertionError(f"unexpected error response: {response.body!r}")
+    if not isinstance(response, list):
+        raise AssertionError(f"expected a list response, got {type(response).__name__}")
+    rows: list[dict[str, object]] = []
+    for row in response:
+        if not isinstance(row, dict):
+            raise AssertionError(f"expected a saved row, got {type(row).__name__}")
+        rows.append({str(key): item for key, item in row.items()})
+    return rows
+
+
+def _status(response: object) -> int:
+    if not isinstance(response, JSONResponse):
+        raise AssertionError(f"expected an error response, got {type(response).__name__}")
+    return response.status_code
+
+
+def _text(value: object) -> str:
+    if not isinstance(value, str):
+        raise AssertionError(f"expected text, got {type(value).__name__}")
+    return value
 
 
 class FakeBackend:
@@ -36,6 +71,7 @@ class FakeBackend:
 
 
 class SavedWidgetTestCase(unittest.TestCase):
+    @override
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.root = Path(self.tmp.name)
@@ -66,16 +102,16 @@ class SavedWidgetTestCase(unittest.TestCase):
                 stack.enter_context(p)
             yield backend
 
-    def _region(self, owner="auth-alice", cached=None, backend=None, **kwargs):
+    def _region(self, owner="auth-alice", cached=None, backend=None, **kwargs) -> dict[str, object]:
         with self._serving(backend=backend, cached=cached, owner=owner):
             req = serve.RegionAsk(text="logits", time=300, x=0.1, y=0.1, w=0.3, h=0.3,
                                   video="vid", **kwargs)
-            return serve.make_region_widget(req, authorization="Bearer t")
+            return _body(serve.make_region_widget(req, authorization="Bearer t"))
 
-    def _widget(self, owner="auth-alice", cached=None, backend=None, **kwargs):
+    def _widget(self, owner="auth-alice", cached=None, backend=None, **kwargs) -> dict[str, object]:
         with self._serving(backend=backend, cached=cached, owner=owner):
             req = serve.Ask(text="logits", time=300, video="vid", **kwargs)
-            return serve.make_widget(req, authorization="Bearer t")
+            return _body(serve.make_widget(req, authorization="Bearer t"))
 
     def _saved(self, video="vid"):
         with patch.object(widget_store, "DATA", self.root):
@@ -92,7 +128,7 @@ class RegionPersistenceTests(SavedWidgetTestCase):
         self.assertEqual(result["widget"], "softmax")
         self.assertTrue(result["saved"])
         with patch.object(widget_store, "DATA", self.root):
-            listed = serve.saved_widgets(video="vid")
+            listed = _listed(serve.saved_widgets(video="vid"))
         self.assertEqual([c["widget"] for c in listed], ["softmax"])
         self.assertEqual(listed[0]["time"], 300)
         self.assertTrue(listed[0]["id"])
@@ -147,7 +183,7 @@ class GuestTests(SavedWidgetTestCase):
 
             guest = self._region(owner=widget_store.GUEST_OWNER)
             self.assertFalse(guest["saved"])
-            self.assertIn("sign in", guest["save_error"])
+            self.assertIn("sign in", _text(guest["save_error"]))
             self.assertEqual(self._saved(), [])
 
             team = self._region(owner="auth-alice", cached={
@@ -200,7 +236,7 @@ class FlagEndpointTests(SavedWidgetTestCase):
                              side_effect=serve.CloudUnavailable("no session")):
             response = serve.set_flags(serve.FlagUpdate(guest_saves=False), authorization=None)
 
-        self.assertEqual(response.status_code, 403)
+        self.assertEqual(_status(response), 403)
         with patch.object(flags, "DATA", self.root):
             self.assertTrue(flags.load()["guest_saves"])
 
@@ -209,7 +245,7 @@ class FlagEndpointTests(SavedWidgetTestCase):
             response = serve.set_flags(serve.FlagUpdate(guest_saves=False),
                                        authorization="Bearer t")
 
-        self.assertEqual(response.status_code, 403)
+        self.assertEqual(_status(response), 403)
         with patch.object(flags, "DATA", self.root):
             self.assertTrue(flags.load()["guest_saves"])
 
@@ -218,14 +254,14 @@ class FlagEndpointTests(SavedWidgetTestCase):
             response = serve.set_flags(serve.FlagUpdate(guest_saves=False),
                                        authorization="Bearer t")
 
-        self.assertEqual(response.status_code, 403)
+        self.assertEqual(_status(response), 403)
 
     def test_a_team_member_can_change_the_flags(self):
         with self._as("Alice@Perspectivity.co", team=" alice@perspectivity.co , bob@x.io "):
             updated = serve.set_flags(serve.FlagUpdate(guest_saves=False),
                                       authorization="Bearer t")
 
-        self.assertEqual(updated["guest_saves"], False)
+        self.assertEqual(_body(updated)["guest_saves"], False)
         with patch.object(flags, "DATA", self.root):
             self.assertFalse(flags.load()["guest_saves"])
 
@@ -233,7 +269,7 @@ class FlagEndpointTests(SavedWidgetTestCase):
         with self._as("bob@perspectivity.co", team="@perspectivity.co"):
             updated = serve.set_flags(serve.FlagUpdate(guest_saves=False),
                                       authorization="Bearer t")
-        self.assertEqual(updated["guest_saves"], False)
+        self.assertEqual(_body(updated)["guest_saves"], False)
 
     def test_a_domain_entry_does_not_admit_a_lookalike_address(self):
         for impostor in ("attacker@notperspectivity.co", "perspectivity.co@evil.com",
@@ -241,7 +277,7 @@ class FlagEndpointTests(SavedWidgetTestCase):
             with self._as(impostor, team="@perspectivity.co"):
                 response = serve.set_flags(serve.FlagUpdate(guest_saves=False),
                                            authorization="Bearer t")
-            self.assertEqual(response.status_code, 403, impostor)
+            self.assertEqual(_status(response), 403, impostor)
 
     def test_a_damaged_flag_file_fails_closed_rather_than_re_enabling_guest_saves(self):
         (self.root / "flags.json").write_text("{broken")
@@ -255,6 +291,7 @@ class FlagEndpointTests(SavedWidgetTestCase):
 
 
 class TokenCacheTests(unittest.TestCase):
+    @override
     def setUp(self):
         serve._auth_cache.clear()
         self.addCleanup(serve._auth_cache.clear)
@@ -412,7 +449,7 @@ class CorruptionTests(SavedWidgetTestCase):
 
         self.assertEqual(result["widget"], "softmax")
         self.assertFalse(result["saved"])
-        self.assertIn("couldn't be saved", result["save_error"])
+        self.assertIn("couldn't be saved", _text(result["save_error"]))
 
     def test_every_write_failure_is_reported_as_the_store_being_unavailable(self):
         spec = {"widget": "softmax", "title": "t", "params": {"logits": [1, 2]}, "time": 1}
@@ -435,7 +472,7 @@ class CorruptionTests(SavedWidgetTestCase):
         with patch.object(widget_store, "DATA", self.root):
             response = serve.saved_widgets(video="vid")
 
-        self.assertEqual(response.status_code, 503)
+        self.assertEqual(_status(response), 503)
 
 
 if __name__ == "__main__":
