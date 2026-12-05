@@ -259,11 +259,16 @@ const FALLBACK_PROVIDERS = [
   { id: 'anthropic', label: 'Anthropic', prefix: 'sk-ant-', vision: true, docs: 'https://console.anthropic.com/settings/keys', default_model: 'claude-sonnet-4-5-20250929' },
   { id: 'gemini', label: 'Gemini', prefix: '', vision: true, docs: 'https://aistudio.google.com/apikey', default_model: 'gemini-3-pro-preview' },
   { id: 'openrouter', label: 'OpenRouter', prefix: 'sk-or-', vision: true, docs: 'https://openrouter.ai/keys', default_model: 'google/gemini-2.5-flash' },
+  { id: 'opencode', label: 'OpenCode Console', prefix: '', vision: true, docs: 'https://opencode.ai/console', default_model: 'deepseek-v4.1-flash' },
 ]
 
 let providers = []
 let held = []
+let selected = ''
 let editing = ''
+let pickerOpen = false
+let query = ''
+let activeId = ''
 
 const normaliseProvider = (p) => {
   const known = FALLBACK_PROVIDERS.find(f => f.id === p.id)
@@ -347,11 +352,62 @@ function providerForm(p) {
   return form
 }
 
-function providerRow(p) {
+const matchesQuery = (p, q) =>
+  !q || p.label.toLowerCase().includes(q) || p.id.toLowerCase().includes(q)
+
+const shownProviders = () => providers.filter((p) => matchesQuery(p, query.toLowerCase()))
+
+function providerOption(p) {
+  const option = document.createElement('li')
+  option.id = `provider-option-${p.id}`
+  option.className = `pickerOption${p.id === activeId ? ' active' : ''}`
+  option.setAttribute('role', 'option')
+  option.dataset.provider = p.id
+  option.setAttribute('aria-selected', String(p.id === selected))
+
+  const name = document.createElement('span')
+  name.className = 'byoName'
+  name.textContent = p.label
+  option.append(name)
+  if (p.vision) option.append(tag('vision'))
+  if (held.includes(p.id)) option.append(tag('added', true))
+  option.addEventListener('mousedown', (e) => e.preventDefault())
+  option.addEventListener('click', () => chooseProvider(p.id))
+  return option
+}
+
+function renderOptions() {
+  const list = $('#providerList')
+  if (!list) return
+  const shown = shownProviders()
+  if (!shown.some((p) => p.id === activeId)) activeId = shown[0]?.id || ''
+  list.replaceChildren(...shown.map(providerOption))
+  $('#providerEmpty').hidden = shown.length > 0
+  const search = $('#providerSearch')
+  if (activeId) search.setAttribute('aria-activedescendant', `provider-option-${activeId}`)
+  else search.removeAttribute('aria-activedescendant')
+}
+
+function paintTrigger() {
+  const p = providers.find((x) => x.id === selected)
+  $('#providerTriggerLabel').textContent = p?.label || 'Choose a provider…'
+  $('#providerTrigger').setAttribute('aria-label', p ? `Provider, ${p.label}` : 'Provider')
+}
+
+function paintSelected() {
+  const detail = $('#providerDetail')
+  const slot = $('#providerFormSlot')
+  if (!detail || !slot) return
+  const p = providers.find((x) => x.id === selected)
+  if (!p) {
+    detail.hidden = true
+    detail.replaceChildren()
+    slot.replaceChildren()
+    return
+  }
   const isHeld = held.includes(p.id)
-  const row = document.createElement('div')
-  row.className = `byoRow${isHeld ? ' on' : ''}`
-  row.dataset.provider = p.id
+  detail.hidden = false
+  detail.dataset.selectedProvider = p.id
 
   const head = document.createElement('div')
   head.className = 'byoHead'
@@ -376,7 +432,7 @@ function providerRow(p) {
   edit.type = 'button'
   edit.dataset.keyAdd = p.id
   edit.textContent = isHeld ? 'change' : 'add'
-  edit.addEventListener('click', () => { editing = p.id; paintProviders() })
+  edit.addEventListener('click', () => openForm(p.id))
   actions.append(edit)
   if (isHeld) {
     const clear = document.createElement('button')
@@ -387,18 +443,70 @@ function providerRow(p) {
     actions.append(clear)
   }
   head.append(actions)
-  row.append(head)
-  if (editing === p.id) row.append(providerForm(p))
-  return row
+  detail.replaceChildren(head)
+  slot.replaceChildren()
+  if (editing === p.id) slot.append(providerForm(p))
 }
 
 function paintProviders() {
-  const list = $('#byoList')
-  if (!list) return
-  list.replaceChildren(...providers.map(providerRow))
+  if (!$('#byoList')) return
+  if (selected && !providers.some((p) => p.id === selected)) {
+    selected = ''
+    editing = ''
+  }
+  paintTrigger()
+  renderOptions()
+  paintSelected()
   $('#planNote').textContent = held.length
     ? `${held.map(id => providers.find(p => p.id === id)?.label || id).join(', ')} added — billed to your own provider account.`
     : 'Billed to your own provider account, never to 8kEdu credits.'
+}
+
+function openPanel() {
+  if (pickerOpen) return
+  pickerOpen = true
+  query = ''
+  $('#providerSearch').value = ''
+  activeId = providers.find((p) => p.id === selected)?.id || providers[0]?.id || ''
+  $('#providerPanel').hidden = false
+  $('#providerTrigger').setAttribute('aria-expanded', 'true')
+  renderOptions()
+  $('#providerSearch').focus()
+}
+
+function closePanel({ focusTrigger = false } = {}) {
+  if (!pickerOpen) return
+  pickerOpen = false
+  $('#providerPanel').hidden = true
+  $('#providerTrigger').setAttribute('aria-expanded', 'false')
+  if (focusTrigger) $('#providerTrigger').focus()
+}
+
+function moveActive(delta) {
+  const shown = shownProviders()
+  if (!shown.length) return
+  const at = shown.findIndex((p) => p.id === activeId)
+  const next = at < 0
+    ? (delta > 0 ? 0 : shown.length - 1)
+    : (at + delta + shown.length) % shown.length
+  activeId = shown[next].id
+  renderOptions()
+  document.getElementById(`provider-option-${activeId}`)?.scrollIntoView({ block: 'nearest' })
+}
+
+function chooseProvider(id) {
+  if (!providers.some((p) => p.id === id)) return
+  selected = id
+  editing = id
+  closePanel()
+  paintProviders()
+  $('#byoKey')?.focus()
+}
+
+function openForm(id) {
+  editing = id
+  paintProviders()
+  $('#byoKey')?.focus()
 }
 
 async function keysRefresh() {
@@ -526,6 +634,42 @@ for (const b of document.querySelectorAll('[data-open]')) {
     window.close()
   })
 }
+
+$('#providerTrigger').addEventListener('click', () => {
+  if (pickerOpen) closePanel()
+  else openPanel()
+})
+$('#providerTrigger').addEventListener('keydown', (e) => {
+  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+    e.preventDefault()
+    openPanel()
+  } else if (e.key === 'Escape') {
+    closePanel()
+  }
+})
+$('#providerSearch').addEventListener('input', (e) => {
+  query = e.target.value.trim()
+  activeId = ''
+  renderOptions()
+})
+$('#providerSearch').addEventListener('keydown', (e) => {
+  if (e.key === 'ArrowDown') {
+    e.preventDefault()
+    moveActive(1)
+  } else if (e.key === 'ArrowUp') {
+    e.preventDefault()
+    moveActive(-1)
+  } else if (e.key === 'Enter') {
+    e.preventDefault()
+    if (activeId) chooseProvider(activeId)
+  } else if (e.key === 'Escape') {
+    e.preventDefault()
+    closePanel({ focusTrigger: true })
+  }
+})
+document.addEventListener('pointerdown', (e) => {
+  if (pickerOpen && !$('#byoList').contains(e.target)) closePanel()
+})
 
 $('#panelOnClick')?.addEventListener('change', (e) => {
   chrome.storage.local.set({ panelOnClick: e.target.checked })

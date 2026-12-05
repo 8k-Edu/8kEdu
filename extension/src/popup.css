@@ -201,14 +201,93 @@ footer a { color: var(--acc); text-decoration: none; font-size: 12.5px; font-wei
   margin: 8px 0;
 }
 
-.byoRow {
+.picker { position: relative; }
+
+.pickerTrigger {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
   padding: 7px 9px;
   border: 1px solid var(--line);
   border-radius: var(--r-sm);
   background: var(--bg);
+  color: var(--ink);
+  font: inherit;
+  font-size: 12.5px;
+  text-align: left;
+  cursor: pointer;
 }
 
-.byoRow.on { border-color: var(--acc-line); background: var(--acc-soft); }
+.pickerTrigger:hover { border-color: var(--acc-line); }
+.pickerTrigger[aria-expanded="true"] { border-color: var(--acc); }
+.pickerTrigger:focus-visible { outline: 2px solid var(--acc); outline-offset: 1px; }
+
+#providerTriggerLabel {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pickerChevron { flex: none; color: var(--faint); font-size: 11px; }
+
+.pickerPanel {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: calc(100% + 4px);
+  z-index: 20;
+  padding: 6px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  background: var(--bg);
+  box-shadow: 0 8px 24px rgba(19, 26, 16, .16);
+}
+
+.pickerPanel input {
+  width: 100%;
+  margin-bottom: 6px;
+  padding: 7px 9px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  background: var(--sunk);
+  color: var(--ink);
+  font: inherit;
+  font-size: 12.5px;
+}
+
+.pickerPanel input:focus-visible { outline: 2px solid var(--acc); outline-offset: 1px; }
+
+.pickerList {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  max-height: 180px;
+  overflow-y: auto;
+}
+
+.pickerOption {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 7px;
+  border-radius: var(--r-sm);
+  cursor: pointer;
+}
+
+.pickerOption:hover,
+.pickerOption.active { background: var(--sunk); }
+.pickerOption[aria-selected="true"] .byoName { color: var(--acc); }
+
+.pickerEmpty { margin: 4px 7px; font-size: 11px; }
+
+.providerDetail {
+  padding: 7px 9px;
+  border: 1px solid var(--acc-line);
+  border-radius: var(--r-sm);
+  background: var(--acc-soft);
+}
 
 .byoHead { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 
