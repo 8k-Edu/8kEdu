@@ -204,6 +204,7 @@ class DefaultEngineTests(unittest.TestCase):
         out, backend = self._widget("openrouter", None, Credits())
         self.assertTrue(out["need_credits"])
         self.assertIn("sign in", out["error"])
+        self.assertTrue(out.get("need_account"))  # the page opens its sign-in dialog on this
         self.assertEqual(backend.calls, 0)
 
     def test_a_cloud_default_charges_the_signed_in_learner(self):
@@ -216,6 +217,7 @@ class DefaultEngineTests(unittest.TestCase):
     def test_a_cloud_default_with_no_credits_is_refused(self):
         out, backend = self._widget("openrouter", "Bearer t", Credits(0))
         self.assertIn("out of credits", out["error"])
+        self.assertNotIn("need_account", out)  # signing in again would not help
         self.assertEqual(backend.calls, 0)
 
     def test_a_cloud_default_without_billing_is_refused(self):
@@ -227,8 +229,9 @@ class DefaultEngineTests(unittest.TestCase):
             with patch.object(serve, "_authenticated_handle", return_value="auth-anon"), \
                     patch.dict(serve.info, {"backend": "openrouter"}), \
                     patch.object(serve, "_db", Credits()):
-                with self.assertRaises(serve.CloudUnavailable):
+                with self.assertRaises(serve.CloudUnavailable) as refused:
                     serve._server_default("Bearer t")
+                self.assertTrue(refused.exception.account)
 
     def test_an_explicit_openrouter_engine_is_charged_without_the_cloud_flag(self):
         db = Credits(5)

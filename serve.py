@@ -627,9 +627,10 @@ def _paying_handle(authorization: str | None, what: str) -> str:
     try:
         handle = _authenticated_handle(authorization)
     except CloudUnavailable:
-        raise CloudUnavailable(f"{what} needs you to sign in") from None
+        raise CloudUnavailable(f"{what} needs you to sign in", account=True) from None
     if _is_guest_session(authorization):
-        raise CloudUnavailable(f"{what} needs a signed-in account, not a guest session")
+        raise CloudUnavailable(f"{what} needs a signed-in account, not a guest session",
+                               account=True)
     return handle
 
 
@@ -1072,8 +1073,12 @@ def _refinement_widget_type_error(source: dict | None, spec: dict) -> str | None
 
 
 class CloudUnavailable(Exception):
-    def __init__(self, reason: str):
+    # `account` marks a refusal a sign-in would fix (no session, or a guest one), as opposed to
+    # one about money or the backend, so the page can open its sign-in dialog instead of
+    # printing a sentence.
+    def __init__(self, reason: str, account: bool = False):
         self.reason = reason
+        self.account = account
 
 
 def _cloud_ctx(handle: str):
@@ -1402,6 +1407,8 @@ def _pick_engine(req, authorization: str | None, origin: str | None):
 
 def _refused(e: "CloudUnavailable", handle: str | None = None) -> dict:
     out = {"error": e.reason, "need_credits": True, "cloud": True}
+    if getattr(e, "account", False):
+        out["need_account"] = True
     if handle and _db:
         try:
             out.update(_db.user_billing(handle))

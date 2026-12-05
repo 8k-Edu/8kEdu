@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { CATALOG, LiveWidget, P, Stamp, go, mono, thumb, useNarrow, videoData } from './surface.jsx'
 import { buildConceptIndex, searchTranscript, significantTokens } from './studyguide.js'
+import { SignInDialog } from './SignInDialog.jsx'
 
 const OPEN_KEY = '8kedu-rail-open'
 const OPEN_EVENT = '8kedu-assistant-open'
@@ -194,7 +195,7 @@ function AnswerText({ T, text }) {
   )
 }
 
-function Thread({ T, turns, onSeek, onMint, onGenerate, busy, endRef }) {
+function Thread({ T, turns, onSeek, onMint, onGenerate, onSignIn, busy, endRef }) {
   return (
     <div style={{ padding: 16, display: 'flex', flexDirection: 'column', gap: 22 }}>
       {turns.map((turn, i) => (
@@ -209,6 +210,15 @@ function Thread({ T, turns, onSeek, onMint, onGenerate, busy, endRef }) {
           {turn.answer && <AnswerText T={T} text={turn.answer} />}
           {turn.empty && (
             <div style={{ fontSize: 13, color: T.faint, lineHeight: 1.6 }}>{turn.empty}</div>
+          )}
+          {turn.needSignIn && onSignIn && (
+            // The dialog opens by itself the first time; this is how it comes back after the
+            // learner closes it, so the answer is not stranded behind a dismissed popup.
+            <button onClick={() => onSignIn(turn.q)} style={{ alignSelf: 'flex-start',
+              background: T.acc, color: T.accText, border: 'none', borderRadius: 999,
+              padding: '5px 14px', fontSize: 12, fontWeight: 700, cursor: 'pointer' }}>
+              Sign in to ask
+            </button>
           )}
           {onGenerate && (
             <button onClick={() => onGenerate(turn.q)} disabled={busy} style={{
@@ -379,6 +389,8 @@ export function RightRail({ T, videoId, cues, concepts, onSeek, onMint, onGenera
   const [turns, setTurns] = useState([])
   const [pulling, setPulling] = useState(false)
   const [busy, setBusy] = useState(false)
+  // The question that hit the account wall, held so it can be asked again once there is one.
+  const [signIn, setSignIn] = useState(null)
   const [slot, setSlot] = useState({ left: 0, width: 0 })
   const endRef = useRef(null)
   const slotRef = useRef(null)
@@ -439,8 +451,10 @@ export function RightRail({ T, videoId, cues, concepts, onSeek, onMint, onGenera
         const answer = await onAsk(asked)
         settle(answer ? { answer } : { empty: 'the model returned nothing — try again' })
       } catch (error) {
+        if (error?.needSignIn) setSignIn({ question: asked })
         settle({ empty: error?.message || 'the model backend is offline — serve.py is not running',
-                 needTranscript: Boolean(error?.needTranscript) })
+                 needTranscript: Boolean(error?.needTranscript),
+                 needSignIn: Boolean(error?.needSignIn) })
       }
       return
     }
@@ -525,7 +539,7 @@ export function RightRail({ T, videoId, cues, concepts, onSeek, onMint, onGenera
       <div style={{ flex: 1, overflowY: 'auto', minHeight: 0 }}>
         {tab === 'assistant' && (turns.length
           ? <Thread T={T} turns={turns} onSeek={onSeek} onMint={mint} onGenerate={generate}
-              busy={busy} endRef={endRef} />
+              onSignIn={(question) => setSignIn({ question })} busy={busy} endRef={endRef} />
           : <Landing T={T} grounded={grounded} suggestions={suggestions} pulling={pulling}
               onPullTranscript={onPullTranscript && (async () => {
                 setPulling(true)
@@ -539,6 +553,17 @@ export function RightRail({ T, videoId, cues, concepts, onSeek, onMint, onGenera
       {tab === 'assistant' && (
         <Composer T={T} value={q} onChange={setQ} onSubmit={ask} engine={engine} at={at}
           placeholder={grounded ? 'Ask anything about this lecture…' : 'Which lecture covers attention?'} />
+      )}
+      {signIn && (
+        <SignInDialog T={T} reason="Asking a lecture needs an account."
+          onClose={() => setSignIn(null)}
+          onIdentity={() => {
+            // Google and the emailed link leave the page entirely, so only a password sign-in
+            // gets here — and when it does, the question should not have to be typed again.
+            const again = signIn.question
+            setSignIn(null)
+            if (again) ask(again)
+          }} />
       )}
     </aside>
   )
