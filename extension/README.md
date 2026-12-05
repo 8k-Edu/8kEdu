@@ -82,6 +82,19 @@ Two things it cannot reload for you, because they do not come from the extension
   reload the YouTube tab after changing them.
 - The panel document is already open; close and reopen it after changing `panel.*`.
 
+### Previewing the panel as a plain page
+
+```bash
+npm run preview
+```
+
+This serves `src/panel.html` at <http://127.0.0.1:8790> with a stubbed `chrome.*` surface and
+fixture API answers, so the panel can be iterated on in an ordinary browser tab — no extension
+load, no YouTube, no local backend. It is a mock, not the extension: extension APIs, frame
+capture and outbound links do nothing, and the API always returns the same lecture data. Saving
+anything under `src/`, `icons/` or `manifest.json` reloads the tab. `PREVIEW_VIDEO` picks the
+lecture whose `data/<video>/concepts.json` fills the moments list.
+
 ### The dev profile
 
 `npm run dev` keeps its browser profile in `.web-ext-profile/` (gitignored), so the source
