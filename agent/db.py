@@ -4,6 +4,8 @@ import os
 import queue as _queue
 import threading as _threading
 from pathlib import Path
+from typing import Any
+
 import psycopg2
 import psycopg2.extras
 
@@ -23,20 +25,28 @@ def conn():
     return psycopg2.connect(os.environ["SUPABASE_DB_URL"], connect_timeout=20)
 
 
-def _one(cur):
+def _one(cur: Any) -> dict[str, Any] | None:
     r = cur.fetchone()
-    return dict(r) if r else None
+    return dict(r) if r is not None else None
 
 
-def ensure_learner(handle="demo"):
+def _one_required(cur: Any) -> dict[str, Any]:
+    """For `insert ... returning`: a row is part of the contract, not an option."""
+    row = _one(cur)
+    if row is None:
+        raise RuntimeError("insert ... returning produced no row")
+    return row
+
+
+def ensure_learner(handle: str = "demo") -> Any:
     with conn() as c, c.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
         cur.execute("select user_id from learners where handle=%s", (handle,))
         row = _one(cur)
-        if row:
+        if row is not None:
             return row["user_id"]
         cur.execute("insert into learners(handle) values (%s) returning user_id", (handle,))
         c.commit()
-        return _one(cur)["user_id"]
+        return _one_required(cur)["user_id"]
 
 
 def get_transcript(video_id):
@@ -44,7 +54,7 @@ def get_transcript(video_id):
     with conn() as c, c.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
         cur.execute("select cues, provenance from transcripts where video_id=%s", (video_id,))
         row = _one(cur)
-        return row["cues"] if row else None
+        return row["cues"] if row is not None else None
 
 
 def put_transcript(video_id, cues, provenance="grabber", language="", title="",
@@ -142,33 +152,33 @@ def release_daily_use(handle, reason, model=""):
         c.commit()
 
 
-def set_goal(user_id, goal_text):
+def set_goal(user_id: Any, goal_text: str) -> Any:
     with conn() as c, c.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
         cur.execute("select id from goals where user_id=%s and goal_text=%s and status='active'",
                     (user_id, goal_text))
         row = _one(cur)
-        if row:
+        if row is not None:
             return row["id"]
         cur.execute("insert into goals(user_id,goal_text) values (%s,%s) returning id",
                     (user_id, goal_text))
         c.commit()
-        return _one(cur)["id"]
+        return _one_required(cur)["id"]
 
 
-def active_goal(user_id):
+def active_goal(user_id: Any) -> dict[str, Any] | None:
     with conn() as c, c.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
         cur.execute("select * from goals where user_id=%s and status='active' order by created_at limit 1",
                     (user_id,))
         return _one(cur)
 
 
-def curriculum(goal_id):
+def curriculum(goal_id: Any) -> list[dict[str, Any]]:
     with conn() as c, c.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
         cur.execute("select * from curriculum where goal_id=%s order by seq", (goal_id,))
         return [dict(r) for r in cur.fetchall()]
 
 
-def ensure_video(video_id, title="", channel_name=""):
+def ensure_video(video_id: str, title: str = "", channel_name: str = "") -> None:
     """Curriculum.video_id has an FK to videos — make sure the row exists first."""
     with conn() as c, c.cursor() as cur:
         # nullif on insert too, not just on conflict: readers fall back with
@@ -180,7 +190,8 @@ def ensure_video(video_id, title="", channel_name=""):
         c.commit()
 
 
-def record_video(video_id, owner=None, source="pipeline", status="processing", title=""):
+def record_video(video_id: str, owner: str | None = None, source: str = "pipeline",
+                 status: str = "processing", title: str = "") -> None:
     """Create or update a video's ownership row (supabase/migrations/*_video_ownership.sql).
     `owner` is an auth.users id. An existing owner and source are never replaced: a YouTube
     video stays a shared pipeline video whoever asks for it next."""
@@ -195,7 +206,7 @@ def record_video(video_id, owner=None, source="pipeline", status="processing", t
         c.commit()
 
 
-def set_video_status(video_id, status):
+def set_video_status(video_id: str, status: str) -> None:
     with conn() as c, c.cursor() as cur:
         cur.execute("update videos set status=%s where video_id=%s", (status, video_id))
         c.commit()
@@ -243,27 +254,28 @@ def delete_frames_at(video_id, t_values):
         return cur.rowcount
 
 
-def add_to_curriculum(goal_id, video_id, rationale, title="", channel_name=""):
+def add_to_curriculum(goal_id: Any, video_id: str, rationale: str, title: str = "",
+                      channel_name: str = "") -> bool:
     ensure_video(video_id, title, channel_name)
     with conn() as c, c.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
         cur.execute("select 1 from curriculum where goal_id=%s and video_id=%s", (goal_id, video_id))
         if cur.fetchone():
             return False
         cur.execute("select coalesce(max(seq),0)+1 as n from curriculum where goal_id=%s", (goal_id,))
-        seq = _one(cur)["n"]
+        seq = _one_required(cur)["n"]
         cur.execute("insert into curriculum(goal_id,seq,video_id,rationale,state) values (%s,%s,%s,%s,'planned')",
                     (goal_id, seq, video_id, rationale))
         c.commit()
         return True
 
 
-def next_unprocessed(goal_id):
+def next_unprocessed(goal_id: Any) -> dict[str, Any] | None:
     with conn() as c, c.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
         cur.execute("select * from curriculum where goal_id=%s and state='planned' order by seq limit 1", (goal_id,))
         return _one(cur)
 
 
-def mark_curriculum(cid, state):
+def mark_curriculum(cid: Any, state: str) -> None:
     with conn() as c, c.cursor() as cur:
         cur.execute("update curriculum set state=%s where id=%s", (state, cid))
         c.commit()
@@ -342,7 +354,7 @@ _WIDGET_EVENT_KEYS = (
 )
 
 
-def log_widget_event(payload: dict) -> None:
+def log_widget_event(payload: dict[str, Any]) -> None:
     """Synchronous single-row insert for tests / one-off callers.
     The hot path uses enqueue_widget_event instead."""
     cols = ",".join(_WIDGET_EVENT_KEYS)
@@ -358,23 +370,22 @@ def log_widget_event(payload: dict) -> None:
 
 # One writer thread + one reused connection drains the queue, so the hot path pays only a
 # put_nowait instead of a connection handshake per event. See enqueue_widget_event.
-_event_q: "_queue.Queue | None" = None
-_writer_started = False
+_event_q: "_queue.Queue[dict[str, Any]] | None" = None
 _writer_lock = _threading.Lock()
 _EVENT_Q_MAX = 1000
 _EVENT_BATCH_MAX = 20
 
 
-def _widget_event_writer() -> None:
+def _widget_event_writer(q: "_queue.Queue[dict[str, Any]]") -> None:
     cols = ",".join(_WIDGET_EVENT_KEYS)
     placeholders = ",".join(["%s"] * len(_WIDGET_EVENT_KEYS))
     sql = f"insert into widget_events({cols}) values ({placeholders})"
     c = None
     while True:
-        batch = [_event_q.get()]
+        batch = [q.get()]
         try:
             while len(batch) < _EVENT_BATCH_MAX:
-                batch.append(_event_q.get_nowait())
+                batch.append(q.get_nowait())
         except _queue.Empty:
             pass
         rows = [[e.get(k) for k in _WIDGET_EVENT_KEYS] for e in batch]
@@ -395,28 +406,35 @@ def _widget_event_writer() -> None:
                 c = None
 
 
-def enqueue_widget_event(payload: dict) -> None:
+def _event_queue() -> "_queue.Queue[dict[str, Any]]":
+    global _event_q
+    with _writer_lock:
+        q = _event_q
+        if q is None:
+            load_env()
+            q = _queue.Queue(maxsize=_EVENT_Q_MAX)
+            _event_q = q
+            _threading.Thread(target=_widget_event_writer, args=(q,), daemon=True,
+                              name="widget-event-writer").start()
+        return q
+
+
+def enqueue_widget_event(payload: dict[str, Any]) -> None:
     """Non-blocking hand-off to the writer thread. Drops the event if the queue is full —
     telemetry must never block or OOM the request path."""
-    global _event_q, _writer_started
-    if not _writer_started:
-        with _writer_lock:
-            if not _writer_started:
-                load_env()
-                _event_q = _queue.Queue(maxsize=_EVENT_Q_MAX)
-                _threading.Thread(target=_widget_event_writer, daemon=True,
-                                  name="widget-event-writer").start()
-                _writer_started = True
+    q = _event_q
+    if q is None:
+        q = _event_queue()
     try:
-        _event_q.put_nowait(payload)
+        q.put_nowait(payload)
     except _queue.Full:
         pass
 
 
-def recent_widget_events(handle: str | None = None, limit: int = 50) -> list[dict]:
+def recent_widget_events(handle: str | None = None, limit: int = 50) -> list[dict[str, Any]]:
     """Most recent widget_events, optionally scoped to a handle."""
     with conn() as c, c.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
-        if handle:
+        if bool(handle):
             cur.execute(
                 "select * from widget_events where handle=%s order by created_at desc limit %s",
                 (handle, limit))
@@ -426,24 +444,25 @@ def recent_widget_events(handle: str | None = None, limit: int = 50) -> list[dic
 
 
 # ---------- curator: grow the shared library per genre ----------
-def set_video_genre(video_id, genre, title="", channel_name=""):
+def set_video_genre(video_id: str, genre: str, title: str = "", channel_name: str = "") -> None:
     ensure_video(video_id, title, channel_name)
     with conn() as c, c.cursor() as cur:
         cur.execute("update videos set genre=%s where video_id=%s", (genre, video_id))
         c.commit()
 
 
-def is_cached(video_id):
+def is_cached(video_id: str) -> bool:
     return concepts_count(video_id) > 0
 
 
-def concepts_count(video_id):
+def concepts_count(video_id: str) -> int:
     with conn() as c, c.cursor() as cur:
         cur.execute("select count(*) from concepts where video_id=%s", (video_id,))
-        return cur.fetchone()[0]
+        return int(cur.fetchone()[0])
 
 
-def upsert_concepts(video_id, concepts, model="nemotron-3-nano-omni", title=""):
+def upsert_concepts(video_id: str, concepts: list[Any], model: str = "nemotron-3-nano-omni",
+                    title: str = "") -> int:
     """Replace a video's cached concepts. Shared by tools._upsert_from_disk (host + sandbox)."""
     ensure_video(video_id, title)
     with conn() as c, c.cursor() as cur:
@@ -463,7 +482,7 @@ def video_genre(video_id):
         return row[0] if row and row[0] else None
 
 
-def library_stats():
+def library_stats() -> list[dict[str, Any]]:
     """Per-genre: how many videos are cached, and how many widgets total."""
     with conn() as c, c.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
         cur.execute(
@@ -491,26 +510,26 @@ def library_videos():
         return [dict(r) for r in cur.fetchall()]
 
 
-def add_channel(user_id, channel_id):
+def add_channel(user_id: Any, channel_id: str) -> Any:
     with conn() as c, c.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
         cur.execute("select id from monitored_channels where user_id=%s and channel_id=%s",
                     (user_id, channel_id))
         row = _one(cur)
-        if row:
+        if row is not None:
             return row["id"]
         cur.execute("insert into monitored_channels(user_id,channel_id) values (%s,%s) returning id",
                     (user_id, channel_id))
         c.commit()
-        return _one(cur)["id"]
+        return _one_required(cur)["id"]
 
 
-def monitored_channels(user_id):
+def monitored_channels(user_id: Any) -> list[dict[str, Any]]:
     with conn() as c, c.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
         cur.execute("select * from monitored_channels where user_id=%s order by id", (user_id,))
         return [dict(r) for r in cur.fetchall()]
 
 
-def mark_channel_checked(cid, last_video_id):
+def mark_channel_checked(cid: Any, last_video_id: str | None) -> None:
     with conn() as c, c.cursor() as cur:
         cur.execute("update monitored_channels set last_checked=now(), last_video_id=%s where id=%s",
                     (last_video_id, cid))
@@ -525,7 +544,7 @@ def publish_artifact(owner, video_id, t_s, widget, title, spec, remixed_from=Non
             "values (%s,%s,%s,%s,%s,%s,%s) returning id",
             (owner, video_id, t_s, widget, title, json.dumps(spec), remixed_from))
         c.commit()
-        return _one(cur)["id"]
+        return _one_required(cur)["id"]
 
 
 def feed(sort="hot", limit=30):
@@ -550,7 +569,7 @@ def fork_artifact(artifact_id, owner="demo"):
     with conn() as c, c.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
         cur.execute("select * from artifacts_pub where id=%s", (artifact_id,))
         src = _one(cur)
-    if not src:
+    if src is None:
         return None
     spec = src["spec"] if isinstance(src["spec"], dict) else json.loads(src["spec"])
     return publish_artifact(owner, src["video_id"], src["t_s"], src["widget"],
@@ -565,7 +584,7 @@ def create_path(goal_id, label, rationale, video_ids, est_minutes, auto=False):
             "values (%s,%s,%s,%s,%s,%s) returning id",
             (goal_id, label, rationale, video_ids, est_minutes, auto))
         c.commit()
-        return _one(cur)["id"]
+        return _one_required(cur)["id"]
 
 
 def paths_for_goal(goal_id):
@@ -580,7 +599,7 @@ def choose_path(goal_id, path_id, titles=None):
     with conn() as c, c.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
         cur.execute("select video_ids from paths where id=%s", (path_id,))
         row = _one(cur)
-        if not row:
+        if row is None:
             return 0
         cur.execute("update goals set chosen_path_id=%s where id=%s", (path_id, goal_id))
         cur.execute("delete from curriculum where goal_id=%s", (goal_id,))
@@ -594,13 +613,13 @@ def choose_path(goal_id, path_id, titles=None):
     return len(row["video_ids"])
 
 
-def log_run(user_id, job, decided, actions, status):
+def log_run(user_id: Any, job: str, decided: Any, actions: Any, status: str) -> dict[str, Any]:
     with conn() as c, c.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
         cur.execute(
             "insert into runs(user_id,job,decided,actions,status) values (%s,%s,%s,%s,%s) returning id,woke_at",
             (user_id, job, json.dumps(decided), json.dumps(actions), status))
         c.commit()
-        return _one(cur)
+        return _one_required(cur)
 
 
 def recent_runs(limit=10):
@@ -693,9 +712,14 @@ def dashboard_state(user_id, limit=12):
 
 # --- sandbox DB path: raw Postgres can't cross the SNI egress proxy, so write via PostgREST ---
 if os.environ.get("KEDU_DB_REST") == "1":
-    from agent.db_rest import (  # noqa: F401,F811  override psycopg2 impls with REST
-        ensure_learner, set_goal, active_goal, ensure_video, set_video_genre,
-        concepts_count, is_cached, upsert_concepts, curriculum, add_to_curriculum,
-        next_unprocessed, mark_curriculum, add_channel, monitored_channels,
-        mark_channel_checked, log_run, library_stats, record_video, set_video_status,
-    )
+    from agent import db_rest as _db_rest
+
+    # Rebind through globals(): ty 1.2.0 rejects `name = other_module.name` for two functions
+    # with identical signatures, but this is a deliberate implementation swap.
+    for _impl in (
+        "ensure_learner", "set_goal", "active_goal", "ensure_video", "set_video_genre",
+        "concepts_count", "is_cached", "upsert_concepts", "curriculum", "add_to_curriculum",
+        "next_unprocessed", "mark_curriculum", "add_channel", "monitored_channels",
+        "mark_channel_checked", "log_run", "library_stats", "record_video", "set_video_status",
+    ):
+        globals()[_impl] = getattr(_db_rest, _impl)
