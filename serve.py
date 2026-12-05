@@ -548,20 +548,21 @@ def _siwc_default_model(models: list[str]) -> str:
     return models[0]
 
 
-def _siwc_await_callback(challenge: dict[str, object], host_id: str, issued: str | None,
+def _siwc_await_callback(challenge: dict[str, str], host_id: str, issued: str | None,
                          return_to: str = "") -> None:
     """Runs while the learner authorizes in their browser; the extension polls /status."""
     try:
-        back = cast(dict[str, object], siwc.capture_callback(redirect_to=return_to or None))
-        if back.get("error"):
-            raise siwc.SiwcError(f"{back['error']} {back.get('error_description', '')}".strip())
+        back = siwc.capture_callback(redirect_to=return_to or None)
+        error = back.get("error")
+        if error is not None and error:
+            raise siwc.SiwcError(f"{error} {back.get('error_description', '')}".strip())
         if back.get("state") != challenge["state"]:
             raise siwc.SiwcError("state mismatch — refusing the callback")
         client_value = back.get("client_id")
         client_id = client_value if isinstance(client_value, str) and client_value else issued
         if client_id is None or client_id == "":
             raise siwc.SiwcError("registration incomplete: no client_id returned")
-        tokens = cast(_SiwcTokens, siwc.exchange(cast(str, back["code"]), challenge, client_id))
+        tokens = cast(_SiwcTokens, siwc.exchange(back["code"], challenge, client_id))
         _siwc_save_registration(host_id, client_id)
         _siwc_remember(tokens, client_id)
         _siwc_sign_in(tokens)
