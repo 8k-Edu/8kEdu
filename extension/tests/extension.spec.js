@@ -301,6 +301,51 @@ test('the offline fallback can choose OpenCode without the server', async () => 
   }
 })
 
+test('the selected provider replaces the static model list with discovered models', async () => {
+  const live = await stubApi({
+    keys: {
+      held: [],
+      providers: [{
+        id: 'opencode', label: 'OpenCode Console', vision: true,
+        docs: 'https://opencode.ai/console', default_model: 'deepseek-v4.1-flash',
+        models: [], held: false,
+      }],
+    },
+    models: {
+      opencode: {
+        ok: true, provider: 'opencode', discovered: true,
+        models: ['deepseek-v4.1-flash', 'qwen3.8-flash', 'claude-haiku-4-5'],
+      },
+    },
+  })
+  const { context: ctx, worker: w } = await launch(live.origin)
+  try {
+    const popup = await openPopup(ctx, w)
+    await popup.click('#sources button[data-source="cloud"]')
+    await pickProvider(popup, 'opencode')
+
+    const models = () => popup.locator('#byoModel option')
+      .evaluateAll((options) => options.map((option) => option.value))
+    await expect.poll(models).toEqual([
+      'deepseek-v4.1-flash', 'qwen3.8-flash', 'claude-haiku-4-5',
+    ])
+    await expect(popup.locator('#byoModel')).toHaveValue('deepseek-v4.1-flash')
+
+    const calls = live.received.filter((r) => r.path === '/api/keys/models')
+    expect(calls.at(-1).search).toBe('?provider=opencode')
+    expect(calls.at(-1).search).not.toContain('key')
+
+    await popup.fill('#byoKey', 'sk-test-not-real')
+    await popup.click('#byoSave')
+    await expect.poll(
+      () => live.received.filter((r) => r.path === '/api/keys/models').length,
+      { timeout: 10_000 }).toBeGreaterThan(calls.length)
+  } finally {
+    await ctx.close()
+    live.close()
+  }
+})
+
 test('the provider picker filters by label and id, case-insensitively', async () => {
   const old = await stubApi({ keys: { held: [] } })
   const { context: ctx, worker: w } = await launch(old.origin)

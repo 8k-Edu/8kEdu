@@ -75,7 +75,10 @@ export async function stubApi(siwc = {}) {
     req.on('data', (c) => { body += c })
     req.on('end', () => {
       const url = new URL(req.url, 'http://localhost')
-      received.push({ path: url.pathname, method: req.method, body: body ? JSON.parse(body) : null })
+      received.push({
+        path: url.pathname, search: url.search, method: req.method,
+        body: body ? JSON.parse(body) : null,
+      })
       res.setHeader('Access-Control-Allow-Origin', '*')
       res.setHeader('Content-Type', 'application/json')
       if (url.pathname === '/api/frame-widget') {
@@ -104,6 +107,10 @@ export async function stubApi(siwc = {}) {
             models: [], held: false,
           }],
         })))
+      } else if (url.pathname === '/api/keys/models') {
+        const provider = url.searchParams.get('provider')
+        res.end(JSON.stringify(siwc.models?.[provider]
+          ?? { ok: true, provider, models: [], discovered: false }))
       } else if (url.pathname.startsWith('/api/siwc/')) {
         // No entry means a server built before BYOS existed, which 404s these.
         const leaf = url.pathname.split('/').pop()

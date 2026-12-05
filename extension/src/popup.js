@@ -269,6 +269,7 @@ let editing = ''
 let pickerOpen = false
 let query = ''
 let activeId = ''
+let discoveredModels = {}
 
 const normaliseProvider = (p) => {
   const known = FALLBACK_PROVIDERS.find(f => f.id === p.id)
@@ -293,22 +294,21 @@ function tag(text, on) {
   return el
 }
 
-function providerForm(p) {
-  const form = document.createElement('div')
-  form.className = 'byoForm'
-  form.id = 'byoForm'
-
-  const models = modelsFor(p)
+function modelField(p, models, preferred = p.defaultModel) {
   let model
-  if (models.length) {
+  const list = [...new Set(models.filter(Boolean))]
+  if (list.length) {
     model = document.createElement('select')
     model.id = 'byoModel'
-    for (const m of models) {
+    for (const m of list) {
       const option = document.createElement('option')
       option.value = m
       option.textContent = m
       model.append(option)
     }
+    model.value = list.includes(preferred)
+      ? preferred
+      : (list.includes(p.defaultModel) ? p.defaultModel : list[0])
   } else {
     model = document.createElement('input')
     model.id = 'byoModel'
@@ -316,7 +316,15 @@ function providerForm(p) {
     model.spellcheck = false
   }
   model.setAttribute('aria-label', `${p.label} model`)
-  form.append(model)
+  return model
+}
+
+function providerForm(p) {
+  const form = document.createElement('div')
+  form.className = 'byoForm'
+  form.id = 'byoForm'
+  form.dataset.provider = p.id
+  form.append(modelField(p, discoveredModels[p.id]?.length ? discoveredModels[p.id] : modelsFor(p)))
 
   const key = document.createElement('input')
   key.id = 'byoKey'
@@ -338,8 +346,9 @@ function providerForm(p) {
   key.addEventListener('input', () => { save.disabled = !key.value.trim() })
   save.addEventListener('click', () => {
     const value = key.value.trim()
+    const model = form.querySelector('#byoModel')?.value || ''
     key.value = ''
-    saveKey(p, value, model.value || '')
+    saveKey(p, value, model)
   })
   const cancel = document.createElement('button')
   cancel.type = 'button'
@@ -349,7 +358,39 @@ function providerForm(p) {
   cancel.addEventListener('click', () => { editing = ''; paintProviders() })
   row.append(save, cancel)
   form.append(row)
+  loadModels(p, form)
   return form
+}
+
+async function discoverModels(p) {
+  try {
+    const r = await fetch(
+      `${ownBase()}/api/keys/models?provider=${encodeURIComponent(p.id)}`,
+      { headers: await authHeaders() },
+    )
+    if (!r.ok) return null
+    const out = await r.json()
+    const models = Array.isArray(out?.models)
+      ? out.models.filter((m) => typeof m === 'string' && m)
+      : []
+    if (!models.length) {
+      delete discoveredModels[p.id]
+      return null
+    }
+    discoveredModels[p.id] = models
+    return models
+  } catch {
+    return null
+  }
+}
+
+async function loadModels(p, form) {
+  const models = await discoverModels(p)
+  if (!models || !form.isConnected || form.dataset.provider !== p.id) return
+  const current = form.querySelector('#byoModel')
+  if (!current) return
+  const next = modelField(p, models, current.value || p.defaultModel)
+  current.replaceWith(next)
 }
 
 const matchesQuery = (p, q) =>
@@ -546,6 +587,8 @@ async function saveKey(provider, value, model) {
     note.className = 'faint'
     await keysRefresh()
     loadEngines()
+    // Saving closes the form, so cache this list for the next time it opens.
+    discoverModels(provider)
   } catch (error) {
     note.textContent = `could not save — ${error.message}`
     note.className = 'warnText'
