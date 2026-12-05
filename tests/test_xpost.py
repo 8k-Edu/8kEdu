@@ -1,7 +1,9 @@
 """agent/xpost.py: quality gate, post copy, the post log and the weekly job. Hermetic: the
 LLM, X, YouTube and the public site are all fakes."""
 import json
+from collections.abc import Mapping
 from datetime import datetime, timedelta, timezone
+from typing import TypedDict
 
 import pytest
 
@@ -11,9 +13,21 @@ VID = "kCc8FmEb1nY"
 LINK = f"https://8kedu.com/v/{VID}"
 
 
-def _spec(widget="softmax", title="Softmax temperature", t=60.0, explanation="Temperature flattens it."):
-    params = {"softmax": {"logits": [1.0, 2.0]}, "function_plot": {"expr": "x^2"},
-              "attention": {"q": [[1]], "k": [[1]]}, "matrix_mul": {"a": [[1]], "b": [[1]]}}[widget]
+class Spec(TypedDict):
+    has_concept: bool
+    widget: str
+    title: str
+    explanation: str
+    params: Mapping[str, object]
+    time: float
+    frame: str
+
+
+def _spec(widget="softmax", title="Softmax temperature", t=60.0,
+          explanation="Temperature flattens it.") -> Spec:
+    params: Mapping[str, object] = {
+        "softmax": {"logits": [1.0, 2.0]}, "function_plot": {"expr": "x^2"},
+        "attention": {"q": [[1]], "k": [[1]]}, "matrix_mul": {"a": [[1]], "b": [[1]]}}[widget]
     return {"has_concept": True, "widget": widget, "title": title, "explanation": explanation,
             "params": params, "time": t, "frame": f"f_{int(t):06d}.jpg"}
 
@@ -273,6 +287,7 @@ def test_pick_video_skips_already_posted(data):
         return [{"id": "aaaaaaaaaaa", "title": "old"}, {"id": "bbbbbbbbbbb", "title": "new"}]
 
     picked = xpost.pick_video(find, week=1)
+    assert picked is not None
     assert picked["id"] == "bbbbbbbbbbb"
     assert len(queries) == 1
 
@@ -281,7 +296,9 @@ def test_a_daily_retry_moves_past_a_gate_skipped_video(data):
     xpost.record({"ts": _ago(days=2), "trigger": "weekly", "status": "skipped", "video_id": "aaaaaaaaaaa"})
     xpost.record({"ts": _ago(days=3), "trigger": "weekly", "status": "error", "video_id": "ccccccccccc"})
     find = lambda q, n: [{"id": "aaaaaaaaaaa"}, {"id": "ccccccccccc"}, {"id": "bbbbbbbbbbb"}]
-    assert xpost.pick_video(find, week=1)["id"] == "ccccccccccc"  # errors may be transient
+    retried = xpost.pick_video(find, week=1)
+    assert retried is not None
+    assert retried["id"] == "ccccccccccc"  # errors may be transient
 
 
 def test_weekly_job_posts_exactly_one_video(data, monkeypatch):
@@ -290,6 +307,7 @@ def test_weekly_job_posts_exactly_one_video(data, monkeypatch):
     processed = []
     monkeypatch.setattr(xpost, "ensure_analyzed", processed.append)
     entry = xpost.weekly_job(live=False, use_llm=False, log=lambda _: None)
+    assert entry is not None
     assert entry["status"] == "dry_run" and entry["trigger"] == "weekly"
     assert entry["video_id"] == "bbbbbbbbbbb" and len(processed) == 1
     assert "Attention, visualized" in entry["text"]
@@ -304,6 +322,7 @@ def test_weekly_job_records_a_failed_analysis(data, monkeypatch):
         raise RuntimeError("yt-dlp 403")
     monkeypatch.setattr(xpost, "ensure_analyzed", fail)
     entry = xpost.weekly_job(live=False)
+    assert entry is not None
     assert entry["status"] == "error" and "yt-dlp 403" in entry["error"]
 
 
@@ -314,13 +333,17 @@ def test_curator_heartbeat_runs_the_weekly_job_and_survives_its_failure(data, mo
     monkeypatch.setattr(db, "log_run", lambda *a: runs.append(a))
     monkeypatch.delenv("KEDU_XPOST_WEEKLY", raising=False)
     monkeypatch.setattr(xpost, "weekly_job", lambda: {"status": "dry_run", "video_id": VID})
-    assert curator.xpost_tick()["status"] == "dry_run"
+    ticked = curator.xpost_tick()
+    assert ticked is not None
+    assert ticked["status"] == "dry_run"
     assert runs[-1][1] == "xpost" and runs[-1][2]["action"] == "XPOST"
 
     def broken():
         raise RuntimeError("disk full")
     monkeypatch.setattr(xpost, "weekly_job", broken)
-    assert curator.xpost_tick()["status"] == "error"
+    ticked = curator.xpost_tick()
+    assert ticked is not None
+    assert ticked["status"] == "error"
     assert runs[-1][4] == "error"
 
     monkeypatch.setattr(xpost, "weekly_job", lambda: None)
