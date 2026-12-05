@@ -9,12 +9,25 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
+from typing import override
 from unittest.mock import patch
 
+from fastapi.responses import JSONResponse
 from PIL import Image
 
 import serve
 from agent import widget_store
+
+
+def payload(result: object) -> dict[str, object]:
+    assert isinstance(result, dict), result
+    return {str(key): value for key, value in result.items()}
+
+
+def refusal(result: object) -> JSONResponse:
+    assert isinstance(result, JSONResponse), result
+    return result
+
 
 SPEC = ('{"has_concept":true,"widget":"softmax","title":"Softmax",'
         '"explanation":"Normalize logits","params":{"logits":[1,2]}}')
@@ -38,6 +51,7 @@ class FakeBackend:
 
 
 class CaptureTestCase(unittest.TestCase):
+    @override
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.root = Path(self.tmp.name)
@@ -63,11 +77,11 @@ class CaptureTestCase(unittest.TestCase):
                 stack.enter_context(p)
             yield
 
-    def _capture(self, time_s, backend, frame=None, **kwargs):
+    def _capture(self, time_s, backend, frame=None, **kwargs) -> dict[str, object]:
         with self._serving(backend, frame=frame):
             req = serve.FrameAsk(video=VIDEO, time=time_s, image=a_capture(),
                                  text="the language model head", **kwargs)
-            return serve.make_frame_widget(req, authorization="Bearer t")
+            return payload(serve.make_frame_widget(req, authorization="Bearer t"))
 
 
 class MomentCacheTests(CaptureTestCase):
@@ -120,7 +134,7 @@ class CapturePersistenceTests(CaptureTestCase):
             req = serve.FrameAsk(video="../../etc", time=1.0, image=a_capture())
             result = serve.make_frame_widget(req, authorization=None)
 
-        self.assertEqual(result.status_code, 400)
+        self.assertEqual(refusal(result).status_code, 400)
         self.assertEqual(backend.calls, 0)
 
     def test_an_unreadable_capture_is_refused_before_inference(self):
@@ -129,7 +143,7 @@ class CapturePersistenceTests(CaptureTestCase):
             req = serve.FrameAsk(video=VIDEO, time=1.0, image="not base64 at all")
             result = serve.make_frame_widget(req, authorization=None)
 
-        self.assertEqual(result.status_code, 400)
+        self.assertEqual(refusal(result).status_code, 400)
         self.assertEqual(backend.calls, 0)
 
 
@@ -162,9 +176,9 @@ class RegionTests(CaptureTestCase):
 
 
 class TranscriptTests(CaptureTestCase):
-    def _post(self, video, cues):
+    def _post(self, video, cues) -> dict[str, object]:
         with patch.object(serve, "DATA", self.root):
-            return serve.put_transcript(serve.TranscriptPost(video=video, cues=cues))
+            return payload(serve.put_transcript(serve.TranscriptPost(video=video, cues=cues)))
 
     def test_cues_from_a_learner_are_stored_for_an_unprocessed_video(self):
         result = self._post(VIDEO, [{"start": 1.5, "end": 4.0, "text": "hello"}])

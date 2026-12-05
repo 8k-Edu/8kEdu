@@ -6,6 +6,7 @@ import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+from typing import override
 from unittest.mock import patch
 
 import agent
@@ -16,10 +17,12 @@ import serve
 
 
 class FetchOneFrameTests(unittest.TestCase):
+    @override
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.frames = Path(self.tmp.name) / "frames"
 
+    @override
     def tearDown(self):
         self.tmp.cleanup()
 
@@ -40,6 +43,7 @@ class FetchOneFrameTests(unittest.TestCase):
         with patch.object(ingest, "run", self._writing_run(calls)):
             out = ingest.fetch_one_frame("vid", 210.0, "f_000210.jpg", self.frames)
 
+        assert out is not None
         self.assertEqual(out, self.frames / "f_000210.jpg")
         self.assertEqual(out.read_bytes(), b"\xff\xd8jpeg")
         ytdlp, ffmpeg = calls
@@ -56,6 +60,7 @@ class FetchOneFrameTests(unittest.TestCase):
         # ingest writes time=213.0 next to f_000212.jpg for the same frame.
         with patch.object(ingest, "run", self._writing_run()):
             out = ingest.fetch_one_frame("vid", 213.0, "f_000212.jpg", self.frames)
+        assert out is not None
         self.assertEqual(out.name, "f_000212.jpg")
 
     def test_early_frame_clamps_the_section_start_at_zero(self):
@@ -122,11 +127,13 @@ class ReconcileTests(unittest.TestCase):
     """A reprocess used to drop every object and re-upload, throwing away frames that had been
     recovered on demand — and already analyzed under their filename."""
 
+    @override
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.out = Path(self.tmp.name)
         (self.out / "frames").mkdir()
 
+    @override
     def tearDown(self):
         self.tmp.cleanup()
 
@@ -179,17 +186,19 @@ class ReconcileTests(unittest.TestCase):
 
 
 class RecoverFrameTests(unittest.TestCase):
+    @override
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.absent = Path(self.tmp.name) / "frames" / "f_000210.jpg"
         serve._recovering.clear()
 
+    @override
     def tearDown(self):
         self.tmp.cleanup()
         serve._recovering.clear()
 
-    def _fr(self):
-        return {"time": 210.0, "file": "f_000210.jpg"}
+    def _fr(self) -> serve._Frame:
+        return serve._Frame(time=210.0, file="f_000210.jpg")
 
     def _fetched(self):
         p = Path(self.tmp.name) / "recovered" / "f_000210.jpg"
@@ -293,11 +302,13 @@ class ReprocessGateTests(unittest.TestCase):
     """The download was gated on the manifest being absent, so reprocessing a video with a
     committed frames.json and no jpgs skipped straight to an analyze pass that could only fail."""
 
+    @override
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.vd = Path(self.tmp.name) / "vid"
         (self.vd / "frames").mkdir(parents=True)
 
+    @override
     def tearDown(self):
         self.tmp.cleanup()
 

@@ -1,5 +1,6 @@
 import json
 import unittest
+from typing import override
 from unittest.mock import patch
 
 import analyze
@@ -19,6 +20,21 @@ PUBLIC_FIELDS = {
     "id", "label", "prefix", "docs", "vision", "default_model", "models",
     "held", "needs_key",
 }
+
+
+def payload(result: object) -> dict[str, object]:
+    assert isinstance(result, dict), result
+    return {str(key): value for key, value in result.items()}
+
+
+def payload_list(value: object) -> list[object]:
+    assert isinstance(value, list), value
+    return list[object](value)
+
+
+def payload_dicts(value: object) -> list[dict[str, object]]:
+    assert isinstance(value, list), value
+    return [payload(item) for item in value]
 
 
 class FakeBillingDB:
@@ -57,23 +73,34 @@ class RegistryTests(unittest.TestCase):
 
 
 class ProviderKeyTests(unittest.TestCase):
+    @override
     def setUp(self):
         serve._byok_keys.clear()
         serve._byok_models.clear()
 
+    @override
     def tearDown(self):
         serve._byok_keys.clear()
         serve._byok_models.clear()
 
-    def _set(self, provider, key, model=""):
+    def _set(self, provider: str, key: str, model: str = "") -> dict[str, object]:
         with patch.object(serve, "_db", FakeBillingDB()), \
                 patch.object(serve, "_authenticated_handle", return_value="auth-guest"):
-            return serve.set_key(
-                serve.ProviderKeyReq(provider=provider, key=key, model=model), "Bearer t")
+            return payload(serve.set_key(
+                serve.ProviderKeyReq(provider=provider, key=key, model=model), "Bearer t"))
 
-    def _list(self):
+    def _list(self) -> dict[str, object]:
         with patch.object(serve, "_authenticated_handle", return_value="auth-guest"):
-            return serve.list_keys("Bearer t")
+            return payload(serve.list_keys("Bearer t"))
+
+    @staticmethod
+    def _providers(listed: dict[str, object]) -> dict[str, dict[str, object]]:
+        by_id: dict[str, dict[str, object]] = {}
+        for provider in payload_dicts(listed["providers"]):
+            pid = provider["id"]
+            assert isinstance(pid, str)
+            by_id[pid] = provider
+        return by_id
 
     def test_keys_are_validated_only_where_a_prefix_is_defined(self):
         self.assertFalse(self._set("openai", "not-a-key")["ok"])
@@ -91,7 +118,7 @@ class ProviderKeyTests(unittest.TestCase):
 
         self.assertTrue(listed["ok"])
         self.assertEqual(listed["held"], ["openai"])
-        by_id = {p["id"]: p for p in listed["providers"]}
+        by_id = self._providers(listed)
         self.assertEqual(set(by_id), REQUIRED_PROVIDERS)
         for pid, provider in by_id.items():
             with self.subTest(provider=pid):
@@ -103,7 +130,7 @@ class ProviderKeyTests(unittest.TestCase):
                 self.assertEqual(provider["held"], pid == "openai")
 
     def test_local_providers_need_no_key(self):
-        by_id = {p["id"]: p for p in self._list()["providers"]}
+        by_id = self._providers(self._list())
 
         for pid in ("ollama", "lmstudio"):
             self.assertFalse(by_id[pid]["needs_key"])
@@ -117,7 +144,7 @@ class ProviderKeyTests(unittest.TestCase):
                 blob = json.dumps([self._list(), serve.engines("Bearer t")])
 
         self.assertNotIn(secret, blob)
-        self.assertIn("openai", self._list()["held"])
+        self.assertIn("openai", payload_list(self._list()["held"]))
 
     def test_clearing_a_key_forgets_it(self):
         self._set("openai", "sk-live-openai")
@@ -130,7 +157,9 @@ class ProviderKeyTests(unittest.TestCase):
         result = self._set("hal9000", "sk-whatever")
 
         self.assertFalse(result["ok"])
-        self.assertIn("unknown provider", result["error"])
+        error = result["error"]
+        assert isinstance(error, str)
+        self.assertIn("unknown provider", error)
         self.assertEqual(serve._byok_keys, {})
 
     def test_anthropic_resolves_to_the_native_backend(self):
