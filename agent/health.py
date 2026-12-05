@@ -6,8 +6,8 @@ ROOT = Path(__file__).resolve().parent.parent
 _STARTED = time.monotonic()
 
 
-def payload() -> dict:
-    body = {"ok": True}
+def payload() -> dict[str, object]:
+    body: dict[str, object] = {"ok": True}
     try:
         sha = (ROOT / "data" / ".deployed-sha").read_text().strip()
     except OSError:

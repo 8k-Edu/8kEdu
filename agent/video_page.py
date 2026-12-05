@@ -8,6 +8,7 @@ import json
 import os
 import re
 from pathlib import Path
+from typing import Any
 
 ROOT = Path(__file__).resolve().parent.parent
 DATA = ROOT / "data"
@@ -41,24 +42,24 @@ def thumbnail_url(video_id: str) -> str:
     return f"https://i.ytimg.com/vi/{video_id}/hqdefault.jpg"
 
 
-def _json(path: Path, default):
+def _json(path: Path, default: Any) -> Any:
     try:
         return json.loads(path.read_text())
     except (OSError, ValueError):
         return default
 
 
-def concepts(video_id: str, data: Path | None = None) -> list[dict]:
+def concepts(video_id: str, data: Path | None = None) -> list[dict[str, Any]]:
     found = _json((data or DATA) / video_id / "concepts.json", [])
     return [c for c in found if isinstance(c, dict)] if isinstance(found, list) else []
 
 
-def transcript(video_id: str, data: Path | None = None) -> list[dict]:
+def transcript(video_id: str, data: Path | None = None) -> list[dict[str, Any]]:
     found = _json((data or DATA) / video_id / "transcript.json", [])
     return found if isinstance(found, list) else []
 
 
-def metadata(video_id: str, data: Path | None = None) -> dict:
+def metadata(video_id: str, data: Path | None = None) -> dict[str, Any]:
     found = _json((data or DATA) / video_id / "metadata.json", {})
     return found if isinstance(found, dict) else {}
 
@@ -87,7 +88,7 @@ def remember_title(video_id: str, title: str, data: Path | None = None) -> None:
     path.write_text(json.dumps(meta, indent=1))
 
 
-def widget_kinds(specs: list[dict]) -> list[str]:
+def widget_kinds(specs: list[dict[str, Any]]) -> list[str]:
     """Distinct widget kinds, most frequent first."""
     counts: dict[str, int] = {}
     for spec in specs:
@@ -97,7 +98,7 @@ def widget_kinds(specs: list[dict]) -> list[str]:
     return sorted(counts, key=lambda k: -counts[k])
 
 
-def summary(video_id: str, data: Path | None = None) -> dict:
+def summary(video_id: str, data: Path | None = None) -> dict[str, Any]:
     specs = [c for c in concepts(video_id, data) if c.get("has_concept")]
     kinds = [WIDGET_NAMES.get(k, k.replace("_", " ")) for k in widget_kinds(specs)]
     title = metadata(video_id, data).get("title") or ""
@@ -105,7 +106,7 @@ def summary(video_id: str, data: Path | None = None) -> dict:
             "specs": specs}
 
 
-def preview(video_id: str, base: str | None = None, data: Path | None = None) -> dict:
+def preview(video_id: str, base: str | None = None, data: Path | None = None) -> dict[str, Any]:
     s = summary(video_id, data)
     if s["widgets"]:
         title = (f'{s["title"]} — interactive' if s["title"]
@@ -124,7 +125,7 @@ def _attr(value: str) -> str:
     return html.escape(" ".join(str(value).split()), quote=True)
 
 
-def meta_tags(p: dict) -> str:
+def meta_tags(p: dict[str, Any]) -> str:
     pairs = [
         ("property", "og:type", "website"),
         ("property", "og:site_name", SITE_NAME),
@@ -143,7 +144,7 @@ def meta_tags(p: dict) -> str:
     return "\n    ".join(tags)
 
 
-def inject(index_html: str, p: dict) -> str:
+def inject(index_html: str, p: dict[str, Any]) -> str:
     """Swap the page title and add the preview tags. Crawlers don't run JS, so these must be in
     the HTML the server returns."""
     page = re.sub(r"<title>.*?</title>", lambda _: f"<title>{_attr(p['title'])}</title>",

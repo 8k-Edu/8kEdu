@@ -17,6 +17,7 @@ import re
 import subprocess
 import urllib.request
 from pathlib import Path
+from typing import Any
 
 import uvicorn
 from fastapi import FastAPI, Header, HTTPException
@@ -41,16 +42,16 @@ def _handle() -> str:
     return os.environ.get("AGENT_HANDLE", "demo")
 
 
-def _caller(authorization: str | None) -> dict | None:
+def _caller(authorization: str | None) -> dict[str, Any] | None:
     if not isinstance(authorization, str) or not authorization.strip():
         return None
     verified = identity.verify(authorization)
-    if not verified:
+    if verified is None:
         raise HTTPException(status_code=401, detail="session expired — sign in again")
     return verified
 
 
-def _require_operator(authorization: str | None) -> dict:
+def _require_operator(authorization: str | None) -> dict[str, Any]:
     verified = _caller(authorization)
     if verified is None:
         raise HTTPException(status_code=401, detail="sign in required")
@@ -63,13 +64,18 @@ def _owner(authorization: str | None) -> str:
     """Who a published artifact belongs to. Anonymous publishing stays open, but cannot
     claim a signed-in user's handle."""
     verified = _caller(authorization)
-    return verified["handle"] if verified else "anon"
+    if verified is None:
+        return "anon"
+    handle = verified.get("handle")
+    return handle if isinstance(handle, str) else "anon"
 
 
 def _voter(authorization: str | None, supplied: str) -> str:
     verified = _caller(authorization)
-    if verified:
-        return verified["uid"]
+    if verified is not None:
+        uid = verified.get("uid")
+        if isinstance(uid, str):
+            return uid
     return f"anon:{(supplied or 'demo').strip()[:64]}"
 
 
@@ -95,7 +101,7 @@ def tick(authorization: str | None = Header(default=None)):
     try:
         user_id = db.ensure_learner(_handle())
         goal = db.active_goal(user_id)
-        if not goal:
+        if goal is None:
             goal = {"id": db.set_goal(user_id, "master transformers from Karpathy's lecture"),
                     "goal_text": "master transformers from Karpathy's lecture"}
         decision = loop.tick(user_id, goal)
@@ -197,13 +203,13 @@ _VLLM_KEEP = {
 }
 
 
-def _scrape_vllm(port: int, timeout: float = 0.6) -> dict | None:
+def _scrape_vllm(port: int, timeout: float = 0.6) -> dict[str, Any] | None:
     try:
         with urllib.request.urlopen(f"http://127.0.0.1:{port}/metrics", timeout=timeout) as r:
             text = r.read().decode("utf-8", errors="replace")
     except Exception:
         return None
-    out: dict = {}
+    out: dict[str, Any] = {}
     for line in text.splitlines():
         if not line or line.startswith("#"):
             continue
@@ -342,7 +348,7 @@ def learn_propose(req: Propose):
 class Choose(BaseModel):
     goal_id: int
     path_id: int
-    titles: dict = {}
+    titles: dict[str, Any] = {}
 
 
 @app.post("/agent/learn/choose")
@@ -374,7 +380,7 @@ class Publish(BaseModel):
     t_s: float = 0
     widget: str = ""
     title: str = ""
-    spec: dict
+    spec: dict[str, Any]
 
 
 @app.post("/pub/artifact")

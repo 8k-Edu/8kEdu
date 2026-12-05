@@ -68,7 +68,7 @@ def process_new(video_id, genre, title="", channel=""):
     """Cold path: ingest keyframes + analyze with the genre lens → Supabase cache.
     host uses `uv run`; the OpenShell sandbox has no uv, so fall back to bare python3."""
     import shutil
-    runner = ["uv", "run"] if shutil.which("uv") else ["python3"]
+    runner = ["uv", "run"] if shutil.which("uv") is not None else ["python3"]
     vd = ROOT / "data" / video_id
     if not (vd / "frames.json").exists():
         subprocess.run(runner + ["ingest.py", f"https://www.youtube.com/watch?v={video_id}"],
@@ -91,7 +91,7 @@ def tick():
     try:
         candidates = tools.find_video(query, 5)
         fresh = next((v for v in candidates if not db.is_cached(v["id"])), None)
-        if not fresh:
+        if fresh is None:
             actions = {"genre": genre, "query": query, "note": "no fresh video (all cached)"}
         else:
             n = process_new(fresh["id"], genre, fresh.get("title", ""), fresh.get("channel", ""))

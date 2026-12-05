@@ -6,6 +6,7 @@ kill switches, read from the process environment and fixed for the life of the s
 import json
 import os
 import threading
+from collections.abc import Mapping
 from pathlib import Path
 
 DATA = Path("data")
@@ -22,7 +23,7 @@ def _path() -> Path:
     return DATA / FILENAME
 
 
-def load() -> dict:
+def load() -> dict[str, bool]:
     """Defaults overlaid with whatever is on disk. Never raises — a flag store must not be
     able to take the app down — but only a genuinely absent file gets the permissive
     defaults; anything unreadable falls back closed."""
@@ -37,7 +38,7 @@ def load() -> dict:
     return {**DEFAULTS, **{k: v for k, v in stored.items() if k in DEFAULTS}}
 
 
-def update(changes: dict) -> dict:
+def update(changes: Mapping[str, object]) -> dict[str, bool]:
     known = {k: bool(v) for k, v in changes.items() if k in DEFAULTS}
     if not known:
         raise KeyError(f"no known flags in {sorted(changes)}")

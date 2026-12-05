@@ -16,7 +16,7 @@ import threading
 import time
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Callable
+from typing import Any, Callable, Protocol
 from urllib.request import Request, urlopen
 
 # allow both `python -m agent.xpost` and `uv run agent/xpost.py`
@@ -64,7 +64,7 @@ def gate(video_id: str, data: Path | None = None, need: int | None = None) -> li
     return reasons
 
 
-def red_flags(specs: list[dict], duration: float | None) -> list[str]:
+def red_flags(specs: list[dict[str, Any]], duration: float | None) -> list[str]:
     """Cheap signs a widget was hallucinated rather than read off the lecture."""
     flags = []
     if duration is None:
@@ -145,7 +145,7 @@ def fit(hook: str, bullets: list[str], hashtags: list[str], link: str) -> str | 
     return None
 
 
-def _highlights(specs: list[dict], n: int = 3) -> list[dict]:
+def _highlights(specs: list[dict[str, Any]], n: int = 3) -> list[dict[str, Any]]:
     """One spec per widget kind, so the bullets show range rather than three softmaxes."""
     seen, out = set(), []
     for spec in specs:
@@ -155,7 +155,7 @@ def _highlights(specs: list[dict], n: int = 3) -> list[dict]:
     return out[:n]
 
 
-def template_copy(summary: dict, link: str) -> dict:
+def template_copy(summary: dict[str, Any], link: str) -> dict[str, Any]:
     """Deterministic copy for when the LLM is down or its answer doesn't fit."""
     title = summary.get("title") or ""
     picks = _highlights(summary["specs"])
@@ -167,7 +167,7 @@ def template_copy(summary: dict, link: str) -> dict:
         for bullet_limit in (60, 45, 32):
             bullets = [_clean_line(s["title"], bullet_limit) for s in picks]
             text = fit(hook, bullets, tags, link)
-            if text:
+            if text is not None:
                 return {"text": text, "source": "template", "hook": hook, "bullets": bullets,
                         "hashtags": tags}
     hook = f"{summary['widgets']} interactive widgets from one lecture:"
@@ -175,7 +175,7 @@ def template_copy(summary: dict, link: str) -> dict:
             "bullets": [], "hashtags": []}
 
 
-def _llm_prompt(summary: dict) -> str:
+def _llm_prompt(summary: dict[str, Any]) -> str:
     lines = [f"Lecture: {summary.get('title') or '(untitled)'}",
              f"{summary['widgets']} widgets. Some of them:"]
     for spec in _highlights(summary["specs"], 6):
@@ -183,8 +183,9 @@ def _llm_prompt(summary: dict) -> str:
     return "\n".join(lines)
 
 
-def generate_copy(video_id: str, link: str, llm: Callable[[str, str], dict] | None = None,
-                  data: Path | None = None) -> dict:
+def generate_copy(video_id: str, link: str,
+                  llm: Callable[[str, str], dict[str, Any]] | None = None,
+                  data: Path | None = None) -> dict[str, Any]:
     """{"text", "source": "llm" | "template", ...}. The link is always appended here, never
     written by the model."""
     summary = video_page.summary(video_id, data)
@@ -196,7 +197,7 @@ def generate_copy(video_id: str, link: str, llm: Callable[[str, str], dict] | No
             tags = _clean_tags(out.get("hashtags"))
             if hook and len(bullets) >= 2:
                 text = fit(hook, bullets, tags, link)
-                if text:
+                if text is not None:
                     return {"text": text, "source": "llm", "hook": hook, "bullets": bullets,
                             "hashtags": tags}
         except Exception as e:  # an unreachable or garbled model must never block the post
@@ -206,7 +207,7 @@ def generate_copy(video_id: str, link: str, llm: Callable[[str, str], dict] | No
 
 # ---------- post log + verification (8KE-11) ----------
 
-def record(entry: dict, log: Path | None = None) -> dict:
+def record(entry: dict[str, Any], log: Path | None = None) -> dict[str, Any]:
     path = log or LOG
     path.parent.mkdir(parents=True, exist_ok=True)
     with _log_lock, path.open("a") as f:
@@ -214,7 +215,7 @@ def record(entry: dict, log: Path | None = None) -> dict:
     return entry
 
 
-def recent(limit: int = 20, log: Path | None = None) -> list[dict]:
+def recent(limit: int = 20, log: Path | None = None) -> list[dict[str, Any]]:
     try:
         lines = (log or LOG).read_text().splitlines()
     except OSError:
@@ -267,10 +268,18 @@ def _default_llm():
     return brain.decide
 
 
+class PostClient(Protocol):
+    live: bool
+
+    def upload_media(self, path: Path, /) -> str | None: ...
+
+    def post(self, text: str, media_ids: list[str] | None = None, /) -> dict[str, Any]: ...
+
+
 def run_one(video_id: str, live: bool = False, title: str = "", use_llm: bool = True,
-            check_link: bool = False, trigger: str = "manual", client=None,
-            llm: Callable | None = None, log: Callable[[str], None] = print,
-            opener=urlopen) -> dict:
+            check_link: bool = False, trigger: str = "manual", client: PostClient | None = None,
+            llm: Callable[[str, str], dict[str, Any]] | None = None,
+            log: Callable[[str], None] = print, opener=urlopen) -> dict[str, Any]:
     """Gate → copy → (dry-run) post → verify → log. Always returns the logged entry."""
     entry = {"ts": _now(), "video_id": video_id, "trigger": trigger, "live": live,
              "tweet_id": None, "link": video_page.public_url(video_id), "link_resolved": None}
@@ -283,14 +292,15 @@ def run_one(video_id: str, live: bool = False, title: str = "", use_llm: bool = 
     try:
         copy = generate_copy(video_id, entry["link"], (llm or _default_llm()) if use_llm else None)
         entry.update(text=copy["text"], copy_source=copy["source"], chars=x_length(copy["text"]))
-        client = client or trypostclient.client(live=live, log=log)
+        if client is None:
+            client = trypostclient.client(live=live, log=log)
         frame = keyframe(video_id)
         entry["media"] = frame.name if frame else None
         media_ids = []
         if frame:
             try:
                 media_id = client.upload_media(frame)
-                media_ids = [media_id] if media_id else []
+                media_ids = [media_id] if media_id is not None else []
             except xclient.XError as e:  # a failed image shouldn't cost the week's post
                 entry["media_error"] = redact(e, 200)
                 log(f"[xpost] keyframe upload failed, posting text-only: {entry['media_error']}")
@@ -310,7 +320,7 @@ def run_one(video_id: str, live: bool = False, title: str = "", use_llm: bool = 
 
 # ---------- weekly job (8KE-9) ----------
 
-def _ts(entry: dict) -> float:
+def _ts(entry: dict[str, Any]) -> float:
     try:
         return datetime.fromisoformat(entry["ts"]).timestamp()
     except (KeyError, TypeError, ValueError):
@@ -326,8 +336,9 @@ def due(now: float | None = None, log: Path | None = None) -> bool:
     return not any(now - _ts(e) < RETRY_S for e in weekly)
 
 
-def pick_video(find: Callable | None = None, week: int | None = None,
-               log: Path | None = None) -> dict | None:
+def pick_video(find: Callable[[str, int], list[dict[str, Any]]] | None = None,
+               week: int | None = None,
+               log: Path | None = None) -> dict[str, Any] | None:
     """One technical lecture not posted before. Rotates the curator's ai_stem queries by week
     so consecutive weeks search different topics."""
     from agent import curator, tools
@@ -346,20 +357,20 @@ def pick_video(find: Callable | None = None, week: int | None = None,
     return None
 
 
-def ensure_analyzed(video: dict) -> None:
+def ensure_analyzed(video: dict[str, Any]) -> None:
     if not (DATA / video["id"] / "concepts.json").exists():
         from agent import curator
         curator.process_new(video["id"], "ai_stem", video.get("title", ""), video.get("channel", ""))
 
 
-def weekly_job(live: bool | None = None, force: bool = False, **kw) -> dict | None:
+def weekly_job(live: bool | None = None, force: bool = False, **kw) -> dict[str, Any] | None:
     """Exactly one video per run: pick → ingest + analyze → gate → copy → post. None when
     this week's post is already done."""
     if not force and not due():
         return None
     live = xclient.live_requested() if live is None else live
     video = pick_video()
-    if not video:
+    if video is None:
         return record({"ts": _now(), "video_id": None, "trigger": "weekly", "live": live,
                        "status": "skipped", "reasons": ["no fresh technical video found"]})
     try:
@@ -386,18 +397,20 @@ def main(argv=None) -> int:
     db.load_env()
     live = xclient.live_requested(args.live)
     print(f"[xpost] mode: {'LIVE' if live else 'dry-run'}")
-    opts = {"use_llm": not args.no_llm, "check_link": args.check_link}
+    use_llm = not args.no_llm
+    check_link = args.check_link
     if args.weekly:
-        entry = weekly_job(live=live, force=True, **opts)
+        entry = weekly_job(live=live, force=True, use_llm=use_llm, check_link=check_link)
     else:
         if not (DATA / args.video / "concepts.json").exists() and video_page.is_video_id(args.video):
             ensure_analyzed({"id": args.video, "title": args.title})
-        entry = run_one(args.video, live=live, title=args.title, **opts)
-    if entry and entry.get("text"):
+        entry = run_one(args.video, live=live, title=args.title,
+                        use_llm=use_llm, check_link=check_link)
+    if entry is not None and entry.get("text"):
         print(f"\n----- post ({entry['chars']}/{TWEET_LIMIT}, {entry['copy_source']}) -----\n"
               f"{entry['text']}\n-----")
     print("[xpost] logged:", json.dumps(entry, ensure_ascii=False))
-    return 0 if entry and entry.get("status") in ("posted", "dry_run") else 1
+    return 0 if entry is not None and entry.get("status") in ("posted", "dry_run") else 1
 
 
 if __name__ == "__main__":
