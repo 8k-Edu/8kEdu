@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Deploy origin/dev onto this checkout: fast-forward, sync deps, build the app twice,
+# Deploy origin/main onto this checkout: fast-forward, sync deps, build the app twice,
 # refuse any build carrying secrets, swap the builds in, restart pm2, smoke-check, and
 # roll the builds back if the smoke check fails. See docs/DEPLOY_ON_SERVER.md §10.
 #
@@ -8,7 +8,7 @@
 # Safe from cron: one run at a time (flock), every step re-runnable, and nothing live is
 # touched until both builds pass the leak check. Overridable for rehearsals on a copy:
 #   KEDU_DEPLOY_ROOT    checkout to deploy                 (the one holding this script)
-#   KEDU_DEPLOY_BRANCH  branch to fast-forward to          (dev)
+#   KEDU_DEPLOY_BRANCH  branch to fast-forward to          (main)
 #   KEDU_PM2            pm2 command                        (pm2)
 #   KEDU_PM2_APPS       processes to restart               (kedu-serve kedu-api)
 #   KEDU_SMOKE_URL      must answer 2xx after the restart  (http://127.0.0.1:8756/api/catalog/feed?limit=1)
@@ -17,7 +17,7 @@ set -euo pipefail
 
 ROOT=${KEDU_DEPLOY_ROOT:-$(cd "$(dirname "$0")/.." && pwd)}
 APP="$ROOT/app"
-BRANCH=${KEDU_DEPLOY_BRANCH:-dev}
+BRANCH=${KEDU_DEPLOY_BRANCH:-main}
 PM2=${KEDU_PM2:-pm2}
 PM2_APPS=${KEDU_PM2_APPS:-kedu-serve kedu-api}
 SMOKE_URL=${KEDU_SMOKE_URL:-http://127.0.0.1:8756/api/catalog/feed?limit=1}
