@@ -42,7 +42,8 @@ open and close, user gestures, native closes — cannot be exercised headlessly;
 ## Working here
 
 Branch off `dev`, use conventional commit messages, open a PR into `dev`, merge it (merge
-commit) and delete the branch. Keep one concern per PR.
+commit) and delete the branch. Keep one concern per PR. `dev` is integration: `main` is
+production and deploys on merge, so promote with a PR `dev` → `main` once `dev` is verified.
 
 ## Keep it lean
 

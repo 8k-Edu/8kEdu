@@ -5,8 +5,10 @@ description: Deploy 8kEdu to production (8kedu.com and dev.perspectivity.co/8ked
 
 # Deploy 8kEdu
 
-Production is this server. Nothing redeploys automatically unless the cron trigger below is
-installed, so a merge into `dev` is **not** live until it is deployed.
+Production is this server. `.github/workflows/deploy.yml` deploys on every push to `main` (and on
+manual dispatch), so a merge to `main` is live a few minutes later. `dev` is integration only:
+promote with a PR `dev` → `main`, watch CI, then merge. A red deploy fails the run; read its log
+before deploying by hand.
 
 ## The two sites
 
@@ -21,15 +23,21 @@ Backends are pm2 processes: `kedu-serve` (serve.py on 8756, `KEDU_BACKEND=openro
 
 ```bash
 cd /home/projects/8kEdu
-git checkout dev && git pull --ff-only origin dev   # the script refuses tracked edits / other branches
+git checkout main && git pull --ff-only origin main   # the script refuses tracked edits / other branches
 scripts/deploy.sh --dry-run                          # read the plan
 scripts/deploy.sh                                    # build both bases, leak check, atomic swap, pm2 restart, smoke test
 ```
 
 `deploy.sh` keeps one dated backup (`app/dist.bak-*`, `app/dist-root.bak-*`) and swaps it back if
-the smoke check fails. It restores **builds only**, not code. Auto-deploy on every dev move:
-`*/5 * * * * /home/projects/8kEdu/scripts/deploy-if-changed.sh >> /var/log/kedu-deploy.log 2>&1`
-(not installed by default; ask the user first).
+the smoke check fails. It restores **builds only**, not code.
+
+CI runs the same script over SSH on a push to `main`. It needs four repository secrets
+(`DEPLOY_HOST`, `DEPLOY_USER`, `DEPLOY_SSH_KEY`; `DEPLOY_KNOWN_HOSTS` optional) and the matching
+public key in that user's `authorized_keys`, plus write access to `/home/projects/8kEdu` and
+`pm2`. The run fails unless `data/.deployed-sha` on the server equals the pushed commit, so a
+green run means the new asset hash is live. Deploy by hand only when CI cannot.
+
+Pushing the same commit again does not redeploy: `deploy.sh --dry-run` shows whether it would.
 
 ## nginx changes
 

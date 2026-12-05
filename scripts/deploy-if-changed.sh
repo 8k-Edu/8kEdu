@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Cron/systemd entry point: run deploy.sh only when origin/dev has moved past the last
+# Cron/systemd entry point: run deploy.sh only when origin/main has moved past the last
 # successful deploy (data/.deployed-sha). A failed deploy never writes that sha, so the
 # next tick retries it. See docs/DEPLOY_ON_SERVER.md §10.
 set -euo pipefail
@@ -13,7 +13,7 @@ fi
 export PM2_HOME=${PM2_HOME:-$HOME/.pm2}
 
 ROOT=${KEDU_DEPLOY_ROOT:-$(cd "$(dirname "$0")/.." && pwd)}
-BRANCH=${KEDU_DEPLOY_BRANCH:-dev}
+BRANCH=${KEDU_DEPLOY_BRANCH:-main}
 cd "$ROOT"
 
 git fetch --quiet origin "$BRANCH"
