@@ -7,7 +7,6 @@
   "scripts": {
     "dev": "web-ext run --target chromium --source-dir . --chromium-profile .web-ext-profile --keep-profile-changes --profile-create-if-missing --start-url https://www.youtube.com/",
     "dev:fresh": "web-ext run --target chromium --source-dir . --start-url https://www.youtube.com/",
-    "preview": "node scripts/preview.mjs",
     "test": "playwright test",
     "test:live": "KEDU_LIVE=1 playwright test"
   },
