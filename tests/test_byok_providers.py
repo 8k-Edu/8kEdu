@@ -151,6 +151,7 @@ class ProviderKeyTests(unittest.TestCase):
 
         self.assertEqual(found["byok:opencode"]["model"], "deepseek-v4.1-flash")
         self.assertEqual(found["byok:opencode"]["label"], "OpenCode Console · BYOK")
+        self.assertFalse(found["byok:opencode"]["auth"])
 
 
 class FakeResponse:
