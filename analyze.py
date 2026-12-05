@@ -744,8 +744,8 @@ def main() -> None:
         from agent import kg
         recursive = kg
         if args.recursive_mode == "warm":
-            plans = cast(list[dict[str, Any]], kg.plan_frames(
-                args.recursive_topic, cues, frames, args.exploration_rate))
+            plans = kg.plan_frames(
+                args.recursive_topic, cues, frames, args.exploration_rate)
             print(f"recursive warm plan: {len(plans)}/{len(frames)} frames, "
                   f"{sum(1 for plan in plans if plan['kind'] == 'reuse')} retrieved")
 

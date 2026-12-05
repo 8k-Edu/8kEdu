@@ -108,7 +108,7 @@ def tick(user_id, goal):
 
     try:
         run = db.log_run(user_id, "curriculum", decision, actions, status)
-        stamp = str(run["woke_at"])[11:19] if run is not None else "--:--:--"
+        stamp = str(run["woke_at"])[11:19]
     except Exception as e:  # even a DB hiccup shouldn't crash the heartbeat
         stamp = "--:--:--"
         print("[tick] log_run failed:", redact(e, 100))
