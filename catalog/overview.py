@@ -13,6 +13,7 @@ import subprocess
 import tempfile
 import threading
 from concurrent.futures import ThreadPoolExecutor
+from typing import Any, TypedDict
 
 from catalog import store
 
@@ -23,6 +24,14 @@ TRANSCRIPT_CHARS = 48_000
 # 13-line transcript of an hour-long talk), so such videos keep only their source's summary.
 MIN_CHARS = 1_500
 LEVELS = {"intro", "intermediate", "advanced"}
+
+
+class Card(TypedDict):
+    summary: str
+    key_points: list[str]
+    topic: str | None
+    level: str | None
+
 
 SYSTEM = ("You write the card for a lecture in a catalog of the best educational videos on "
           "YouTube. Be concrete about what the viewer will learn; never hype.")
@@ -40,7 +49,7 @@ Reply with JSON only:
   "level": "intro | intermediate | advanced"}}"""
 
 
-def transcript_text(cues: list[dict], limit: int = TRANSCRIPT_CHARS) -> str:
+def transcript_text(cues: list[dict[str, Any]], limit: int = TRANSCRIPT_CHARS) -> str:
     """The whole transcript if it fits, else evenly spaced cues across it, so a long lecture is
     summarised from its middle and end too and not just its opening."""
     lines = [str(c.get("text", "")).strip() for c in cues]
@@ -53,7 +62,7 @@ def transcript_text(cues: list[dict], limit: int = TRANSCRIPT_CHARS) -> str:
     return " ".join(lines[int(i * step)] for i in range(keep))[:limit]
 
 
-def parse(reply: str) -> dict | None:
+def parse(reply: str) -> Card | None:
     """The model's JSON, cleaned, or None when it is not usable."""
     raw = (reply or "").strip()
     if raw.startswith("```"):
@@ -75,7 +84,7 @@ def parse(reply: str) -> dict | None:
             "level": level if level in LEVELS else None}
 
 
-def pending(c, limit: int | None) -> list[dict]:
+def pending(c, limit: int | None) -> list[dict[str, Any]]:
     with c.cursor() as cur:
         cur.execute("""
             select t.video_id as vid, coalesce(nullif(t.title, ''), v.title) as title,
@@ -98,7 +107,7 @@ class Writer:
         # Outside the repo, or CLAUDE.md from the working directory's parents rides along.
         self.cwd = tempfile.mkdtemp(prefix="kedu-overview-")
 
-    def write(self, row: dict) -> tuple[dict | None, int, int]:
+    def write(self, row: dict[str, Any]) -> tuple[Card | None, int, int]:
         prompt = PROMPT.format(title=row["title"], channel=row["channel"],
                                text=transcript_text(row["cues"]))
         done = subprocess.run(
@@ -118,7 +127,7 @@ class Writer:
         return parse(out.get("result")), tin, int(usage.get("output_tokens") or 0)
 
 
-def run(limit: int | None, workers: int, model: str) -> dict:
+def run(limit: int | None, workers: int, model: str) -> dict[str, int]:
     c = store.connect()
     store.apply_schema(c)
     rows = pending(c, limit)
@@ -136,7 +145,7 @@ def run(limit: int | None, workers: int, model: str) -> dict:
         with lock:
             tally["in_tokens"] += tin
             tally["out_tokens"] += tout
-            if not card:
+            if card is None:
                 tally["unusable"] += 1
                 return
             with c.cursor() as cur:
@@ -154,7 +163,7 @@ def run(limit: int | None, workers: int, model: str) -> dict:
     return tally
 
 
-def cost() -> dict:
+def cost() -> dict[str, list[dict[str, Any]]]:
     with store.connect() as c, c.cursor() as cur:
         cur.execute("""select model, count(*) as cards, coalesce(sum(in_tokens), 0) as in_tokens,
                               coalesce(sum(out_tokens), 0) as out_tokens

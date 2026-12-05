@@ -18,6 +18,7 @@ import time
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from pathlib import Path
+from typing import Any, TypedDict, TypeVar
 
 from psycopg2.extras import Json
 
@@ -60,10 +61,10 @@ def classify(status: int | None) -> str:
 class Job:
     vid: str
     attempts: int = 0
-    nights: tuple = ()
+    nights: tuple[date, ...] = ()
 
 
-def after(job: Job, outcome: str, night: date, now: datetime) -> dict:
+def after(job: Job, outcome: str, night: date, now: datetime) -> dict[str, Any]:
     """The job row's new fields after one attempt."""
     attempts = job.attempts + 1
     if outcome == DONE:
@@ -93,14 +94,24 @@ def deadline(until: str, start: datetime) -> datetime:
     return min(end, dark)
 
 
-def interleave(pending: list, retries: list, every: int = RETRY_SHARE) -> list:
+T = TypeVar("T")
+
+
+def interleave(pending: list[T], retries: list[T], every: int = RETRY_SHARE) -> list[T]:
     """One due retry after every `every` pending jobs, the rest of either list after."""
-    out, r = [], iter(retries)
+    out: list[T] = []
+    r = iter(retries)
     for i, job in enumerate(pending, 1):
         out.append(job)
         if i % every == 0 and (retry := next(r, None)) is not None:
             out.append(retry)
     return out + list(r)
+
+
+class RunResult(TypedDict):
+    tally: dict[str, int]
+    left_in_batch: int
+    stopped: str
 
 
 class Run:
@@ -113,9 +124,9 @@ class Run:
         self.streak, self.absent_streak, self.stop_reason = 0, 0, ""
         self.tally: dict[str, int] = {}
 
-    def _due(self, limit):
+    def _due(self, limit: int | None) -> list[Job]:
         limit = limit or 1_000_000
-        jobs = {}
+        jobs: dict[str, list[Job]] = {}
         with self.c.cursor() as cur:
             for state in ("pending", "retry"):
                 cur.execute(
@@ -183,7 +194,7 @@ class Run:
             self._record(job, outcome, status, error, int((time.monotonic() - t0) * 1000), found)
             time.sleep(self.delay)
 
-    def go(self) -> dict:
+    def go(self) -> RunResult:
         threads = [threading.Thread(target=self._worker, daemon=True) for _ in range(self.workers)]
         for t in threads:
             t.start()
@@ -197,7 +208,8 @@ def run(args) -> int:
     LOCK.parent.mkdir(parents=True, exist_ok=True)
     with LOCK.open("w") as held:
         try:
-            fcntl.flock(held, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            # fcntl is Unix-only; the collector runs on macOS/Linux, never Windows.
+            fcntl.flock(held, fcntl.LOCK_EX | fcntl.LOCK_NB)  # ty: ignore[possibly-missing-attribute]
         except BlockingIOError:
             print("another collection run holds the lock; exiting")
             return 0
@@ -269,7 +281,7 @@ def main(argv=None) -> int:
     rq.add_argument("state", choices=["no_captions", "retry"])
     rq.set_defaults(fn=requeue)
     args = ap.parse_args(argv)
-    return args.fn(args)
+    return int(args.fn(args))
 
 
 if __name__ == "__main__":

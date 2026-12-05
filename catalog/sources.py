@@ -10,18 +10,31 @@ import urllib.request
 import zipfile
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Any, TypedDict, cast
 from urllib.parse import urlparse
 
 USER_AGENT = "8kEdu-catalog/1.0"
 
-HACKERTUBE = {
+
+class Source(TypedDict):
+    id: str
+    name: str
+    url: str
+    license: str
+    attribution: str
+
+
+# Catalog records are assembled field-by-field from JSON and handed to SQL/JSON as-is.
+Record = dict[str, Any]
+
+HACKERTUBE: Source = {
     "id": "hackertube",
     "name": "HackerTube",
     "url": "https://hackertube.org",
     "license": "ODC-BY-1.0",
     "attribution": "HackerTube data by @karpathy, from the open-index/hacker-news archive",
 }
-TRISTANTUBE = {
+TRISTANTUBE: Source = {
     "id": "tristantube",
     "name": "TristanTube",
     "url": "https://karpathy.ai/tristan-tube/",
@@ -36,22 +49,22 @@ TIERS = "SABCD"
 
 @dataclass
 class Catalog:
-    source: dict
+    source: Source
     version: str = ""
-    areas: list[dict] = field(default_factory=list)
-    categories: list[dict] = field(default_factory=list)
-    channels: list[dict] = field(default_factory=list)
-    videos: list[dict] = field(default_factory=list)
-    listings: list[dict] = field(default_factory=list)
-    video_categories: list[dict] = field(default_factory=list)
-    related: list[dict] = field(default_factory=list)
-    mentions: list[dict] = field(default_factory=list)
+    areas: list[Record] = field(default_factory=list)
+    categories: list[Record] = field(default_factory=list)
+    channels: list[Record] = field(default_factory=list)
+    videos: list[Record] = field(default_factory=list)
+    listings: list[Record] = field(default_factory=list)
+    video_categories: list[Record] = field(default_factory=list)
+    related: list[Record] = field(default_factory=list)
+    mentions: list[Record] = field(default_factory=list)
 
 
 def _get(url: str, timeout: float = 60) -> bytes:
     request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
     with urllib.request.urlopen(request, timeout=timeout) as response:
-        return response.read()
+        return cast(bytes, response.read())
 
 
 def _jsonl(path: Path):

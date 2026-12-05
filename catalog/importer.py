@@ -10,6 +10,7 @@ import argparse
 import json
 from datetime import date
 from pathlib import Path
+from typing import Any
 
 from psycopg2.extras import Json, execute_values
 
@@ -26,7 +27,7 @@ LAST_BUCKET = 5
 BUCKET_SPAN = 10_000_000
 
 
-def bucket(listing: dict) -> int:
+def bucket(listing: sources.Record) -> int:
     if listing["source"] == "hackertube":
         if listing.get("shelf_life") == "news" or listing.get("content_type") in LOW_VALUE_TYPES:
             return LAST_BUCKET
@@ -34,12 +35,12 @@ def bucket(listing: dict) -> int:
     return TIER_BUCKET.get(listing.get("tier") or "", 4)
 
 
-def priorities(listings: list[dict]) -> dict[str, int]:
+def priorities(listings: list[sources.Record]) -> dict[str, int]:
     """vid → priority. Within a bucket HackerTube keeps its own score order; Tristan's channels
     take turns, each most-watched first, so a wordless channel (Primitive Technology, Kiwami
     Japan) cannot fill a whole stretch of the night with caption-less videos.
     A video both list takes its better slot."""
-    per_channel: dict[str, list[dict]] = {}
+    per_channel: dict[str, list[sources.Record]] = {}
     for listing in listings:
         if listing["source"] != "hackertube":
             per_channel.setdefault(listing.get("channel_id") or "", []).append(listing)
@@ -47,7 +48,7 @@ def priorities(listings: list[dict]) -> dict[str, int]:
     for rows in per_channel.values():
         rows.sort(key=lambda l: (-(l.get("views") or 0), l["rank"]))
         turn.update({l["vid"]: i for i, l in enumerate(rows)})
-    ranked: dict[int, list[tuple]] = {}
+    ranked: dict[int, list[tuple[tuple[int, ...], str]]] = {}
     for listing in listings:
         b = bucket(listing)
         if listing["source"] == "hackertube":
@@ -63,7 +64,8 @@ def priorities(listings: list[dict]) -> dict[str, int]:
     return out
 
 
-def _upsert(cur, table: str, rows: list[dict], key: tuple, update: tuple = (), page=2000):
+def _upsert(cur, table: str, rows: list[sources.Record], key: tuple[str, ...],
+            update: tuple[tuple[str, str], ...] = (), page: int = 2000):
     if not rows:
         return
     cols = list(rows[0])
@@ -75,7 +77,7 @@ def _upsert(cur, table: str, rows: list[dict], key: tuple, update: tuple = (), p
                    values, page_size=page)
 
 
-def _replace(cur, table: str, rows: list[dict], key: tuple):
+def _replace(cur, table: str, rows: list[sources.Record], key: tuple[str, ...]):
     """Overwrite every column but the key — the source is the truth for what it lists."""
     if rows:
         _upsert(cur, table, rows, key,
@@ -131,7 +133,7 @@ def queue(c) -> int:
     return len(prio)
 
 
-def counts(c) -> dict:
+def counts(c) -> dict[str, Any]:
     with c.cursor() as cur:
         cur.execute("""select
             (select count(*) from catalog_listing where source='hackertube') as hackertube_videos,

@@ -2,6 +2,7 @@
 Tristan's tier list, followable feeds, and any video's card, HN discussion and transcript."""
 import re
 import threading
+from typing import Any, Literal, cast, overload
 
 from fastapi import APIRouter, Header, Query
 from fastapi.responses import JSONResponse
@@ -21,8 +22,18 @@ STANCE_ORDER = "array_position(array['strong_rec','rec','reference','critical','
 _pool: ThreadedConnectionPool | None = None
 _pool_lock = threading.Lock()
 
+# SQL rows are dynamic; callers narrow the fields they read.
+Row = dict[str, Any]
 
-def _query(sql: str, params=None, one=False, write=False):
+
+@overload
+def _query(sql: str, params: dict[str, object] | None = None, *,
+           one: Literal[True], write: bool = False) -> Row | None: ...
+@overload
+def _query(sql: str, params: dict[str, object] | None = None, *,
+           one: Literal[False] = False, write: bool = False) -> list[Row]: ...
+def _query(sql: str, params: dict[str, object] | None = None, one: bool = False,
+           write: bool = False) -> Row | None | list[Row]:
     global _pool
     with _pool_lock:
         if _pool is None:
@@ -31,7 +42,7 @@ def _query(sql: str, params=None, one=False, write=False):
     try:
         with c.cursor() as cur:
             cur.execute(sql, params or {})
-            rows = [dict(r) for r in cur.fetchall()] if cur.description else []
+            rows: list[Row] = [dict(r) for r in cur.fetchall()] if cur.description else []
         c.commit() if write else c.rollback()
         return (rows[0] if rows else None) if one else rows
     except Exception:
@@ -41,7 +52,7 @@ def _query(sql: str, params=None, one=False, write=False):
         _pool.putconn(c)
 
 
-def transcript(vid: str) -> list[dict] | None:
+def transcript(vid: str) -> list[Row] | None:
     """Collected cues for `vid`, or None — never raises, so serve.py can always ask."""
     if not VID.fullmatch(vid or ""):
         return None
@@ -49,7 +60,9 @@ def transcript(vid: str) -> list[dict] | None:
         row = _query("select cues from transcripts where video_id = %(v)s", {"v": vid}, one=True)
     except Exception:  # noqa: BLE001 - no catalog database just means no catalog transcript
         return None
-    return row["cues"] if row else None
+    if row is None:
+        return None
+    return cast(list[Row], row["cues"])
 
 
 CARD = """
@@ -89,7 +102,7 @@ MATCHES = ("(v.title ilike %({k})s or v.channel_name ilike %({k})s or ht.summary
            " or ov.summary ilike %({k})s or ht.primary_topic ilike %({k})s or ov.topic ilike %({k})s)")
 
 
-def _feed_clause(feed_id: str, p: dict, n: int) -> str | None:
+def _feed_clause(feed_id: str, p: dict[str, object], n: int) -> str | None:
     """SQL for one feed's videos, with its parameters added to `p` under unique names."""
     kind, _, ref = feed_id.partition(":")
     k = f"f{n}"
@@ -108,7 +121,7 @@ def _feed_clause(feed_id: str, p: dict, n: int) -> str | None:
     if kind == "custom" and ref.isdigit():
         feed = _query("select keywords, area_id from catalog_feed where id = %(i)s",
                       {"i": int(ref)}, one=True)
-        if not feed:
+        if feed is None:
             return None
         words = [w.strip() for w in feed["keywords"].split(",") if w.strip()][:12]
         if not words:
@@ -125,7 +138,8 @@ def _feed_clause(feed_id: str, p: dict, n: int) -> str | None:
     return None
 
 
-def _cards(where: list[str], p: dict, sort: str, offset: int, limit: int, news: bool):
+def _cards(where: list[str], p: dict[str, object], sort: str, offset: int, limit: int,
+           news: bool):
     if not news:
         where = where + ["coalesce(ht.shelf_life, '') <> 'news'"]
     p.update(offset=offset, limit=limit)
@@ -174,7 +188,8 @@ def videos(source: str = "", area: str = "", category: str = "", channel: str = 
            tier: str = "", q: str = "", long: bool = False, ready: bool = False,
            news: bool = False, sort: str = "best",
            offset: int = Query(0, ge=0), limit: int = Query(36, ge=1, le=100)):
-    where, p = [], {}
+    where: list[str] = []
+    p: dict[str, object] = {}
     if source == "hackertube":
         where.append("ht.vid is not null")
     elif source == "tristantube":
@@ -248,16 +263,19 @@ def _browser_follower(follower: str) -> str:
     return follower if FOLLOWER.fullmatch(follower or "") and not follower.startswith("auth-") else ""
 
 
-def _caller(follower: str, authorization: str | None = None) -> tuple[str | None, bool]:
+def _caller(follower: str, authorization: str | None = None) -> tuple[str, bool]:
     """(follower key, whether a bearer token was verified). A bad token yields no key."""
     if identity.bearer(authorization):
         verified = identity.verify(authorization)
-        return (verified["handle"] if verified else None), bool(verified)
+        if verified is None:
+            return "", False
+        handle = verified["handle"]
+        return (handle if isinstance(handle, str) else ""), True
     return _browser_follower(follower), False
 
 
 def _me(follower: str, authorization: str | None = None) -> str:
-    return _caller(follower, authorization)[0] or ""
+    return _caller(follower, authorization)[0]
 
 
 @router.get("/feeds")
@@ -266,7 +284,8 @@ def feeds(follower: str = "", q: str = "", mine: bool = False,
     """Discover: every followable feed, the most followed first. Yours: the ones you follow
     or made."""
     me = _me(follower, authorization)
-    where, p = [], {"me": me, "limit": limit}
+    where: list[str] = []
+    p: dict[str, object] = {"me": me, "limit": limit}
     if mine:
         where.append("(fo.following or (f.kind = 'custom' and f.owner = %(me)s))")
     if q.strip():
@@ -298,6 +317,8 @@ def create_feed(req: NewFeed, authorization: str | None = Header(default=None)):
                     values (%(n)s, %(d)s, %(k)s, %(a)s, %(o)s) returning id""",
                  {"n": name, "d": req.description.strip()[:300], "k": words,
                   "a": req.area_id or None, "o": me}, one=True, write=True)
+    if row is None:
+        return JSONResponse(status_code=500, content={"error": "could not create the feed"})
     feed_id = f"custom:{row['id']}"
     _query("insert into catalog_follow (feed_id, follower) values (%(f)s, %(m)s) on conflict do nothing",
            {"f": feed_id, "m": me}, write=True)
@@ -315,7 +336,7 @@ def follow(req: Follow, authorization: str | None = Header(default=None)):
     me, verified = _caller(req.follower, authorization)
     if identity.bearer(authorization) and not verified:
         return JSONResponse(status_code=401, content={"error": "session expired — sign in again"})
-    if not me or not _feed_clause(req.feed_id, {}, 0):
+    if not me or _feed_clause(req.feed_id, {}, 0) is None:
         return JSONResponse(status_code=400, content={"error": "unknown feed"})
     if req.on:
         _query("insert into catalog_follow (feed_id, follower) values (%(f)s, %(m)s)"
@@ -325,7 +346,8 @@ def follow(req: Follow, authorization: str | None = Header(default=None)):
                {"f": req.feed_id, "m": me}, write=True)
     row = _query("select count(*) as n from catalog_follow where feed_id = %(f)s",
                  {"f": req.feed_id}, one=True)
-    return {"feed_id": req.feed_id, "following": req.on, "followers": row["n"]}
+    followers = row["n"] if row is not None else 0
+    return {"feed_id": req.feed_id, "following": req.on, "followers": followers}
 
 
 @router.get("/feed")
@@ -335,10 +357,11 @@ def feed(tab: str = "foryou", follower: str = "", feed_id: str = "", q: str = ""
     """Explore's cards. foryou: the feeds you follow (everything, before you follow any);
     trending: what HN keeps recommending; a feed_id: that one feed."""
     me = _me(follower, authorization)
-    where, p = [], {}
+    where: list[str] = []
+    p: dict[str, object] = {}
     if feed_id:
         clause = _feed_clause(feed_id, p, 0)
-        if not clause:
+        if clause is None:
             return JSONResponse(status_code=404, content={"error": "unknown feed"})
         where.append(clause)
         sort = "foryou"
@@ -348,7 +371,8 @@ def feed(tab: str = "foryou", follower: str = "", feed_id: str = "", q: str = ""
     else:
         followed = [r["feed_id"] for r in _query(
             "select feed_id from catalog_follow where follower = %(m)s", {"m": me})]
-        clauses = [c for c in (_feed_clause(f, p, i) for i, f in enumerate(followed)) if c]
+        clauses = [c for c in (_feed_clause(f, p, i) for i, f in enumerate(followed))
+                   if c is not None]
         if clauses:
             where.append("(" + " or ".join(clauses) + ")")
         sort = "foryou"
@@ -363,9 +387,9 @@ def video(vid: str):
     if not VID.fullmatch(vid or ""):
         return JSONResponse(status_code=400, content={"error": "not a YouTube video id"})
     card = _query(CARD + " where v.vid = %(v)s", {"v": vid}, one=True)
-    if not card:
+    if card is None:
         return JSONResponse(status_code=404, content={"error": "not in the catalog", "vid": vid})
-    p = {"v": vid}
+    p: dict[str, object] = {"v": vid}
     card["categories"] = _query("""
         select c.id, c.name, a.id as area, a.name as area_name from catalog_video_category vc
         join catalog_category c on c.id = vc.category_id join catalog_area a on a.id = c.area_id
