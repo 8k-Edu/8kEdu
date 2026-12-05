@@ -25,6 +25,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 import uuid
+from typing import Any, override
 
 AUTHORIZE = "https://auth.openai.com/api/accounts/authorize"
 TOKEN = "https://auth.openai.com/api/accounts/oauth/token"
@@ -54,7 +55,7 @@ def detail(e: Exception) -> str:
     return str(e)
 
 
-def post_form(url: str, fields: dict) -> dict:
+def post_form(url: str, fields: dict[str, str]) -> dict[str, Any]:
     body = urllib.parse.urlencode(fields).encode()
     req = urllib.request.Request(
         url, data=body, headers={"Content-Type": "application/x-www-form-urlencoded"})
@@ -66,7 +67,7 @@ def _b64url(raw: bytes) -> str:
     return base64.urlsafe_b64encode(raw).decode().rstrip("=")
 
 
-def new_challenge() -> dict:
+def new_challenge() -> dict[str, str]:
     """PKCE verifier/challenge plus the one-shot state and nonce for a single sign-in."""
     verifier = _b64url(secrets.token_bytes(64))
     return {
@@ -81,7 +82,7 @@ def new_host_id() -> str:
     return f"urn:uuid:{uuid.uuid4()}"
 
 
-def authorize_url(challenge: dict, host_id: str, client_id: str | None) -> str:
+def authorize_url(challenge: dict[str, str], host_id: str, client_id: str | None) -> str:
     """client_id is None on first use: `dynamic_agent_client` registers this install and the
     callback hands back the real `oaiapp_…` id to keep."""
     params = {
@@ -96,7 +97,7 @@ def authorize_url(challenge: dict, host_id: str, client_id: str | None) -> str:
         "code_challenge": challenge["challenge"],
         "code_challenge_method": "S256",
     }
-    if not client_id:
+    if client_id is None or client_id == "":
         params["agent_name_hint"] = "8kEdu"
     return f"{AUTHORIZE}?{urllib.parse.urlencode(params)}"
 
@@ -115,20 +116,20 @@ def port_is_free() -> bool:
         probe.close()
 
 
-def capture_callback(timeout: float = 300, redirect_to: str | None = None) -> dict:
+def capture_callback(timeout: float = 300, redirect_to: str | None = None) -> dict[str, str]:
     """Bind 127.0.0.1:1455 just long enough to catch one redirect, then give the port back.
 
     `redirect_to` sends the browser back where the sign-in started, so the learner lands on the
     page they left rather than on a dead tab. The caller is responsible for validating it —
     anything reachable from here is an open redirect.
     """
-    received: dict = {}
+    received: dict[str, list[str]] = {}
     done = threading.Event()
 
     class Handler(http.server.BaseHTTPRequestHandler):
         def do_GET(self):  # noqa: N802 - stdlib interface
             received.update(urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query))
-            if redirect_to:
+            if redirect_to is not None and redirect_to != "":
                 self.send_response(302)
                 self.send_header("Location", redirect_to)
                 self.end_headers()
@@ -145,7 +146,8 @@ def capture_callback(timeout: float = 300, redirect_to: str | None = None) -> di
                     b"<p>You can close this tab and go back to what you were doing.</p>")
             done.set()
 
-        def log_message(self, *_args):
+        @override
+        def log_message(self, format: str, *args: Any) -> None:
             pass
 
     server = http.server.HTTPServer(("127.0.0.1", PORT), Handler)
@@ -158,7 +160,7 @@ def capture_callback(timeout: float = 300, redirect_to: str | None = None) -> di
     return {k: v[0] for k, v in received.items()}
 
 
-def claims_of(id_token: str) -> dict:
+def claims_of(id_token: str) -> dict[str, Any]:
     """Read the id_token payload without verifying the signature: it came straight from the
     token exchange over TLS, and nothing here is a privilege — the role is decided by the
     server's own allowlists, never by a claim in this token."""
@@ -173,10 +175,11 @@ def claims_of(id_token: str) -> dict:
 def _nonce_of(id_token: str) -> str | None:
     """Read the nonce claim without verifying the signature: this only guards against a
     replayed authorization, and the token came straight from the exchange over TLS."""
-    return claims_of(id_token).get("nonce") or None
+    nonce = claims_of(id_token).get("nonce")
+    return nonce if isinstance(nonce, str) and nonce else None
 
 
-def exchange(code: str, challenge: dict, client_id: str) -> dict:
+def exchange(code: str, challenge: dict[str, str], client_id: str) -> dict[str, Any]:
     try:
         tokens = post_form(TOKEN, {
             "grant_type": "authorization_code",
@@ -197,7 +200,7 @@ def exchange(code: str, challenge: dict, client_id: str) -> dict:
     return tokens
 
 
-def refresh(refresh_token: str, client_id: str) -> dict:
+def refresh(refresh_token: str, client_id: str) -> dict[str, Any]:
     try:
         return post_form(TOKEN, {
             "grant_type": "refresh_token",
@@ -209,7 +212,7 @@ def refresh(refresh_token: str, client_id: str) -> dict:
         raise SiwcError(f"refresh failed: {detail(e)}") from None
 
 
-def list_models(token: str) -> list[dict]:
+def list_models(token: str) -> list[dict[str, Any]]:
     """This flow returns `models` with slug/visibility, not the usual `data[].id`, so the
     generic OpenAI-compatible discovery does not work against it."""
     req = urllib.request.Request(f"{RESOURCE}/models",
@@ -221,27 +224,27 @@ def list_models(token: str) -> list[dict]:
 
 
 def stream_text(token: str, model: str, content, instructions: str | None = None,
-                fmt: dict | None = None, timeout: float = 60) -> str:
+                fmt: dict[str, Any] | None = None, timeout: float = 60) -> str:
     """One Responses call, reassembled from the event stream.
 
     store:false and stream:true are required on this route. A stream that carries no text is
     raised as an error rather than returned empty, so a caller cascading through output
     formats falls through to the next one instead of accepting silence as success.
     """
-    body: dict = {
+    body: dict[str, Any] = {
         "model": model,
         "input": [{"role": "user", "content": content}],
         "store": False,
         "stream": True,
     }
-    if instructions:
+    if instructions is not None and instructions != "":
         body["instructions"] = instructions  # a {role:"system"} message is rejected here
-    if fmt:
+    if fmt is not None:
         body["text"] = {"format": fmt}
     req = urllib.request.Request(f"{RESOURCE}/responses", data=json.dumps(body).encode(),
                                  headers={"Authorization": f"Bearer {token}",
                                           "Content-Type": "application/json"})
-    out = []
+    out: list[str] = []
     with urllib.request.urlopen(req, timeout=timeout) as r:
         for raw in r:
             line = raw.decode().strip()
@@ -253,7 +256,9 @@ def stream_text(token: str, model: str, content, instructions: str | None = None
             event = json.loads(chunk)
             kind = event.get("type")
             if kind == "response.output_text.delta":
-                out.append(event.get("delta", ""))
+                delta = event.get("delta", "")
+                if isinstance(delta, str):
+                    out.append(delta)
             elif kind == "response.failed":
                 raise SiwcError(json.dumps(event.get("response", {}).get("error", {})))
             elif kind == "response.incomplete":
@@ -267,7 +272,7 @@ def stream_text(token: str, model: str, content, instructions: str | None = None
     return text
 
 
-def image_content(prompt: str, jpeg: bytes) -> list[dict]:
+def image_content(prompt: str, jpeg: bytes) -> list[dict[str, Any]]:
     img = base64.standard_b64encode(jpeg).decode()
     return [
         {"type": "input_text", "text": prompt},
