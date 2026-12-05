@@ -29,7 +29,9 @@ def test_every_sample_concept_matches_the_schema():
 
 
 def test_builtin_kinds_match_what_analyze_accepts():
-    assert set(CONCEPT.schema["$defs"]["builtinKind"]["enum"]) == analyze.ALLOWED
+    schema = CONCEPT.schema
+    assert isinstance(schema, dict)
+    assert set(schema["$defs"]["builtinKind"]["enum"]) == analyze.ALLOWED
 
 
 BAD = [

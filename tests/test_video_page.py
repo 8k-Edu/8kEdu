@@ -31,9 +31,13 @@ def _site(tmp_path, monkeypatch, concepts, meta=None):
     return TestClient(serve.app)
 
 
-def _meta(page, prop):
+def _meta(page: str, prop: str) -> str | None:
     m = re.search(rf'<meta (?:property|name)="{re.escape(prop)}" content="([^"]*)"', page)
-    return m and m.group(1)
+    if m is None:
+        return None
+    value = m.group(1)
+    assert isinstance(value, str)
+    return value
 
 
 SPECS = [
@@ -48,7 +52,9 @@ def test_share_page_carries_per_video_preview_tags(tmp_path, monkeypatch):
     assert r.status_code == 200
     page = r.text
     assert _meta(page, "og:title") == "Let&#x27;s build GPT — interactive"
-    assert "2 interactive widgets (softmax, attention)" in _meta(page, "og:description")
+    description = _meta(page, "og:description")
+    assert description is not None
+    assert "2 interactive widgets (softmax, attention)" in description
     assert _meta(page, "og:image") == f"https://i.ytimg.com/vi/{VID}/hqdefault.jpg"
     assert _meta(page, "og:url") == f"https://8kedu.com/v/{VID}"
     assert _meta(page, "twitter:card") == "summary_large_image"

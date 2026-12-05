@@ -27,6 +27,7 @@ class CanonicalizationTests(unittest.TestCase):
 class MatchingTests(unittest.TestCase):
     def test_exact_canonical_name_is_perfect_match(self):
         node, score = _match_node("self-attention", [{"name": "self-attention"}])
+        assert node is not None
         self.assertEqual(node["name"], "self-attention")
         self.assertEqual(score, 1.0)
 

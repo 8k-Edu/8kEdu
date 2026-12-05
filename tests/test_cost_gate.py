@@ -5,6 +5,7 @@ verified session, and the ingest thread is replaced so no yt-dlp or analyze.py e
 """
 import json
 import unittest
+from typing import override
 from unittest.mock import patch
 
 import serve
@@ -14,6 +15,11 @@ LEARNER = {"handle": "auth-learner", "email": "l@example.com", "is_admin": False
 ADMIN = {"handle": "auth-admin", "email": "a@example.com", "is_admin": True,
          "is_anonymous": False}
 GUEST = {"handle": "auth-anon", "email": "", "is_admin": False, "is_anonymous": True}
+
+
+def _payload(result: object) -> dict[str, object]:
+    assert isinstance(result, dict)
+    return {str(key): value for key, value in result.items()}
 
 
 def _as(identity):
@@ -56,6 +62,7 @@ class LedgerDB:
 
 
 class IngestGateTests(unittest.TestCase):
+    @override
     def setUp(self):
         serve._jobs.clear()
         serve._ingest_mem.clear()
@@ -65,6 +72,7 @@ class IngestGateTests(unittest.TestCase):
         for p in self.patches:
             p.start()
 
+    @override
     def tearDown(self):
         for p in self.patches:
             p.stop()
@@ -74,7 +82,7 @@ class IngestGateTests(unittest.TestCase):
     def _ingest(self, vid, authorization="Bearer t"):
         out = serve.ingest(serve.IngestReq(video=vid), authorization)
         if isinstance(out, serve.JSONResponse):
-            return out.status_code, json.loads(out.body)
+            return out.status_code, json.loads(bytes(out.body))
         return 200, out
 
     def test_an_anonymous_caller_is_refused_and_nothing_starts(self):
@@ -193,7 +201,7 @@ class DefaultEngineTests(unittest.TestCase):
                 patch.object(serve, "_collect_transcript"), \
                 _as(LEARNER):
             out = serve.make_widget(serve.Ask(text="logits", time=1), authorization, None)
-        return out, backend
+        return _payload(out), backend
 
     def test_a_local_default_needs_no_account(self):
         out, backend = self._widget("lmstudio", None)
@@ -203,7 +211,9 @@ class DefaultEngineTests(unittest.TestCase):
     def test_a_cloud_default_refuses_an_anonymous_caller(self):
         out, backend = self._widget("openrouter", None, Credits())
         self.assertTrue(out["need_credits"])
-        self.assertIn("sign in", out["error"])
+        error = out["error"]
+        assert isinstance(error, str)
+        self.assertIn("sign in", error)
         self.assertTrue(out.get("need_account"))  # the page opens its sign-in dialog on this
         self.assertEqual(backend.calls, 0)
 
@@ -216,7 +226,9 @@ class DefaultEngineTests(unittest.TestCase):
 
     def test_a_cloud_default_with_no_credits_is_refused(self):
         out, backend = self._widget("openrouter", "Bearer t", Credits(0))
-        self.assertIn("out of credits", out["error"])
+        error = out["error"]
+        assert isinstance(error, str)
+        self.assertIn("out of credits", error)
         self.assertNotIn("need_account", out)  # signing in again would not help
         self.assertEqual(backend.calls, 0)
 
@@ -246,6 +258,7 @@ class DefaultEngineTests(unittest.TestCase):
                 patch.object(serve, "_cache_put"), patch.object(serve, "_fire_event"), \
                 patch.object(serve, "_collect_transcript"):
             out = serve.make_widget(serve.Ask(text="x", time=1, engine="openrouter"), "Bearer t", None)
+        out = _payload(out)
         self.assertEqual(db.spent, ["auth-learner"])
         self.assertTrue(out["cloud"])
 

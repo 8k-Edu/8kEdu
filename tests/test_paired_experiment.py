@@ -6,8 +6,10 @@ import sys
 import unittest
 from pathlib import Path
 from tempfile import NamedTemporaryFile, TemporaryDirectory
+from typing import cast, override
 
 from analyze import OpenAIBackend
+from openai import OpenAI
 from agent.kg import paired_quality_metrics
 from agent.paired import (ConditionResult, PairedExperimentConfig, compare_scores, eval_main,
                           run_paired_experiment, score_concepts, score_file, video_duration,
@@ -79,21 +81,21 @@ class PairedExperimentSequenceTests(unittest.TestCase):
         )
 
         class FakeStore:
-            def prepare(self, _config):
+            def prepare(self, config):
                 events.append("prepare_seed_only")
                 return [{"name": "self-attention"}]
 
-            def assert_target_absent(self, _config):
+            def assert_target_absent(self, config):
                 events.append("target_absent")
 
-            def finalize(self, _config, _cold, _warm, metrics):
+            def finalize(self, config, cold, warm, metrics):
                 events.append("metrics_persisted")
                 self.metrics = metrics
 
-            def admit(self, _config, _specs):
+            def admit(self, config, specs):
                 events.append("target_admitted")
 
-            def summary(self, _config):
+            def summary(self, config):
                 return {"node_count": 2}
 
         def run_condition(_config, mode):
@@ -144,9 +146,9 @@ class ActualCallInstrumentationTests(unittest.TestCase):
         backend = OpenAIBackend.__new__(OpenAIBackend)
         backend.model = "nemotron-test"
         backend.model_name = "nemotron-test"
-        backend.client = type("Client", (), {
+        backend.client = cast(OpenAI, type("Client", (), {
             "chat": type("Chat", (), {"completions": Completions()})(),
-        })()
+        })())
         backend.call_count = 0
 
         with NamedTemporaryFile(suffix=".jpg") as frame:
@@ -157,12 +159,14 @@ class ActualCallInstrumentationTests(unittest.TestCase):
 
 
 class OutputQualityTests(unittest.TestCase):
+    @override
     def setUp(self):
         self.tmp = TemporaryDirectory()
         self.video = Path(self.tmp.name) / "kCc8FmEb1nY"
         shutil.copytree(SAMPLE, self.video)
         self.specs = json.loads((self.video / "concepts.json").read_text())
 
+    @override
     def tearDown(self):
         self.tmp.cleanup()
 
@@ -201,11 +205,13 @@ class OutputQualityTests(unittest.TestCase):
     def test_widget_correctness_catches_what_valid_lets_through(self):
         ragged = {"has_concept": True, "widget": "matrix_mul", "title": "t", "explanation": "e",
                   "params": {"a": [[1, 2], [3]], "b": [[1], [2]]}}
+        sliders: list[dict[str, str | int] | str] = [
+            {"name": "a", "min": 0, "max": 2, "value": 1}]
         plot = {"has_concept": True, "widget": "function_plot", "title": "t", "explanation": "e",
-                "params": {"expr": "a * Math.exp(-b * x)", "sliders": [{"name": "a", "min": 0, "max": 2, "value": 1}]}}
+                "params": {"expr": "a * Math.exp(-b * x)", "sliders": sliders}}
         self.assertFalse(widget_correct(ragged))
         self.assertFalse(widget_correct(plot))  # `b` is neither x nor a slider
-        plot["params"]["sliders"].append("b")
+        sliders.append("b")
         self.assertTrue(widget_correct(plot))
         plot["params"]["expr"] = "y = 1.5e-3 * Math.pow(x, 2)"
         self.assertTrue(widget_correct(plot))

@@ -112,6 +112,7 @@ def test_live_post_sends_a_signed_json_request(tmp_path):
     frame = tmp_path / "f.jpg"
     frame.write_bytes(b"\xff\xd8jpeg")
     media = client.upload_media(frame)
+    assert media is not None
     out = client.post("hi", [media])
     assert out == {"id": "1850", "text": "hi", "dry_run": False}
     upload, tweet = sent

@@ -15,11 +15,18 @@ empty = {"has_concept": True, "widget": "spreadsheet", "title": "t", "explanatio
          "params": {"cells": []}}
 assert not valid(empty), "empty cells should be invalid"
 
-wide = {"has_concept": True, "widget": "spreadsheet", "title": "t", "explanation": "e",
+wide: dict[str, object] = {"has_concept": True, "widget": "spreadsheet", "title": "t", "explanation": "e",
         "params": {"cells": [[str(i) for i in range(SS_MAX_COLS + 1)], [1] * (SS_MAX_COLS + 1)],
                    "highlight": {"row": 1, "col": SS_MAX_COLS}}}
 clamped = _clamp_spreadsheet(wide)
-assert len(clamped["params"]["cells"][0]) == SS_MAX_COLS
-assert clamped["params"]["highlight"] is None
+params = clamped["params"]
+assert isinstance(params, dict)
+params = {str(key): value for key, value in params.items()}
+cells = params["cells"]
+assert isinstance(cells, list)
+row = cells[0]
+assert isinstance(row, list)
+assert len(row) == SS_MAX_COLS
+assert params["highlight"] is None
 
 print("OK")

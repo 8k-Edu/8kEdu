@@ -1,5 +1,6 @@
 import json
 from datetime import date, datetime
+from email.message import Message
 
 import pytest
 
@@ -123,7 +124,7 @@ def test_grabber_errors_carry_their_status(monkeypatch):
     import urllib.error
 
     def refuse(*a, **k):
-        raise urllib.error.HTTPError("u", 401, "no", {}, None)
+        raise urllib.error.HTTPError("u", 401, "no", Message(), None)
     monkeypatch.setattr(transcripts.urllib.request, "urlopen", refuse)
     with pytest.raises(transcripts.Unavailable) as e:
         transcripts.fetch("fNk_zzaMoSs")
@@ -210,7 +211,9 @@ def test_an_overview_reply_is_cleaned_or_refused():
 def test_feed_ids_become_filters_and_unknown_ones_do_not():
     from catalog import api
     p = {}
-    assert "vc.category_id = %(f0)s" in api._feed_clause("cat:pure-mathematics", p, 0)
+    clause = api._feed_clause("cat:pure-mathematics", p, 0)
+    assert clause is not None
+    assert "vc.category_id = %(f0)s" in clause
     # Channel ids carry their own colon; only the first one separates the kind.
     assert api._feed_clause("ch:tristantube:UCabc", p, 1) == "ch.id = %(f1)s"
     assert p == {"f0": "pure-mathematics", "f1": "tristantube:UCabc"}
