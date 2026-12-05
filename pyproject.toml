@@ -22,12 +22,31 @@ dependencies = [
 dev = [
     "jsonschema>=4.26.0",
     "pytest>=8",
-]  # `uv run pytest` — see AGENTS.md
+    "ty==1.2.0",
+]  # `uv run pytest` / `uv run ty check` — see AGENTS.md
 
 [tool.uv]
 # Stay off a release for a week after publication, so a bad upload has time to
 # surface before it lands in a lockfile. See CONTRIBUTING "Dependencies".
 exclude-newer = "7 days"
+# ty 1.2.0 is pinned deliberately; drop this once it clears the cooldown (2026-12-12).
+exclude-newer-package = { ty = false }
+
+[tool.ty.environment]
+python-version = "3.12"
+python-platform = "all"
+
+[tool.ty.rules]
+all = "error"
+
+[tool.ty.analysis]
+return-type-inference = "always"
+strict-equality-semantics = true
+strict-generic-narrowing = true
+respect-type-ignore-comments = false
+
+[tool.ty.terminal]
+error-on-warning = true
 
 [tool.pytest.ini_options]
 pythonpath = ["."]  # tests import `agent`/`serve` from the repo root
