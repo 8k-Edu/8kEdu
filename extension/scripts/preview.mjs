@@ -1,0 +1,355 @@
+import { createReadStream, promises as fs, watch } from 'node:fs'
+import http from 'node:http'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+const here = path.dirname(fileURLToPath(import.meta.url))
+const root = path.resolve(here, '..')
+const dataRoot = path.resolve(root, '..', 'data')
+const port = Number(process.env.PREVIEW_PORT || 8790)
+const video = process.env.PREVIEW_VIDEO || 'kCc8FmEb1nY'
+
+const DEFAULT_TITLE = "Let's build GPT: from scratch, in code, spelled out."
+const DEFAULT_CHANNEL = 'Andrej Karpathy'
+
+const MIME = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.json': 'application/json; charset=utf-8',
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.svg': 'image/svg+xml',
+  '.ico': 'image/x-icon',
+}
+
+async function readJson(file, fallback) {
+  try {
+    return JSON.parse(await fs.readFile(file, 'utf8'))
+  } catch {
+    return fallback
+  }
+}
+
+async function conceptsOf(id) {
+  if (!/^[\w-]+$/.test(id)) return []
+  return readJson(path.join(dataRoot, id, 'concepts.json'), [])
+}
+
+async function lectureInfo() {
+  const cues = await readJson(path.join(dataRoot, video, 'transcript.json'), [])
+  return {
+    video,
+    title: video === 'kCc8FmEb1nY' ? DEFAULT_TITLE : `Lecture ${video}`,
+    channel: video === 'kCc8FmEb1nY' ? DEFAULT_CHANNEL : 'YouTube',
+    time: 0,
+    duration: Math.round(cues.at(-1)?.end || 0),
+  }
+}
+
+const softmax = (time = 58.2) => ({
+  has_concept: true,
+  widget: 'softmax',
+  title: 'Probabilistic Text Generation via Softmax',
+  explanation:
+    "Adjusting the temperature of the softmax function changes how deterministic or creative the model's next-token predictions are.",
+  params: { logits: [2.5, 1.8, 0.2, -1.0, 0.5], temperature: 1.0 },
+  time,
+})
+
+const THUMB = `<svg xmlns="http://www.w3.org/2000/svg" width="320" height="180" viewBox="0 0 320 180">
+  <rect width="320" height="180" fill="#24301f"/>
+  <circle cx="160" cy="82" r="26" fill="#9ccf70"/>
+  <path d="M153 68 L176 82 L153 96 Z" fill="#24301f"/>
+  <text x="160" y="140" fill="#cfe6bc" font-family="system-ui, sans-serif" font-size="14" text-anchor="middle">8kEdu preview</text>
+</svg>`
+
+const shimPath = path.join(root, 'scripts', 'preview-shim.js')
+
+async function panelDocument() {
+  const html = await fs.readFile(path.join(root, 'src', 'panel.html'), 'utf8')
+  const info = JSON.stringify(await lectureInfo()).replace(/</g, '\\u003c')
+  const boot =
+    `<script>window.__PREVIEW__=${info}</script>` +
+    `<script src="/__shim.js"></script>` +
+    `<script>new EventSource('/__events').addEventListener('reload',()=>location.reload())</script>`
+  const first = html.search(/<script\b/i)
+  return first < 0 ? html.replace(/<\/body>/i, `${boot}</body>`) : html.slice(0, first) + boot + html.slice(first)
+}
+
+const json = (res, body, status = 200) => {
+  res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' })
+  res.end(JSON.stringify(body))
+}
+
+const text = (res, body, status = 200) => {
+  res.writeHead(status, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' })
+  res.end(body)
+}
+
+async function readBody(req) {
+  const chunks = []
+  for await (const chunk of req) chunks.push(chunk)
+  try {
+    return JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}')
+  } catch {
+    return {}
+  }
+}
+
+function sendFile(res, file, method = 'GET') {
+  const type = MIME[path.extname(file).toLowerCase()] || 'application/octet-stream'
+  res.writeHead(200, { 'Content-Type': type, 'Cache-Control': 'no-store' })
+  if (method === 'HEAD') return res.end()
+  createReadStream(file).on('error', () => res.end()).pipe(res)
+}
+
+function resolveStatic(pathname) {
+  const rel = pathname.replace(/^\/+/, '')
+  const parts = rel.split('/')
+  if (!rel || parts.some((p) => p === '' || p === '..' || p === 'node_modules' || p.startsWith('.'))) return null
+  const target = path.resolve(root, rel)
+  return target.startsWith(`${root}${path.sep}`) ? target : null
+}
+
+const clients = new Set()
+
+function openEvents(req, res) {
+  res.writeHead(200, {
+    'Content-Type': 'text/event-stream; charset=utf-8',
+    'Cache-Control': 'no-cache, no-transform',
+    Connection: 'keep-alive',
+  })
+  res.write('retry: 500\n\n')
+  clients.add(res)
+  req.on('close', () => clients.delete(res))
+}
+
+const pushReload = () => {
+  for (const client of clients) client.write('event: reload\ndata: 1\n\n')
+}
+
+// The extension only ever renders in Chrome's side panel, a narrow column; shown at window width
+// the fluid layout reads as a different design. Frame it at that width instead of mocking a browser.
+function shell(width) {
+  const sizes = [320, 380, 440]
+    .map((w) => `<a href="/?w=${w}"${w === width ? ' aria-current="page"' : ''}>${w}</a>`)
+    .join('')
+  return `<!doctype html>
+<meta charset="utf-8">
+<title>8kEdu panel preview</title>
+<style>
+  html, body { height: 100%; margin: 0; background: #1b1d19; }
+  body { display: grid; place-items: center; }
+  .screen { width: ${width}px; height: 100%; background: #fff; box-shadow: 0 0 0 1px #0004, 0 18px 60px #0008; }
+  iframe { display: block; width: 100%; height: 100%; border: 0; }
+  .sizes { position: fixed; top: 8px; left: 50%; transform: translateX(-50%); display: flex; gap: 6px;
+           font: 12px system-ui, sans-serif; color: #9aa38f; }
+  .sizes a { color: inherit; text-decoration: none; padding: 2px 8px; border: 1px solid #ffffff22; border-radius: 99px; }
+  .sizes a[aria-current] { background: #9ccf70; color: #1b1d19; border-color: transparent; }
+</style>
+<div class="sizes">${sizes}<a href="/demo">demo</a></div>
+<div class="screen"><iframe src="/src/panel.html" title="8kEdu panel"></iframe></div>`
+}
+
+// Full-page context: the panel only makes sense next to the player it is describing, so this
+// puts a real YouTube embed and the injected bar beside it at the same proportions as the browser.
+function demoShell(info) {
+  const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c])
+  return `<!doctype html>
+<meta charset="utf-8">
+<title>${esc(info.title)} — 8kEdu preview</title>
+<style>
+  html, body { height: 100%; margin: 0; background: #0f1115; font: 14px system-ui, sans-serif; }
+  .frame { display: flex; height: 100%; }
+  .browser { flex: 1; min-width: 0; display: flex; flex-direction: column; background: #fff; }
+  .tabs { display: flex; gap: 6px; padding: 8px 10px 0; background: #dee1e6; }
+  .tab { background: #fff; border-radius: 8px 8px 0 0; padding: 8px 14px; font-size: 12px;
+         color: #3c4043; max-width: 340px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  .toolbar { display: flex; align-items: center; gap: 10px; padding: 8px 10px; background: #fff;
+             border-bottom: 1px solid #e5e7eb; }
+  .url { flex: 1; background: #f1f3f4; border-radius: 99px; padding: 6px 12px; font-size: 12px;
+         color: #3c4043; overflow: hidden; white-space: nowrap; }
+  .toolbar a { font-size: 12px; color: #1a73e8; text-decoration: none; }
+  .yt { flex: 1; overflow: auto; background: #fff; color: #0f0f0f; }
+  .ytbar { display: flex; align-items: center; gap: 10px; padding: 8px 16px; border-bottom: 1px solid #eee;
+           font-weight: 700; }
+  .ytbar .logo { color: #ff0033; }
+  .player { background: #000; aspect-ratio: 16 / 9; max-height: 62vh; }
+  .player iframe { display: block; width: 100%; height: 100%; border: 0; }
+  .bar { display: flex; gap: 8px; align-items: center; padding: 8px 14px; background: #0f0f0f;
+         color: #d7dbd2; font-size: 12px; }
+  .bar b { color: #9ccf70; }
+  .bar span { padding: 3px 10px; border: 1px solid #ffffff2e; border-radius: 99px; }
+  .meta { padding: 12px 16px; }
+  .meta h1 { margin: 0 0 4px; font-size: 16px; }
+  .meta p { margin: 0; color: #606060; font-size: 12px; }
+  .side { width: 380px; flex: none; background: #fff; border-left: 1px solid #0003; }
+  .side iframe { display: block; width: 100%; height: 100%; border: 0; }
+</style>
+<div class="frame">
+  <div class="browser">
+    <div class="tabs"><div class="tab">${esc(info.title)} - YouTube</div></div>
+    <div class="toolbar">
+      <div class="url">https://www.youtube.com/watch?v=${esc(info.video)}</div>
+      <a href="/?w=380">panel only</a>
+    </div>
+    <div class="yt">
+      <div class="ytbar"><span class="logo">▶</span> YouTube</div>
+      <div class="player"><iframe src="https://www.youtube.com/embed/${esc(info.video)}"
+        title="${esc(info.title)}" allow="accelerometer; autoplay; encrypted-media; picture-in-picture"
+        allowfullscreen></iframe></div>
+      <div class="bar"><b>8kEdu</b><span>make a widget</span><span>point at the screen</span><span>dashboard</span></div>
+      <div class="meta"><h1>${esc(info.title)}</h1><p>${esc(info.channel)}</p></div>
+    </div>
+  </div>
+  <div class="side"><iframe src="/src/panel.html" title="8kEdu panel"></iframe></div>
+</div>`
+}
+
+async function route(req, res, pathname) {
+  const method = req.method || 'GET'
+
+  if (pathname === '/') {
+    const asked = Number(new URL(req.url, `http://${req.headers.host || 'localhost'}`).searchParams.get('w'))
+    const width = Number.isFinite(asked) && asked > 0 ? Math.min(Math.max(asked, 280), 720) : 380
+    res.writeHead(200, { 'Content-Type': MIME['.html'], 'Cache-Control': 'no-store' })
+    return res.end(shell(width))
+  }
+  if (pathname === '/demo') {
+    const html = demoShell(await lectureInfo())
+    res.writeHead(200, { 'Content-Type': MIME['.html'], 'Cache-Control': 'no-store' })
+    return res.end(html)
+  }
+  if (pathname === '/__events') return openEvents(req, res)
+  if (pathname === '/__shim.js') return sendFile(res, shimPath, method)
+  if (pathname === '/__thumb.svg') {
+    res.writeHead(200, { 'Content-Type': 'image/svg+xml', 'Cache-Control': 'no-store' })
+    return res.end(THUMB)
+  }
+  if (pathname === '/src/panel.html') {
+    const html = await panelDocument()
+    res.writeHead(200, { 'Content-Type': MIME['.html'], 'Cache-Control': 'no-store' })
+    return res.end(html)
+  }
+  if (pathname === '/favicon.ico') return sendFile(res, path.join(root, 'icons', 'icon48.png'), method)
+
+  if (pathname === '/api/info') {
+    return json(res, { backend: 'preview', model: 'google/gemini-2.5-flash', engine: 'default' })
+  }
+  if (pathname === '/api/engines') {
+    return json(res, {
+      engines: [
+        {
+          id: 'default',
+          label: 'Server default',
+          available: true,
+          model: 'google/gemini-2.5-flash',
+          models: ['google/gemini-2.5-flash', 'anthropic/claude-sonnet-4'],
+          metered: false,
+        },
+        {
+          id: 'lmstudio',
+          label: 'LM Studio',
+          available: true,
+          model: 'qwen/qwen2.5-vl-7b',
+          models: ['qwen/qwen2.5-vl-7b', 'google/gemma-3-4b'],
+          metered: false,
+        },
+        {
+          id: 'byok:opencode',
+          label: 'OpenCode Console · BYOK',
+          available: true,
+          model: 'deepseek-v4.1-flash',
+          models: ['deepseek-v4.1-flash'],
+          metered: false,
+          auth: false,
+        },
+      ],
+    })
+  }
+  if (pathname === '/api/billing') return json(res, { credits: 19, limit: 20, plan: 'preview' })
+  if (pathname === '/api/prefs') return json(res, method === 'POST' ? { ok: true } : {})
+  if (pathname === '/api/keys') {
+    return json(res, method === 'POST'
+      ? { ok: true }
+      : { providers: [{ id: 'openai', label: 'OpenAI' }, { id: 'anthropic', label: 'Anthropic' }], held: [] })
+  }
+  if (pathname === '/api/saved-widgets') {
+    const saved = (await conceptsOf(video))
+      .filter((c) => c?.widget && c.widget !== 'none')
+      .slice(0, 2)
+      .map((c) => ({ ...c, user_made: true }))
+    return json(res, saved)
+  }
+  if (pathname === '/api/transcript/have') return json(res, { have: true, cues: 214 })
+  if (pathname === '/api/transcript') return json(res, { cues: [], have: true })
+  if (pathname === '/api/widget' && method === 'POST') {
+    const body = await readBody(req)
+    return json(res, softmax(Number(body.time) || undefined))
+  }
+
+  const concepts = pathname.match(/^\/([\w-]+)\/concepts\.json$/)
+  if (concepts) return json(res, await conceptsOf(concepts[1]))
+
+  if (method !== 'GET' && method !== 'HEAD') return text(res, 'not found', 404)
+  const file = resolveStatic(pathname)
+  if (!file) return text(res, 'not found', 404)
+  try {
+    await fs.access(file)
+  } catch {
+    return text(res, 'not found', 404)
+  }
+  return sendFile(res, file, method)
+}
+
+const server = http.createServer(async (req, res) => {
+  const pathname = decodeURIComponent(new URL(req.url, `http://${req.headers.host || '127.0.0.1'}`).pathname)
+  try {
+    await route(req, res, pathname)
+  } catch (error) {
+    if (!res.headersSent) json(res, { error: String(error?.message || error) }, 500)
+    else res.end()
+  }
+})
+
+let pending = null
+const scheduleReload = () => {
+  clearTimeout(pending)
+  pending = setTimeout(pushReload, 120)
+}
+
+for (const target of [path.join(root, 'src'), path.join(root, 'icons')]) {
+  try {
+    watch(target, { recursive: true }, scheduleReload)
+  } catch (error) {
+    console.warn(`preview: cannot watch ${target}: ${error.message}`)
+  }
+}
+try {
+  watch(path.join(root, 'manifest.json'), scheduleReload)
+} catch { /* the manifest is optional for the preview */ }
+
+const heartbeat = setInterval(() => {
+  for (const client of clients) client.write(': keepalive\n\n')
+}, 25000)
+
+server.on('error', (error) => {
+  console.error(error.code === 'EADDRINUSE'
+    ? `preview: port ${port} is taken — set PREVIEW_PORT to another one`
+    : `preview: ${error.message}`)
+  process.exit(1)
+})
+
+server.listen(port, '127.0.0.1', () => {
+  console.log(`preview: http://127.0.0.1:${port}  (lecture ${video})`)
+})
+
+const shutdown = () => {
+  clearInterval(heartbeat)
+  for (const client of clients) client.end()
+  server.close(() => process.exit(0))
+  setTimeout(() => process.exit(0), 500).unref()
+}
+process.on('SIGINT', shutdown)
+process.on('SIGTERM', shutdown)
