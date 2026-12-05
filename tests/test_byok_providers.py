@@ -149,7 +149,7 @@ class ProviderKeyTests(unittest.TestCase):
             with patch.object(serve, "_authenticated_handle", return_value="auth-guest"):
                 found = {e["id"]: e for e in serve.engines("Bearer t")["engines"]}
 
-        self.assertEqual(found["byok:opencode"]["model"], "nemotron-3.5-super-vl-free")
+        self.assertEqual(found["byok:opencode"]["model"], "gemini-3.5-flash")
         self.assertEqual(found["byok:opencode"]["label"], "OpenCode Console · BYOK")
 
 
