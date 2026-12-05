@@ -8,7 +8,7 @@ export const FALLBACK_PROVIDERS = [
   { id: 'openrouter', label: 'OpenRouter', prefix: 'sk-or-', vision: true,
     docs: 'https://openrouter.ai/keys', defaultModel: 'google/gemini-2.5-flash' },
   { id: 'opencode', label: 'OpenCode Console', prefix: '', vision: true,
-    docs: 'https://opencode.ai/console', defaultModel: 'gemini-3.5-flash' },
+    docs: 'https://opencode.ai/console', defaultModel: 'deepseek-v4.1-flash' },
 ]
 
 export const normaliseProvider = (p) => {

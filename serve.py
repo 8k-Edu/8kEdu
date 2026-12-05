@@ -80,9 +80,10 @@ BYOK_PROVIDERS = {
                  "base_url": "https://opencode.ai/inference/openai/v1",
                  "models_url": "https://opencode.ai/inference/v1/models",
                  # OpenCode's free tier is for its own client; a raw Console key needs a paid
-                 # model. gemini-3.5-flash is the cheap vision default.
-                 "default_model": "gemini-3.5-flash",
-                 "models": ["gemini-3.5-flash", "qwen3.8-flash", "claude-haiku-4-5"],
+                 # model. DeepSeek V4.1 Flash is open-weight and accepts images.
+                 "default_model": "deepseek-v4.1-flash",
+                 "models": ["deepseek-v4.1-flash", "qwen3.8-flash", "glm-5.3-flash",
+                            "nemotron-3.5-super-vl-free"],
                  "vision": True, "docs": "https://opencode.ai/console",
                  "auth": "bearer", "discover": True},
     # Native Messages API, not the OpenAI-compatible testing shim — see analyze.AnthropicBackend.
