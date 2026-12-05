@@ -40,15 +40,18 @@ def client(monkeypatch, tmp_path):
     return TestClient(serve.app)
 
 
-def notes(apkg: bytes) -> tuple[list[list[str]], dict, zipfile.ZipFile]:
+def notes(apkg: bytes) -> tuple[list[list[str]], dict[str, str], zipfile.ZipFile]:
     z = zipfile.ZipFile(io.BytesIO(apkg))
     with tempfile.TemporaryDirectory() as tmp:
         db = Path(tmp) / "c.anki2"
         db.write_bytes(z.read("collection.anki2"))
         con = sqlite3.connect(db)
-        rows = [r[0].split("\x1f") for r in con.execute("select flds from notes order by id")]
+        rows: list[list[str]] = [r[0].split("\x1f") for r in con.execute("select flds from notes order by id")]
         con.close()
-    return rows, json.loads(z.read("media")), z
+    media_raw = json.loads(z.read("media"))
+    assert isinstance(media_raw, dict)
+    media = {str(key): str(value) for key, value in media_raw.items()}
+    return rows, media, z
 
 
 def test_one_moment_carries_quote_link_and_frame(client):

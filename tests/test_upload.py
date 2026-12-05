@@ -7,6 +7,7 @@ import unittest
 import warnings
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from typing import TypedDict, override
 from unittest.mock import patch
 
 with warnings.catch_warnings():
@@ -15,8 +16,16 @@ with warnings.catch_warnings():
 
 import serve
 
-LEARNER = {"handle": "auth-0b3f0c2e-8f0e-4c55-9d7c-3a1e2b4c5d6e", "email": "l@example.com",
-           "is_admin": False, "is_anonymous": False}
+
+class _Identity(TypedDict):
+    handle: str
+    email: str
+    is_admin: bool
+    is_anonymous: bool
+
+
+LEARNER: _Identity = {"handle": "auth-0b3f0c2e-8f0e-4c55-9d7c-3a1e2b4c5d6e", "email": "l@example.com",
+                      "is_admin": False, "is_anonymous": False}
 MP4 = b"\x00\x00\x00\x18ftypmp42" + b"\x00" * 64
 WEBM = b"\x1a\x45\xdf\xa3" + b"\x00" * 64
 
@@ -32,6 +41,7 @@ class Captured:
 
 
 class UploadTests(unittest.TestCase):
+    @override
     def setUp(self):
         self.tmp = TemporaryDirectory()
         serve._jobs.clear()
@@ -47,6 +57,7 @@ class UploadTests(unittest.TestCase):
             p.start()
         self.client = TestClient(serve.app)
 
+    @override
     def tearDown(self):
         for p in self.patches:
             p.stop()

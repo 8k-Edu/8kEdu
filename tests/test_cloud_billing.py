@@ -1,8 +1,14 @@
 import unittest
 from pathlib import Path
+from typing import override
 from unittest.mock import patch
 
 import serve
+
+
+def _payload(result: object) -> dict[str, object]:
+    assert isinstance(result, dict)
+    return {str(key): value for key, value in result.items()}
 
 
 class FakeBillingDB:
@@ -12,9 +18,11 @@ class FakeBillingDB:
 
 
 class CloudKeyTests(unittest.TestCase):
+    @override
     def setUp(self):
         serve._byok_keys.clear()
 
+    @override
     def tearDown(self):
         serve._byok_keys.clear()
 
@@ -23,6 +31,7 @@ class CloudKeyTests(unittest.TestCase):
                 patch.object(serve, "_authenticated_handle", return_value="auth-guest"):
             result = serve.set_openrouter_key(serve.KeyReq(key="not-a-key"), "Bearer test")
 
+        result = _payload(result)
         self.assertFalse(result["ok"])
         self.assertNotIn("auth-guest", serve._byok_keys)
 
@@ -32,6 +41,7 @@ class CloudKeyTests(unittest.TestCase):
                 patch.object(serve, "_authenticated_handle", return_value="auth-guest"):
             result = serve.set_openrouter_key(serve.KeyReq(key=key), "Bearer test")
 
+        result = _payload(result)
         self.assertTrue(result["ok"])
         self.assertTrue(result["has_own_key"])
         self.assertEqual(serve._byok_keys["auth-guest"], {"openrouter": key})
@@ -42,16 +52,19 @@ class ProviderKeyTests(unittest.TestCase):
     """One learner may hold several providers' keys at once, and none of them may ever leave
     the process — the endpoints report which providers are held, never the keys."""
 
+    @override
     def setUp(self):
         serve._byok_keys.clear()
 
+    @override
     def tearDown(self):
         serve._byok_keys.clear()
 
     def _set(self, provider, key):
         with patch.object(serve, "_db", FakeBillingDB()), \
                 patch.object(serve, "_authenticated_handle", return_value="auth-guest"):
-            return serve.set_key(serve.ProviderKeyReq(provider=provider, key=key), "Bearer t")
+            result = serve.set_key(serve.ProviderKeyReq(provider=provider, key=key), "Bearer t")
+        return _payload(result)
 
     def _list(self):
         with patch.object(serve, "_authenticated_handle", return_value="auth-guest"):
@@ -68,7 +81,9 @@ class ProviderKeyTests(unittest.TestCase):
         self._set("openai", "sk-live-openai")
         listed = self._list()
 
-        self.assertIn("openai", listed["held"])
+        held = listed["held"]
+        assert isinstance(held, list)
+        self.assertIn("openai", held)
         self.assertNotIn("sk-live-openai", repr(listed))
 
     def test_clearing_one_provider_leaves_the_others(self):
@@ -126,6 +141,7 @@ class CreditReservationTests(unittest.TestCase):
                 patch.object(serve, "_fire_event"):
             result = serve.make_widget(serve.Ask(text="logits", time=1, cloud=True), "Bearer test")
 
+        result = _payload(result)
         self.assertEqual(order, ["spend", "ask"])
         self.assertEqual(result["credits"], 19)
 

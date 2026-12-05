@@ -7,7 +7,7 @@ CONTAINMENT = ROOT / "deploy" / "containment"
 COMMON = CONTAINMENT / "common.sh"
 
 
-def bash(script: str, env: dict | None = None) -> subprocess.CompletedProcess:
+def bash(script: str, env: dict[str, str] | None = None) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
         ["bash", "-c", f'set -euo pipefail\nsource "{COMMON}"\n{script}'],
         capture_output=True, text=True, env=env,
@@ -40,7 +40,7 @@ def test_limit_guard():
         assert bash(f'require_limit "{limit}"').returncode == 2, limit
 
 
-def _fake_docker(tmp_path, value: str, env: dict) -> dict:
+def _fake_docker(tmp_path: Path, value: str, env: dict[str, str]) -> dict[str, str]:
     binary = tmp_path / "docker"
     binary.write_text(f'#!/bin/sh\nprintf "%s\\n" "{value}"\n')
     binary.chmod(0o755)

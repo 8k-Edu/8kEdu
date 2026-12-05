@@ -85,8 +85,11 @@ def test_stored_widget_events_are_redacted(monkeypatch):
 def test_a_chatgpt_failure_does_not_echo_the_exchange_body():
     out = serve._ask_failure(siwc.SiwcError("token exchange failed: 401 access_token=opaque"))
 
-    assert "ChatGPT could not answer" in out["error"]
-    assert "opaque" not in out["error"]
+    assert out is not None
+    error = out["error"]
+    assert isinstance(error, str)
+    assert "ChatGPT could not answer" in error
+    assert "opaque" not in error
 
 
 def test_a_cloud_endpoint_url_cannot_carry_credentials(monkeypatch):
@@ -96,7 +99,9 @@ def test_a_cloud_endpoint_url_cannot_carry_credentials(monkeypatch):
         serve.CloudEndpointReq(base_url=f"https://user:{VALUE}@cloud.example/v1"))
 
     assert out["ok"] is False
-    assert "key field" in out["error"]
+    error = out["error"]
+    assert isinstance(error, str)
+    assert "key field" in error
 
 
 def test_the_public_cloud_config_redacts_credentials_in_a_saved_url(monkeypatch):

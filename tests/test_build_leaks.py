@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 
 SCRIPT = Path(__file__).resolve().parent.parent / "scripts" / "check-build.sh"
-pytestmark = pytest.mark.skipif(not shutil.which("bash"), reason="requires bash")
+pytestmark = pytest.mark.skipif(shutil.which("bash") is None, reason="requires bash")
 
 
 def check(directory):

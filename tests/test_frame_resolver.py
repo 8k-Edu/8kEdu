@@ -3,6 +3,7 @@ import os
 import tempfile
 import unittest
 from pathlib import Path
+from typing import override
 from unittest.mock import patch
 
 import analyze
@@ -46,11 +47,13 @@ class ObjectKeyTests(unittest.TestCase):
 
 
 class ResolveFrameTests(unittest.TestCase):
+    @override
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.frames = Path(self.tmp.name) / "vid" / "frames"
         self.frames.mkdir(parents=True)
 
+    @override
     def tearDown(self):
         self.tmp.cleanup()
 
@@ -106,8 +109,8 @@ class ResolveFrameTests(unittest.TestCase):
         cache = Path(self.tmp.name) / "cache"
         real_mkstemp = tempfile.mkstemp
 
-        def read_only_frames(*args, dir=None, **kwargs):
-            if Path(dir) == self.frames:
+        def read_only_frames(*args, dir: str | os.PathLike[str] | None = None, **kwargs):
+            if dir is not None and Path(dir) == self.frames:
                 raise PermissionError(13, "Read-only file system", str(dir))
             return real_mkstemp(*args, dir=dir, **kwargs)
 
@@ -121,9 +124,11 @@ class ResolveFrameTests(unittest.TestCase):
 
 
 class NegativeCacheTests(unittest.TestCase):
+    @override
     def setUp(self):
         storage._neg.clear()
 
+    @override
     def tearDown(self):
         storage._neg.clear()
 
