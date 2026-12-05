@@ -390,7 +390,8 @@ class MlxBackend:
                 self.model, cast(Any, self.processor), cast(str, prompt), image=[str(src)],
                 max_tokens=800, temperature=0.1, verbose=False,
             )
-            return out.text if hasattr(out, "text") else str(out)
+            text = getattr(out, "text", None)
+            return text if isinstance(text, str) else str(out)
         finally:
             if tmp:
                 tmp.unlink(missing_ok=True)

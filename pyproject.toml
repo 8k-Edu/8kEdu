@@ -44,6 +44,8 @@ return-type-inference = "always"
 strict-equality-semantics = true
 strict-generic-narrowing = true
 respect-type-ignore-comments = false
+# mlx-vlm is macOS-only (sys_platform marker); the same tree is checked on Linux CI.
+allowed-unresolved-imports = ["mlx_vlm.**"]
 
 [tool.ty.terminal]
 error-on-warning = true
