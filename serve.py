@@ -85,7 +85,7 @@ BYOK_PROVIDERS = {
                  "models": ["deepseek-v4.1-flash", "qwen3.8-flash", "glm-5.3-flash",
                             "nemotron-3.5-super-vl-free"],
                  "vision": True, "docs": "https://opencode.ai/console",
-                 "auth": "bearer", "discover": True},
+                 "auth": "bearer", "discover": True, "vision_only": True},
     # Native Messages API, not the OpenAI-compatible testing shim — see analyze.AnthropicBackend.
     "anthropic": {"id": "anthropic", "label": "Anthropic", "prefix": "sk-ant-",
                   "base_url": "https://api.anthropic.com/v1", "default_model": "claude-sonnet-4-6",
@@ -147,7 +147,7 @@ BYOK_PROVIDERS = {
 
 _byok_models: dict[str, dict[str, str]] = {}
 _byok_models_cache: dict[tuple[str, str], tuple[float, list[str]]] = {}
-BYOK_MODELS_TTL = 300
+BYOK_MODELS_TTL = 60
 
 
 def _keys_for(handle: str) -> dict[str, str]:
@@ -1121,15 +1121,19 @@ OLLAMA_URL = os.environ.get("KEDU_OLLAMA_URL", "http://127.0.0.1:11434/v1")
 LOADED_HINT = re.compile(r"loaded", re.I)
 
 
-def _model_rows_at(url: str, api_key: str = "") -> list[dict]:
+def _model_payload(url: str, api_key: str = "") -> dict:
     try:
         headers = {"User-Agent": "8kEdu/0.1 (+https://8kedu.com)"}
         if api_key:
             headers["Authorization"] = f"Bearer {api_key}"
         with urlopen(Request(url, headers=headers), timeout=6) as r:
-            payload = json.loads(r.read())
+            return json.loads(r.read())
     except Exception:
-        return []
+        return {}
+
+
+def _model_rows_at(url: str, api_key: str = "") -> list[dict]:
+    payload = _model_payload(url, api_key)
     rows = []
     for m in payload.get("data") or payload.get("models") or []:
         ident = m.get("id") or m.get("slug")
@@ -1158,11 +1162,33 @@ def _discover_models(base_url: str, api_key: str = "", models_url: str = "") -> 
     return [r["id"] for r in _model_rows_at(url, api_key)]
 
 
+def _opencode_vision_models(api_key: str) -> list[str]:
+    """Only chat models that accept an image and return text — not embeddings, image
+    generators or video models, which the frame pipeline cannot use."""
+    payload = _model_payload("https://opencode.ai/inference/v1/models", api_key)
+    out = []
+    for m in payload.get("data") or payload.get("models") or []:
+        modalities = m.get("modalities") or {}
+        inputs = [str(x) for x in (modalities.get("input") or [])]
+        outputs = [str(x) for x in (modalities.get("output") or [])]
+        if not any(x.startswith("image/") for x in inputs):
+            continue
+        if outputs and "text" not in outputs:
+            continue
+        ident = m.get("id") or m.get("slug")
+        if ident:
+            out.append(ident)
+    return sorted(set(out))
+
+
 def _provider_models(provider: dict, api_key: str = "") -> list[str]:
     """Discovery where the provider documents it, static defaults otherwise. A provider that
     will not answer still has a model to offer, rather than an empty picker."""
     if provider.get("discover"):
-        found = _discover_models(provider["base_url"], api_key, provider.get("models_url", ""))
+        if provider.get("vision_only"):
+            found = _opencode_vision_models(api_key)
+        else:
+            found = _discover_models(provider["base_url"], api_key, provider.get("models_url", ""))
         if found:
             return found
     return list(provider["models"])
