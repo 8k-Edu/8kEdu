@@ -23,8 +23,8 @@ _DELETE_BY_VIDEO = [
 ]
 
 
-def scrub(video_id: str) -> dict:
-    counts = {}
+def scrub(video_id: str) -> dict[str, int]:
+    counts: dict[str, int] = {}
     with db.conn() as c, c.cursor() as cur:
         cur.execute("update paths set video_ids = array_remove(video_ids, %s) "
                     "where %s = any(video_ids)", (video_id, video_id))

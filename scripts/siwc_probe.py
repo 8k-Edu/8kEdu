@@ -23,6 +23,7 @@ import os
 import sys
 import time
 from pathlib import Path
+from typing import Any, TypedDict, cast
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
@@ -35,20 +36,25 @@ FRAME = Path(__file__).parent.parent / "data/A5w-dEgIU1M/captures/c_1153_ba2f2bf
 FRAME_LABELS = ["Price Probability", "Positive Return", "Negative Return", "option"]
 
 
-def load_state() -> dict:
+class State(TypedDict, total=False):
+    ext_agent_host_id: str
+    client_id: str
+
+
+def load_state() -> State:
     try:
-        return json.loads(STATE_FILE.read_text())
+        return cast(State, json.loads(STATE_FILE.read_text()))
     except OSError:
         return {}
 
 
-def sign_in() -> dict:
+def sign_in() -> dict[str, Any]:
     import webbrowser
 
     state = {} if "--fresh" in sys.argv else load_state()
     host_id = state.get("ext_agent_host_id") or siwc.new_host_id()
     issued = state.get("client_id")
-    if issued:
+    if issued is not None and issued != "":
         print(f"  reusing the registration from a previous run ({issued[:14]}…)")
         print("  if the browser shows an error instead of an OpenAI login, rerun with --fresh")
     challenge = siwc.new_challenge()
@@ -73,7 +79,7 @@ def sign_in() -> dict:
         sys.exit("! state mismatch — refusing the callback")
 
     client_id = back.get("client_id") or issued
-    if not client_id:
+    if not isinstance(client_id, str) or not client_id:
         sys.exit("! registration incomplete: no client_id returned")
 
     try:
@@ -115,7 +121,10 @@ def main() -> None:
         print(f"  {m.get('slug') or m.get('id'):<34} {m.get('display_name', '')}")
     if not listed:
         sys.exit("! no models listed for this account")
-    slugs = [m.get("slug") or m.get("id") for m in listed]
+    slugs = [slug for m in listed
+             if isinstance(slug := (m.get("slug") or m.get("id")), str)]
+    if not slugs:
+        sys.exit("! no usable model ids in this account's model list")
 
     print("\n[3/4] text inference")
     try:
@@ -128,7 +137,7 @@ def main() -> None:
         "This is a frame from a lecture. List every text label drawn on it, "
         "then say in one sentence what it plots.", a_test_frame())
 
-    readers = []
+    readers: list[str] = []
     for slug in slugs:
         try:
             reply = siwc.stream_text(token, slug, content, timeout=180)
