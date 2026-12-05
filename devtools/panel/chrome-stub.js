@@ -1,6 +1,6 @@
 (() => {
-  const preview = window.__PREVIEW__ || {}
-  const LOCAL_KEY = 'preview:local'
+  const panel = window.__PANEL__ || {}
+  const LOCAL_KEY = 'panel:local'
   const clone = (value) => (value === undefined ? undefined : JSON.parse(JSON.stringify(value)))
 
   const loadLocal = () => {
@@ -12,20 +12,24 @@
   }
   const saveLocal = (value) => localStorage.setItem(LOCAL_KEY, JSON.stringify(value))
 
-  // Endpoints and the lecture come from the preview server; keep them current even when a
+  // Endpoints and the lecture come from the panel server; keep them current even when a
   // stale origin from an earlier port is sitting in localStorage.
+  // A chosen source survives a reload; only a first visit defaults to local.
+  const seeded = loadLocal()
   saveLocal({
-    ...loadLocal(),
-    source: 'local',
-    api: location.origin,
-    app: location.origin,
+    ...seeded,
+    source: seeded.source || 'local',
+    // Live mode is the hybrid: the panel talks to the real stack while the extension stays
+    // stubbed, so a backend change needs only a page reload, never an extension reload.
+    api: panel.live ? panel.api : location.origin,
+    app: panel.live ? panel.app : location.origin,
     // config.js keeps "local" and "your own" on its own machine address, which the panel
-    // reads for the engine picker and prefs; point that at the preview too.
-    ownApi: location.origin,
-    ownApp: location.origin,
-    video: preview.video || '',
-    title: preview.title || '',
-    handle: 'preview',
+    // reads for the engine picker and prefs; point that at the same place.
+    ownApi: panel.live ? panel.api : location.origin,
+    ownApp: panel.live ? panel.app : location.origin,
+    video: panel.video || '',
+    title: panel.title || '',
+    handle: 'panel',
   })
 
   const listeners = []
@@ -84,6 +88,16 @@
     Object.assign(sessionStore, value)
   })
 
+  if (panel.live && panel.api && panel.app) {
+    const native = window.fetch.bind(window)
+    const target = (url) =>
+      typeof url !== 'string' ? url
+        : url.startsWith(panel.api) ? `/__api${url.slice(panel.api.length)}`
+        : url.startsWith(panel.app) ? `/__app${url.slice(panel.app.length)}`
+        : url
+    window.fetch = (input, init) => native(target(input), init)
+  }
+
   const event = () => {
     const handlers = new Set()
     return {
@@ -94,12 +108,49 @@
   }
 
   const lecture = () => ({
-    video: preview.video || '',
-    title: preview.title || '',
-    channel: preview.channel || '',
-    time: preview.time || 0,
-    duration: preview.duration || 0,
+    video: panel.video || '',
+    title: panel.title || '',
+    channel: panel.channel || '',
+    time: panel.time || 0,
+    duration: panel.duration || 0,
   })
+
+  // The panel's frame actions normally ask the content script to read the player. An embed is
+  // cross-origin, so live mode stands in with a still the panel server can produce (a real
+  // keyframe when the lecture is processed) and posts it to the same endpoint the worker uses.
+  async function mint(act) {
+    if (act !== 'make') return true
+    try {
+      await chromeApi.storage.local.set({ stage: 'capturing' })
+      const frame = await fetch(`/__frame?video=${encodeURIComponent(panel.video)}&time=${panel.time || 0}`)
+      if (!frame.ok) throw new Error('no frame for this lecture yet')
+      const blob = await frame.blob()
+      const image = await new Promise((resolve, reject) => {
+        const reader = new FileReader()
+        reader.onload = () => resolve(reader.result)
+        reader.onerror = () => reject(reader.error)
+        reader.readAsDataURL(blob)
+      })
+      await chromeApi.storage.local.set({ stage: 'reading', capture: image })
+      const saved = loadLocal()
+      const reply = await fetch(`${panel.api}/api/frame-widget`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          video: panel.video,
+          time: panel.time || 0,
+          image,
+          engine: saved.engine || '',
+          model: saved.model || '',
+        }),
+      }).then((response) => response.json())
+      if (reply?.error) throw new Error(reply.error)
+      await chromeApi.storage.local.set({ stage: 'ready', spec: reply })
+    } catch (error) {
+      await chromeApi.storage.local.set({ stage: 'error', specError: String(error?.message || error) })
+    }
+    return true
+  }
 
   async function sendMessage(message = {}) {
     switch (message.kind) {
@@ -108,7 +159,7 @@
       case 'reachable':
         return { onYouTube: true }
       case 'dashboard':
-        return { url: location.origin }
+        return { url: panel.live ? panel.app : location.origin }
       case 'panel-state':
         return { open: true }
       default:
@@ -123,17 +174,27 @@
       onChanged: { addListener: (fn) => listeners.push(fn) },
     },
     runtime: {
-      id: 'preview',
+      id: 'panel-server',
       getURL: (path) => new URL(String(path || '').replace(/^\//, ''), `${location.origin}/`).href,
       sendMessage,
       onMessage: event(),
     },
     tabs: {
       async query() {
-        return [{ id: 1, active: true, currentWindow: true, url: `https://www.youtube.com/watch?v=${preview.video}`, title: preview.title }]
+        return [{ id: 1, active: true, currentWindow: true, url: `https://www.youtube.com/watch?v=${panel.video}`, title: panel.title }]
       },
       async sendMessage(id, message) {
-        return message?.kind === 'state' ? lecture() : true
+        switch (message?.kind) {
+          case 'state':
+            return lecture()
+          case 'invoke':
+            return mint(message.act)
+          case 'seek':
+            panel.time = message.time || 0
+            return true
+          default:
+            return true
+        }
       },
       async create({ url } = {}) {
         window.open(url, '_blank')
@@ -173,10 +234,10 @@
     },
   }
 
-  // panel.js sets the thumbnail to i.ytimg.com; the preview server has no network fixtures,
-  // so route those assignments at a local placeholder instead of logging a failed request.
+  // panel.js sets the thumbnail to i.ytimg.com; the fixture mode has no network fixtures,
+  // so route those assignments at a local placeholder. Live mode wants the real thumbnail.
   const src = Object.getOwnPropertyDescriptor(HTMLImageElement.prototype, 'src')
-  if (src) {
+  if (src && !panel.live) {
     Object.defineProperty(HTMLImageElement.prototype, 'src', {
       configurable: true,
       enumerable: src.enumerable,
