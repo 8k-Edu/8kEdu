@@ -78,3 +78,6 @@ data/.uploads/
 # Credential files downloaded from a provider console (Google OAuth client JSON, etc).
 # Never belongs in the repo; the values go in .env or the provider dashboard.
 secrets/
+
+# Local git worktrees
+.worktrees/
