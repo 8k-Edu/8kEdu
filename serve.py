@@ -20,6 +20,7 @@ import threading
 import time
 from collections import OrderedDict, deque
 from pathlib import Path
+from typing import NotRequired, Protocol, TypedDict, cast, runtime_checkable
 from urllib.parse import urlparse
 from urllib.request import Request, urlopen
 
@@ -45,6 +46,100 @@ from analyze import (BACKEND_CHOICES, CLOUD_BACKENDS, AnthropicBackend, OpenAIBa
                      compose_system, detect_genre, extract_json, make_backend, openrouter_backend,
                      resolve_frame, valid)
 
+class _Frame(TypedDict):
+    time: float
+    file: str
+
+
+class _Cue(TypedDict, total=False):
+    start: float
+    end: float
+    text: str
+
+
+class _ModelRow(TypedDict):
+    id: str
+    label: str
+    loaded: bool
+
+
+class _ByokProvider(TypedDict):
+    id: str
+    label: str
+    prefix: str
+    base_url: str
+    default_model: str
+    models: list[str]
+    vision: bool
+    docs: str
+    auth: str
+    discover: bool
+    models_url: NotRequired[str]
+    vision_only: NotRequired[bool]
+    api: NotRequired[str]
+
+
+class _Identity(TypedDict, total=False):
+    handle: str
+    email: str
+    is_admin: bool
+    is_anonymous: bool
+    expires_at: float
+
+
+class _SiwcSession(TypedDict, total=False):
+    access_token: str
+    refresh_token: str
+    expires_at: float
+    client_id: str
+    models: list[str]
+    model: str
+    session_token: str
+    email: str
+
+
+class _SiwcTokens(TypedDict, total=False):
+    access_token: str
+    refresh_token: str
+    expires_in: int
+    id_token: str
+
+
+class _PublicCloudCfg(TypedDict):
+    configured: bool
+    base_url: str
+    model: str
+
+
+class _ServerInfo(TypedDict):
+    backend: str
+    model: str
+    mode: str
+    cloud: NotRequired[bool]
+
+
+class _VisionBackend(Protocol):
+    model_name: str
+
+    def ask(self, frame: Path, context: str, max_px: int | None = None,
+            system: str | None = None) -> str: ...
+
+
+@runtime_checkable
+class _TextBackend(Protocol):
+    def ask_text(self, prompt: str, system: str | None = None) -> str: ...
+
+
+class _GenRequest(Protocol):
+    text: str
+    time: float
+    ask: str
+    video: str
+    cloud: bool
+    engine: str
+    model: str
+
+
 app = FastAPI()
 app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
 app.include_router(catalog_api.router)
@@ -53,15 +148,15 @@ DATA = Path("data")
 DEFAULT_VIDEO = "kCc8FmEb1nY"  # the one lecture that ships under data/; the app opens here
 PROMPT_VERSION = "v2"  # bump when SYSTEM/prompt changes → new cache keys, no stale serves
 WIDGET_MAX_PX = int(os.environ.get("KEDU_MAX_PX", "768"))
-_frames_cache: dict[str, list] = {}
-backend = None  # set in main()
-info = {"backend": "?", "model": "?", "mode": "?"}
+_frames_cache: dict[str, list[_Frame]] = {}
+backend: _VisionBackend | None = None  # set in main()
+info: _ServerInfo = {"backend": "?", "model": "?", "mode": "?"}
 # handle -> {provider: key}. Memory only: a learner's own key is never written to disk, never
 # logged, and never returned by any endpoint — only whether one is held.
 _byok_keys: dict[str, dict[str, str]] = {}
 _byok_lock = threading.Lock()
 
-BYOK_PROVIDERS = {
+BYOK_PROVIDERS: dict[str, _ByokProvider] = {
     "openai": {"id": "openai", "label": "OpenAI", "prefix": "sk-",
                "base_url": "https://api.openai.com/v1", "default_model": "gpt-5",
                "models": ["gpt-5"], "vision": True,
@@ -186,7 +281,7 @@ class _WindowLimiter:
         self.limit = max(1, int(limit))
         self.window = max(1.0, float(window))
         self._max_identities = max(1, int(max_identities))
-        self._events: dict[str, deque] = {}
+        self._events: dict[str, deque[float]] = {}
         self._lock = threading.Lock()
 
     def hit(self, identity: str) -> int | None:
@@ -243,7 +338,7 @@ def _redacted_error(error: Exception, handle: str, limit: int | None = None) -> 
             text = text.replace(key, "[redacted]")
     return redact(text, limit)
 
-_auth_cache: dict[str, dict] = {}
+_auth_cache: dict[str, _Identity] = {}
 _auth_lock = threading.Lock()
 _AUTH_TTL_MAX = 300  # recheck with Supabase at least this often, whatever the JWT claims
 
@@ -259,7 +354,7 @@ _cloud_cfg: dict[str, str] = {}
 def _load_cloud_cfg() -> None:
     global _cloud_cfg
     try:
-        _cloud_cfg = json.loads(_CLOUD_CFG_FILE.read_text())
+        _cloud_cfg = cast(dict[str, str], json.loads(_CLOUD_CFG_FILE.read_text()))
     except Exception:
         _cloud_cfg = {}
     try:
@@ -271,7 +366,7 @@ def _load_cloud_cfg() -> None:
 _load_cloud_cfg()
 
 
-def _public_cloud_cfg() -> dict:
+def _public_cloud_cfg() -> _PublicCloudCfg:
     """What the UI may see — endpoint + model, never the key."""
     with _cloud_cfg_lock:
         cfg = dict(_cloud_cfg)
@@ -286,8 +381,8 @@ def _public_cloud_cfg() -> dict:
 _SIWC_FILE = DATA / ".siwc.json"
 _siwc_lock = threading.Lock()
 _siwc_refresh_lock = threading.Lock()  # a rotated refresh token makes a concurrent second refresh fail
-_siwc_session: dict = {}   # tokens — memory only, like BYOK keys
-_siwc_pending: dict = {}   # the one in-flight sign-in
+_siwc_session: _SiwcSession = {}   # tokens — memory only, like BYOK keys
+_siwc_pending: dict[str, object] = {}   # the one in-flight sign-in
 
 def _siwc_enabled() -> bool:
     # Off unless explicitly opted in: a tunnelled server would hand one plan to everyone who
@@ -307,7 +402,7 @@ def _byo_origin_ok(origin: str | None) -> bool:
     an arbitrary web origin is not. A missing Origin is a non-browser caller (curl, tests),
     which a hostile page cannot forge.
     """
-    if not origin:
+    if origin is None or not origin:
         return True
     return origin.startswith("chrome-extension://") or origin in BYO_LOCAL_ORIGINS
 
@@ -347,10 +442,10 @@ def _safe_return_to(url: str) -> str:
     return url if parsed.scheme in ("http", "https") and origin in allowed else ""
 
 
-def _siwc_registration() -> dict:
+def _siwc_registration() -> dict[str, str]:
     """client_id and ext_agent_host_id identify this install, not the learner — no secret."""
     try:
-        return json.loads(_SIWC_FILE.read_text())
+        return cast(dict[str, str], json.loads(_SIWC_FILE.read_text()))
     except (OSError, ValueError):
         return {}
 
@@ -366,44 +461,47 @@ def _siwc_save_registration(host_id: str, client_id: str) -> None:
 def _siwc_token() -> str:
     """Current access token, refreshed once if it is about to expire. Raises rather than
     returning a stale token so a failed refresh surfaces as signed-out, not as a 401."""
+    global _siwc_session
     with _siwc_lock:
-        session = dict(_siwc_session)
-    if not session.get("access_token"):
+        session = _siwc_session.copy()
+    if not session.get("access_token", ""):
         raise CloudUnavailable("not signed in to ChatGPT")
     if session.get("expires_at", 0) > time.time() + 60:
         return session["access_token"]
-    if not session.get("refresh_token"):
+    if not session.get("refresh_token", ""):
         return session["access_token"]
     with _siwc_refresh_lock:
         with _siwc_lock:  # another caller may have refreshed while we waited
-            current = dict(_siwc_session)
-        if not current.get("access_token"):
+            current = _siwc_session.copy()
+        if not current.get("access_token", ""):
             raise CloudUnavailable("not signed in to ChatGPT")
         if current.get("expires_at", 0) > time.time() + 60:
             return current["access_token"]
         try:
-            fresh = siwc.refresh(current["refresh_token"], current["client_id"])
+            fresh = cast(_SiwcTokens, siwc.refresh(current["refresh_token"], current["client_id"]))
         except siwc.SiwcError as error:
             with _siwc_lock:
-                _siwc_session.clear()
+                _siwc_session = {}
             raise CloudUnavailable(f"ChatGPT sign-in expired — sign in again ({error})") from None
         _siwc_remember(fresh, current["client_id"])
         return fresh["access_token"]
 
 
-def _siwc_sign_in(tokens: dict) -> str:
+def _siwc_sign_in(tokens: _SiwcTokens) -> str:
     """Mint an 8kEdu session from the ChatGPT identity and return its bearer token.
 
     The role still comes from the server's own allowlists — a claim inside the id_token never
     grants anything, exactly as with a Supabase sign-in.
     """
-    claims = siwc.claims_of(tokens.get("id_token", ""))
-    subject = claims.get("sub") or "unknown"
-    email = (claims.get("email") or "").lower()
+    claims = cast(dict[str, object], siwc.claims_of(tokens.get("id_token", "")))
+    subject_value = claims.get("sub")
+    subject = subject_value if isinstance(subject_value, str) and subject_value else "unknown"
+    email_value = claims.get("email")
+    email = email_value.lower() if isinstance(email_value, str) else ""
     token = "kedu-chatgpt-" + secrets.token_urlsafe(24)
-    identity = {"handle": f"auth-chatgpt-{subject}", "email": email,
-                "is_admin": _on_the_list(email, "KEDU_ADMINS"),
-                "expires_at": time.time() + 30 * 24 * 3600}
+    identity: _Identity = {"handle": f"auth-chatgpt-{subject}", "email": email,
+                           "is_admin": _on_the_list(email, "KEDU_ADMINS"),
+                           "expires_at": time.time() + 30 * 24 * 3600}
     with _auth_lock:
         _auth_cache[token] = identity
     with _siwc_lock:
@@ -412,7 +510,7 @@ def _siwc_sign_in(tokens: dict) -> str:
     return token
 
 
-def _siwc_remember(tokens: dict, client_id: str) -> None:
+def _siwc_remember(tokens: _SiwcTokens, client_id: str) -> None:
     with _siwc_lock:
         _siwc_session.update({
             "access_token": tokens["access_token"],
@@ -430,7 +528,11 @@ def _siwc_models() -> list[str]:
     if cached is not None:
         return cached
     try:
-        models = [m.get("slug") or m.get("id") for m in siwc.list_models(_siwc_token())]
+        models: list[str] = []
+        for row in siwc.list_models(_siwc_token()):
+            slug = row.get("slug") or row.get("id")
+            if isinstance(slug, str) and slug:
+                models.append(slug)
     except Exception:  # noqa: BLE001 - a picker with no list is better than a broken page
         return []
     with _siwc_lock:
@@ -446,19 +548,21 @@ def _siwc_default_model(models: list[str]) -> str:
     return models[0]
 
 
-def _siwc_await_callback(challenge: dict, host_id: str, issued: str | None,
+def _siwc_await_callback(challenge: dict[str, str], host_id: str, issued: str | None,
                          return_to: str = "") -> None:
     """Runs while the learner authorizes in their browser; the extension polls /status."""
     try:
         back = siwc.capture_callback(redirect_to=return_to or None)
-        if back.get("error"):
-            raise siwc.SiwcError(f"{back['error']} {back.get('error_description', '')}".strip())
+        error = back.get("error")
+        if error is not None and error:
+            raise siwc.SiwcError(f"{error} {back.get('error_description', '')}".strip())
         if back.get("state") != challenge["state"]:
             raise siwc.SiwcError("state mismatch — refusing the callback")
-        client_id = back.get("client_id") or issued
-        if not client_id:
+        client_value = back.get("client_id")
+        client_id = client_value if isinstance(client_value, str) and client_value else issued
+        if client_id is None or client_id == "":
             raise siwc.SiwcError("registration incomplete: no client_id returned")
-        tokens = siwc.exchange(back["code"], challenge, client_id)
+        tokens = cast(_SiwcTokens, siwc.exchange(back["code"], challenge, client_id))
         _siwc_save_registration(host_id, client_id)
         _siwc_remember(tokens, client_id)
         _siwc_sign_in(tokens)
@@ -482,7 +586,7 @@ def siwc_start(req: SiwcStartReq | None = None, origin: str | None = Header(defa
     if not _byo_origin_ok(origin):
         return {"ok": False, "error": "refused: this page may not start a ChatGPT sign-in"}
     with _siwc_lock:
-        live = dict(_siwc_pending)
+        live = _siwc_pending.copy()
     # The listener we started is itself holding 1455, so a learner who abandoned the auth tab
     # and clicked again must get that sign-in back rather than "port busy" for five minutes.
     if live.get("url") and not live.get("error"):
@@ -513,11 +617,11 @@ def siwc_status(origin: str | None = Header(default=None)):
         return {"enabled": False, "signed_in": False, "error": "refused"}
     with _siwc_lock:
         signed_in = bool(_siwc_session.get("access_token"))
-        pending = dict(_siwc_pending)
+        pending = _siwc_pending.copy()
         chosen = _siwc_session.get("model", "")
-    out = {"enabled": True, "signed_in": signed_in,
-           "pending": bool(pending.get("started_at")) and not pending.get("error"),
-           "error": pending.get("error", "")}
+    out: dict[str, object] = {"enabled": True, "signed_in": signed_in,
+                              "pending": bool(pending.get("started_at")) and not pending.get("error"),
+                              "error": pending.get("error", "")}
     if signed_in:
         with _siwc_lock:
             # Only to a trusted origin: this is a bearer token for the 8kEdu account.
@@ -539,7 +643,7 @@ def siwc_model(req: SiwcModelReq, origin: str | None = Header(default=None)):
     if not _byo_origin_ok(origin):
         return {"ok": False, "error": "refused"}
     with _siwc_lock:
-        if not _siwc_session.get("access_token"):
+        if not _siwc_session.get("access_token", ""):
             return {"ok": False, "error": "not signed in to ChatGPT"}
         _siwc_session["model"] = req.model
     return {"ok": True, "model": req.model}
@@ -547,10 +651,11 @@ def siwc_model(req: SiwcModelReq, origin: str | None = Header(default=None)):
 
 @app.post("/api/siwc/signout")
 def siwc_signout(origin: str | None = Header(default=None)):
+    global _siwc_session
     if not _byo_origin_ok(origin):
         return {"ok": False, "error": "refused"}
     with _siwc_lock:
-        _siwc_session.clear()
+        _siwc_session = {}
         _siwc_pending.clear()
     return {"ok": True}
 
@@ -580,7 +685,7 @@ def _token_expiry(token: str) -> float:
         return ceiling
 
 
-def _identify(authorization: str | None) -> dict:
+def _identify(authorization: str | None) -> _Identity:
     """{handle, email} for a verified Supabase session. Raises CloudUnavailable otherwise."""
     # Handlers called directly in tests still hold FastAPI's unresolved Header default here.
     if not isinstance(authorization, str) or not authorization.startswith("Bearer "):
@@ -588,7 +693,7 @@ def _identify(authorization: str | None) -> dict:
     token = authorization.removeprefix("Bearer ").strip()
     with _auth_lock:
         cached = _auth_cache.get(token)
-    if cached and cached["expires_at"] > time.time():
+    if cached is not None and cached["expires_at"] > time.time():
         return cached
     base_url = os.environ.get("SUPABASE_URL", "").rstrip("/")
     publishable_key = os.environ.get("SUPABASE_PUBLISHABLE_KEY", "")
@@ -600,16 +705,17 @@ def _identify(authorization: str | None) -> dict:
     )
     try:
         with urlopen(request, timeout=10) as response:
-            user = json.loads(response.read())
+            user = cast(dict[str, object], json.loads(response.read()))
     except Exception as error:
         with _auth_lock:
             _auth_cache.pop(token, None)
         raise CloudUnavailable("session expired — sign in again") from error
-    email = (user.get("email") or "").lower()
-    identity = {"handle": f"auth-{user['id']}", "email": email,
-                "is_admin": _on_the_list(email, "KEDU_ADMINS"),
-                "is_anonymous": bool(user.get("is_anonymous")),
-                "expires_at": _token_expiry(token)}
+    email_value = user.get("email")
+    email = email_value.lower() if isinstance(email_value, str) else ""
+    identity: _Identity = {"handle": f"auth-{user.get('id')}", "email": email,
+                           "is_admin": _on_the_list(email, "KEDU_ADMINS"),
+                           "is_anonymous": bool(user.get("is_anonymous")),
+                           "expires_at": _token_expiry(token)}
     with _auth_lock:
         _auth_cache[token] = identity
     return identity
@@ -642,7 +748,7 @@ def _paying_handle(authorization: str | None, what: str) -> str:
     return handle
 
 
-def _fire_event(payload: dict) -> None:
+def _fire_event(payload: dict[str, object]) -> None:
     if not _db:
         return
     if isinstance(payload.get("error"), str):
@@ -695,7 +801,7 @@ def _role(authorization: str | None) -> str:
         identity = _identify(authorization)
     except CloudUnavailable:
         return "guest"
-    if identity.get("is_admin"):
+    if identity.get("is_admin", False):
         return "admin"
     if _on_the_team(identity.get("email", "")):
         return "team"
@@ -713,8 +819,8 @@ def _team_member(authorization: str | None) -> str | None:
     return identity["handle"] if _on_the_team(identity["email"]) else None
 
 
-def _persisted(spec: dict, video: str, owner: str | None, ev: dict,
-               replaces: str = "", replaces_key: str = "") -> dict:
+def _persisted(spec: dict[str, object], video: str, owner: str | None, ev: dict[str, object],
+               replaces: str = "", replaces_key: str = "") -> dict[str, object]:
     """The generated spec plus whether it made it into the store the timeline reloads.
     Answers carry no widget, so they stay ephemeral like they always were."""
     if not spec.get("widget"):
@@ -739,7 +845,7 @@ def _ms(t0: float) -> int:
 # (genre omitted) reproduces the pre-genre key byte-for-byte — existing cached widgets still hit.
 def _prompt_hash(video: str, frame: str, context: str, genre: str | None = None,
                  model: str | None = None) -> str:
-    g = f"|g={genre}" if genre and genre != "general" else ""
+    g = f"|g={genre}" if genre not in (None, "", "general") else ""
     key = f"{PROMPT_VERSION}|{model or info.get('model','?')}|{video}|{frame}|{context}{g}"
     return hashlib.sha256(key.encode()).hexdigest()
 
@@ -747,16 +853,16 @@ def _prompt_hash(video: str, frame: str, context: str, genre: str | None = None,
 def _region_hash(video: str, frame: str, x: float, y: float, w: float, h: float,
                  genre: str | None = None, model: str | None = None) -> str:
     box = f"{x:.2f},{y:.2f},{w:.2f},{h:.2f}"  # what's in the box drives the result, not the words
-    g = f"|g={genre}" if genre and genre != "general" else ""
+    g = f"|g={genre}" if genre not in (None, "", "general") else ""
     key = f"{PROMPT_VERSION}|region|{model or info.get('model','?')}|{video}|{frame}|{box}{g}"
     return hashlib.sha256(key.encode()).hexdigest()
 
 
-_lru: "OrderedDict[str, dict]" = OrderedDict()
+_lru: OrderedDict[str, dict[str, object]] = OrderedDict()
 _LRU_MAX = 256
 
 
-def _cache_get(h: str):
+def _cache_get(h: str) -> dict[str, object] | None:
     hit = _lru.get(h)
     if hit is not None:
         _lru.move_to_end(h)
@@ -764,7 +870,7 @@ def _cache_get(h: str):
     if not _db:
         return None
     try:
-        result = _db.cache_get(h)
+        result = cast(dict[str, object] | None, _db.cache_get(h))
     except Exception:
         return None
     if result is not None:
@@ -772,14 +878,14 @@ def _cache_get(h: str):
     return result
 
 
-def _lru_put(h: str, result: dict):
+def _lru_put(h: str, result: dict[str, object]) -> None:
     _lru[h] = result
     _lru.move_to_end(h)
     while len(_lru) > _LRU_MAX:
         _lru.popitem(last=False)
 
 
-def _cache_put(h: str, video: str, result: dict):
+def _cache_put(h: str, video: str, result: dict[str, object]) -> None:
     _lru_put(h, result)
     if not _db:
         return
@@ -789,7 +895,7 @@ def _cache_put(h: str, video: str, result: dict):
         pass
 
 
-def _cache_get_first(hashes: list[str]):
+def _cache_get_first(hashes: list[str]) -> dict[str, object] | None:
     """Try candidate hashes in order (new genre-keyed first, legacy second) and serve the first
     hit — so pre-genre widgets keep serving untouched; only a full miss generates + writes new."""
     for h in hashes:
@@ -811,9 +917,11 @@ def _genre_for(video: str, text: str) -> str:
     g = None
     if _db:
         try:
-            g = _db.video_genre(video)
+            raw = _db.video_genre(video)
         except Exception:
-            g = None
+            raw = None
+        if isinstance(raw, str):
+            g = raw
     g = g or detect_genre([{"text": text or "", "start": 0.0}])
     _genre_cache[video] = g
     return g
@@ -829,35 +937,38 @@ class Ask(BaseModel):
     model: str = ""
     replaces: str = ""       # id of the saved widget this refinement supersedes
     replaces_key: str = ""   # pipeline concepts carry no id — see mergeConcepts in timeline.js
-    current_spec: dict | None = None
+    current_spec: dict[str, object] | None = None
     answer: bool = False     # a question wants prose; a selected passage wants a widget
 
 
-def frames_for(video: str) -> list[dict]:
+def frames_for(video: str) -> list[_Frame]:
     """frames.json when it's local, else the frames table — the manifest is only git-tracked
     for some videos, and a bare read_text() here 500s before any frame handling runs."""
     if video in _frames_cache:
         return _frames_cache[video]
+    manifest: list[_Frame]
     try:
-        manifest = json.loads((DATA / video / "frames.json").read_text())
+        manifest = cast(list[_Frame], json.loads((DATA / video / "frames.json").read_text()))
     except OSError:
+        manifest = []
         try:
-            manifest = _db.frames_manifest(video) if _db else []
+            rows = _db.frames_manifest(video) if _db else []
+            manifest = [_Frame(time=float(row["time"]), file=str(row["file"])) for row in rows]
         except Exception:
-            manifest = []
+            pass
     if manifest:  # an empty result may just be a DB blip — don't pin it for the process
         _frames_cache[video] = manifest
     return manifest
 
 
-def nearest_frame(video: str, t: float) -> dict | None:
+def nearest_frame(video: str, t: float) -> _Frame | None:
     """None when the video has no manifest anywhere — callers turn that into the same
     keyframes-missing answer a frameless video already gets, not a 500 out of min()."""
     frames = frames_for(video)
     return min(frames, key=lambda f: abs(f["time"] - t)) if frames else None
 
 
-def _clock(t) -> str:
+def _clock(t: float) -> str:
     seconds = max(0, int(float(t or 0)))
     return f"{seconds // 60}:{seconds % 60:02d}"
 
@@ -867,7 +978,7 @@ def _clock(t) -> str:
 TRANSCRIPT_BUDGET = 24000
 
 
-def _transcript_lines(cues: list[dict], at: float) -> str:
+def _transcript_lines(cues: list[_Cue], at: float) -> str:
     """The lecture as timestamped lines, with the student's position marked.
 
     This used to send only the cues within 35s of the playhead, which made "summarize this
@@ -898,14 +1009,15 @@ def _transcript_lines(cues: list[dict], at: float) -> str:
     return "\n".join(stamped[lo:hi + 1])
 
 
-def _transcript_answer(req, use, model_name, handle: str = ""):
+def _transcript_answer(req: _GenRequest, use: _VisionBackend | _TextBackend, model_name: str,
+                       handle: str = "") -> dict[str, object] | None:
     """Answer a question from the transcript alone.
 
     A lecture nobody has ingested has no keyframes, and every backend's ask() needs a frame —
     so a plain question used to die on "this video hasn't been processed yet" even once its
     transcript had been collected. A question is not a widget: it does not need the picture.
     """
-    if not hasattr(use, "ask_text"):
+    if not isinstance(use, _TextBackend):
         return None
     cues = _ensure_transcript(req.video)  # bounded: collects now rather than in the background
     if not cues:
@@ -935,13 +1047,15 @@ def _transcript_answer(req, use, model_name, handle: str = ""):
         print(f"! transcript answer failed for {req.video}: {_redacted_error(error, handle, 140)}")
         # A swap refusal is actionable; "no keyframe manifest" would blame the wrong thing.
         swap = _swap_refused(error, model_name)
-        return {"error": swap, "model_locked": True} if swap else None
+        if swap is not None:
+            return {"error": swap, "model_locked": True}
+        return None
     answer = (answer or "").strip()
     return {"answer": answer, "time": req.time, "model": model_name,
             "grounded": "transcript"} if answer else None
 
 
-def _no_manifest(video: str, t: float, kind: str) -> dict:
+def _no_manifest(video: str, t: float, kind: str) -> dict[str, object]:
     """Fire an event so widget_events records these misses too; every other error path in
     the handlers does the same. Otherwise 'no manifest anywhere' is invisible to /agent/perf."""
     _fire_event({"video_id": video, "t_s": t, "kind": kind, "spec_valid": False,
@@ -949,7 +1063,7 @@ def _no_manifest(video: str, t: float, kind: str) -> dict:
     return {"error": "this video hasn't been processed yet — no keyframe manifest on disk or in Supabase"}
 
 
-def _no_keyframes(kind: str) -> dict:
+def _no_keyframes(kind: str) -> dict[str, object]:
     return {"error": f"this video's keyframes aren't on disk — reprocess it (⚡ Process this video) to enable {kind} asks"}
 
 
@@ -972,7 +1086,7 @@ def _publish_recovered(video: str, t_s: float, path: Path) -> None:
         db.upsert_frames(video, [(t_s, storage.upload_frame(video, path))])
 
 
-def _recover_frame(video: str, fr: dict, src: Path) -> tuple[Path, str, int]:
+def _recover_frame(video: str, fr: _Frame, src: Path) -> tuple[Path, str, int]:
     """Last resort for a frame on no disk and in no bucket: pull that one moment from YouTube.
     Never raises — on failure it returns `src` untouched, so the caller's not-on-disk handling
     fires. Single-flighted per (video, frame): scrubbing must not spawn a yt-dlp per click."""
@@ -997,7 +1111,7 @@ def _recover_frame(video: str, fr: dict, src: Path) -> tuple[Path, str, int]:
         return got, "recovered", _ms(t0)
 
 
-def _frame_path(ev: dict, video: str, fr: dict) -> Path:
+def _frame_path(ev: dict[str, object], video: str, fr: _Frame) -> Path:
     """Local jpg, else Supabase Storage, else that one frame pulled from YouTube. Only reached
     on a cache miss, so a cached widget never triggers a download. A miss at every tier returns
     the absent path so the caller's own not-on-disk handling fires unchanged."""
@@ -1012,31 +1126,39 @@ def _frame_path(ev: dict, video: str, fr: dict) -> Path:
 SS_MAX_ROWS, SS_MAX_COLS = 5, 8
 
 
-def _clamp_spreadsheet(spec: dict) -> dict:
+def _clamp_spreadsheet(spec: dict[str, object]) -> dict[str, object]:
     """Small local models ignore the prompt's 'at most 8x5' hint, so enforce it here:
     trim the grid to SS_MAX_ROWS x SS_MAX_COLS and drop an out-of-range highlight."""
     if spec.get("widget") != "spreadsheet":
         return spec
     p = spec.get("params")
-    if not isinstance(p, dict) or not isinstance(p.get("cells"), list):
+    if not isinstance(p, dict):
         return spec
-    p["cells"] = [row[:SS_MAX_COLS] for row in p["cells"][:SS_MAX_ROWS] if isinstance(row, list)]
-    hi = p.get("highlight")
-    if isinstance(hi, dict) and (hi.get("row", 0) >= len(p["cells"]) or hi.get("col", 0) >= SS_MAX_COLS):
-        p["highlight"] = None
+    params = cast(dict[str, object], p)
+    cells = params.get("cells")
+    if not isinstance(cells, list):
+        return spec
+    clamped = [row[:SS_MAX_COLS] for row in cells[:SS_MAX_ROWS] if isinstance(row, list)]
+    params["cells"] = clamped
+    hi = params.get("highlight")
+    if isinstance(hi, dict):
+        highlight = cast(dict[str, object], hi)
+        if (cast(int, highlight.get("row", 0)) >= len(clamped)
+                or cast(int, highlight.get("col", 0)) >= SS_MAX_COLS):
+            params["highlight"] = None
     return spec
 
 
 REFINEMENT_SOURCE_MAX_CHARS = 12000
 
 
-def _source_size(spec: dict) -> int:
+def _source_size(spec: dict[str, object]) -> int:
     return len(json.dumps(spec, ensure_ascii=False, separators=(",", ":")))
 
 
-def _bounded_refinement_source(source: dict) -> tuple[dict | None, str | None]:
+def _bounded_refinement_source(source: dict[str, object]) -> tuple[dict[str, object] | None, str | None]:
     try:
-        spec = json.loads(json.dumps(source))
+        spec = cast(dict[str, object], json.loads(json.dumps(source)))
     except (TypeError, ValueError):
         return None, "the current widget could not be serialized"
     params = spec.get("params")
@@ -1044,9 +1166,11 @@ def _bounded_refinement_source(source: dict) -> tuple[dict | None, str | None]:
         return None, "the current widget has no editable parameters"
     widget = spec.get("widget")
     cells = params.get("cells")
-    if widget in {"notebook", "spreadsheet"} and not isinstance(cells, list):
-        return None, "the current widget has invalid editable parameters"
-    editable_cells = cells if widget in {"notebook", "spreadsheet"} else []
+    editable_cells: list[object] = []
+    if widget in {"notebook", "spreadsheet"}:
+        if not isinstance(cells, list):
+            return None, "the current widget has invalid editable parameters"
+        editable_cells = cast(list[object], cells)
     for cell in editable_cells:
         if widget == "notebook" and not isinstance(cell, str):
             return None, "the current notebook has an invalid cell"
@@ -1057,7 +1181,7 @@ def _bounded_refinement_source(source: dict) -> tuple[dict | None, str | None]:
     return spec, None
 
 
-def _refinement_context(req: Ask, source: dict) -> str:
+def _refinement_context(req: Ask, source: dict[str, object]) -> str:
     return (
         f'Teacher is saying: "{req.text[:1200]}"\n\n'
         f'The learner wants this edit: "{req.ask[:300]}"\n\n'
@@ -1072,9 +1196,10 @@ def _refinement_context(req: Ask, source: dict) -> str:
     )
 
 
-def _refinement_widget_type_error(source: dict | None, spec: dict) -> str | None:
+def _refinement_widget_type_error(source: dict[str, object] | None,
+                                  spec: dict[str, object]) -> str | None:
     """Refining never converts: a different widget type means building a new widget instead."""
-    source_widget = source.get("widget") if source else None
+    source_widget = source.get("widget") if source is not None else None
     if source_widget and spec.get("widget") != source_widget:
         return "the refinement changed widget type; your current widget was unchanged"
     return None
@@ -1089,7 +1214,14 @@ class CloudUnavailable(Exception):
         self.account = account
 
 
-def _cloud_ctx(handle: str):
+def _credits(handle: str) -> int:
+    """The learner's credit balance; agent.db's billing helpers are untyped."""
+    if _db is None:
+        raise CloudUnavailable("billing offline")
+    return cast(int, _db.user_billing(handle)["credits"])
+
+
+def _cloud_ctx(handle: str) -> tuple[_VisionBackend, bool, str]:
     """Resolve a cloud (OpenRouter) backend for this learner.
     Returns (backend, metered, model_name). BYOK key → unmetered; else platform key + credits.
     Raises CloudUnavailable when the learner can't pay (no key, no credits, billing offline)."""
@@ -1097,19 +1229,19 @@ def _cloud_ctx(handle: str):
     # unmetered, ahead of OpenRouter. Set from the dashboard settings by an admin.
     with _cloud_cfg_lock:
         cfg = dict(_cloud_cfg)
-    if cfg.get("base_url"):
+    if cfg.get("base_url", "") != "":
         b = OpenAIBackend(cfg["base_url"], cfg.get("api_key") or "none", cfg.get("model") or "default")
         return b, False, cfg.get("model") or "custom"
     if not _db:
         raise CloudUnavailable("billing offline")
     mdl = os.environ.get("OPENROUTER_MODEL", "google/gemini-2.5-flash")
     key = _keys_for(handle).get("openrouter")
-    if key:
+    if key is not None and key != "":
         return openrouter_backend(key, mdl), False, mdl
     platform = os.environ.get("OPENROUTER_API_KEY")
-    if not platform:
+    if platform is None or platform == "":
         raise CloudUnavailable("cloud not configured (no OPENROUTER_API_KEY)")
-    if _db.user_billing(handle)["credits"] <= 0:
+    if _credits(handle) <= 0:
         raise CloudUnavailable("out of credits — add your own OpenRouter key or use the local model")
     return openrouter_backend(platform, mdl), True, mdl
 
@@ -1124,23 +1256,28 @@ OLLAMA_URL = os.environ.get("KEDU_OLLAMA_URL", "http://127.0.0.1:11434/v1")
 LOADED_HINT = re.compile(r"loaded", re.I)
 
 
-def _model_payload(url: str, api_key: str = "") -> dict:
+def _model_payload(url: str, api_key: str = "") -> dict[str, object]:
     try:
         headers = {"User-Agent": "8kEdu/0.1 (+https://8kedu.com)"}
         if api_key:
             headers["Authorization"] = f"Bearer {api_key}"
         with urlopen(Request(url, headers=headers), timeout=6) as r:
-            return json.loads(r.read())
+            return cast(dict[str, object], json.loads(r.read()))
     except Exception:
         return {}
 
 
-def _model_rows_at(url: str, api_key: str = "") -> list[dict]:
+def _model_rows_at(url: str, api_key: str = "") -> list[_ModelRow]:
     payload = _model_payload(url, api_key)
-    rows = []
-    for m in payload.get("data") or payload.get("models") or []:
+    rows: list[_ModelRow] = []
+    listings = payload.get("data") or payload.get("models")
+    if not isinstance(listings, list):
+        return rows
+    for m in listings:
+        if not isinstance(m, dict):
+            continue
         ident = m.get("id") or m.get("slug")
-        if not ident:
+        if not isinstance(ident, str) or not ident:
             continue
         label = str(m.get("name") or m.get("display_name") or "").strip()
         rows.append({"id": ident, "label": label or ident,
@@ -1149,7 +1286,7 @@ def _model_rows_at(url: str, api_key: str = "") -> list[dict]:
     return rows
 
 
-def _model_rows(base_url: str, api_key: str = "") -> list[dict]:
+def _model_rows(base_url: str, api_key: str = "") -> list[_ModelRow]:
     """[{id, label, loaded}] a provider advertises, loaded first. Best effort — a provider that
     will not answer simply offers no list, and the caller can still name a model by hand."""
     return _model_rows_at(base_url.rstrip("/") + "/models", api_key)
@@ -1169,26 +1306,35 @@ def _opencode_vision_models(api_key: str) -> list[str]:
     """Only chat models that accept an image and return text — not embeddings, image
     generators or video models, which the frame pipeline cannot use."""
     payload = _model_payload("https://opencode.ai/inference/v1/models", api_key)
-    out = []
-    for m in payload.get("data") or payload.get("models") or []:
-        modalities = m.get("modalities") or {}
-        inputs = [str(x) for x in (modalities.get("input") or [])]
-        outputs = [str(x) for x in (modalities.get("output") or [])]
+    out: list[str] = []
+    listings = payload.get("data") or payload.get("models")
+    if not isinstance(listings, list):
+        return out
+    for m in listings:
+        if not isinstance(m, dict):
+            continue
+        modalities = m.get("modalities")
+        if not isinstance(modalities, dict):
+            modalities = {}
+        raw_inputs = modalities.get("input")
+        inputs = [str(x) for x in raw_inputs] if isinstance(raw_inputs, list) else []
+        raw_outputs = modalities.get("output")
+        outputs = [str(x) for x in raw_outputs] if isinstance(raw_outputs, list) else []
         if not any(x.startswith("image/") for x in inputs):
             continue
         if outputs and "text" not in outputs:
             continue
         ident = m.get("id") or m.get("slug")
-        if ident:
+        if isinstance(ident, str) and ident:
             out.append(ident)
     return sorted(set(out))
 
 
-def _provider_models(provider: dict, api_key: str = "") -> list[str]:
+def _provider_models(provider: _ByokProvider, api_key: str = "") -> list[str]:
     """Discovery where the provider documents it, static defaults otherwise. A provider that
     will not answer still has a model to offer, rather than an empty picker."""
     if provider.get("discover"):
-        if provider.get("vision_only"):
+        if provider.get("vision_only", False):
             found = _opencode_vision_models(api_key)
         else:
             found = _discover_models(provider["base_url"], api_key, provider.get("models_url", ""))
@@ -1241,13 +1387,15 @@ def _default_label() -> str:
     return f"server default · {b}"
 
 
-def engine_catalogue() -> list[dict]:
+def engine_catalogue() -> list[dict[str, object]]:
     """What this server can actually route to. Only these ids are accepted from a request — a
     caller never supplies a base_url, or it could aim the server at anything it likes."""
-    out = [{"id": "default", "label": _default_label(),
-            "model": info.get("model"), "models": [], "metered": False, "auth": False}]
-    if os.environ.get("KEDU_BASE_URL"):
-        rows = _model_rows(os.environ["KEDU_BASE_URL"], os.environ.get("KEDU_API_KEY", ""))
+    out: list[dict[str, object]] = [
+        {"id": "default", "label": _default_label(),
+         "model": info.get("model"), "models": [], "metered": False, "auth": False}]
+    base_url = os.environ.get("KEDU_BASE_URL", "")
+    if base_url:
+        rows = _model_rows(base_url, os.environ.get("KEDU_API_KEY", ""))
         out[0]["models"] = [r["id"] for r in rows]
         # A router that serves one model at a time refuses every other id it lists, so the
         # picker has to show which one is resident rather than offering 27 that will 409.
@@ -1277,7 +1425,7 @@ def engine_catalogue() -> list[dict]:
         out.append({"id": "siwc", "label": "ChatGPT plan · BYOS",
                     "model": siwc_chosen or _siwc_default_model(models),
                     "models": models, "metered": False, "auth": False})
-    if os.environ.get("OPENROUTER_API_KEY"):
+    if os.environ.get("OPENROUTER_API_KEY", ""):
         out.append({"id": "openrouter", "label": "OpenRouter · metered",
                     "model": os.environ.get("OPENROUTER_MODEL", "google/gemini-2.5-flash"),
                     "models": _openrouter_vision_models(), "metered": True, "auth": True})
@@ -1321,7 +1469,7 @@ def _signed_in(authorization: str | None, what: str) -> str:
 
 
 def _resolve_engine(engine: str, model: str, authorization: str | None,
-                    origin: str | None = None):
+                    origin: str | None = None) -> tuple[_VisionBackend, bool, str]:
     """(backend, metered, model_name) for an explicitly chosen engine.
     Paying and self-hosted engines keep exactly the gate the cloud toggle already applies."""
     if engine in ("", "default"):
@@ -1333,7 +1481,7 @@ def _resolve_engine(engine: str, model: str, authorization: str | None,
     if engine == "endpoint":
         with _cloud_cfg_lock:
             cfg = dict(_cloud_cfg)
-        if not cfg.get("base_url"):
+        if not cfg.get("base_url", ""):
             raise CloudUnavailable("no custom endpoint is configured")
         _signed_in(authorization, "the custom endpoint")
         chosen = model or cfg.get("model") or "default"
@@ -1341,7 +1489,7 @@ def _resolve_engine(engine: str, model: str, authorization: str | None,
     if engine.startswith("byok:"):
         pid = engine.split(":", 1)[1]
         provider = BYOK_PROVIDERS.get(pid)
-        if not provider:
+        if provider is None:
             raise CloudUnavailable(f"unknown provider {pid!r}")
         # Your own key, like your own subscription, needs no 8kEdu account.
         try:
@@ -1349,14 +1497,14 @@ def _resolve_engine(engine: str, model: str, authorization: str | None,
         except CloudUnavailable:
             raise CloudUnavailable(f"{provider['label']} needs you to sign in") from None
         key = _keys_for(handle).get(pid)
-        if not key and provider["auth"] != "none":
+        if (key is None or key == "") and provider["auth"] != "none":
             raise CloudUnavailable(f"no {provider['label']} key is set — add one in the extension")
         with _byok_lock:
             saved = (_byok_models.get(handle) or {}).get(pid)
         chosen = model or saved or provider["default_model"]
         # The learner is paying their provider directly, so nothing here is metered.
         if provider.get("api") == "anthropic":
-            return AnthropicBackend(provider["base_url"], key, chosen), False, chosen
+            return AnthropicBackend(provider["base_url"], key or "none", chosen), False, chosen
         return OpenAIBackend(provider["base_url"], key or "none", chosen), False, chosen
     if engine == "siwc":
         # No Supabase handle: requiring one would defeat the point of spending your own
@@ -1367,17 +1515,19 @@ def _resolve_engine(engine: str, model: str, authorization: str | None,
         if not _byo_origin_ok(origin):
             raise CloudUnavailable("refused: this page may not spend your ChatGPT plan")
         with _siwc_lock:
-            if not _siwc_session.get("access_token"):
+            if not _siwc_session.get("access_token", ""):
                 raise CloudUnavailable("not signed in to ChatGPT — sign in from the extension")
             chosen = model or _siwc_session.get("model") or siwc.VISION_DEFAULT
         # The learner's own plan pays for this, so nothing here is metered.
         return ResponsesBackend(_siwc_token, chosen), False, chosen
     if engine == "openrouter":
         handle = _paying_handle(authorization, "OpenRouter")
-        key = os.environ.get("OPENROUTER_API_KEY")
+        key = os.environ.get("OPENROUTER_API_KEY", "")
         if not key:
             raise CloudUnavailable("cloud not configured (no OPENROUTER_API_KEY)")
-        if not _db or _db.user_billing(handle)["credits"] <= 0:
+        if _db is None:
+            raise CloudUnavailable("out of credits")
+        if _credits(handle) <= 0:
             raise CloudUnavailable("out of credits")
         chosen = model or os.environ.get("OPENROUTER_MODEL", "google/gemini-2.5-flash")
         return openrouter_backend(key, chosen), True, chosen
@@ -1390,32 +1540,36 @@ def _default_is_metered() -> bool:
     return info.get("backend") in CLOUD_BACKENDS
 
 
-def _server_default(authorization: str | None, model: str = ""):
+def _server_default(authorization: str | None,
+                    model: str = "") -> tuple[_VisionBackend, bool, str]:
     """(backend, metered, model_name) for a request that names no engine. A local default stays
     free and open; a cloud one takes the same account and credit the explicit cloud path does."""
+    # main() sets the global before serving; a direct/test call with no backend keeps the
+    # historical behaviour of failing at the call site, not here.
+    use = cast(_VisionBackend, backend)
     chosen = model or info.get("model")
     if not _default_is_metered():
-        return backend, False, chosen
+        return use, False, chosen
     handle = _paying_handle(authorization, "this server's cloud model")
     if not _db:
         raise CloudUnavailable("billing offline — the cloud model is unavailable")
-    if _db.user_billing(handle)["credits"] <= 0:
+    if _credits(handle) <= 0:
         raise CloudUnavailable("out of credits — add your own key or use a local model")
-    return backend, True, chosen
+    return use, True, chosen
 
 
-def _key_backed(req, handle: str) -> bool:
+def _key_backed(req: _GenRequest, handle: str) -> bool:
     """Whether this request will spend a learner's own provider key, which is the work the
     BYOK limiter covers. A local provider that needs no key is excluded."""
     if (req.engine or "").startswith("byok:"):
         provider = BYOK_PROVIDERS.get(req.engine.split(":", 1)[1])
-        return bool(provider and provider["auth"] != "none")
+        return provider is not None and provider["auth"] != "none"
     if req.cloud and not (req.engine or req.model):
         return "openrouter" in _keys_for(handle)
     return False
 
 
-def _byok_limited(req, handle: str, authorization: str | None = None,
+def _byok_limited(req: _GenRequest, handle: str, authorization: str | None = None,
                   origin: str | None = None) -> JSONResponse | None:
     if not _key_backed(req, handle):
         return None
@@ -1426,10 +1580,11 @@ def _byok_limited(req, handle: str, authorization: str | None = None,
         except CloudUnavailable:
             pass
     retry_after = _byok_analysis_limiter.hit(identity)
-    return _too_many(retry_after, "requests with your own key") if retry_after else None
+    return _too_many(retry_after, "requests with your own key") if retry_after is not None else None
 
 
-def _pick_engine(req, authorization: str | None, origin: str | None):
+def _pick_engine(req: _GenRequest, authorization: str | None,
+                 origin: str | None) -> tuple[_VisionBackend, bool, str, str]:
     """(backend, metered, model_name, handle) for a generation request. Raises CloudUnavailable.
     When the call is metered the handle is the signed-in payer, never the shared demo learner."""
     if req.engine or req.model:
@@ -1445,11 +1600,11 @@ def _pick_engine(req, authorization: str | None, origin: str | None):
     return use, metered, model_name, (_authenticated_handle(authorization) if metered else _handle())
 
 
-def _refused(e: "CloudUnavailable", handle: str | None = None) -> dict:
-    out = {"error": e.reason, "need_credits": True, "cloud": True}
-    if getattr(e, "account", False):
+def _refused(e: CloudUnavailable, handle: str | None = None) -> dict[str, object]:
+    out: dict[str, object] = {"error": e.reason, "need_credits": True, "cloud": True}
+    if e.account:
         out["need_account"] = True
-    if handle and _db:
+    if handle is not None and _db is not None:
         try:
             out.update(_db.user_billing(handle))
         except Exception:  # noqa: BLE001 - the refusal matters more than the balance
@@ -1457,28 +1612,36 @@ def _refused(e: "CloudUnavailable", handle: str | None = None) -> dict:
     return out
 
 
-def _out_of_credits(handle: str) -> dict:
-    return {"error": "out of credits — add your own OpenRouter key or use the local model",
-            "need_credits": True, "cloud": True, **_db.user_billing(handle)}
+def _out_of_credits(handle: str) -> dict[str, object]:
+    out: dict[str, object] = {
+        "error": "out of credits — add your own OpenRouter key or use the local model",
+        "need_credits": True, "cloud": True}
+    if _db is not None:
+        out.update(_db.user_billing(handle))
+    return out
 
 
-def _metered_answer(req, use, model_name, metered: bool, handle: str):
+def _metered_answer(req: _GenRequest, use: _VisionBackend, model_name: str,
+                    metered: bool, handle: str) -> dict[str, object] | None:
     """_transcript_answer, charged like a widget when the engine bills per call."""
-    credits_left = None
-    if metered and _db:
+    credits_left: int | None = None
+    if metered and _db is not None:
         credits_left = _db.spend_credit(handle, model_name, 1)
         if credits_left is None:
             return _out_of_credits(handle)
     try:
         answered = _transcript_answer(req, use, model_name, handle)
     except Exception:
-        if credits_left is not None:
+        if credits_left is not None and _db is not None:
             _db.refund_credit(handle, model_name, 1)
         raise
-    if credits_left is not None and (not answered or "error" in answered):
-        _db.refund_credit(handle, model_name, 1)
+    if credits_left is not None and (answered is None or not answered or "error" in answered):
+        if _db is not None:
+            _db.refund_credit(handle, model_name, 1)
         return answered
-    return _with_billing(answered, metered, model_name, credits_left) if answered else None
+    if answered is None or not answered:
+        return None
+    return _with_billing(answered, metered, model_name, credits_left)
 
 
 def _swap_refused(error: Exception, asked: str) -> str | None:
@@ -1492,14 +1655,14 @@ def _swap_refused(error: Exception, asked: str) -> str | None:
             f"{asked or 'the configured model'} — pick the loaded one, or free the server")
 
 
-def _ask_failure(e: Exception, asked: str = "") -> dict | None:
+def _ask_failure(e: Exception, asked: str = "") -> dict[str, object] | None:
     """A readable answer for the failures a learner can actually act on, instead of a 500.
 
     Deliberately does not set `need_credits`/`cloud`: those drive the metered-cloud sign-in UI,
     and showing it for a BYOS problem is the "cloud requires signing in" confusion again.
     """
     swap = _swap_refused(e, asked)
-    if swap:
+    if swap is not None:
         return {"error": swap, "model_locked": True}
     if isinstance(e, CloudUnavailable):
         return {"error": e.reason, "signin": True}
@@ -1512,19 +1675,20 @@ def _ask_failure(e: Exception, asked: str = "") -> dict | None:
     return None
 
 
-def _with_billing(obj: dict, cloud: bool, model: str, credits_left):
+def _with_billing(obj: dict[str, object], cloud: bool, model: str,
+                  credits_left: int | None) -> dict[str, object]:
     """Return a copy annotated with cloud/model/credits — never mutate the cached spec."""
     if not cloud:
         return obj
-    out = {**obj, "cloud": True, "model": model}
+    out: dict[str, object] = {**obj, "cloud": True, "model": model}
     if credits_left is not None:
         out["credits"] = credits_left
     return out
 
 
-@app.post("/api/widget")
+@app.post("/api/widget", response_model=None)
 def make_widget(req: Ask, authorization: str | None = Header(default=None),
-                origin: str | None = Header(default=None)):
+                origin: str | None = Header(default=None)) -> dict[str, object] | JSONResponse:
     t_start = time.perf_counter()
     _collect_transcript(req.video)
     if not req.text.strip():
@@ -1547,29 +1711,31 @@ def make_widget(req: Ask, authorization: str | None = Header(default=None),
         # A question, not a passage. An ingested lecture has keyframes, so without this the
         # widget path below would answer "summarize this" with a slider — and a widget is
         # never the right reply to a question, so this never falls through to it.
-        if not hasattr(use, "ask_text"):
+        if not isinstance(use, _TextBackend):
             return {"error": f"{model_name or 'this engine'} can't answer questions — "
                              "pick another engine in settings"}
         if not _ensure_transcript(req.video):
             return _no_transcript(req.video)
         answered = _metered_answer(req, use, model_name, metered, handle)
-        return answered or {"error": "the model returned nothing — try again"}
+        if answered is None or not answered:
+            return {"error": "the model returned nothing — try again"}
+        return answered
 
     fr = nearest_frame(req.video, req.time)
     if fr is None:
         # No keyframes, but a question still has a transcript to work from. Keyframes are only
         # needed to draw a widget, so a missing transcript is what to report, not processing.
         answered = _metered_answer(req, use, model_name, metered, handle)
-        if answered:
+        if answered is not None and answered:
             return answered
         if (req.ask or "").strip() and req.video in _transcript_miss:
             return _no_transcript(req.video)
         return _no_manifest(req.video, req.time, "widget")
-    source = None
+    source: dict[str, object] | None = None
     if req.current_spec is not None:
         source, source_error = _bounded_refinement_source(req.current_spec)
-        if source_error:
-            return {"error": source_error}
+        if source is None:
+            return {"error": source_error or "the current widget could not be read"}
         context = _refinement_context(req, source)
     else:
         context = (
@@ -1595,7 +1761,7 @@ def make_widget(req: Ask, authorization: str | None = Header(default=None),
 
     if cached is not None:
         refinement_error = _refinement_widget_type_error(source, cached)
-        if refinement_error:
+        if refinement_error is not None:
             ev.update(cache_hit=True, spec_valid=False, widget_kind=cached.get("widget", "answer"),
                       error=refinement_error, t_total_ms=_ms(t_start))
             _fire_event(ev)
@@ -1605,7 +1771,7 @@ def make_widget(req: Ask, authorization: str | None = Header(default=None),
                   t_backend_ask_ms=0, t_parse_validate_ms=0,
                   t_total_ms=_ms(t_start))
         _fire_event(ev)
-        bal = _db.user_billing(handle)["credits"] if (metered and _db) else None
+        bal = _credits(handle) if (metered and _db is not None) else None
         # A hit returns before the tail below, so persisting only there would never save a
         # widget for a box someone already generated once.
         out = _persisted(cached, req.video, owner, ev, req.replaces, req.replaces_key)
@@ -1615,8 +1781,8 @@ def make_widget(req: Ask, authorization: str | None = Header(default=None),
     # request that never reaches the model is a credit lost.
     src = _frame_path(ev, req.video, fr)
 
-    credits_left = None
-    if metered and _db:
+    credits_left: int | None = None
+    if metered and _db is not None:
         credits_left = _db.spend_credit(handle, model_name, 1)
         if credits_left is None:
             return _out_of_credits(handle)
@@ -1626,14 +1792,14 @@ def make_widget(req: Ask, authorization: str | None = Header(default=None),
         raw = use.ask(src, context, max_px=WIDGET_MAX_PX, system=compose_system(genre))
     except FileNotFoundError:
         # frame jpgs pruned from disk (concepts stay cached) — degrade, don't 500
-        if metered and _db and credits_left is not None:
+        if metered and _db is not None and credits_left is not None:
             _db.refund_credit(handle, model_name, 1)
         ev.update(cache_hit=False, spec_valid=False, error="frames missing on disk",
                   t_backend_ask_ms=_ms(t0), t_total_ms=_ms(t_start))
         _fire_event(ev)
         return _no_keyframes("live")
     except Exception as e:
-        if metered and _db and credits_left is not None:
+        if metered and _db is not None and credits_left is not None:
             _db.refund_credit(handle, model_name, 1)
         ev.update(cache_hit=False, spec_valid=False, error=_redacted_error(e, handle, 200),
                   t_backend_ask_ms=_ms(t0), t_total_ms=_ms(t_start))
@@ -1647,7 +1813,7 @@ def make_widget(req: Ask, authorization: str | None = Header(default=None),
     ev["t_parse_validate_ms"] = _ms(t0)
     ev["cache_hit"] = False
 
-    if not is_valid:
+    if spec is None or not is_valid:
         if source is not None:
             ev.update(spec_valid=False, widget_kind=(spec or {}).get("widget", "none"),
                       error="invalid widget refinement", t_total_ms=_ms(t_start))
@@ -1675,7 +1841,7 @@ def make_widget(req: Ask, authorization: str | None = Header(default=None),
         _fire_event(ev)
         return {"error": "the widget could not be validated"}
     refinement_error = _refinement_widget_type_error(source, spec)
-    if refinement_error:
+    if refinement_error is not None:
         ev.update(spec_valid=False, widget_kind=spec.get("widget", "none"),
                   error=refinement_error, t_total_ms=_ms(t_start))
         _fire_event(ev)
@@ -1740,7 +1906,7 @@ def make_region_widget(req: RegionAsk, authorization: str | None = Header(defaul
                   widget_kind=cached.get("widget", "answer"),
                   t_backend_ask_ms=0, t_parse_validate_ms=0, t_total_ms=_ms(t_start))
         _fire_event(ev)
-        balance = _db.user_billing(handle)["credits"] if (metered and _db) else None
+        balance = _credits(handle) if (metered and _db is not None) else None
         out = _persisted(cached, req.video, owner, ev)
         return _with_billing({**out, "cached": True}, req.cloud or metered, model_name, balance)
     ev["cache_hit"] = False
@@ -1773,8 +1939,8 @@ def make_region_widget(req: RegionAsk, authorization: str | None = Header(defaul
         + (f' They added: "{req.ask[:200]}"' if req.ask else "")
         + "\nEmit the concept spec JSON for what is in this region."
     )
-    credits_left = None
-    if metered and _db:
+    credits_left: int | None = None
+    if metered and _db is not None:
         credits_left = _db.spend_credit(handle, model_name, 1)
         if credits_left is None:
             return _out_of_credits(handle)
@@ -1782,13 +1948,13 @@ def make_region_widget(req: RegionAsk, authorization: str | None = Header(defaul
     try:
         raw = use.ask(path, context, system=compose_system(genre))
     except Exception as e:
-        if metered and _db and credits_left is not None:
+        if metered and _db is not None and credits_left is not None:
             _db.refund_credit(handle, model_name, 1)
         ev.update(spec_valid=False, error=_redacted_error(e, handle, 200),
                   t_backend_ask_ms=_ms(t0), t_total_ms=_ms(t_start))
         _fire_event(ev)
         readable = _ask_failure(e, model_name)
-        if readable:
+        if readable is not None:
             return readable
         raise
     ev["t_backend_ask_ms"] = _ms(t0)
@@ -1798,7 +1964,7 @@ def make_region_widget(req: RegionAsk, authorization: str | None = Header(defaul
     is_valid = valid(spec)
     ev["t_parse_validate_ms"] = _ms(t0)
 
-    if not is_valid:
+    if spec is None or not is_valid:
         answer = (spec or {}).get("explanation") or ""
         if answer:
             out = {"answer": answer, "time": req.time}
@@ -1848,7 +2014,7 @@ def _moment_key(video: str, t: float) -> str:
     manifest to align to, so quantize instead — otherwise every float timestamp is its own key
     and no two learners ever share an inference."""
     fr = nearest_frame(video, t)
-    return fr["file"] if fr else f"t_{int(t // CAPTURE_GRID_S) * CAPTURE_GRID_S}"
+    return fr["file"] if fr is not None else f"t_{int(t // CAPTURE_GRID_S) * CAPTURE_GRID_S}"
 
 
 def _decode_capture(data: str):
@@ -1865,7 +2031,9 @@ def _decode_capture(data: str):
 
 def _capture_region(img, req: FrameAsk):
     """The pad-and-upscale of /api/region, applied to a caller-supplied frame."""
-    if None in (req.x, req.y, req.w, req.h) or req.w < MIN_REGION or req.h < MIN_REGION:
+    if req.x is None or req.y is None or req.w is None or req.h is None:
+        return img, ""
+    if req.w < MIN_REGION or req.h < MIN_REGION:
         return img, ""
     x, y = max(0.0, min(1.0, req.x)), max(0.0, min(1.0, req.y))
     w, h = min(req.w, 1.0 - x), min(req.h, 1.0 - y)
@@ -1915,8 +2083,11 @@ def make_frame_widget(req: FrameAsk, authorization: str | None = Header(default=
     genre = _genre_for(req.video, req.text)
 
     t0 = time.perf_counter()
-    h = (_region_hash(req.video, key, req.x, req.y, req.w, req.h, genre, model_name) if box
-         else _prompt_hash(req.video, key, req.text[:1000], genre, model_name))
+    if (box and req.x is not None and req.y is not None
+            and req.w is not None and req.h is not None):
+        h = _region_hash(req.video, key, req.x, req.y, req.w, req.h, genre, model_name)
+    else:
+        h = _prompt_hash(req.video, key, req.text[:1000], genre, model_name)
     cached = _cache_get(h)
     ev["t_cache_lookup_ms"] = _ms(t0)
     if cached is not None:
@@ -1924,7 +2095,7 @@ def make_frame_widget(req: FrameAsk, authorization: str | None = Header(default=
                   widget_kind=cached.get("widget", "answer"),
                   t_backend_ask_ms=0, t_parse_validate_ms=0, t_total_ms=_ms(t_start))
         _fire_event(ev)
-        balance = _db.user_billing(handle)["credits"] if (metered and _db) else None
+        balance = _credits(handle) if (metered and _db is not None) else None
         out = _persisted(cached, req.video, owner, ev)
         return _with_billing({**out, "cached": True}, req.cloud or metered, model_name, balance)
     ev["cache_hit"] = False
@@ -1943,8 +2114,8 @@ def make_frame_widget(req: FrameAsk, authorization: str | None = Header(default=
         + (f' They added: "{req.ask[:200]}"' if req.ask else "")
         + "\nEmit the concept spec JSON for what is on screen."
     )
-    credits_left = None
-    if metered and _db:
+    credits_left: int | None = None
+    if metered and _db is not None:
         credits_left = _db.spend_credit(handle, model_name, 1)
         if credits_left is None:
             return _out_of_credits(handle)
@@ -1952,13 +2123,13 @@ def make_frame_widget(req: FrameAsk, authorization: str | None = Header(default=
     try:
         raw = use.ask(path, context, system=compose_system(genre))
     except Exception as e:
-        if metered and _db and credits_left is not None:
+        if metered and _db is not None and credits_left is not None:
             _db.refund_credit(handle, model_name, 1)
         ev.update(spec_valid=False, error=_redacted_error(e, handle, 200),
                   t_backend_ask_ms=_ms(t0), t_total_ms=_ms(t_start))
         _fire_event(ev)
         readable = _ask_failure(e, model_name)
-        if readable:
+        if readable is not None:
             return readable
         raise
     ev["t_backend_ask_ms"] = _ms(t0)
@@ -1968,7 +2139,7 @@ def make_frame_widget(req: FrameAsk, authorization: str | None = Header(default=
     is_valid = valid(spec)
     ev["t_parse_validate_ms"] = _ms(t0)
 
-    if not is_valid:
+    if spec is None or not is_valid:
         answer = (spec or {}).get("explanation") or ""
         if answer:
             out = {"answer": answer, "time": req.time}
@@ -1992,7 +2163,7 @@ def make_frame_widget(req: FrameAsk, authorization: str | None = Header(default=
     return _with_billing(out, req.cloud or metered, model_name, credits_left)
 
 
-def _attribution(owner: str, caller: str) -> dict:
+def _attribution(owner: str, caller: str) -> dict[str, object]:
     """Enough to tell your own moments from everyone else's, and no more.
 
     The raw owner is a Supabase uuid or an email, so it stays server-side — a public timeline
@@ -2022,7 +2193,7 @@ def saved_widgets(video: str = DEFAULT_VIDEO,
         return JSONResponse(status_code=503, content={"error": redact(e)})
 
 
-def _moments_for(video: str) -> list[dict]:
+def _moments_for(video: str) -> list[dict[str, object]]:
     try:
         base = json.loads((DATA / video / "concepts.json").read_text())
     except (OSError, ValueError):
@@ -2034,14 +2205,14 @@ def _moments_for(video: str) -> list[dict]:
     return [c for c in [*(base if isinstance(base, list) else []), *saved] if isinstance(c, dict)]
 
 
-def _local_frame(video: str, concept: dict) -> Path | None:
+def _local_frame(video: str, concept: dict[str, object]) -> Path | None:
     """Disk or the bucket only: an export must never start a yt-dlp download per card."""
     name = concept.get("frame")
     if not isinstance(name, str) or not re.fullmatch(r"[\w.-]+\.jpg", name):
-        near = nearest_frame(video, float(concept["time"]))
-        name = near["file"] if near else None
-    if not name:
-        return None
+        near = nearest_frame(video, float(cast(float | int, concept["time"])))
+        if near is None:
+            return None
+        name = near["file"]
     path, source, _ = resolve_frame(DATA / video / "frames" / name, video)
     return path if source in ("local", "remote") else None
 
@@ -2072,14 +2243,14 @@ MAX_CUE_CHARS = 500
 
 class TranscriptPost(BaseModel):
     video: str
-    cues: list[dict]
+    cues: list[dict[str, object]]
 
 
 def _transcript_path(video: str) -> Path:
     return DATA / video / "transcript.json"
 
 
-def _store_transcript(video: str, found: dict) -> None:
+def _store_transcript(video: str, found: dict[str, object]) -> None:
     """Disk first — every existing reader goes through the file — then Postgres, so another
     machine never has to spend the service's bandwidth on this video again."""
     path = _transcript_path(video)
@@ -2105,7 +2276,7 @@ def _window_around(video: str, time_s: float, span: float = 35.0) -> str:
     lecture nobody has processed it loads an empty transcript and sends nothing — so the first
     question on a fresh video would otherwise reach the model with no context at all."""
     try:
-        cues = json.loads(_transcript_path(video).read_text())
+        cues = cast(list[_Cue], json.loads(_transcript_path(video).read_text()))
     except (OSError, ValueError):
         return ""
     near = [c.get("text", "") for c in cues
@@ -2113,7 +2284,7 @@ def _window_around(video: str, time_s: float, span: float = 35.0) -> str:
     return " ".join(t for t in near if t)[:1000]
 
 
-def _ensure_transcript(video: str) -> list[dict]:
+def _ensure_transcript(video: str) -> list[_Cue]:
     """Cues for a video: disk, then the database, then the grabber service.
 
     Returns [] rather than raising — a missing transcript degrades the answer, it does not
@@ -2122,26 +2293,26 @@ def _ensure_transcript(video: str) -> list[dict]:
     if not re.fullmatch(r"[A-Za-z0-9_-]{11}", video or ""):
         return []
     try:
-        return json.loads(_transcript_path(video).read_text())
+        return cast(list[_Cue], json.loads(_transcript_path(video).read_text()))
     except (OSError, ValueError):
         pass
     if _db:
         try:
-            held = _db.get_transcript(video)
+            held = cast(list[_Cue], _db.get_transcript(video))
         except Exception:  # noqa: BLE001 - an unreachable database is not an error here
             held = None
-        if held:
+        if held is not None and held:
             _store_transcript(video, {"cues": held})
             return held
     collected = catalog_api.transcript(video)
-    if collected:
-        return collected
+    if collected is not None and collected:
+        return [cast(_Cue, cue) for cue in collected]
     if not transcripts.claim(video):
         _transcript_miss[video] = ("YouTube has no captions for it" if transcripts._recently_absent(video)
                                    else "it is still being fetched — try again in a moment")
         return []
     try:
-        found = transcripts.fetch(video)
+        found = cast(dict[str, object], transcripts.fetch(video))
     except transcripts.Unavailable as error:
         print(f"! no transcript for {video}: {redact(error, 160)}")
         _transcript_miss[video] = redact(error)
@@ -2150,7 +2321,7 @@ def _ensure_transcript(video: str) -> list[dict]:
         transcripts.release(video)
     _transcript_miss.pop(video, None)
     _store_transcript(video, found)
-    return found["cues"]
+    return cast(list[_Cue], found["cues"])
 
 
 # Why the last fetch for a video came back empty. Without it every failure — a refused key, a
@@ -2158,7 +2329,7 @@ def _ensure_transcript(video: str) -> list[dict]:
 _transcript_miss: dict[str, str] = {}
 
 
-def _no_transcript(video: str) -> dict:
+def _no_transcript(video: str) -> dict[str, object]:
     why = _transcript_miss.get(video, "the transcript service had nothing for it")
     return {"error": f"couldn't get this lecture's transcript: {why}", "need_transcript": True}
 
@@ -2193,7 +2364,7 @@ def have_transcript(video: str):
         except Exception:  # noqa: BLE001 - an unreachable database is not an answer
             pass
     collected = catalog_api.transcript(video)
-    if collected:
+    if collected is not None and collected:
         return {"video": video, "have": True, "cues": len(collected), "where": "catalog"}
     return {"video": video, "have": False, "cues": 0}
 
@@ -2222,16 +2393,17 @@ def put_transcript(req: TranscriptPost):
     dest = DATA / req.video / "transcript.json"
     if dest.exists():
         return {"video": req.video, "stored": False, "reason": "already have one"}
-    cues = []
+    cues: list[_Cue] = []
     for cue in req.cues[:MAX_CUES]:
         try:
             text = str(cue["text"]).strip()[:MAX_CUE_CHARS]
-            start = float(cue["start"])
+            start = float(cast(float | int | str, cue["start"]))
         except (KeyError, TypeError, ValueError):
             continue
         if text:
             cues.append({"start": round(start, 2),
-                         "end": round(float(cue.get("end", start)), 2), "text": text})
+                         "end": round(float(cast(float | int | str, cue.get("end", start))), 2),
+                         "text": text})
     if not cues:
         return JSONResponse(status_code=400, content={"error": "no usable cues"})
     try:
@@ -2254,7 +2426,7 @@ def get_flags():
 @app.post("/api/flags")
 def set_flags(req: FlagUpdate, authorization: str | None = Header(default=None)):
     """Team members only — a guest flipping the guest-saves flag would defeat the point."""
-    if not _team_member(authorization):
+    if _team_member(authorization) is None:
         return JSONResponse(status_code=403,
                             content={"error": "only the team can change this"})
     changes = req.model_dump(exclude_none=True)
@@ -2279,13 +2451,13 @@ def get_health():
 
 # ---------- live ingest: drop a YouTube URL → ingest + analyze → widgets ----------
 ROOT = Path(__file__).resolve().parent
-_jobs: dict[str, dict] = {}
+_jobs: dict[str, dict[str, object]] = {}
 _jobs_lock = threading.Lock()
 
 
 def _extract_id(v: str) -> str:
     m = re.search(r"(?:v=|youtu\.be/|/shorts/|/embed/)([A-Za-z0-9_-]{11})", v)
-    return m.group(1) if m else v.strip()
+    return cast(str, m.group(1)) if m is not None else v.strip()
 
 
 def _set_job(vid: str, **kw):
@@ -2342,7 +2514,7 @@ def _ingest_and_analyze(vid: str, source_args: list[str], limit: int, backend: s
     env = {**os.environ}
     with _cloud_cfg_lock:
         cfg = dict(_cloud_cfg)
-    if cfg.get("base_url"):
+    if cfg.get("base_url", ""):
         # custom endpoint (e.g. an in-house DGX) → analyze's generic OpenAI-compatible
         # backend, run host-side (the containment sandbox only allowlists OpenRouter).
         backend = "openai"
@@ -2362,7 +2534,7 @@ def _ingest_and_analyze(vid: str, source_args: list[str], limit: int, backend: s
         # untrusted frames is the part worth containing. KEDU_CONTAINED=1 runs analyze.py
         # inside the Docker egress-allowlist sandbox (deploy/containment/) — cloud analog of
         # the OpenShell/scoutclaw demo. Off by default → the plain host path.
-        contained = os.environ.get("KEDU_CONTAINED") == "1" and not cfg.get("base_url")
+        contained = os.environ.get("KEDU_CONTAINED") == "1" and not cfg.get("base_url", "")
         _set_job(vid, step="analyzing frames → widgets" + (" (contained)" if contained else ""),
                  contained=contained)
         if contained:
@@ -2404,14 +2576,14 @@ def _today() -> str:
     return time.strftime("%Y-%m-%d", time.gmtime())
 
 
-def _ingest_account(authorization: str | None) -> dict:
+def _ingest_account(authorization: str | None) -> _Identity:
     """Ingest downloads the video and runs a vision model over it, both on the server's dime,
     so it takes a real account — an anonymous session is free to mint and would reset the quota."""
     try:
         ident = _identify(authorization)
     except CloudUnavailable:
         raise CloudUnavailable("sign in to analyze a video") from None
-    if ident.get("is_anonymous"):
+    if ident.get("is_anonymous", False):
         raise CloudUnavailable("sign in with Google or email to analyze a video")
     return ident
 
@@ -2424,10 +2596,10 @@ def _ingest_used(handle: str) -> int:
     return used if day == _today() else 0
 
 
-def _claim_ingest(ident: dict) -> str | None:
+def _claim_ingest(ident: _Identity) -> str | None:
     """Count one ingest against today's free tier. Returns the refusal, or None when allowed.
     Admins are the operators paying the bill, so they are not counted."""
-    if ident.get("is_admin"):
+    if ident.get("is_admin", False):
         return None
     limit = _ingest_per_day()
     refusal = (f"you've analyzed {limit} video{'s' if limit != 1 else ''} today — "
@@ -2448,8 +2620,8 @@ def _claim_ingest(ident: dict) -> str | None:
     return None
 
 
-def _release_ingest(ident: dict) -> None:
-    if ident.get("is_admin"):
+def _release_ingest(ident: _Identity) -> None:
+    if ident.get("is_admin", False):
         return
     if _db:
         _db.release_daily_use(ident["handle"], INGEST_REASON)
@@ -2462,20 +2634,21 @@ def _release_ingest(ident: dict) -> None:
 
 def _ingest_backend() -> str:
     # prefer cloud for live ingest (fast, concurrent); fall back to whatever's configured locally
-    return (os.environ.get("KEDU_INGEST_BACKEND")
-            or ("openrouter" if os.environ.get("OPENROUTER_API_KEY") else (os.environ.get("KEDU_BACKEND") or "vllm")))
+    return (os.environ.get("KEDU_INGEST_BACKEND", "")
+            or ("openrouter" if os.environ.get("OPENROUTER_API_KEY", "")
+                else (os.environ.get("KEDU_BACKEND", "") or "vllm")))
 
 
-def _start_ingest(vid: str, ident: dict, run):
+def _start_ingest(vid: str, ident: _Identity, run):
     """Claim the job slot and today's quota, then run `run(on_fail)` on a thread. A job that is
     already running is reported, not charged again."""
     with _jobs_lock:
         previous = _jobs.get(vid)
-        if (previous or {}).get("state") == "running":
+        if previous is not None and previous.get("state") == "running":
             return {"video": vid, **previous}
         _jobs[vid] = {"state": "running", "step": "starting", "widgets": 0}
     refusal = _claim_ingest(ident)
-    if refusal:
+    if refusal is not None:
         with _jobs_lock:
             if previous is None:
                 _jobs.pop(vid, None)
@@ -2540,8 +2713,8 @@ def _upload_refusal(status: int, error: str, **extra) -> JSONResponse:
     return JSONResponse(status_code=status, content={"state": "error", "error": error, **extra})
 
 
-def _ingest_quota_left(ident: dict) -> bool:
-    if ident.get("is_admin"):
+def _ingest_quota_left(ident: _Identity) -> bool:
+    if ident.get("is_admin", False):
         return True
     try:
         return _ingest_used(ident["handle"]) < _ingest_per_day()
@@ -2661,14 +2834,15 @@ def billing(authorization: str | None = Header(default=None)):
     b["providers"] = sorted(_keys_for(h))
     cfg = _public_cloud_cfg()
     b["cloud_endpoint"] = cfg
-    b["is_admin"] = bool(ident.get("is_admin"))
+    b["is_admin"] = bool(ident.get("is_admin", False))
     b["cloud_available"] = cfg["configured"] or b["has_own_key"] or bool(os.environ.get("OPENROUTER_API_KEY"))
     b["authenticated"] = True
     try:
         used = _ingest_used(h)
     except Exception:  # noqa: BLE001 - the balance above is still worth returning
         used = None
-    b["ingest"] = {"used": used, "limit": None if ident.get("is_admin") else _ingest_per_day()}
+    b["ingest"] = {"used": used,
+                   "limit": None if ident.get("is_admin", False) else _ingest_per_day()}
     b["model"] = cfg["model"] or os.environ.get("OPENROUTER_MODEL", "google/gemini-2.5-flash")
     return b
 
@@ -2683,7 +2857,7 @@ def set_openrouter_key(req: KeyReq, authorization: str | None = Header(default=N
     except CloudUnavailable as error:
         return {"ok": False, "error": error.reason}
     retry_after = _byok_key_limiter.hit(h)
-    if retry_after:
+    if retry_after is not None:
         return _too_many(retry_after, "key changes")
     key = req.key.strip()
     if key and not key.startswith("sk-or-"):
@@ -2724,18 +2898,18 @@ def key_models(provider: str, authorization: str | None = Header(default=None),
     env key for catalogue-only reads). Cached so opening the picker is not a network call
     every time; keys themselves are never returned."""
     p = BYOK_PROVIDERS.get(provider)
-    if not p:
+    if p is None:
         return {"ok": False, "error": f"unknown provider {provider!r}"}
     try:
         handle = _byo_handle(authorization, origin)
     except CloudUnavailable as error:
         return {"ok": False, "error": error.reason}
-    key = _keys_for(handle).get(provider)
+    key = _keys_for(handle).get(provider) or ""
     cache_id = handle
     if not key:
         env_name = {"openrouter": "OPENROUTER_API_KEY",
                     "opencode": "OPENCODE_API_KEY"}.get(provider)
-        key = os.environ.get(env_name, "") if env_name else ""
+        key = os.environ.get(env_name, "") if env_name is not None else ""
         cache_id = f"env:{env_name}" if key else ""
     if p["auth"] == "none" or not key:
         return {"ok": True, "provider": provider, "models": list(p["models"]),
@@ -2760,14 +2934,14 @@ def set_key(req: ProviderKeyReq, authorization: str | None = Header(default=None
             origin: str | None = Header(default=None)):
     """Hold or clear one provider's key for this learner, in memory only."""
     provider = BYOK_PROVIDERS.get(req.provider)
-    if not provider:
+    if provider is None:
         return {"ok": False, "error": f"unknown provider {req.provider!r}"}
     try:
         handle = _byo_handle(authorization, origin)
     except CloudUnavailable as error:
         return {"ok": False, "error": error.reason}
     retry_after = _byok_key_limiter.hit(handle)
-    if retry_after:
+    if retry_after is not None:
         return _too_many(retry_after, "key changes")
     key = req.key.strip()
     if key and provider["prefix"] and not key.startswith(provider["prefix"]):
@@ -2782,7 +2956,7 @@ def set_key(req: ProviderKeyReq, authorization: str | None = Header(default=None
 # The dashboard and the extension are two faces of the same local server, so the choice of
 # engine belongs to the server rather than to either surface's own storage. Memory-only, like
 # the keys and the ChatGPT session: a restart asks again rather than leaving state behind.
-_prefs: dict[str, dict] = {}
+_prefs: dict[str, dict[str, str]] = {}
 PREF_FIELDS = ("source", "engine", "model")
 
 
@@ -2802,7 +2976,7 @@ def whoami(authorization: str | None = Header(default=None),
     still picks local, their own key or plan, or 8kEdu.
     """
     role = _role(authorization)
-    out = {"role": role, "handle": "", "email": "", "signed_in": role != "guest",
+    out: dict[str, object] = {"role": role, "handle": "", "email": "", "signed_in": role != "guest",
            "can_save_under_own_name": role != "guest",
            "can_use_credits": role != "guest",
            "can_admin": role == "admin"}
@@ -2841,11 +3015,11 @@ def set_prefs(req: PrefsReq, authorization: str | None = Header(default=None),
         return {"ok": False, "error": error.reason}
     # Only an engine this server would actually accept, so one surface cannot strand the other
     # on an id that fails at request time.
-    known = {e["id"] for e in engines(authorization, origin)["engines"]}
+    known = {str(e["id"]) for e in engines(authorization, origin)["engines"]}
     if req.engine and req.engine not in known:
         return {"ok": False, "error": f"unknown engine {req.engine!r}"}
     with _byok_lock:
-        _prefs[handle] = {field: getattr(req, field) for field in PREF_FIELDS}
+        _prefs[handle] = {"source": req.source, "engine": req.engine, "model": req.model}
     return {"ok": True, **_prefs[handle]}
 
 
@@ -2865,8 +3039,8 @@ def login(req: LoginReq):
     if not secrets.compare_digest(req.user, admin_user) or not secrets.compare_digest(req.password, admin_pass):
         return {"ok": False, "error": "wrong username or password"}
     token = "kedu-admin-" + secrets.token_urlsafe(24)
-    identity = {"handle": "8kedu-admin", "email": "", "is_admin": True,
-                "expires_at": time.time() + 30 * 24 * 3600}
+    identity: _Identity = {"handle": "8kedu-admin", "email": "", "is_admin": True,
+                           "expires_at": time.time() + 30 * 24 * 3600}
     with _auth_lock:
         _auth_cache[token] = identity
     return {"ok": True, "token": token, "handle": "8kedu-admin", "is_admin": True}
@@ -2889,17 +3063,18 @@ def set_cloud_endpoint(req: CloudEndpointReq, authorization: str | None = Header
     """Admin-only: point cloud inference at a custom OpenAI-compatible endpoint (e.g. the
     in-house DGX), or clear it (empty base_url) to fall back to OpenRouter. Server-wide."""
     try:
-        if not _identify(authorization).get("is_admin"):
+        if not _identify(authorization).get("is_admin", False):
             return {"ok": False, "error": "admin sign-in required"}
     except CloudUnavailable as error:
         return {"ok": False, "error": error.reason}
     base_url = req.base_url.strip()
     global _cloud_cfg
+    cfg: dict[str, str]
     if base_url:
         parsed = urlparse(base_url)
         if parsed.scheme not in ("http", "https") or not parsed.netloc:
             return {"ok": False, "error": "endpoint must start with http:// or https://"}
-        if parsed.username or parsed.password:
+        if parsed.username not in (None, "") or parsed.password not in (None, ""):
             return {"ok": False, "error": "put the credential in the key field, not the URL"}
         cfg = {"base_url": base_url, "model": req.model.strip() or "default", "api_key": req.api_key.strip()}
     else:

@@ -1,10 +1,21 @@
 import json
 import unittest
+from typing import override
 from unittest.mock import patch
 
 from fastapi.responses import JSONResponse
 
 import serve
+
+
+def payload(result: object) -> dict[str, object]:
+    assert isinstance(result, dict), result
+    return {str(key): value for key, value in result.items()}
+
+
+def refusal(result: object) -> JSONResponse:
+    assert isinstance(result, JSONResponse), result
+    return result
 
 
 class WindowLimiterTests(unittest.TestCase):
@@ -15,7 +26,7 @@ class WindowLimiterTests(unittest.TestCase):
         self.assertIsNone(limiter.hit("a"))
         wait = limiter.hit("a")
 
-        self.assertIsInstance(wait, int)
+        assert isinstance(wait, int), wait
         self.assertGreater(wait, 0)
 
     def test_identities_get_separate_windows(self):
@@ -29,7 +40,7 @@ class WindowLimiterTests(unittest.TestCase):
 class RefusalTests(unittest.TestCase):
     def test_the_refusal_is_a_429_with_retry_after(self):
         response = serve._too_many(7, "key changes")
-        body = json.loads(response.body)
+        body = json.loads(bytes(response.body))
 
         self.assertEqual(response.status_code, 429)
         self.assertEqual(response.headers["retry-after"], "7")
@@ -39,12 +50,14 @@ class RefusalTests(unittest.TestCase):
 
 
 class KeyEndpointLimitTests(unittest.TestCase):
+    @override
     def setUp(self):
         serve._byok_keys.clear()
         serve._byok_models.clear()
         self._limiter = serve._byok_key_limiter
         serve._byok_key_limiter = serve._WindowLimiter(2, 60)
 
+    @override
     def tearDown(self):
         serve._byok_key_limiter = self._limiter
         serve._byok_keys.clear()
@@ -55,23 +68,24 @@ class KeyEndpointLimitTests(unittest.TestCase):
             return serve.set_key(serve.ProviderKeyReq(provider="openai", key=key), "Bearer t")
 
     def test_the_next_write_is_refused_and_the_held_key_is_untouched(self):
-        self.assertTrue(self._set()["ok"])
-        self.assertTrue(self._set()["ok"])
+        self.assertTrue(payload(self._set())["ok"])
+        self.assertTrue(payload(self._set())["ok"])
 
-        refused = self._set("sk-live-never-stored")
+        refused = refusal(self._set("sk-live-never-stored"))
 
-        self.assertIsInstance(refused, JSONResponse)
         self.assertEqual(refused.status_code, 429)
         self.assertEqual(serve._keys_for("auth-guest"), {"openai": "sk-live-limit-test"})
 
 
 class AnalysisLimitTests(unittest.TestCase):
+    @override
     def setUp(self):
         serve._byok_keys.clear()
         serve._byok_models.clear()
         self._limiter = serve._byok_analysis_limiter
         serve._byok_analysis_limiter = serve._WindowLimiter(2, 60)
 
+    @override
     def tearDown(self):
         serve._byok_analysis_limiter = self._limiter
         serve._byok_keys.clear()
@@ -90,14 +104,13 @@ class AnalysisLimitTests(unittest.TestCase):
                 "Bearer t", None)
 
     def test_key_backed_analysis_is_refused_after_the_limit(self):
-        self.assertIn("error", self._widget("byok:openai"))
-        self.assertIn("error", self._widget("byok:openai"))
+        self.assertIn("error", payload(self._widget("byok:openai")))
+        self.assertIn("error", payload(self._widget("byok:openai")))
 
-        refused = self._widget("byok:openai")
+        refused = refusal(self._widget("byok:openai"))
 
-        self.assertIsInstance(refused, JSONResponse)
         self.assertEqual(refused.status_code, 429)
-        self.assertGreater(json.loads(refused.body)["retry_after"], 0)
+        self.assertGreater(json.loads(bytes(refused.body))["retry_after"], 0)
 
     def test_a_platform_engine_is_not_counted(self):
         for _ in range(3):
@@ -105,10 +118,12 @@ class AnalysisLimitTests(unittest.TestCase):
 
 
 class KeyHygieneTests(unittest.TestCase):
+    @override
     def setUp(self):
         serve._byok_keys.clear()
         serve._byok_models.clear()
 
+    @override
     def tearDown(self):
         serve._byok_keys.clear()
         serve._byok_models.clear()

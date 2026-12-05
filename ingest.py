@@ -12,12 +12,13 @@ import shutil
 import subprocess
 import sys
 import tempfile
+from typing import Any, TypedDict
 
 # host uses `uv run yt-dlp`; the sandbox has yt-dlp on PATH but no uv
-YTDLP = ["uv", "run", "yt-dlp"] if shutil.which("uv") else ["yt-dlp"]
+YTDLP = ["uv", "run", "yt-dlp"] if shutil.which("uv") is not None else ["yt-dlp"]
 # YouTube signs format URLs with JS that yt-dlp has to execute; without a runtime the
 # extraction path is deprecated and downloads start 403ing. Only deno is enabled by default.
-if not shutil.which("deno") and shutil.which("node"):
+if shutil.which("deno") is None and shutil.which("node") is not None:
     YTDLP = YTDLP + ["--js-runtimes", "node"]
 # inside the OpenShell sandbox, TLS is MITM'd by the egress proxy (which is the real security
 # boundary — it allowlists youtube/googlevideo); yt-dlp's certifi doesn't trust that CA.
@@ -25,8 +26,15 @@ if os.environ.get("KEDU_SANDBOX") == "1":
     YTDLP = YTDLP + ["--no-check-certificates"]
 from pathlib import Path
 
+from transcripts import Cue
+
 MAX_FRAMES = 120
 FRAME_HEIGHT = 720  # enough for VLM to read code/equations
+
+
+class Frame(TypedDict):
+    time: float
+    file: str
 
 
 def run(cmd: list[str], check: bool = True, timeout: int | None = None) -> int:
@@ -54,7 +62,7 @@ def download(url: str, out: Path) -> Path:
     return found[0]
 
 
-def parse_vtt(out: Path) -> list[dict]:
+def parse_vtt(out: Path) -> list[Cue]:
     """VTT → [{start: sec, end: sec, text}], deduped rolling captions."""
     vtts = sorted(out.glob("video*.vtt"))
     if not vtts:
@@ -63,7 +71,7 @@ def parse_vtt(out: Path) -> list[dict]:
     ts = re.compile(
         r"(\d+):(\d+):(\d+)\.(\d+)\s*-->\s*(\d+):(\d+):(\d+)\.(\d+)"
     )
-    cues = []
+    cues: list[Cue] = []
     for block in vtts[0].read_text().split("\n\n"):
         m = ts.search(block)
         if not m:
@@ -86,7 +94,7 @@ def parse_vtt(out: Path) -> list[dict]:
 
 
 def duration_sec(video: Path) -> float:
-    if shutil.which("ffprobe"):
+    if shutil.which("ffprobe") is not None:
         p = subprocess.run(
             ["ffprobe", "-v", "quiet", "-show_entries", "format=duration",
              "-of", "csv=p=0", str(video)],
@@ -102,7 +110,7 @@ def duration_sec(video: Path) -> float:
     return int(h) * 3600 + int(mm) * 60 + float(ss)
 
 
-def extract_frames(video: Path, out: Path, duration: float | None = None) -> list[dict]:
+def extract_frames(video: Path, out: Path, duration: float | None = None) -> list[Frame]:
     """Uniform sampling: MAX_FRAMES frames, timestamp = index * interval."""
     frames_dir = out / "frames"
     frames_dir.mkdir(exist_ok=True)
@@ -116,7 +124,7 @@ def extract_frames(video: Path, out: Path, duration: float | None = None) -> lis
         "-q:v", "3",
         str(frames_dir / "seq_%06d.jpg"),
     ])
-    meta = []
+    meta: list[Frame] = []
     for i, raw in enumerate(sorted(frames_dir.glob("seq_*.jpg"))):
         sec = i * interval  # fps filter emits first frame at t≈0, then every interval
         final = frames_dir / f"f_{int(sec):06d}.jpg"
@@ -165,7 +173,7 @@ def fetch_one_frame(vid: str, t_s: float, frame_file: str, frames_dir: Path,
         return None
 
 
-def fetch_chapters(url: str, out: Path) -> list[dict]:
+def fetch_chapters(url: str, out: Path) -> list[dict[str, Any]]:
     p = subprocess.run(
         YTDLP + ["--skip-download", "--print", "%(chapters)j", url],
         capture_output=True, text=True,
@@ -174,7 +182,7 @@ def fetch_chapters(url: str, out: Path) -> list[dict]:
         raw = json.loads(p.stdout.strip() or "null") or []
     except json.JSONDecodeError:
         raw = []
-    chapters = [
+    chapters: list[dict[str, Any]] = [
         {"start": c["start_time"], "end": c.get("end_time"), "title": c["title"]}
         for c in raw
     ]
@@ -182,24 +190,26 @@ def fetch_chapters(url: str, out: Path) -> list[dict]:
     return chapters
 
 
-def _publish_plan(published: dict, wanted: dict, on_disk: set) -> tuple[list, list, list]:
+def _publish_plan(published: dict[float, str], wanted: dict[float, str],
+                  on_disk: set[str]) -> tuple[list[tuple[float, str]], list[str], list[float]]:
     """(to_upload, to_remove, gone), keyed on t_s — the frames primary key. Pure, so the
     reconcile reads without a bucket in the way. Reconciling beats pruning: a frame recovered
     on demand is already analyzed under its filename, so only keys the new manifest has truly
     orphaned land in to_remove."""
-    to_upload, stale = [], []
+    to_upload: list[tuple[float, str]] = []
+    stale: list[str] = []
     for t_s, name in wanted.items():
         previous = published.get(t_s)
-        if name not in on_disk or (previous and previous.rsplit("/", 1)[-1] == name):
+        if name not in on_disk or (previous is not None and previous.rsplit("/", 1)[-1] == name):
             continue
-        if previous:
+        if previous is not None:
             stale.append(previous)
         to_upload.append((t_s, name))
     gone = [t_s for t_s in published if t_s not in wanted]
     return to_upload, stale + [published[t_s] for t_s in gone], gone
 
 
-def upload_frames(vid: str, out: Path, frames: list[dict], on_upload=None) -> int:
+def upload_frames(vid: str, out: Path, frames: list[Frame], on_upload=None) -> int:
     """Publish `frames`, uploading only what isn't there already. Raises — callers decide
     what's fatal. scripts/backfill_frames.py drives this too."""
     from agent import db, storage
@@ -224,7 +234,7 @@ def upload_frames(vid: str, out: Path, frames: list[dict], on_upload=None) -> in
     return len(rows)
 
 
-def publish_frames(vid: str, out: Path, frames: list[dict]) -> int:
+def publish_frames(vid: str, out: Path, frames: list[Frame]) -> int:
     """Best-effort upload_frames: a failed publish must not fail an ingest whose local analyze
     works either way. Not in extract_frames(), which never learns the video id."""
     if os.environ.get("KEDU_FRAME_REMOTE") == "0":
@@ -240,13 +250,13 @@ def video_id(url: str) -> str:
     m = re.search(r"(?:v=|youtu\.be/|embed/)([\w-]{11})", url) or re.match(r"^([\w-]{11})$", url)
     if not m:
         sys.exit(f"can't parse video id from {url}")
-    return m.group(1)
+    return str(m.group(1))
 
 
 UPLOAD_ID = re.compile(r"up-[0-9a-f]{12}")  # mirrors serve.py UPLOAD_ID
 
 
-def ingest_file(src: Path, vid: str, out: Path) -> dict:
+def ingest_file(src: Path, vid: str, out: Path) -> dict[str, int]:
     """An uploaded video: keyframes only. It has no YouTube page, so there are no captions or
     chapters to fetch, and every yt-dlp step is skipped."""
     out.mkdir(parents=True, exist_ok=True)

@@ -1,5 +1,7 @@
 import io
 import json
+from types import TracebackType
+from typing import override
 
 import pytest
 
@@ -7,8 +9,13 @@ from agent import trypostclient, xclient
 
 
 class _Resp(io.BytesIO):
+    @override
     def __enter__(self): return self
-    def __exit__(self, *a): return False
+
+    @override
+    def __exit__(self, exc_type: type[BaseException] | None, exc_val: BaseException | None,
+                 exc_tb: TracebackType | None) -> None:
+        return None
 
 
 def _opener(replies, seen):

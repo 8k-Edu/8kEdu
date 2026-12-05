@@ -3,7 +3,7 @@
 # Or with custom .env path: make worktree-setup ENV_SOURCE=../other/path/.env
 ENV_SOURCE ?= ../../ai/.env
 
-.PHONY: worktree-setup worktree-copy-env install
+.PHONY: worktree-setup worktree-copy-env install typecheck
 
 worktree-setup: worktree-copy-env install
 
@@ -24,3 +24,6 @@ worktree-copy-env:
 install:
 	uv sync --frozen
 	cd app && npm ci --no-audit --no-fund
+
+typecheck:
+	uv run ty check

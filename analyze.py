@@ -28,6 +28,10 @@ import re
 import time
 from pathlib import Path
 from types import SimpleNamespace
+from typing import TYPE_CHECKING, Any, cast
+
+if TYPE_CHECKING:
+    from openai.types.chat import ChatCompletionMessageParam
 
 MLX_MODEL = os.environ.get("KEDU_MLX_MODEL", "mlx-community/Qwen2.5-VL-7B-Instruct-4bit")
 
@@ -186,11 +190,11 @@ GENRE_KEYWORDS = {
 }
 
 
-def detect_genre(cues: list[dict]) -> str:
+def detect_genre(cues: list[dict[str, Any]]) -> str:
     """Cheap g = G(Tr) — keyword vote over the first ~10 minutes of transcript."""
     text = " ".join(c["text"] for c in cues[:600]).lower()
     scores = {g: sum(text.count(k) for k in kws) for g, kws in GENRE_KEYWORDS.items()}
-    best = max(scores, key=scores.get)
+    best = max(scores, key=lambda g: scores[g])
     return best if scores[best] >= 3 else "general"
 
 
@@ -198,7 +202,7 @@ def compose_system(genre: str) -> str:
     """base ⊕ S_g, pure — the per-request form used by the server (no global mutation).
     'general'/unknown keeps the base prompt as-is."""
     block = GENRE_PROMPTS.get(genre)
-    if not block:
+    if block is None or block == "":
         return SYSTEM
     return SYSTEM.replace(
         "Reply with ONLY a JSON object:",
@@ -212,11 +216,12 @@ def apply_genre(genre: str) -> str:
     return genre
 
 
-def transcript_window(cues: list[dict], t: float, radius: float = 30.0) -> str:
-    return " ".join(c["text"] for c in cues if t - radius <= c["start"] <= t + radius)[:1500]
+def transcript_window(cues: list[dict[str, Any]], t: float, radius: float = 30.0) -> str:
+    return " ".join(
+        str(c["text"]) for c in cues if t - radius <= c["start"] <= t + radius)[:1500]
 
 
-def extract_json(text: str) -> dict | None:
+def extract_json(text: str) -> dict[str, Any] | None:
     m = re.search(r"\{.*\}", text, re.DOTALL)
     if not m:
         return None
@@ -226,17 +231,24 @@ def extract_json(text: str) -> dict | None:
         return None
 
 
-def valid(spec: dict | None) -> bool:
-    if not spec or not spec.get("has_concept"):
+def valid(spec: dict[str, Any] | None) -> bool:
+    if spec is None or not spec.get("has_concept"):
         return False
     if spec.get("widget") not in ALLOWED:
         return False
     p = spec.get("params")
     if not (isinstance(p, dict) and len(p) > 0):
         return False
-    def mat(x):
-        return (isinstance(x, list) and x and all(
-            isinstance(r, list) and r and all(isinstance(v, (int, float)) for v in r) for r in x))
+
+    def mat(x: object) -> bool:
+        return (
+            isinstance(x, list) and bool(x)
+            and all(
+                isinstance(r, list) and bool(r)
+                and all(isinstance(v, (int, float)) for v in r)
+                for r in x
+            )
+        )
 
     w = spec["widget"]
     if w == "notebook":
@@ -271,7 +283,7 @@ def _jpeg_bytes(frame: Path, max_px: int | None) -> bytes:
     """JPEG bytes for the frame, downscaled so the long edge is <= max_px. A 1280x720
     frame carries ~6x the visual tokens of a 512-wide one, and the VLM call scales with
     that — see the perf baseline. max_px=None returns the original bytes untouched."""
-    if not max_px:
+    if max_px is None or max_px == 0:
         return frame.read_bytes()
     from PIL import Image
     import io
@@ -339,7 +351,7 @@ def resolve_frame(frame: Path, video_id: str) -> tuple[Path, str, int]:
     except Exception:
         data = None
     ms = int((time.perf_counter() - t0) * 1000)
-    if not data:
+    if data is None or not data:
         return frame, "miss", ms
     return _materialize(frame, data), "remote", ms
 
@@ -359,7 +371,7 @@ class MlxBackend:
     def ask(self, frame: Path, context: str, max_px: int | None = None, system: str | None = None) -> str:
         src = frame
         tmp = None
-        if max_px:
+        if max_px is not None and max_px != 0:
             import tempfile
             data = _jpeg_bytes(frame, max_px)
             if len(data) != frame.stat().st_size:
@@ -375,10 +387,11 @@ class MlxBackend:
             )
             self.call_count += 1
             out = self._generate(
-                self.model, self.processor, prompt, image=[str(src)],
+                self.model, cast(Any, self.processor), cast(str, prompt), image=[str(src)],
                 max_tokens=800, temperature=0.1, verbose=False,
             )
-            return out.text if hasattr(out, "text") else str(out)
+            text = getattr(out, "text", None)
+            return text if isinstance(text, str) else str(out)
         finally:
             if tmp:
                 tmp.unlink(missing_ok=True)
@@ -414,7 +427,7 @@ class OpenAIBackend:
 
     def ask(self, frame: Path, context: str, max_px: int | None = None, system: str | None = None) -> str:
         img = base64.standard_b64encode(_jpeg_bytes(frame, max_px)).decode()
-        messages = [
+        messages: list[ChatCompletionMessageParam] = [
             {"role": "system", "content": system or SYSTEM},
             {"role": "user", "content": [
                 {"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{img}"}},
@@ -433,11 +446,17 @@ class OpenAIBackend:
         ):
             try:
                 self.call_count += 1
-                resp = self.client.chat.completions.create(
-                    model=self.model, messages=messages, temperature=0.1,
-                    max_tokens=KEDU_MAX_TOKENS,  # thinking models spend reasoning tokens from this budget
-                    **({"response_format": fmt} if fmt else {}),
-                )
+                if fmt is None:
+                    resp = self.client.chat.completions.create(
+                        model=self.model, messages=messages, temperature=0.1,
+                        max_tokens=KEDU_MAX_TOKENS,  # thinking models spend reasoning tokens from this budget
+                    )
+                else:
+                    resp = self.client.chat.completions.create(
+                        model=self.model, messages=messages, temperature=0.1,
+                        max_tokens=KEDU_MAX_TOKENS,  # thinking models spend reasoning tokens from this budget
+                        response_format=cast(Any, fmt),
+                    )
                 content = (resp.choices[0].message.content or "").strip()
                 if content:
                     return content
@@ -459,11 +478,11 @@ class AnthropicClient:
         self.timeout = timeout
         self.chat = SimpleNamespace(completions=SimpleNamespace(create=self._create))
 
-    def _create(self, *, model: str, messages: list[dict], max_tokens: int | None = None,
-                temperature: float | None = None, response_format: dict | None = None,
+    def _create(self, *, model: str, messages: list[dict[str, Any]], max_tokens: int | None = None,
+                temperature: float | None = None, response_format: dict[str, Any] | None = None,
                 **_: object):
         system: list[str] = []
-        turns: list[dict] = []
+        turns: list[dict[str, Any]] = []
         for message in messages:
             role = message.get("role")
             if role == "system":
@@ -497,16 +516,17 @@ class AnthropicClient:
         return SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content=text))])
 
 
-def _anthropic_text(content) -> str:
+def _anthropic_text(content: Any) -> str:
     if isinstance(content, str):
         return content
-    return "\n".join(part.get("text", "") for part in content if part.get("type") == "text")
+    return "\n".join(
+        str(part.get("text", "")) for part in content if part.get("type") == "text")
 
 
-def _anthropic_blocks(content) -> list[dict]:
+def _anthropic_blocks(content: Any) -> list[dict[str, Any]]:
     if isinstance(content, str):
         return [{"type": "text", "text": content}]
-    blocks = []
+    blocks: list[dict[str, Any]] = []
     for part in content:
         kind = part.get("type")
         if kind == "text":
@@ -525,8 +545,8 @@ def _anthropic_blocks(content) -> list[dict]:
     return blocks
 
 
-def _json_instruction(response_format: dict | None) -> str:
-    if not response_format:
+def _json_instruction(response_format: dict[str, Any] | None) -> str:
+    if response_format is None or not response_format:
         return ""
     strict = "Reply with only one JSON object and no surrounding prose or code fences."
     schema = None
@@ -650,7 +670,7 @@ def make_backend(name: str):
         )
     if name == "gemini":
         key = os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY")
-        if not key:
+        if key is None or not key:
             raise SystemExit("gemini backend needs GEMINI_API_KEY (or GOOGLE_API_KEY)")
         return OpenAIBackend(
             base_url="https://generativelanguage.googleapis.com/v1beta/openai/",
@@ -659,7 +679,7 @@ def make_backend(name: str):
         )
     if name == "openrouter":
         key = os.environ.get("OPENROUTER_API_KEY")
-        if not key:
+        if key is None or not key:
             raise SystemExit("openrouter backend needs OPENROUTER_API_KEY")
         return openrouter_backend(key)
     return OpenAIBackend(
@@ -718,33 +738,35 @@ def main() -> None:
     backend = make_backend(args.backend)
 
     recursive = None
-    plans = [{"kind": "explore", "frame": frame, "context": transcript_window(cues, frame["time"]),
-              "node": None, "score": 0.0} for frame in frames]
+    plans: list[dict[str, Any]] = [
+        {"kind": "explore", "frame": frame, "context": transcript_window(cues, frame["time"]),
+         "node": None, "score": 0.0} for frame in frames]
     if args.recursive_topic:
         from agent import kg
         recursive = kg
         if args.recursive_mode == "warm":
-            plans = kg.plan_frames(args.recursive_topic, cues, frames, args.exploration_rate)
+            plans = kg.plan_frames(
+                args.recursive_topic, cues, frames, args.exploration_rate)
             print(f"recursive warm plan: {len(plans)}/{len(frames)} frames, "
                   f"{sum(1 for plan in plans if plan['kind'] == 'reuse')} retrieved")
 
-    sweep_max_px = args.max_px or None
+    sweep_max_px: int | None = int(args.max_px) or None
     concurrency = int(os.environ.get("KEDU_CONCURRENCY", "1"))
     # Concurrency only helps a server that batches in-flight requests (vllm-mlx
     # --continuous-batching); mlx is in-process and lmstudio's concurrency is its own concern.
     if concurrency > 1 and args.backend != "vllm":
         print(f"(KEDU_CONCURRENCY={concurrency} ignored for '{args.backend}'; only vllm batches)")
         concurrency = 1
-    if concurrency > 1 and not sweep_max_px:
+    if concurrency > 1 and (sweep_max_px is None or sweep_max_px == 0):
         sweep_max_px = 768  # OOM guard: N concurrent full-res images blow the Metal KV cache
         print("(downscaling to 768px for the concurrent sweep — OOM guard)")
 
-    def process(i: int, plan: dict) -> tuple:
+    def process(i: int, plan: dict[str, Any]) -> tuple[str, int, dict[str, Any], Any]:
         fr = plan["frame"]
         try:
             if recursive and plan["kind"] == "reuse":
                 spec = recursive.reusable_spec(plan)
-                if spec and valid(spec):
+                if spec is not None and valid(spec):
                     spec["time"] = fr["time"]
                     spec["frame"] = fr["file"]
                     return ("reuse", i, plan, spec)
@@ -753,13 +775,13 @@ def main() -> None:
         except Exception as e:  # one bad frame must not kill the run — surfaced in the summary
             return ("error", i, plan, str(e))
         spec = extract_json(raw)
-        if valid(spec):
+        if spec is not None and valid(spec):
             spec["time"] = fr["time"]
             spec["frame"] = fr["file"]
             return ("ok", i, plan, spec)
         return ("none", i, plan, None)
 
-    def show(status: str, i: int, plan: dict, payload) -> None:
+    def show(status: str, i: int, plan: dict[str, Any], payload: Any) -> None:
         head = f"[{i+1}/{len(plans)}] {plan['frame']['time']:>7.1f}s"
         if status == "reuse":
             print(f"{head}  ↻ {payload['widget']}: {payload.get('title', '')[:60]}")
@@ -771,7 +793,7 @@ def main() -> None:
             print(f"{head}  ! {payload}")
 
     started = time.perf_counter()
-    results: list = [None] * len(plans)
+    results: list[Any] = [None] * len(plans)
     if concurrency > 1 and len(plans) > 1:
         # The server is warmed at startup (scripts/serve-vllm.sh), so no cold-kernel burst here.
         from concurrent.futures import ThreadPoolExecutor, as_completed

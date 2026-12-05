@@ -101,7 +101,9 @@ class Policy:
     """One `create policy` statement, evaluated the way Postgres would for a single row."""
 
     def __init__(self, body):
-        self.command = re.search(r"\bfor (\w+)", body).group(1)
+        found = re.search(r"\bfor (\w+)", body)
+        assert found is not None, body
+        self.command = found.group(1)
         self.using = self._clause(body, "using")
         self.check = self._clause(body, "with check") or self.using
 

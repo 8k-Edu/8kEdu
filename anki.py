@@ -9,6 +9,7 @@ import shutil
 import tempfile
 import zlib
 from pathlib import Path
+from typing import Any
 
 import genanki
 
@@ -42,7 +43,7 @@ def watch_link(video: str, t: float) -> str:
     return f"https://www.youtube.com/watch?v={video}&t={max(0, int(t))}s"
 
 
-def pick_moments(concepts: list[dict], times: list[float], tolerance: float = 1.5) -> list[dict]:
+def pick_moments(concepts: list[Any], times: list[float], tolerance: float = 1.5) -> list[dict[str, Any]]:
     """The concept nearest each requested time, if one sits within `tolerance` seconds — the
     lab sends back the float it was given, but a rounded URL value must still match."""
     usable = [c for c in concepts if isinstance(c, dict) and isinstance(c.get("time"), (int, float))]
@@ -61,7 +62,7 @@ def _text(value) -> str:
     return html.escape(str(value or "")).replace("\n", "<br>")
 
 
-def build_deck(video: str, title: str, moments: list[dict], quote_for, frame_for) -> bytes:
+def build_deck(video: str, title: str, moments: list[dict[str, Any]], quote_for, frame_for) -> bytes:
     """`quote_for(t)` returns the transcript around a moment; `frame_for(concept)` returns a
     local jpg path or None. A moment without a frame still becomes a card."""
     deck = genanki.Deck(zlib.crc32(f"8kedu:{video}".encode()) & 0x7FFFFFFF, f"8kEdu::{title or video}")

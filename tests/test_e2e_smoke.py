@@ -91,8 +91,8 @@ def offline(monkeypatch):
     monkeypatch.setattr(analyze, "SYSTEM", analyze.SYSTEM)  # apply_genre rewrites it
 
 
-def _app_can_render():
-    return shutil.which("node") and (ROOT / "app" / "node_modules" / "vite").exists()
+def _app_can_render() -> bool:
+    return bool(shutil.which("node") and (ROOT / "app" / "node_modules" / "vite").exists())
 
 
 def test_url_to_rendered_widgets(offline, monkeypatch, tmp_path):

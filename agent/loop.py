@@ -8,6 +8,7 @@ import argparse
 import os
 import sys
 import time
+from typing import Any
 
 # allow both `python -m agent.loop` and `uv run agent/loop.py`
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -53,7 +54,7 @@ def _act(action, decision, user_id, goal):
         return {"query": q, "found": [v["title"][:60] for v in vids], "added": added}
     if action == "PROCESS_VIDEO":
         nxt = db.next_unprocessed(goal["id"])
-        if not nxt:
+        if nxt is None:
             return {"note": "nothing planned to process"}
         res = tools.process_video(nxt["video_id"])
         db.mark_curriculum(nxt["id"], "ready")
@@ -63,7 +64,7 @@ def _act(action, decision, user_id, goal):
         for ch in db.monitored_channels(user_id):
             try:
                 res = tools.monitor_channel(ch["channel_id"], 3)
-                vids = res.get("videos", [])
+                vids: list[dict[str, Any]] = res.get("videos", [])
                 newest = vids[0]["id"] if vids else None
                 fresh = [] if ch["last_video_id"] is None else [v for v in vids if v["id"] != ch["last_video_id"]]
                 for v in fresh:  # add_to_curriculum dedupes (goal_id, video_id)
@@ -111,7 +112,7 @@ def tick(user_id, goal):
     except Exception as e:  # even a DB hiccup shouldn't crash the heartbeat
         stamp = "--:--:--"
         print("[tick] log_run failed:", redact(e, 100))
-    print(f"[tick] {stamp}  {action:13} [{status}] {decision.get('why', '')[:60]}")
+    print(f"[tick] {stamp}  {action:13} [{status}] {str(decision.get('why', ''))[:60]}")
     if actions:
         print(f"        → {str(actions)[:110]}")
     return decision

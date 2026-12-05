@@ -5,6 +5,8 @@ Endpoint: NEMOTRON_BASE_URL / NEMOTRON_MODEL (default LM Studio on :1234).
 import json
 import os
 import re
+from typing import Any
+
 from openai import OpenAI
 
 BASE_URL = os.environ.get("NEMOTRON_BASE_URL", "http://localhost:1234/v1")
@@ -33,7 +35,7 @@ def think(system: str, user: str, max_tokens: int = 4000, temperature: float = 0
     return (r.choices[0].message.content or "").strip()
 
 
-def decide(system: str, user: str, max_tokens: int = 4000) -> dict:
+def decide(system: str, user: str, max_tokens: int = 4000) -> dict[str, Any]:
     """Reasoning call that must return a JSON object."""
     raw = think(system + "\n\nReply with ONLY a JSON object.", user, max_tokens, temperature=0.1)
     return _extract_json(raw) or {"_raw": raw[:400], "_parse_error": True}
