@@ -148,6 +148,9 @@ BYOK_PROVIDERS = {
 _byok_models: dict[str, dict[str, str]] = {}
 _byok_models_cache: dict[tuple[str, str], tuple[float, list[str]]] = {}
 BYOK_MODELS_TTL = 60
+# OpenCode's catalogue changes rarely; a 12h cache keeps the picker stable without hitting
+# their API every time. Everything else stays at a minute.
+OPENCODE_MODELS_TTL = 12 * 3600
 
 
 def _keys_for(handle: str) -> dict[str, str]:
@@ -2734,9 +2737,10 @@ def key_models(provider: str, authorization: str | None = Header(default=None),
         return {"ok": True, "provider": provider, "models": list(p["models"]),
                 "discovered": False}
     now = time.monotonic()
+    ttl = OPENCODE_MODELS_TTL if provider == "opencode" else BYOK_MODELS_TTL
     with _byok_lock:
         hit = _byok_models_cache.get((provider, cache_id))
-    if hit and now - hit[0] < BYOK_MODELS_TTL:
+    if hit and now - hit[0] < ttl:
         return {"ok": True, "provider": provider, "models": hit[1], "discovered": True}
     found = _provider_models(p, key)
     if not found:
