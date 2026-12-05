@@ -15,6 +15,26 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from typing import NotRequired, TypedDict
+
+
+class Cue(TypedDict):
+    """A transcript cue, times in seconds."""
+
+    start: float
+    text: str
+    end: NotRequired[float]
+
+
+class Transcript(TypedDict):
+    video_id: str
+    cues: list[Cue]
+    title: str
+    channel: str
+    language: str
+    source: str
+    bytes: int
+
 
 VIDEO_ID = re.compile(r"[A-Za-z0-9_-]{11}")
 DEFAULT_URL = "https://dev.perspectivity.co/transcriptgrabber/api/v1/transcript"
@@ -41,13 +61,13 @@ def service_url() -> str:
     return os.environ.get("KEDU_TRANSCRIPT_URL", DEFAULT_URL)
 
 
-def cues_from(segments) -> list[dict]:
+def cues_from(segments) -> list[Cue]:
     """The grabber's segments into our cue shape, dropping what we cannot use.
 
     `end` is derived by the service from the next segment's start, so a malformed pair can
     arrive reversed; a cue that ends before it begins would break any window search.
     """
-    out = []
+    out: list[Cue] = []
     for segment in (segments or [])[:MAX_CUES]:
         try:
             text = str(segment["text"]).strip()[:MAX_CUE_CHARS]
@@ -92,7 +112,7 @@ def release(video: str) -> None:
         _in_flight.discard(video)
 
 
-def fetch(video: str, timeout: float = TIMEOUT) -> dict:
+def fetch(video: str, timeout: float = TIMEOUT) -> Transcript:
     """{video_id, cues, title, channel, language, source, bytes} or raise Unavailable.
 
     Only the id is sent: the caller may hold a full URL, and passing one on would let a
