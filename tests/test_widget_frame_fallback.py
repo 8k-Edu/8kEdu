@@ -5,9 +5,16 @@ import contextlib
 import tempfile
 import unittest
 from pathlib import Path
+from typing import TypedDict, cast, override
 from unittest.mock import patch
 
 import serve
+
+
+class WidgetReply(TypedDict, total=False):
+    error: str
+    widget: str
+
 
 SPEC = ('{"has_concept":true,"widget":"softmax","title":"Softmax",'
         '"explanation":"Normalize logits","params":{"logits":[1,2]}}')
@@ -23,6 +30,7 @@ class FakeBackend:
 
 
 class MissingBackend(FakeBackend):
+    @override
     def ask(self, frame, _context, **_kwargs):
         Path(frame).read_bytes()  # what _jpeg_bytes does, and what raises
         return SPEC
@@ -43,11 +51,19 @@ def _patches(backend, resolved, recovered=None):
     )
 
 
+def widget_body(out: object) -> WidgetReply:
+    """make_widget returns a plain dict on the happy path and a JSONResponse on refusals."""
+    assert isinstance(out, dict)
+    return cast(WidgetReply, out)
+
+
 class WidgetFrameFallbackTests(unittest.TestCase):
+    @override
     def setUp(self):
         self.events = []
         self.tmp = tempfile.TemporaryDirectory()
 
+    @override
     def tearDown(self):
         self.tmp.cleanup()
 
@@ -60,7 +76,7 @@ class WidgetFrameFallbackTests(unittest.TestCase):
 
     def test_every_tier_missing_keeps_the_existing_answer_and_records_the_miss(self):
         absent = Path(self.tmp.name) / "f_000300.jpg"
-        result = self._call(MissingBackend(), (absent, "miss", 42), (absent, "miss", 8))
+        result = widget_body(self._call(MissingBackend(), (absent, "miss", 42), (absent, "miss", 8)))
 
         self.assertIn("keyframes aren't on disk", result["error"])
         ev = self.events[-1]
@@ -74,7 +90,7 @@ class WidgetFrameFallbackTests(unittest.TestCase):
         fetched.write_bytes(b"\xff\xd8jpeg")
         absent = Path(self.tmp.name) / "gone.jpg"
         backend = FakeBackend()
-        result = self._call(backend, (absent, "miss", 40), (fetched, "recovered", 7000))
+        result = widget_body(self._call(backend, (absent, "miss", 40), (fetched, "recovered", 7000)))
 
         self.assertEqual(result["widget"], "softmax")
         self.assertEqual(backend.asked, [fetched])
@@ -86,7 +102,7 @@ class WidgetFrameFallbackTests(unittest.TestCase):
         fetched = Path(self.tmp.name) / "f_000300.jpg"
         fetched.write_bytes(b"\xff\xd8jpeg")
         backend = FakeBackend()
-        result = self._call(backend, (fetched, "remote", 87))
+        result = widget_body(self._call(backend, (fetched, "remote", 87)))
 
         self.assertEqual(result["widget"], "softmax")
         self.assertEqual(backend.asked, [fetched])
@@ -96,7 +112,7 @@ class WidgetFrameFallbackTests(unittest.TestCase):
 
     def test_storage_disabled_still_degrades_rather_than_raising(self):
         absent = Path(self.tmp.name) / "f_000300.jpg"
-        result = self._call(MissingBackend(), (absent, "off", 0))
+        result = widget_body(self._call(MissingBackend(), (absent, "off", 0)))
 
         self.assertIn("keyframes aren't on disk", result["error"])
         self.assertEqual(self.events[-1]["frame_source"], "off")
@@ -106,9 +122,11 @@ class ManifestFallbackTests(unittest.TestCase):
     """frames.json is only git-tracked for some videos; a bare read_text() here used to 500
     before any frame handling ran."""
 
+    @override
     def setUp(self):
         serve._frames_cache.pop("vid", None)
 
+    @override
     def tearDown(self):
         serve._frames_cache.pop("vid", None)
 
@@ -135,7 +153,7 @@ class ManifestFallbackTests(unittest.TestCase):
                 patch.object(serve, "_db", DB()), \
                 patch.object(serve, "_fire_event", events.append):
             self.assertIsNone(serve.nearest_frame("vid", 10))
-            result = serve.make_widget(serve.Ask(text="x", time=10, video="vid"))
+            result = widget_body(serve.make_widget(serve.Ask(text="x", time=10, video="vid")))
 
         self.assertIn("hasn't been processed yet", result["error"])
         # The no-manifest branch should still be visible in widget_events, like every other

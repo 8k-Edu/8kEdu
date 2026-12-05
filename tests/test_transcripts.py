@@ -3,10 +3,23 @@ import threading
 import time
 import unittest
 import urllib.error
+from email.message import Message
 from pathlib import Path
+from typing import TypedDict, cast, override
 from unittest.mock import patch
 
 import transcripts
+
+
+class WidgetReply(TypedDict, total=False):
+    grounded: str
+    error: str
+
+
+def widget_body(out: object) -> WidgetReply:
+    """make_widget returns a plain dict on the happy path and a JSONResponse on refusals."""
+    assert isinstance(out, dict)
+    return cast(WidgetReply, out)
 
 
 class CueMappingTests(unittest.TestCase):
@@ -53,6 +66,7 @@ class CueMappingTests(unittest.TestCase):
 
 
 class FetchTests(unittest.TestCase):
+    @override
     def setUp(self):
         transcripts._in_flight.clear()
         transcripts._no_captions.clear()
@@ -60,6 +74,7 @@ class FetchTests(unittest.TestCase):
         key.start()
         self.addCleanup(key.stop)
 
+    @override
     def tearDown(self):
         transcripts._in_flight.clear()
         transcripts._no_captions.clear()
@@ -94,7 +109,7 @@ class FetchTests(unittest.TestCase):
     def test_a_video_without_captions_is_remembered_so_we_stop_asking(self):
         """Live fetches cost the service real proxy bandwidth."""
         import io
-        err = urllib.error.HTTPError("u", 502, "Bad Gateway", {}, io.BytesIO(b""))
+        err = urllib.error.HTTPError("u", 502, "Bad Gateway", Message(), io.BytesIO(b""))
         with patch.object(transcripts.urllib.request, "urlopen", side_effect=err):
             with self.assertRaises(transcripts.Unavailable):
                 transcripts.fetch("KfODG5REyss")
@@ -150,7 +165,7 @@ class FetchTests(unittest.TestCase):
 
     def test_a_refused_key_is_named_and_not_mistaken_for_missing_captions(self):
         def refuse(*a, **k):
-            raise urllib.error.HTTPError("u", 401, "no", {}, None)
+            raise urllib.error.HTTPError("u", 401, "no", Message(), None)
         with patch.object(transcripts.urllib.request, "urlopen", refuse):
             with self.assertRaises(transcripts.Unavailable) as e:
                 transcripts.fetch("KfODG5REyss")
@@ -159,6 +174,7 @@ class FetchTests(unittest.TestCase):
 
 
 class ClaimTests(unittest.TestCase):
+    @override
     def setUp(self):
         transcripts._in_flight.clear()
         transcripts._no_captions.clear()
@@ -195,6 +211,7 @@ class ServeLookupTests(unittest.TestCase):
     """Order matters: disk, then the database, then the service. Each step exists to avoid
     spending the service's proxy bandwidth on a video someone already paid to fetch."""
 
+    @override
     def setUp(self):
         import serve
         self.serve = serve
@@ -331,6 +348,7 @@ class TranscriptAnswerTests(unittest.TestCase):
     frame, so on a lecture nobody has ingested a plain question used to die on "no keyframe
     manifest" even with a perfectly good transcript already collected."""
 
+    @override
     def setUp(self):
         import serve
         self.serve = serve
@@ -347,12 +365,17 @@ class TranscriptAnswerTests(unittest.TestCase):
         return root
 
     class Backend:
-        def __init__(self):
-            self.prompt = None
+        model_name = "test-model"
 
-        def ask_text(self, prompt, system=None):
+        def __init__(self):
+            self.prompt: str = ""
+
+        def ask_text(self, prompt: str, system: str | None = None) -> str:
             self.prompt = prompt
             return "He explains how helium was sourced."
+
+        def ask(self, *_a, **_k) -> str:
+            raise AssertionError("the widget path must not run for an answer request")
 
     def test_a_question_is_answered_from_the_transcript(self):
         root = self._with_transcript([{"start": 600, "end": 602, "text": "helium came from sand"}])
@@ -360,8 +383,11 @@ class TranscriptAnswerTests(unittest.TestCase):
         with patch.object(self.serve, "DATA", root):
             out = self.serve._transcript_answer(req, self.Backend(), "a-model")
 
+        assert out is not None
         self.assertEqual(out["grounded"], "transcript")
-        self.assertIn("helium", out["answer"])
+        answer = out["answer"]
+        assert isinstance(answer, str)
+        self.assertIn("helium", answer)
 
     def test_the_prompt_carries_the_moment_being_asked_about(self):
         root = self._with_transcript([
@@ -395,13 +421,26 @@ class TranscriptAnswerTests(unittest.TestCase):
     def test_a_backend_that_cannot_answer_without_a_frame_is_skipped(self):
         root = self._with_transcript([{"start": 1, "end": 2, "text": "something"}])
         req = self.serve.Ask(text="", time=1, video="KfODG5REyss", ask="?")
+
+        class FrameOnly:
+            model_name = "vision-only"
+
+            def ask(self, *_a, **_k) -> str:
+                return ""
+
         with patch.object(self.serve, "DATA", root):
-            self.assertIsNone(self.serve._transcript_answer(req, object(), "m"))
+            self.assertIsNone(self.serve._transcript_answer(req, FrameOnly(), "m"))
 
     def _broken(self, message):
         class Broken:
+            model_name = "broken"
+
             @staticmethod
             def ask_text(_p, system=None):
+                raise RuntimeError(message)
+
+            @staticmethod
+            def ask(*_a, **_k) -> str:
                 raise RuntimeError(message)
         return Broken()
 
@@ -420,8 +459,11 @@ class TranscriptAnswerTests(unittest.TestCase):
             out = self.serve._transcript_answer(
                 req, self._broken("Error code: 409 - Model swap is locked"), "asked-for")
 
+        assert out is not None
         self.assertTrue(out["model_locked"])
-        self.assertIn("loaded-one", out["error"])
+        error = out["error"]
+        assert isinstance(error, str)
+        self.assertIn("loaded-one", error)
 
     def test_the_endpoint_answers_instead_of_reporting_no_manifest(self):
         root = self._with_transcript([{"start": 1, "end": 2, "text": "helium came from sand"}])
@@ -429,8 +471,8 @@ class TranscriptAnswerTests(unittest.TestCase):
                 patch.object(self.serve, "nearest_frame", return_value=None), \
                 patch.object(self.serve, "backend", self.Backend()), \
                 patch.object(self.serve, "_fire_event"):
-            out = self.serve.make_widget(
-                self.serve.Ask(text="", time=1, video="KfODG5REyss", ask="what?"), None, None)
+            out = widget_body(self.serve.make_widget(
+                self.serve.Ask(text="", time=1, video="KfODG5REyss", ask="what?"), None, None))
 
         self.assertEqual(out.get("grounded"), "transcript")
         self.assertNotIn("error", out)
@@ -440,6 +482,7 @@ class HaveTranscriptTests(unittest.TestCase):
     """The assistant asks this on open to decide whether to offer a fetch — so it must not
     perform one. A live fetch costs the grabber service real proxy bandwidth."""
 
+    @override
     def setUp(self):
         import serve
         self.serve = serve
@@ -476,6 +519,7 @@ class LoadedModelTests(unittest.TestCase):
     every id but the resident one. The picker has to show which that is, or a learner chooses
     from a list where all but one choice fails."""
 
+    @override
     def setUp(self):
         import serve
         self.serve = serve
@@ -532,6 +576,7 @@ class SwapRefusedTests(unittest.TestCase):
     """409 from a locked router reads as a generic server error. Name both models instead —
     the learner can act on "X is loaded, you asked for Y"."""
 
+    @override
     def setUp(self):
         import serve
         self.serve = serve
@@ -542,6 +587,7 @@ class SwapRefusedTests(unittest.TestCase):
                 RuntimeError("Error code: 409 - {'message': 'Model swap is locked'}"),
                 "qwen3-vl-32b-instruct-gguf")
 
+        assert msg is not None
         self.assertIn("qwen3-vl-30b-a3b-gguf", msg)
         self.assertIn("qwen3-vl-32b-instruct-gguf", msg)
 
@@ -554,8 +600,11 @@ class SwapRefusedTests(unittest.TestCase):
             out = self.serve._ask_failure(
                 RuntimeError("Error code: 409 - Model swap is locked"), "asked-for")
 
+        assert out is not None
         self.assertTrue(out["model_locked"])
-        self.assertIn("loaded-one", out["error"])
+        error = out["error"]
+        assert isinstance(error, str)
+        self.assertIn("loaded-one", error)
 
 
 class PromptMomentTests(unittest.TestCase):
@@ -563,17 +612,23 @@ class PromptMomentTests(unittest.TestCase):
     which moment the student is at — the model answered that the transcript mentions no
     timestamp, which was true of the prompt it was given."""
 
+    @override
     def setUp(self):
         import serve
         self.serve = serve
 
     class Backend:
-        def __init__(self):
-            self.prompt = None
+        model_name = "test-model"
 
-        def ask_text(self, prompt, system=None):
+        def __init__(self):
+            self.prompt: str = ""
+
+        def ask_text(self, prompt: str, system: str | None = None) -> str:
             self.prompt = prompt
             return "- 4:35"
+
+        def ask(self, *_a, **_k) -> str:
+            raise AssertionError("the widget path must not run for an answer request")
 
     def _answer(self, cues, at):
         import tempfile
