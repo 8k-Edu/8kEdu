@@ -1302,7 +1302,11 @@ def engines(authorization: str | None = Header(default=None),
         out.append({"id": f"byok:{pid}", "label": f"{provider['label']} · BYOK",
                     "model": saved or provider["default_model"],
                     "models": _provider_models(provider, _keys_for(handle)[pid]),
-                    "metered": False, "auth": provider["auth"] != "none", "available": True})
+                    # The entry only exists once this learner's key is held, and a key of your own
+                    # is the whole point of needing no 8kEdu account. `auth` means "needs the
+                    # learner's session"; claiming it here is what showed "sign-in required" on a
+                    # provider that was ready to use. See _byo_handle.
+                    "metered": False, "auth": False, "available": True})
     return {"engines": out}
 
 
