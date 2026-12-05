@@ -7,6 +7,8 @@ export const FALLBACK_PROVIDERS = [
     docs: 'https://aistudio.google.com/apikey', defaultModel: 'gemini-3-pro-preview' },
   { id: 'openrouter', label: 'OpenRouter', prefix: 'sk-or-', vision: true,
     docs: 'https://openrouter.ai/keys', defaultModel: 'google/gemini-2.5-flash' },
+  { id: 'opencode', label: 'OpenCode Console', prefix: '', vision: true,
+    docs: 'https://opencode.ai/console', defaultModel: 'gemini-3.5-flash' },
 ]
 
 export const normaliseProvider = (p) => {
