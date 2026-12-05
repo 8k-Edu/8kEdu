@@ -73,8 +73,9 @@ def sign_in() -> dict[str, Any]:
                  "  If the page showed an OpenAI error rather than a login, paste that text.\n"
                  "  If it showed a login you did not finish, just rerun.\n"
                  "  If the registration looks stale, rerun with --fresh.")
-    if back.get("error"):
-        sys.exit(f"! authorization refused: {back['error']} {back.get('error_description','')}")
+    error = back.get("error")
+    if error is not None and error:
+        sys.exit(f"! authorization refused: {error} {back.get('error_description','')}")
     if back.get("state") != challenge["state"]:
         sys.exit("! state mismatch — refusing the callback")
 

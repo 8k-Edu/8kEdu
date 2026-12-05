@@ -11,7 +11,6 @@ import argparse
 import json
 import sys
 from pathlib import Path
-from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
@@ -21,14 +20,15 @@ from agent import db, storage  # noqa: E402
 DATA = Path(__file__).resolve().parents[1] / "data"
 
 
-def videos_with_frames(only: str | None) -> list[tuple[str, list[dict[str, Any]]]]:
-    out: list[tuple[str, list[dict[str, Any]]]] = []
+def videos_with_frames(only: str | None) -> list[tuple[str, list[ingest.Frame]]]:
+    out: list[tuple[str, list[ingest.Frame]]] = []
     for manifest in sorted(DATA.glob("*/frames.json")):
         vid = manifest.parent.name
         if only is not None and only != "" and vid != only:
             continue
-        frames = [fr for fr in json.loads(manifest.read_text())
-                  if (manifest.parent / "frames" / fr["file"]).exists()]
+        frames: list[ingest.Frame] = [
+            fr for fr in json.loads(manifest.read_text())
+            if (manifest.parent / "frames" / fr["file"]).exists()]
         if frames:
             out.append((vid, frames))
     return out
