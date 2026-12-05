@@ -4,10 +4,10 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
-const root = path.resolve(here, '..')
-const dataRoot = path.resolve(root, '..', 'data')
-const port = Number(process.env.PREVIEW_PORT || 8790)
-const video = process.env.PREVIEW_VIDEO || 'kCc8FmEb1nY'
+const root = path.resolve(here, '..', '..', 'extension')
+const dataRoot = path.resolve(here, '..', '..', 'data')
+const port = Number(process.env.PANEL_PORT || 8790)
+const video = process.env.PANEL_VIDEO || 'kCc8FmEb1nY'
 
 const DEFAULT_TITLE = "Let's build GPT: from scratch, in code, spelled out."
 const DEFAULT_CHANNEL = 'Andrej Karpathy'
@@ -36,15 +36,52 @@ async function conceptsOf(id) {
   return readJson(path.join(dataRoot, id, 'concepts.json'), [])
 }
 
-async function lectureInfo() {
-  const cues = await readJson(path.join(dataRoot, video, 'transcript.json'), [])
+const oembed = new Map()
+
+// Real titles beat "Lecture kCc8FmEb1nY" in both the demo chrome and the panel, and the request
+// is cheap and cached; a failure just falls back to the fixture text.
+async function youtubeMeta(id) {
+  if (oembed.has(id)) return oembed.get(id)
+  const meta = await fetch(`https://www.youtube.com/oembed?url=https://www.youtube.com/watch?v=${id}&format=json`, {
+    signal: AbortSignal.timeout(4000),
+  })
+    .then((r) => (r.ok ? r.json() : null))
+    .catch(() => null)
+  const value = { title: meta?.title, channel: meta?.author ?? meta?.author_name }
+  oembed.set(id, value)
+  return value
+}
+
+async function lectureInfo(id = video, at = 0) {
+  const cues = await readJson(path.join(dataRoot, id, 'transcript.json'), [])
+  const meta = await youtubeMeta(id)
   return {
-    video,
-    title: video === 'kCc8FmEb1nY' ? DEFAULT_TITLE : `Lecture ${video}`,
-    channel: video === 'kCc8FmEb1nY' ? DEFAULT_CHANNEL : 'YouTube',
-    time: 0,
+    video: id,
+    title: meta.title || (id === 'kCc8FmEb1nY' ? DEFAULT_TITLE : `Lecture ${id}`),
+    channel: meta.channel || (id === 'kCc8FmEb1nY' ? DEFAULT_CHANNEL : 'YouTube'),
+    time: Number(at) || 0,
     duration: Math.round(cues.at(-1)?.end || 0),
   }
+}
+
+// The panel's frame capture reads the player, which a cross-origin embed cannot give us. A
+// processed lecture already has keyframes on disk; otherwise the video's own thumbnail is a
+// truthful still, which is enough to exercise the real /api/frame-widget path end to end.
+async function frameFor(id, at) {
+  const dir = path.join(dataRoot, id, 'frames')
+  const files = await fs.readdir(dir).catch(() => [])
+  const jpgs = files.filter((f) => /\.jpe?g$/i.test(f))
+  if (jpgs.length) {
+    const wanted = Number(at) || 0
+    const nearest = jpgs
+      .map((f) => ({ f, t: Number(f.match(/(\d+(?:\.\d+)?)/)?.[1] || 0) }))
+      .sort((a, b) => Math.abs(a.t - wanted) - Math.abs(b.t - wanted))[0]
+    return fs.readFile(path.join(dir, nearest.f))
+  }
+  if (!/^[\w-]{11}$/.test(id)) return null
+  return fetch(`https://i.ytimg.com/vi/${id}/hqdefault.jpg`, { signal: AbortSignal.timeout(5000) })
+    .then((r) => (r.ok ? r.arrayBuffer().then((b) => Buffer.from(b)) : null))
+    .catch(() => null)
 }
 
 const softmax = (time = 58.2) => ({
@@ -61,16 +98,26 @@ const THUMB = `<svg xmlns="http://www.w3.org/2000/svg" width="320" height="180" 
   <rect width="320" height="180" fill="#24301f"/>
   <circle cx="160" cy="82" r="26" fill="#9ccf70"/>
   <path d="M153 68 L176 82 L153 96 Z" fill="#24301f"/>
-  <text x="160" y="140" fill="#cfe6bc" font-family="system-ui, sans-serif" font-size="14" text-anchor="middle">8kEdu preview</text>
+  <text x="160" y="140" fill="#cfe6bc" font-family="system-ui, sans-serif" font-size="14" text-anchor="middle">8kEdu panel</text>
 </svg>`
 
-const shimPath = path.join(root, 'scripts', 'preview-shim.js')
+const shimPath = path.join(here, 'chrome-stub.js')
 
-async function panelDocument() {
+const liveApi = process.env.PREVIEW_API || 'http://localhost:8756'
+const liveApp = process.env.PREVIEW_APP || 'http://localhost:5174'
+
+async function panelDocument(query) {
   const html = await fs.readFile(path.join(root, 'src', 'panel.html'), 'utf8')
-  const info = JSON.stringify(await lectureInfo()).replace(/</g, '\\u003c')
+  const live = query.get('live') === '1'
+  const id = query.get('v') || video
+  const info = {
+    ...(await lectureInfo(id, query.get('t'))),
+    live,
+    ...(live ? { api: liveApi, app: liveApp } : {}),
+  }
+  const cfg = JSON.stringify(info).replace(/</g, '\\u003c')
   const boot =
-    `<script>window.__PREVIEW__=${info}</script>` +
+    `<script>window.__PANEL__=${cfg}</script>` +
     `<script src="/__shim.js"></script>` +
     `<script>new EventSource('/__events').addEventListener('reload',()=>location.reload())</script>`
   const first = html.search(/<script\b/i)
@@ -112,6 +159,31 @@ function resolveStatic(pathname) {
   return target.startsWith(`${root}${path.sep}`) ? target : null
 }
 
+// The panel runs on this origin, which the real server does not trust to spend a learner's own
+// key (see BYO_LOCAL_ORIGINS in serve.py). Proxying keeps those calls server-to-server so the
+// dev panel exercises the same code path as the extension instead of being refused for its port.
+const readRaw = async (req) => {
+  const chunks = []
+  for await (const chunk of req) chunks.push(chunk)
+  return Buffer.concat(chunks)
+}
+
+async function proxy(req, res, base, pathname, search) {
+  const headers = { ...req.headers }
+  for (const key of ['host', 'origin', 'referer', 'content-length', 'connection']) delete headers[key]
+  const body = req.method === 'GET' || req.method === 'HEAD' ? undefined : await readRaw(req)
+  try {
+    const upstream = await fetch(base + pathname + search, { method: req.method, headers, body, redirect: 'manual' })
+    res.writeHead(upstream.status, {
+      'Content-Type': upstream.headers.get('content-type') || 'application/json',
+      'Cache-Control': 'no-store',
+    })
+    res.end(Buffer.from(await upstream.arrayBuffer()))
+  } catch (error) {
+    text(res, `panel server: upstream ${base} failed — ${error.message}`, 502)
+  }
+}
+
 const clients = new Set()
 
 function openEvents(req, res) {
@@ -137,7 +209,7 @@ function shell(width) {
     .join('')
   return `<!doctype html>
 <meta charset="utf-8">
-<title>8kEdu panel preview</title>
+<title>8kEdu panel server</title>
 <style>
   html, body { height: 100%; margin: 0; background: #1b1d19; }
   body { display: grid; place-items: center; }
@@ -158,7 +230,7 @@ function demoShell(info) {
   const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c])
   return `<!doctype html>
 <meta charset="utf-8">
-<title>${esc(info.title)} — 8kEdu preview</title>
+<title>${esc(info.title)} — 8kEdu panel</title>
 <style>
   html, body { height: 100%; margin: 0; background: #0f1115; font: 14px system-ui, sans-serif; }
   .frame { display: flex; height: 100%; }
@@ -199,12 +271,20 @@ function demoShell(info) {
       <div class="player"><iframe src="https://www.youtube.com/embed/${esc(info.video)}"
         title="${esc(info.title)}" allow="accelerometer; autoplay; encrypted-media; picture-in-picture"
         allowfullscreen></iframe></div>
-      <div class="bar"><b>8kEdu</b><span>make a widget</span><span>point at the screen</span><span>dashboard</span></div>
+      <div class="bar"><b>8kEdu</b><span data-act="make">make a widget</span><span data-act="point">point at the screen</span><a href="http://localhost:5174/" target="_blank">dashboard</a></div>
       <div class="meta"><h1>${esc(info.title)}</h1><p>${esc(info.channel)}</p></div>
     </div>
   </div>
-  <div class="side"><iframe src="/src/panel.html" title="8kEdu panel"></iframe></div>
-</div>`
+  <div class="side"><iframe src="/src/panel.html?live=1&v=${esc(info.video)}&t=${esc(info.time)}" title="8kEdu panel"></iframe></div>
+</div>
+<script>
+  const panel = document.querySelector('.side iframe')
+  document.querySelectorAll('.bar [data-act]').forEach((button) => {
+    button.addEventListener('click', () => {
+      panel.contentDocument?.querySelector('[data-act="' + button.dataset.act + '"]')?.click()
+    })
+  })
+</script>`
 }
 
 async function route(req, res, pathname) {
@@ -217,9 +297,23 @@ async function route(req, res, pathname) {
     return res.end(shell(width))
   }
   if (pathname === '/demo') {
-    const html = demoShell(await lectureInfo())
+    const query = new URL(req.url, `http://${req.headers.host || 'localhost'}`).searchParams
+    const html = demoShell(await lectureInfo(query.get('v') || video, query.get('t')))
     res.writeHead(200, { 'Content-Type': MIME['.html'], 'Cache-Control': 'no-store' })
     return res.end(html)
+  }
+  if (pathname === '/__frame') {
+    const query = new URL(req.url, `http://${req.headers.host || 'localhost'}`).searchParams
+    const image = await frameFor(query.get('video') || video, Number(query.get('time') || 0))
+    if (!image) return text(res, 'no frame for this lecture', 404)
+    res.writeHead(200, { 'Content-Type': 'image/jpeg', 'Cache-Control': 'no-store' })
+    return res.end(image)
+  }
+  if (pathname.startsWith('/__api/')) {
+    return proxy(req, res, liveApi, pathname.slice('/__api'.length), new URL(req.url, 'http://x').search)
+  }
+  if (pathname.startsWith('/__app/')) {
+    return proxy(req, res, liveApp, pathname.slice('/__app'.length), new URL(req.url, 'http://x').search)
   }
   if (pathname === '/__events') return openEvents(req, res)
   if (pathname === '/__shim.js') return sendFile(res, shimPath, method)
@@ -228,14 +322,15 @@ async function route(req, res, pathname) {
     return res.end(THUMB)
   }
   if (pathname === '/src/panel.html') {
-    const html = await panelDocument()
+    const query = new URL(req.url, `http://${req.headers.host || 'localhost'}`).searchParams
+    const html = await panelDocument(query)
     res.writeHead(200, { 'Content-Type': MIME['.html'], 'Cache-Control': 'no-store' })
     return res.end(html)
   }
   if (pathname === '/favicon.ico') return sendFile(res, path.join(root, 'icons', 'icon48.png'), method)
 
   if (pathname === '/api/info') {
-    return json(res, { backend: 'preview', model: 'google/gemini-2.5-flash', engine: 'default' })
+    return json(res, { backend: 'stub', model: 'google/gemini-2.5-flash', engine: 'default' })
   }
   if (pathname === '/api/engines') {
     return json(res, {
@@ -268,7 +363,7 @@ async function route(req, res, pathname) {
       ],
     })
   }
-  if (pathname === '/api/billing') return json(res, { credits: 19, limit: 20, plan: 'preview' })
+  if (pathname === '/api/billing') return json(res, { credits: 19, limit: 20, plan: 'uploaded' })
   if (pathname === '/api/prefs') return json(res, method === 'POST' ? { ok: true } : {})
   if (pathname === '/api/keys') {
     return json(res, method === 'POST'
@@ -323,12 +418,12 @@ for (const target of [path.join(root, 'src'), path.join(root, 'icons')]) {
   try {
     watch(target, { recursive: true }, scheduleReload)
   } catch (error) {
-    console.warn(`preview: cannot watch ${target}: ${error.message}`)
+    console.warn(`panel-server: cannot watch ${target}: ${error.message}`)
   }
 }
 try {
   watch(path.join(root, 'manifest.json'), scheduleReload)
-} catch { /* the manifest is optional for the preview */ }
+} catch { /* the manifest is optional for the panel server */ }
 
 const heartbeat = setInterval(() => {
   for (const client of clients) client.write(': keepalive\n\n')
@@ -336,13 +431,13 @@ const heartbeat = setInterval(() => {
 
 server.on('error', (error) => {
   console.error(error.code === 'EADDRINUSE'
-    ? `preview: port ${port} is taken — set PREVIEW_PORT to another one`
-    : `preview: ${error.message}`)
+    ? `panel-server: port ${port} is taken — set PANEL_PORT to another one`
+    : `panel-server: ${error.message}`)
   process.exit(1)
 })
 
 server.listen(port, '127.0.0.1', () => {
-  console.log(`preview: http://127.0.0.1:${port}  (lecture ${video})`)
+  console.log(`panel-server: http://127.0.0.1:${port}  (lecture ${video})`)
 })
 
 const shutdown = () => {

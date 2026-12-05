@@ -15,6 +15,7 @@ samples keyframes, `analyze.py` reads them with a vision model into concept spec
 |---|---|
 | `serve.py`, `ingest.py`, `analyze.py` | the pipeline: API, download/keyframes, vision backends and spec generation |
 | `agent/` | autonomous loop, curator, API, storage, database |
+| `devtools/` | development-only tooling (never deployed, never packaged in the extension) |
 | `app/` | React dashboard; the widget kit lives here |
 | `extension/` | Chrome/Brave side panel and popup — see `extension/README.md` |
 | `supabase/` | schema and migrations |
