@@ -19,6 +19,7 @@ export function ProviderPicker({ T, token, onChange }) {
   const [modelValue, setModelValue] = useState('')
   const [saving, setSaving] = useState(false)
   const [note, setNote] = useState('')
+  const [modelsByProvider, setModelsByProvider] = useState({})
 
   const load = useCallback(async () => {
     try {
@@ -35,11 +36,27 @@ export function ProviderPicker({ T, token, onChange }) {
 
   useEffect(() => { load() }, [load])
 
+  const loadModels = async (p) => {
+    try {
+      const r = await fetch(P + '/api/keys/models?provider=' + encodeURIComponent(p.id),
+        { headers: authHeaders(token) })
+      const out = await r.json()
+      const list = Array.isArray(out.models) && out.models.length ? out.models : null
+      if (list) setModelsByProvider(prev => ({ ...prev, [p.id]: list }))
+      return list
+    } catch {
+      return null
+    }
+  }
+
   const edit = (p) => {
     setEditing(p.id)
     setKeyValue('')
     setModelValue(p.models.length ? modelsFor(p)[0] || '' : '')
     setNote('')
+    loadModels(p).then(list => {
+      if (list?.length) setModelValue(value => value || list[0])
+    })
   }
 
   const cancel = () => {
@@ -90,7 +107,7 @@ export function ProviderPicker({ T, token, onChange }) {
     <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
       {providers.map(p => {
         const isHeld = held.includes(p.id)
-        const models = modelsFor(p)
+        const models = modelsByProvider[p.id] || modelsFor(p)
         return (
           <div key={p.id} data-provider={p.id} style={{
             border: `1px solid ${isHeld ? T.acc : T.line}`, borderRadius: 8, padding: '7px 8px',
