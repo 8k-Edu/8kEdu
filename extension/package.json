@@ -12,7 +12,7 @@
     "test:live": "KEDU_LIVE=1 playwright test"
   },
   "devDependencies": {
-    "@playwright/test": "^1.65.1",
+    "@playwright/test": "^1.65.2",
     "web-ext": "^10.8.0"
   }
 }
