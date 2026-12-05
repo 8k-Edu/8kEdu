@@ -1009,7 +1009,7 @@ def _transcript_lines(cues: list[_Cue], at: float) -> str:
     return "\n".join(stamped[lo:hi + 1])
 
 
-def _transcript_answer(req: _GenRequest, use: _VisionBackend, model_name: str,
+def _transcript_answer(req: _GenRequest, use: _VisionBackend | _TextBackend, model_name: str,
                        handle: str = "") -> dict[str, object] | None:
     """Answer a question from the transcript alone.
 
@@ -1686,9 +1686,9 @@ def _with_billing(obj: dict[str, object], cloud: bool, model: str,
     return out
 
 
-@app.post("/api/widget")
+@app.post("/api/widget", response_model=None)
 def make_widget(req: Ask, authorization: str | None = Header(default=None),
-                origin: str | None = Header(default=None)):
+                origin: str | None = Header(default=None)) -> dict[str, object] | JSONResponse:
     t_start = time.perf_counter()
     _collect_transcript(req.video)
     if not req.text.strip():
