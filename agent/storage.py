@@ -42,19 +42,25 @@ def object_key(video_id: str, frame_file: str) -> str:
 
 
 def _sb():
+    client = _client
+    if client is None:
+        client = _client_locked()
+    return client
+
+
+def _client_locked():
     global _client
-    if _client is None:
-        with _client_lock:
-            if _client is None:
-                from supabase import ClientOptions, create_client
-                # Not KEDU_TIMEOUT (240s): /api/* are sync defs on a 40-slot threadpool, so
-                # hung sockets cascade — see analyze.py's max_retries=0 note.
-                timeout = float(os.environ.get("KEDU_FRAME_FETCH_TIMEOUT", "5"))
-                _client = create_client(
-                    os.environ["SUPABASE_URL"], os.environ["SUPABASE_SECRET_KEY"],
-                    options=ClientOptions(auto_refresh_token=False, persist_session=False,
-                                          storage_client_timeout=timeout))
-    return _client
+    with _client_lock:
+        if _client is None:
+            from supabase import ClientOptions, create_client
+            # Not KEDU_TIMEOUT (240s): /api/* are sync defs on a 40-slot threadpool, so
+            # hung sockets cascade — see analyze.py's max_retries=0 note.
+            timeout = int(float(os.environ.get("KEDU_FRAME_FETCH_TIMEOUT", "5")))
+            _client = create_client(
+                os.environ["SUPABASE_URL"], os.environ["SUPABASE_SECRET_KEY"],
+                options=ClientOptions(auto_refresh_token=False, persist_session=False,
+                                      storage_client_timeout=timeout))
+        return _client
 
 
 def _bucket():

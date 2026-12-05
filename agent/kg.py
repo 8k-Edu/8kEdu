@@ -13,7 +13,7 @@ import unicodedata
 from collections import Counter
 from difflib import SequenceMatcher
 from pathlib import Path
-from typing import Iterable
+from typing import Any, Iterable, TypedDict
 
 import psycopg2.extras
 
@@ -92,7 +92,20 @@ def canonicalize_concept(title: str, explanation: str = "", widget: str = "") ->
     return name, " ".join(tokens[:5]).title()
 
 
-def concept_quality(spec: dict) -> float:
+class Observation(TypedDict):
+    topic: str
+    name: str
+    label: str
+    video_id: str
+    video_title: str
+    channel: str
+    t_s: float
+    widget: str
+    quality: float
+    spec: dict[str, Any]
+
+
+def concept_quality(spec: dict[str, Any]) -> float:
     score = 0.35
     score += 0.15 if spec.get("title") else 0
     score += 0.15 if spec.get("explanation") else 0
@@ -102,9 +115,9 @@ def concept_quality(spec: dict) -> float:
     return round(min(1.0, score), 3)
 
 
-def observations_from_specs(video_id: str, topic: str, specs: list[dict]) -> list[dict]:
+def observations_from_specs(video_id: str, topic: str, specs: list[Any]) -> list[Observation]:
     meta = DEMO_VIDEO_META.get(video_id, {})
-    observations = []
+    observations: list[Observation] = []
     for spec in specs:
         if not isinstance(spec, dict) or spec.get("widget") in (None, "none"):
             continue
@@ -125,7 +138,7 @@ def observations_from_specs(video_id: str, topic: str, specs: list[dict]) -> lis
     return observations
 
 
-def load_observations(video_id: str, topic: str) -> list[dict]:
+def load_observations(video_id: str, topic: str) -> list[Observation]:
     path = DATA / video_id / "concepts.json"
     if not path.exists():
         raise FileNotFoundError(f"no cached concepts for {video_id}")
@@ -133,16 +146,20 @@ def load_observations(video_id: str, topic: str) -> list[dict]:
 
 
 def ensure_schema() -> None:
-    global _SCHEMA_READY
     if _SCHEMA_READY:
         return
     with _SCHEMA_LOCK:
-        if _SCHEMA_READY:
-            return
-        with db.conn() as connection, connection.cursor() as cursor:
-            cursor.execute(MIGRATION.read_text())
-            connection.commit()
-        _SCHEMA_READY = True
+        _migrate()
+
+
+def _migrate() -> None:
+    global _SCHEMA_READY
+    if _SCHEMA_READY:
+        return
+    with db.conn() as connection, connection.cursor() as cursor:
+        cursor.execute(MIGRATION.read_text())
+        connection.commit()
+    _SCHEMA_READY = True
 
 
 def _next_run_seq(cursor, topic: str) -> int:
@@ -159,7 +176,8 @@ def _cached_concept_id(cursor, video_id: str, t_s: float) -> int | None:
     return int(row[0]) if row else None
 
 
-def _upsert_observations(cursor, topic: str, observations: Iterable[dict], run_seq: int) -> dict[str, int]:
+def _upsert_observations(cursor, topic: str, observations: Iterable[Observation],
+                         run_seq: int) -> dict[str, int]:
     node_ids: dict[str, int] = {}
     inserted_links = 0
     for observation in observations:
@@ -210,8 +228,8 @@ def _rebuild_edges(cursor, topic: str) -> int:
         previous = None
         for t_s, node_id, _name in items:
             if previous and previous[1] != node_id and t_s - previous[0] <= 240:
-                pair = tuple(sorted((previous[1], node_id)))
-                weights[pair] += 1
+                src_id, dst_id = sorted((previous[1], node_id))
+                weights[(src_id, dst_id)] += 1
             previous = (t_s, node_id)
 
     for (src_id, dst_id), weight in weights.items():
@@ -242,7 +260,7 @@ def _rebuild_edges(cursor, topic: str) -> int:
     return int(cursor.fetchone()[0])
 
 
-def _insert_run(cursor, payload: dict) -> int:
+def _insert_run(cursor, payload: dict[str, Any]) -> int:
     columns = (
         "experiment_id", "topic", "run_seq", "mode", "video_id", "source_videos",
         "frames_total", "frames_analyzed", "vlm_calls", "widgets_new", "widgets_reused",
@@ -256,7 +274,7 @@ def _insert_run(cursor, payload: dict) -> int:
     return int(cursor.fetchone()[0])
 
 
-def build_graph(topic: str, video_ids: list[str]) -> dict:
+def build_graph(topic: str, video_ids: list[str]) -> dict[str, Any]:
     ensure_schema()
     started = time.perf_counter()
     observations = [item for video_id in video_ids for item in load_observations(video_id, topic)]
@@ -292,7 +310,7 @@ def build_graph(topic: str, video_ids: list[str]) -> dict:
     return {"ok": True, "build_ms": build_ms, "edges": edge_count, **changes, **snapshot["summary"]}
 
 
-def ingest_specs(topic: str, video_id: str, specs: list[dict]) -> dict:
+def ingest_specs(topic: str, video_id: str, specs: list[Any]) -> dict[str, Any]:
     ensure_schema()
     observations = observations_from_specs(video_id, topic, specs)
     with db.conn() as connection, connection.cursor() as cursor:
@@ -303,7 +321,7 @@ def ingest_specs(topic: str, video_id: str, specs: list[dict]) -> dict:
     return {**changes, "edge_count": edge_count}
 
 
-def graph_snapshot(topic: str) -> dict:
+def graph_snapshot(topic: str) -> dict[str, Any]:
     ensure_schema()
     with db.conn() as connection, connection.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cursor:
         cursor.execute(
@@ -321,7 +339,7 @@ def graph_snapshot(topic: str) -> dict:
         cursor.execute("select src_id,dst_id,kind,weight from kg_edge where topic=%s", (topic,))
         edges = [dict(row) for row in cursor.fetchall()]
 
-    by_node: dict[int, list[dict]] = {}
+    by_node: dict[int, list[dict[str, Any]]] = {}
     for link in links:
         by_node.setdefault(int(link["kg_concept_id"]), []).append(link)
     teachers = set()
@@ -349,9 +367,10 @@ def graph_snapshot(topic: str) -> dict:
     }
 
 
-def _match_node(name: str, nodes: list[dict], threshold: float = 0.72) -> tuple[dict | None, float]:
+def _match_node(name: str, nodes: list[dict[str, Any]],
+                threshold: float = 0.72) -> tuple[dict[str, Any] | None, float]:
     exact = next((node for node in nodes if node["name"] == name), None)
-    if exact:
+    if exact is not None:
         return exact, 1.0
     wanted = _tokens(name.replace("-", " "))
     best_node = None
@@ -367,15 +386,15 @@ def _match_node(name: str, nodes: list[dict], threshold: float = 0.72) -> tuple[
     return (best_node, round(best_score, 3)) if best_score >= threshold else (None, round(best_score, 3))
 
 
-def paired_quality_metrics(cold_specs: list[dict], warm_specs: list[dict],
-                           seed_nodes: list[dict]) -> dict:
+def paired_quality_metrics(cold_specs: list[Any], warm_specs: list[Any],
+                           seed_nodes: list[dict[str, Any]]) -> dict[str, Any]:
     """Score executed warm output against the executed cold sweep.
 
     Cold output is the paired ground truth. Known-concept recall covers concepts in that
     output that were already present in seed-only memory; retrieval precision covers the
     warm specs that actually came from graph reuse.
     """
-    def names(specs: list[dict]) -> set[str]:
+    def names(specs: list[Any]) -> set[str]:
         return {
             canonicalize_concept(
                 spec.get("title", ""), spec.get("explanation", ""), spec.get("widget", ""),
@@ -386,7 +405,7 @@ def paired_quality_metrics(cold_specs: list[dict], warm_specs: list[dict],
 
     cold_names = names(cold_specs)
     warm_names = names(warm_specs)
-    known_names = {name for name in cold_names if _match_node(name, seed_nodes)[0]}
+    known_names = {name for name in cold_names if _match_node(name, seed_nodes)[0] is not None}
     reused_names = names([
         spec for spec in warm_specs
         if isinstance(spec, dict) and spec.get("recursive_reuse")
@@ -402,7 +421,7 @@ def paired_quality_metrics(cold_specs: list[dict], warm_specs: list[dict],
     }
 
 
-def _context_match(context: str, nodes: list[dict]) -> tuple[dict | None, float]:
+def _context_match(context: str, nodes: list[dict[str, Any]]) -> tuple[dict[str, Any] | None, float]:
     context_tokens = _tokens(context)
     best_node = None
     best_score = 0.0
@@ -420,11 +439,15 @@ def _context_match(context: str, nodes: list[dict]) -> tuple[dict | None, float]
     return (best_node, round(best_score, 3)) if best_score >= 0.6 else (None, round(best_score, 3))
 
 
-def _transcript_window(cues: list[dict], t_s: float, radius: float = 24.0) -> str:
-    return " ".join(cue["text"] for cue in cues if t_s - radius <= cue["start"] <= t_s + radius)[:1800]
+def _transcript_window(cues: list[dict[str, Any]], t_s: float, radius: float = 24.0) -> str:
+    window: list[str] = [
+        cue["text"] for cue in cues if t_s - radius <= cue["start"] <= t_s + radius
+    ]
+    return " ".join(window)[:1800]
 
 
-def plan_frames(topic: str, cues: list[dict], frames: list[dict], exploration_rate: float = 0.125) -> list[dict]:
+def plan_frames(topic: str, cues: list[dict[str, Any]], frames: list[dict[str, Any]],
+                exploration_rate: float = 0.125) -> list[dict[str, Any]]:
     nodes = graph_snapshot(topic)["nodes"]
     if not nodes:
         return [
@@ -437,18 +460,18 @@ def plan_frames(topic: str, cues: list[dict], frames: list[dict], exploration_ra
             }
             for frame in frames
         ]
-    candidates: dict[int, list[dict]] = {}
+    candidates: dict[int, list[dict[str, Any]]] = {}
     for frame in frames:
         context = _transcript_window(cues, float(frame["time"]))
         node, score = _context_match(context, nodes)
-        if node:
+        if node is not None:
             candidates.setdefault(int(node["id"]), []).append({
                 "kind": "reuse", "frame": frame, "node": node, "score": score, "context": context,
             })
 
-    selected: list[dict] = []
+    selected: list[dict[str, Any]] = []
     for node_candidates in candidates.values():
-        kept: list[dict] = []
+        kept: list[dict[str, Any]] = []
         for candidate in sorted(node_candidates, key=lambda item: (-item["score"], item["frame"]["time"])):
             if all(abs(candidate["frame"]["time"] - item["frame"]["time"]) >= 60 for item in kept):
                 kept.append(candidate)
@@ -473,7 +496,7 @@ def plan_frames(topic: str, cues: list[dict], frames: list[dict], exploration_ra
     return sorted(selected, key=lambda item: item["frame"]["time"])
 
 
-def reusable_spec(plan: dict) -> dict | None:
+def reusable_spec(plan: dict[str, Any]) -> dict[str, Any] | None:
     node = plan.get("node")
     if not node or not node.get("exemplars"):
         return None
@@ -488,7 +511,7 @@ def reusable_spec(plan: dict) -> dict | None:
     return spec
 
 
-def log_processing_run(topic: str, payload: dict) -> int:
+def log_processing_run(topic: str, payload: dict[str, Any]) -> int:
     ensure_schema()
     with db.conn() as connection, connection.cursor() as cursor:
         payload = {**payload, "topic": topic, "run_seq": _next_run_seq(cursor, topic)}
@@ -497,7 +520,7 @@ def log_processing_run(topic: str, payload: dict) -> int:
         return run_id
 
 
-def paired_condition_run(topic: str, experiment_id: str, mode: str) -> dict:
+def paired_condition_run(topic: str, experiment_id: str, mode: str) -> dict[str, Any]:
     ensure_schema()
     with db.conn() as connection, connection.cursor(
             cursor_factory=psycopg2.extras.RealDictCursor) as cursor:
@@ -512,7 +535,8 @@ def paired_condition_run(topic: str, experiment_id: str, mode: str) -> dict:
         return dict(row)
 
 
-def finalize_paired_experiment(topic: str, experiment_id: str, metrics: dict) -> dict:
+def finalize_paired_experiment(topic: str, experiment_id: str,
+                               metrics: dict[str, Any]) -> dict[str, Any]:
     """Validate the pair and persist executed quality metrics before target admission."""
     ensure_schema()
     with db.conn() as connection, connection.cursor(
@@ -580,7 +604,7 @@ def mark_paired_target_admitted(topic: str, experiment_id: str) -> None:
         connection.commit()
 
 
-def replay_benchmark(topic: str, target_video_id: str, add_to_graph: bool = True) -> dict:
+def replay_benchmark(topic: str, target_video_id: str, add_to_graph: bool = True) -> dict[str, Any]:
     ensure_schema()
     started = time.perf_counter()
     target = load_observations(target_video_id, topic)
@@ -590,8 +614,9 @@ def replay_benchmark(topic: str, target_video_id: str, add_to_graph: bool = True
     for observation in target:
         node, score = _match_node(observation["name"], nodes)
         matched.append((observation, node, score))
-    known = sum(1 for _observation, node, _score in matched if node)
-    correct = sum(1 for observation, node, _score in matched if node and node["name"] == observation["name"])
+    known = sum(1 for _observation, node, _score in matched if node is not None)
+    correct = sum(1 for observation, node, _score in matched
+                  if node is not None and node["name"] == observation["name"])
 
     frames_path = DATA / target_video_id / "frames.json"
     cues_path = DATA / target_video_id / "transcript.json"
@@ -682,7 +707,7 @@ def replay_benchmark(topic: str, target_video_id: str, add_to_graph: bool = True
     }
 
 
-def recursion_runs(topic: str, limit: int = 30) -> list[dict]:
+def recursion_runs(topic: str, limit: int = 30) -> list[dict[str, Any]]:
     ensure_schema()
     with db.conn() as connection, connection.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cursor:
         cursor.execute(
