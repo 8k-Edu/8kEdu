@@ -1,3 +1,4 @@
+// @ts-check
 import { after, before, describe, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { fileURLToPath } from 'node:url'
@@ -21,6 +22,7 @@ const cues = [{ end: 200 }]
 const chapters = [{ end: 150 }]
 
 test('ingest metadata wins and observed coverage otherwise uses the widest endpoint', () => {
+  /** @type {Array<[Parameters<typeof resolveTimelineDuration>[0], number | null]>} */
   const cases = [
     [{ ingestDuration: 250, playerDuration: 300, cues, chapters }, 250],
     [{ playerDuration: 300, cues, chapters }, 300],
@@ -70,12 +72,15 @@ test('ticks and playhead clamp to the timeline range', () => {
 test('chapter endpoints clamp independently with non-negative widths', () => {
   assert.deepEqual(chapterTimelineRange({ start: 400, end: 500 }, 300), { left: 100, width: 0 })
   const missingEnd = chapterTimelineRange({ start: 250, end: null }, 300)
+  assert.ok(missingEnd)
   assert.ok(Math.abs(missingEnd.left - (250 / 3)) < 1e-10)
   assert.ok(Math.abs(missingEnd.width - (50 / 3)) < 1e-10)
   const negativeStart = chapterTimelineRange({ start: -20, end: 50 }, 300)
+  assert.ok(negativeStart)
   assert.equal(negativeStart.left, 0)
   assert.ok(Math.abs(negativeStart.width - (50 / 3)) < 1e-10)
   const reversed = chapterTimelineRange({ start: 200, end: 100 }, 300)
+  assert.ok(reversed)
   assert.ok(Math.abs(reversed.left - (200 / 3)) < 1e-10)
   assert.equal(reversed.width, 0)
 })
@@ -145,10 +150,17 @@ test('a non-array response can never wipe the timeline', () => {
   assert.deepEqual(mergeConcepts([], []), [])
 })
 
+/**
+ * @param {string} text
+ * @param {RegExp} pattern
+ * @returns {number}
+ */
 const occurrences = (text, pattern) => (text.match(pattern) ?? []).length
 
 describe('rendered timeline', () => {
+  /** @type {import('vite').ViteDevServer | undefined} */
   let vite
+  /** @type {typeof import('./Timeline.jsx').Timeline} */
   let Timeline
 
   before(async () => {
@@ -168,6 +180,10 @@ describe('rendered timeline', () => {
     await vite?.close()
   })
 
+  /**
+   * @param {Parameters<typeof import('./Timeline.jsx').Timeline>[0]} props
+   * @returns {string}
+   */
   const renderTimeline = (props) => renderToStaticMarkup(React.createElement(Timeline, props))
 
   test('missing durations render only the track and endpoint caps', () => {
@@ -175,7 +191,7 @@ describe('rendered timeline', () => {
       const markup = renderTimeline({
         duration,
         time: 30,
-        chapters: [{ start: 0, end: 100 }],
+        chapters: [{ start: 0, end: 100, title: 'Intro' }],
         concepts: [{ time: 0, title: 'Start', widget: 'spreadsheet' }],
       })
       assert.doesNotMatch(markup, /NaN|Infinity/)

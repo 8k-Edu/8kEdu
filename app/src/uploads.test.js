@@ -1,8 +1,24 @@
+// @ts-check
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { dataUrl, isUpload, uploadProblem } from './uploads.js'
 
+/**
+ * @param {string} name
+ * @param {number} size
+ * @returns {import('./uploads.js').UploadFile}
+ */
 const file = (name, size) => ({ name, size })
+
+/**
+ * @param {import('./uploads.js').UploadFile | null | undefined} candidate
+ * @returns {string}
+ */
+const problem = (candidate) => {
+  const message = uploadProblem(candidate)
+  assert.ok(message !== null)
+  return message
+}
 
 test('only up-<12 hex> ids are uploads, never a YouTube id', () => {
   assert.equal(isUpload('up-0123456789ab'), true)
@@ -18,8 +34,8 @@ test('uploads read their data through the API, YouTube videos statically', () =>
 test('a wrong file is caught before it uploads', () => {
   assert.equal(uploadProblem(file('talk.MP4', 10)), null)
   assert.equal(uploadProblem(file('talk.webm', 10)), null)
-  assert.match(uploadProblem(file('talk.avi', 10)), /mp4/)
-  assert.match(uploadProblem(file('talk.mov', 0)), /empty/)
-  assert.match(uploadProblem(file('talk.mov', 600 * 1024 * 1024)), /500 MB/)
-  assert.match(uploadProblem(null), /pick/)
+  assert.match(problem(file('talk.avi', 10)), /mp4/)
+  assert.match(problem(file('talk.mov', 0)), /empty/)
+  assert.match(problem(file('talk.mov', 600 * 1024 * 1024)), /500 MB/)
+  assert.match(problem(null), /pick/)
 })

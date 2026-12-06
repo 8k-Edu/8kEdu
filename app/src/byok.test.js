@@ -1,3 +1,4 @@
+// @ts-check
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { FALLBACK_PROVIDERS, keyState, modelsFor } from './byok.js'
@@ -32,13 +33,13 @@ test('held falls back to the per-provider flag', () => {
 
 test('models keep the default first and drop duplicates', () => {
   assert.deepEqual(
-    modelsFor({ defaultModel: 'a', models: ['b', 'a', 'c'] }),
+    modelsFor(/** @type {import('./byok.js').ProviderRecord} */ ({ defaultModel: 'a', models: ['b', 'a', 'c'] })),
     ['a', 'b', 'c'])
 })
 
 test('a first render before /api/keys resolves still has a model list', () => {
   const { providers } = keyState(undefined)
   assert.doesNotThrow(() => providers.forEach(modelsFor))
-  assert.doesNotThrow(() => modelsFor({}))
+  assert.doesNotThrow(() => modelsFor(/** @type {import('./byok.js').ProviderRecord} */ ({})))
   assert.deepEqual(modelsFor(providers.find(p => p.id === 'openai')), ['gpt-5'])
 })
