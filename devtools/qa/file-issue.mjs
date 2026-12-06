@@ -7,7 +7,8 @@ import { existsSync, readFileSync } from 'node:fs'
 const ARTIFACT = process.env.QA_ARTIFACT || 'extension/test-results/console-errors.json'
 const TEAM = process.env.QA_TEAM_ID || 'f5654686-8fef-463f-9841-abc068fcfda1'
 const KEY = process.env.LINEAR_API_KEY || ''
-const TOKEN = process.env.LINEAR_ACCESS_TOKEN || ''
+const CLIENT_ID = process.env.LINEAR_CLIENT_ID || ''
+const CLIENT_SECRET = process.env.LINEAR_CLIENT_SECRET || ''
 const AUTHOR = (process.env.QA_PR_AUTHOR || '').toLowerCase()
 const RUN_URL = process.env.QA_RUN_URL || ''
 
@@ -21,11 +22,6 @@ if (!existsSync(ARTIFACT)) {
   log(`no artifact at ${ARTIFACT}; nothing to file`)
   process.exit(0)
 }
-if (!KEY && !TOKEN) {
-  log('LINEAR_API_KEY (or LINEAR_ACCESS_TOKEN) is not set; skipping')
-  process.exit(0)
-}
-
 const parsed = JSON.parse(readFileSync(ARTIFACT, 'utf8'))
 const errors = Array.isArray(parsed) ? parsed : parsed.errors || []
 if (!errors.length) {
@@ -48,7 +44,7 @@ const gql = async (query, variables = {}) => {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
-      Authorization: TOKEN ? `Bearer ${TOKEN}` : KEY,
+      Authorization: bearer ? `Bearer ${bearer}` : KEY,
     },
     body: JSON.stringify({ query, variables }),
   })
@@ -65,6 +61,34 @@ if (process.env.QA_DRY_RUN === '1') {
   }
   process.exit(0)
 }
+
+if (!(CLIENT_ID && CLIENT_SECRET) && !KEY) {
+  log('no Linear credential (client credentials or API key); skipping')
+  process.exit(0)
+}
+
+// CI asks for a fresh app-actor token per run rather than storing one: no refresh token to rotate,
+// no 24h expiry to beat. See devtools/qa/README.md.
+let bearer = null
+if (CLIENT_ID && CLIENT_SECRET) {
+  const body = new URLSearchParams({
+    grant_type: 'client_credentials',
+    scope: 'read,issues:create',
+    client_id: CLIENT_ID,
+    client_secret: CLIENT_SECRET,
+  })
+  const response = await fetch('https://api.linear.app/oauth/token', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body,
+  })
+  const tokens = await response.json().catch(() => ({}))
+  if (!response.ok || !tokens.access_token) {
+    throw new Error(`Linear token ${response.status}: ${JSON.stringify(tokens)}`)
+  }
+  bearer = tokens.access_token
+}
+
 
 const owners = JSON.parse(readFileSync(new URL('./owners.json', import.meta.url), 'utf8'))
 const assigneeId = owners[AUTHOR] || process.env.QA_DEFAULT_ASSIGNEE || null
@@ -132,10 +156,22 @@ for (const [id, group] of groups) {
   }
   if (assigneeId) input.assigneeId = assigneeId
 
-  const created = await gql(
-    `mutation($input: IssueCreateInput!) { issueCreate(input: $input) { issue { identifier url } } }`,
-    { input },
-  )
+  let created
+  try {
+    created = await gql(
+      `mutation($input: IssueCreateInput!) { issueCreate(input: $input) { issue { identifier url } } }`,
+      { input },
+    )
+  } catch (error) {
+    if (!input.assigneeId) throw error
+    // App-actor tokens cannot always assign to a member; the issue matters more than the owner.
+    log(`${id}: assignment failed (${short(error.message, 120)}); filing unassigned`)
+    delete input.assigneeId
+    created = await gql(
+      `mutation($input: IssueCreateInput!) { issueCreate(input: $input) { issue { identifier url } } }`,
+      { input },
+    )
+  }
   filed += 1
   log(`${id}: filed ${created.issueCreate.issue.identifier} ${created.issueCreate.issue.url}`)
 }
