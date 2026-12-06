@@ -138,6 +138,7 @@ jobs:
           ../scripts/check-build.sh "$RUNNER_TEMP/dist"
       - name: No app changes
         if: needs.changes.result == 'success' && needs.changes.outputs.app != 'true'
+        working-directory: ${{ github.workspace }}
         run: echo "No app changes; nothing to test."
 
   extension:
@@ -203,6 +204,7 @@ jobs:
         run: node devtools/qa/file-issue.mjs
       - name: No extension changes
         if: needs.changes.result == 'success' && needs.changes.outputs.extension != 'true'
+        working-directory: ${{ github.workspace }}
         run: echo "No extension changes; nothing to test."
 
   secrets:
