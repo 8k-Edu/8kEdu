@@ -1,0 +1,143 @@
+#!/usr/bin/env node
+// Files one Linear issue per distinct console-error signature after a failing test run. The
+// signature lives in the title, so a flaky failure that recurs files one issue, not one a night.
+import { createHash } from 'node:crypto'
+import { existsSync, readFileSync } from 'node:fs'
+
+const ARTIFACT = process.env.QA_ARTIFACT || 'extension/test-results/console-errors.json'
+const TEAM = process.env.QA_TEAM_ID || 'f5654686-8fef-463f-9841-abc068fcfda1'
+const KEY = process.env.LINEAR_API_KEY || ''
+const TOKEN = process.env.LINEAR_ACCESS_TOKEN || ''
+const AUTHOR = (process.env.QA_PR_AUTHOR || '').toLowerCase()
+const RUN_URL = process.env.QA_RUN_URL || ''
+
+const log = (...args) => console.log('[qa]', ...args)
+const short = (text, limit) => {
+  const clean = String(text || '').replace(/```/g, "'''").replace(/\s+/g, ' ').trim()
+  return clean.length > limit ? `${clean.slice(0, limit - 1)}…` : clean
+}
+
+if (!existsSync(ARTIFACT)) {
+  log(`no artifact at ${ARTIFACT}; nothing to file`)
+  process.exit(0)
+}
+if (!KEY && !TOKEN) {
+  log('LINEAR_API_KEY (or LINEAR_ACCESS_TOKEN) is not set; skipping')
+  process.exit(0)
+}
+
+const parsed = JSON.parse(readFileSync(ARTIFACT, 'utf8'))
+const errors = Array.isArray(parsed) ? parsed : parsed.errors || []
+if (!errors.length) {
+  log('artifact holds no errors; nothing to file')
+  process.exit(0)
+}
+
+const signature = (error) =>
+  createHash('sha256').update(`${error.text || ''}|${error.url || ''}`).digest('hex').slice(0, 10)
+
+const groups = new Map()
+for (const error of errors) {
+  const id = signature(error)
+  if (!groups.has(id)) groups.set(id, [])
+  groups.get(id).push(error)
+}
+
+const gql = async (query, variables = {}) => {
+  const response = await fetch('https://api.linear.app/graphql', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: TOKEN ? `Bearer ${TOKEN}` : KEY,
+    },
+    body: JSON.stringify({ query, variables }),
+  })
+  const body = await response.json().catch(() => ({}))
+  if (!response.ok || body.errors) {
+    throw new Error(`Linear ${response.status}: ${JSON.stringify(body.errors || body)}`)
+  }
+  return body.data
+}
+
+if (process.env.QA_DRY_RUN === '1') {
+  for (const [id, group] of groups) {
+    log(`would file [qa-${id}] ${short(group[0].test || group[0].spec || 'a test', 80)}: ${short(group[0].text, 70)}`)
+  }
+  process.exit(0)
+}
+
+const owners = JSON.parse(readFileSync(new URL('./owners.json', import.meta.url), 'utf8'))
+const assigneeId = owners[AUTHOR] || process.env.QA_DEFAULT_ASSIGNEE || null
+if (AUTHOR && !owners[AUTHOR] && !process.env.QA_DEFAULT_ASSIGNEE) {
+  log(`no Linear user mapped for GitHub @${AUTHOR}; filing unassigned (add them to owners.json)`)
+}
+
+const labels = await gql(
+  `query($team: String!) { team(id: $team) { labels(first: 100) { nodes { id name } } } }`,
+  { team: TEAM },
+)
+const existingLabels = new Map(labels.team.labels.nodes.map((label) => [label.name.toLowerCase(), label.id]))
+if (!existingLabels.has('ci')) {
+  const created = await gql(
+    `mutation($input: IssueLabelCreateInput!) { issueLabelCreate(input: $input) { issueLabel { id name } } }`,
+    { input: { teamId: TEAM, name: 'ci' } },
+  )
+  existingLabels.set('ci', created.issueLabelCreate.issueLabel.id)
+  log('created the `ci` label')
+}
+
+const describe = (id, group) => {
+  const first = group[0]
+  const rows = group
+    .map((error) => `- \`${short(error.kind || 'error', 24)}\` ${short(error.text, 300)}\n  ${error.url || ''}`)
+    .join('\n')
+  const stacks = group
+    .map((error) => (error.stack ? `\n<details><summary>${short(error.text, 80)}</summary>\n\n\`\`\`\n${String(error.stack).slice(0, 4000)}\n\`\`\`\n</details>` : ''))
+    .join('')
+  return [
+    `Filed from CI${RUN_URL ? ` ([run](${RUN_URL}))` : ''}.`,
+    '',
+    `**Failing test:** ${short(first.test || first.spec || 'unknown', 200)}`,
+    first.file ? `**File:** \`${first.file}\`` : '',
+    '',
+    '### Errors',
+    rows,
+    stacks,
+    '',
+    `Signature \`${id}\` — a recurrence updates nothing and files no duplicate.`,
+  ]
+    .filter(Boolean)
+    .join('\n')
+}
+
+let filed = 0
+for (const [id, group] of groups) {
+  const first = group[0]
+  const title = `[qa-${id}] Console error in ${short(first.test || first.spec || 'a test', 80)}: ${short(first.text, 70)}`
+
+  const found = await gql(
+    `query($team: String!, $q: String!) { issues(filter: { team: { id: { eq: $team } }, title: { contains: $q } }, first: 1) { nodes { identifier url } } }`,
+    { team: TEAM, q: `[qa-${id}]` },
+  )
+  if (found.issues.nodes.length) {
+    log(`${id}: already filed as ${found.issues.nodes[0].identifier}; skipping`)
+    continue
+  }
+
+  const input = {
+    teamId: TEAM,
+    title,
+    description: describe(id, group),
+    labelIds: [existingLabels.get('ci')],
+  }
+  if (assigneeId) input.assigneeId = assigneeId
+
+  const created = await gql(
+    `mutation($input: IssueCreateInput!) { issueCreate(input: $input) { issue { identifier url } } }`,
+    { input },
+  )
+  filed += 1
+  log(`${id}: filed ${created.issueCreate.issue.identifier} ${created.issueCreate.issue.url}`)
+}
+
+log(`done: ${filed} filed, ${groups.size - filed} already tracked`)
