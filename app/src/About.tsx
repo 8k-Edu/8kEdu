@@ -1,16 +1,19 @@
-// @ts-check
-import React from 'react'
-import AppShell from './Sidebar.jsx'
-import { go, mono, useNarrow, useTheme } from './surface.jsx'
+import type { CSSProperties, ReactNode } from 'react'
+import AppShell from './Sidebar'
+import { go, mono, useNarrow, useTheme } from './surface'
 
-/** @typedef {import('./surface.jsx').Theme} Theme */
+type Theme = import('./surface').Theme
 
 const REPO = 'https://github.com/8k-Edu/8kEdu'
 
-/**
- * @param {{ T: Theme, kicker: string, title: string, children: import('react').ReactNode }} props
- */
-function Section({ T, kicker, title, children }) {
+interface SectionProps {
+  T: Theme
+  kicker: string
+  title: string
+  children: ReactNode
+}
+
+function Section({ T, kicker, title, children }: SectionProps) {
   return (
     <section style={{ marginTop: 56 }}>
       <div style={{ fontFamily: mono, fontSize: 12, letterSpacing: '.2em', textTransform: 'uppercase', color: T.acc }}>{kicker}</div>
@@ -20,17 +23,16 @@ function Section({ T, kicker, title, children }) {
   )
 }
 
-/**
- * @param {{
- *   T: Theme,
- *   primary?: boolean,
- *   onClick?: () => void,
- *   href?: string,
- *   children: import('react').ReactNode,
- * }} props
- */
-function Cta({ T, primary, onClick, href, children }) {
-  const style = { display: 'inline-block', borderRadius: 999, padding: '11px 22px', fontSize: 15, fontWeight: 800,
+interface CtaProps {
+  T: Theme
+  primary?: boolean
+  onClick?: () => void
+  href?: string
+  children: ReactNode
+}
+
+function Cta({ T, primary, onClick, href, children }: CtaProps) {
+  const style: CSSProperties = { display: 'inline-block', borderRadius: 999, padding: '11px 22px', fontSize: 15, fontWeight: 800,
     cursor: 'pointer', textDecoration: 'none', background: primary ? T.acc : 'transparent',
     color: primary ? T.accText : T.text, border: primary ? 'none' : `1px solid ${T.line}` }
   return href
@@ -43,7 +45,7 @@ function Cta({ T, primary, onClick, href, children }) {
 export default function About() {
   const [T, theme, setTheme] = useTheme()
   const narrow = useNarrow()
-  const card = { background: T.panel, border: `1px solid ${T.line}`, borderRadius: 16, padding: 18 }
+  const card: CSSProperties = { background: T.panel, border: `1px solid ${T.line}`, borderRadius: 16, padding: 18 }
   return (
     <AppShell T={T} theme={theme} setTheme={setTheme}>
       <div style={{ maxWidth: 980, margin: '0 auto', padding: narrow ? '18px 16px 80px' : '48px 28px 96px' }}>

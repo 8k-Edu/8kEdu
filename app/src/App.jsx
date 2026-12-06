@@ -11,7 +11,7 @@ import {
 import { ConceptPage, ExploreFeed, ExploreGuides, StudyGuide } from './views.jsx'
 import Library from './Library.jsx'
 import EmbedView from './EmbedView.jsx'
-import About from './About.jsx'
+import About from './About'
 import AppShell from './Sidebar.jsx'
 import { AnalyzeOwn } from './AnalyzeOwn.jsx'
 import { KIND_COLOR, KitStyles, P, SurfaceBar, go, mono, useTheme } from './surface.jsx'
