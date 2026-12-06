@@ -5,10 +5,10 @@ import { useWidget } from './PluginWidget'
 import { ankiUrl, buildDeckHtml, buildMarkdown, buildNotebook, download } from './exporters.js'
 import { restore, signInGuest, signOut } from './supa.js'
 import { SignIn } from './SignIn'
-import { ProviderPicker } from './Byok.jsx'
+import { ProviderPicker } from './Byok.tsx'
 import { adoptChatGPTSession } from './siwc.js'
 import { dataUrl, isUpload } from './uploads.js'
-import { Timeline } from './Timeline.jsx'
+import { Timeline } from './Timeline.tsx'
 import { conceptKey, hasTimelineDuration, latestPlayerDuration, mergeConcepts, resolveTimelineDuration } from './timeline.js'
 import { buildRefinementRequest, nextRefinementRevision, widgetInstanceKey } from './refinement.js'
 import { RightRail, useRailOpen } from './RightRail'
@@ -163,8 +163,8 @@ const toTimedSpec = (spec: WidgetPayload): TimedWidgetSpec => ({
   params: spec.params as WidgetParams,
 })
 
-// Timeline.jsx is still unchecked, so its defaulted props infer as never[]; this is the
-// surface lab.tsx hands it.
+// Timeline's onPick accepts any WidgetSpec; the lab only ever hands it timed specs, which is
+// what this narrower surface records.
 interface TimelineProps {
   theme: Theme
   chapters: Chapter[]
