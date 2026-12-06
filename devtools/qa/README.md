@@ -22,17 +22,25 @@ failure.
 
 ## Linear credential
 
-The script accepts either:
+CI uses an **OAuth2 app with client-credentials tokens**, so there is no personal key and no
+refresh token to rotate. Each run asks Linear for a fresh app-actor token (valid 30 days, but the
+token is not stored), and the issues are authored by the app rather than a person.
 
-- `LINEAR_API_KEY` — a personal API key, sent as `Authorization: <key>`. Simplest for CI. Create it
-  scoped to team **8KE** with the **Create issues** permission only (Linear supports restricted keys
-  per team); a full-access key is overkill for this.
-- `LINEAR_ACCESS_TOKEN` — an OAuth access token, sent as `Bearer <token>`. Tokens expire in 24h, so
-  only use this if you also refresh them.
+One-time setup (workspace admin):
 
-An OAuth app installed with `actor=app` behaves like a bot user and **does not consume a Linear
-seat**, which is the clean long-term answer; it costs nothing on any plan. It needs a token refresh
-step before it can sit in CI unattended.
+1. Linear → Settings → API → **Create OAuth2 application**
+   ([direct link](https://linear.app/settings/api/applications/new)).
+2. Enable **client credentials tokens** on the app (required; the grant is rejected otherwise).
+3. Grant the app access to team **8KE** on the app's details page if the team is private —
+   app-actor tokens otherwise see only public teams.
+4. Add repository secrets:
+   - `LINEAR_CLIENT_ID`
+   - `LINEAR_CLIENT_SECRET`
+
+`file-issue.mjs` still accepts `LINEAR_API_KEY` for a local run; if both are present the key wins.
+
+App-actor tokens cannot always assign an issue to a member, so assignment is fail-soft: the issue is
+filed unassigned and the log says why. Personal keys and user-actor tokens assign normally.
 
 ## Owners
 
