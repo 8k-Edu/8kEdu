@@ -1,3 +1,4 @@
+// @ts-check
 import { after, before, describe, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { fileURLToPath } from 'node:url'
@@ -10,13 +11,17 @@ import {
   readHidden, readWidth, writeCollapsed, writeHidden, writeWidth,
 } from './nav.js'
 
+/** @returns {import('./nav.js').WebStorage} */
 const memory = () => {
+  /** @type {Map<string, string>} */
   const m = new Map()
-  return { getItem: k => (m.has(k) ? m.get(k) : null), setItem: (k, v) => m.set(k, String(v)) }
+  return { getItem: k => m.get(k) ?? null, setItem: (k, v) => { m.set(k, String(v)) } }
 }
+/** @type {import('./nav.js').WebStorage} */
 const broken = { getItem() { throw new Error('denied') }, setItem() { throw new Error('denied') } }
 
 test('every deep link resolves to the sidebar item that owns it', () => {
+  /** @type {Array<[string, string | null]>} */
   const cases = [
     ['', 'home'],
     ['?v=kCc8FmEb1nY', 'lab'],
@@ -90,8 +95,11 @@ test('hiding the sidebar round-trips and survives a storage that throws', () => 
 })
 
 describe('Sidebar rendering', () => {
+  /** @type {import('vite').ViteDevServer | undefined} */
   let vite
+  /** @type {typeof import('./Sidebar.jsx').Sidebar} */
   let Sidebar
+  /** @type {typeof import('./surface.jsx').THEMES} */
   let THEMES
 
   before(async () => {
@@ -108,8 +116,12 @@ describe('Sidebar rendering', () => {
   })
   after(async () => { await vite?.close() })
 
+  /**
+   * @param {{ active: string | null, collapsed?: boolean, narrow: boolean, open?: boolean }} props
+   * @returns {string}
+   */
   const render = (props) => renderToStaticMarkup(React.createElement(Sidebar, {
-    T: THEMES.dark, theme: 'dark', setTheme() {}, onPick() {}, onToggle() {}, ...props,
+    T: THEMES.dark, theme: 'dark', setTheme() {}, onPick() {}, onToggle() {}, collapsed: false, ...props,
   }))
 
   test('the expanded rail labels every item and marks only the active one', () => {

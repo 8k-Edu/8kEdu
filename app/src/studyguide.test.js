@@ -1,3 +1,4 @@
+// @ts-check
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { buildConceptIndex, buildSections, liveConcepts, searchTranscript, slugify } from './studyguide.js'
@@ -63,6 +64,7 @@ test('buildConceptIndex groups the same idea across videos', () => {
     ] },
   ])
   const attention = index.find(n => n.slug.includes('attention'))
+  assert.ok(attention)
   assert.equal(attention.videoIds.length, 2)
   assert.equal(attention.crossVideo, true)
   assert.deepEqual(attention.teachers, ['A', 'B'])
