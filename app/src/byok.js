@@ -88,7 +88,7 @@ export function keyState(body) {
 const isPresent = (value) => Boolean(value)
 
 /**
- * @param {ProviderRecord|null|undefined} p
+ * @param {Partial<ProviderRecord>|null|undefined} p
  * @returns {string[]}
  */
 export const modelsFor = (p) => {
