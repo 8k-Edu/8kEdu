@@ -1,3 +1,4 @@
+// @ts-check
 import React, { useEffect, useMemo, useState } from 'react'
 import { RightRail } from './RightRail.jsx'
 import { buildConceptIndex, slugify } from './studyguide.js'
@@ -6,7 +7,45 @@ import {
   thumb, useNarrow, useTheme, useYouTube, videoData,
 } from './surface.jsx'
 
-const fromGraph = (nodes) => (nodes || []).map(n => {
+/** @typedef {import('./surface.jsx').Theme} Theme */
+/** @typedef {import('./api-types').Concept} Concept */
+/** @typedef {ReturnType<typeof buildConceptIndex>[number]} NodeView */
+/** @typedef {NodeView['exemplars'][number]} ExemplarView */
+
+/**
+ * The cross-video graph as agent/api.py serves it, before fromGraph normalizes it.
+ * @typedef {object} GraphExemplar
+ * @property {string} video_id
+ * @property {string} [video_title]
+ * @property {string} [channel]
+ * @property {number} [t_s]
+ * @property {string} [widget]
+ * @property {Partial<Concept>} [spec]
+ */
+
+/**
+ * @typedef {object} GraphNode
+ * @property {string} name
+ * @property {string} [label]
+ * @property {GraphExemplar[]} [exemplars]
+ */
+
+/**
+ * @typedef {object} GraphResponse
+ * @property {boolean} ok
+ * @property {GraphNode[]} [nodes]
+ * @property {{ node_count?: number }} [summary]
+ */
+
+/** @type {React.ComponentType<{ T: Theme }>} */
+const RightRailChecked = /** @type {React.ComponentType<{ T: Theme }>} */ (
+  /** @type {unknown} */ (RightRail))
+
+/**
+ * @param {GraphNode[] | null | undefined} nodes
+ * @returns {NodeView[]}
+ */
+const fromGraph = (nodes) => /** @type {NodeView[]} */ ((nodes || []).map(n => {
   const exemplars = (n.exemplars || []).map(e => ({
     videoId: e.video_id,
     videoTitle: e.video_title || e.video_id,
@@ -27,10 +66,15 @@ const fromGraph = (nodes) => (nodes || []).map(n => {
     widgets: [...new Set(exemplars.map(e => e.widget).filter(Boolean))],
     crossVideo: videoIds.length > 1,
   }
-}).filter(n => n.exemplars.length)
+}).filter(n => n.exemplars.length))
 
 // `?c=self-attention` should still land on the `attention` node — the slug a learner shares
 // is rarely the exact token the index settled on.
+/**
+ * @param {NodeView[]} nodes
+ * @param {string | undefined} slug
+ * @returns {NodeView | null}
+ */
 const resolve = (nodes, slug) => {
   if (!nodes.length) return null
   if (!slug) return nodes[0]
@@ -39,21 +83,26 @@ const resolve = (nodes, slug) => {
     || null
 }
 
+/**
+ * @param {object} props
+ * @param {string} [props.slug]
+ * @param {() => void} [props.onExit]
+ */
 export default function ConceptPage({ slug, onExit }) {
   const [T, theme, setTheme] = useTheme()
   const narrow = useNarrow()
-  const [nodes, setNodes] = useState(null)
+  const [nodes, setNodes] = useState(/** @type {NodeView[] | null} */ (null))
   const [source, setSource] = useState('')
-  const [focus, setFocus] = useState(null)
+  const [focus, setFocus] = useState(/** @type {{ videoId: string, time: number } | null} */ (null))
   const { holder, seek } = useYouTube(focus?.videoId, focus?.time)
 
   useEffect(() => {
     let alive = true
     const boot = async () => {
-      const graph = await jsonOr(`${P}/agent/graph?topic=ai_stem`, null)
+      const graph = await jsonOr(`${P}/agent/graph?topic=ai_stem`, /** @type {GraphResponse | null} */ (null))
       const live = graph?.ok ? fromGraph(graph.nodes) : []
       if (live.length) {
-        if (alive) { setNodes(live); setSource(`cross-video graph · ${graph.summary?.node_count ?? live.length} concepts`) }
+        if (alive) { setNodes(live); setSource(`cross-video graph · ${graph?.summary?.node_count ?? live.length} concepts`) }
         return
       }
       const loaded = await Promise.all(CATALOG.map(async v => ({ ...v, ...(await videoData(v.id)) })))
@@ -72,16 +121,19 @@ export default function ConceptPage({ slug, onExit }) {
     if (node && !focus) setFocus({ videoId: node.exemplars[0].videoId, time: node.exemplars[0].time })
   }, [node, focus])
 
+  /** @param {ExemplarView} e */
   const pick = (e) => {
     if (focus?.videoId === e.videoId) seek(e.time)
     else setFocus({ videoId: e.videoId, time: e.time })
   }
 
   const byVideo = useMemo(() => {
+    /** @type {Map<string, { videoId: string, title: string, channel: string, items: ExemplarView[] }>} */
     const groups = new Map()
     for (const e of node?.exemplars || []) {
-      if (!groups.has(e.videoId)) groups.set(e.videoId, { videoId: e.videoId, title: e.videoTitle, channel: e.channel, items: [] })
-      groups.get(e.videoId).items.push(e)
+      const group = groups.get(e.videoId)
+      if (group) group.items.push(e)
+      else groups.set(e.videoId, { videoId: e.videoId, title: e.videoTitle, channel: e.channel, items: [e] })
     }
     return [...groups.values()]
   }, [node])
@@ -111,7 +163,7 @@ export default function ConceptPage({ slug, onExit }) {
                 {node.teachers.length ? ` · ${node.teachers.length} teacher${node.teachers.length === 1 ? '' : 's'}` : ''}
               </div>
               <div style={{ display: 'flex', gap: 8, marginTop: 10, flexWrap: 'wrap' }}>
-                {node.widgets.map(w => <Pill key={w} T={T} color={KIND_COLOR[w]}>{w}</Pill>)}
+                {node.widgets.map(w => <Pill key={w} T={T} color={KIND_COLOR[w ?? '']}>{w}</Pill>)}
               </div>
               <div style={{ fontFamily: mono, fontSize: 11, color: T.faint, marginTop: 8 }}>{source}</div>
             </div>
@@ -139,7 +191,7 @@ export default function ConceptPage({ slug, onExit }) {
                         {e.explanation && (
                           <p style={{ fontSize: 14, lineHeight: 1.7, color: T.sub, margin: '6px 0 0' }}>{e.explanation}</p>
                         )}
-                        <LiveWidget T={T} spec={e.spec} onSeek={() => pick(e)} />
+                        <LiveWidget T={T} spec={/** @type {import('./surface.jsx').TimedWidgetSpec} */ (e.spec)} onSeek={() => pick(e)} />
                       </div>
                     ))}
                   </section>
@@ -188,7 +240,7 @@ export default function ConceptPage({ slug, onExit }) {
           </>
         )}
       </div>
-      <RightRail T={T} />
+      <RightRailChecked T={T} />
     </div>
   )
 }
