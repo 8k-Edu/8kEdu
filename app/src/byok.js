@@ -1,3 +1,34 @@
+// @ts-check
+
+/**
+ * A provider as the server sends it. Older servers omit most fields, so only id is required.
+ *
+ * @typedef {Object} ProviderRecord
+ * @property {string} id
+ * @property {string} [label]
+ * @property {string} [prefix]
+ * @property {string} [docs]
+ * @property {boolean} [vision]
+ * @property {string[]} [models]
+ * @property {string} [default_model]
+ * @property {string} [defaultModel]
+ * @property {string} [model]
+ * @property {boolean} [held]
+ */
+
+/**
+ * @typedef {Object} Provider
+ * @property {string} id
+ * @property {string} label
+ * @property {string} prefix
+ * @property {string} docs
+ * @property {boolean} vision
+ * @property {string[]} models
+ * @property {string} defaultModel
+ * @property {boolean} held
+ */
+
+/** @type {ProviderRecord[]} */
 export const FALLBACK_PROVIDERS = [
   { id: 'openai', label: 'OpenAI', prefix: 'sk-', vision: true,
     docs: 'https://platform.openai.com/api-keys', defaultModel: 'gpt-5' },
@@ -11,6 +42,10 @@ export const FALLBACK_PROVIDERS = [
     docs: 'https://opencode.ai/console', defaultModel: 'deepseek-v4.1-flash' },
 ]
 
+/**
+ * @param {ProviderRecord} p
+ * @returns {Provider}
+ */
 export const normaliseProvider = (p) => {
   const known = FALLBACK_PROVIDERS.find(f => f.id === p.id)
   return {
@@ -25,18 +60,38 @@ export const normaliseProvider = (p) => {
   }
 }
 
+/**
+ * @returns {Provider[]}
+ */
 export const fallbackProviders = () => FALLBACK_PROVIDERS.map(normaliseProvider)
 
+/**
+ * @param {unknown} body
+ * @returns {{ providers: Provider[], held: string[] }}
+ */
 export function keyState(body) {
-  const listed = Array.isArray(body?.providers) ? body.providers : []
+  const source = /** @type {{ providers?: ProviderRecord[], held?: string[] } | null | undefined} */ (body)
+  const listedProviders = source?.providers
+  const listed = Array.isArray(listedProviders) ? listedProviders : []
   const providers = listed.length ? listed.map(normaliseProvider) : fallbackProviders()
-  const held = Array.isArray(body?.held)
-    ? body.held
+  const listedHeld = source?.held
+  const held = Array.isArray(listedHeld)
+    ? listedHeld
     : providers.filter(p => p.held).map(p => p.id)
   return { providers, held }
 }
 
+/**
+ * @param {string|null|undefined} value
+ * @returns {value is string}
+ */
+const isPresent = (value) => Boolean(value)
+
+/**
+ * @param {ProviderRecord|null|undefined} p
+ * @returns {string[]}
+ */
 export const modelsFor = (p) => {
   const models = Array.isArray(p?.models) ? p.models : []
-  return [...new Set([p?.defaultModel, ...models].filter(Boolean))]
+  return [...new Set([p?.defaultModel, ...models].filter(isPresent))]
 }

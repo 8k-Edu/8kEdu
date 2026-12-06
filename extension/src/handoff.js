@@ -1,6 +1,8 @@
+// @ts-check
 // Widgets minted on YouTube should land in the learner's own dashboard, not under the shared
 // guest owner. Reading the session the dashboard already persisted avoids a second sign-in
 // surface, and avoids pinning an extension id the way externally_connectable would.
+/** @param {string} raw */
 function decode(raw) {
   const body = raw.startsWith('base64-') ? atob(raw.slice(7)) : raw
   return JSON.parse(body)
@@ -13,7 +15,9 @@ function session() {
   for (const key of Object.keys(localStorage)) {
     if (!/^sb-.+-auth-token$/.test(key)) continue
     try {
-      const value = decode(localStorage.getItem(key))
+      const raw = localStorage.getItem(key)
+      if (raw == null) continue
+      const value = decode(raw)
       const held = value?.currentSession || value
       if (held?.access_token) {
         return { token: held.access_token, handle: held.user?.id || '', mode: 'cloud' }

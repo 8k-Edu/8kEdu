@@ -1,11 +1,20 @@
+// @ts-check
 import React, { useState } from 'react'
 import { signInEmail, signInGoogle, signInMagicLink } from './supa.js'
 
+/** @typedef {import('./api-types').Identity} Identity */
+/** @typedef {import('./surface.jsx').Theme} Theme */
+
+/**
+ * @param {Theme} T
+ * @param {boolean} primary
+ */
 const btn = (T, primary) => ({
   background: primary ? T.acc : 'transparent', color: primary ? T.accText : T.acc,
   border: primary ? 'none' : `1px solid ${T.line}`, borderRadius: 8, padding: '9px 12px',
   fontSize: 13, fontWeight: primary ? 700 : 600, cursor: 'pointer',
 })
+/** @param {Theme} T */
 const field = (T) => ({
   background: T.panel, color: T.text, border: `1px solid ${T.line}`, borderRadius: 8,
   padding: '9px 11px', fontSize: 13, minWidth: 0,
@@ -14,12 +23,20 @@ const field = (T) => ({
 // Google or an emailed link (which also signs a new learner up), with a password fallback for
 // accounts that have one. Google and the link both leave the page and come back to it, so the
 // caller learns about those sign-ins from restore() on return, not from onIdentity.
+/**
+ * @param {{
+ *   T: Theme,
+ *   onIdentity?: (identity: Identity) => void,
+ *   compact?: boolean,
+ * }} props
+ */
 export function SignIn({ T, onIdentity, compact = false }) {
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [withPassword, setWithPassword] = useState(false)
   const [busy, setBusy] = useState(false)
-  const [note, setNote] = useState(null)
+  const [note, setNote] = useState(/** @type {{ error?: string, ok?: string }|null} */ (null))
+  /** @param {() => Promise<void>} fn */
   const run = async (fn) => {
     setBusy(true); setNote(null)
     try { await fn() } finally { setBusy(false) }
@@ -34,9 +51,12 @@ export function SignIn({ T, onIdentity, compact = false }) {
   })
   const byPassword = () => run(async () => {
     const r = await signInEmail(email.trim(), password)
-    if (r.error) { setNote({ error: r.error }); return }
-    setPassword('')
-    onIdentity?.(r.identity)
+    if ('identity' in r) {
+      setPassword('')
+      onIdentity?.(r.identity)
+    } else {
+      setNote({ error: r.error })
+    }
   })
   const validEmail = /.+@.+\..+/.test(email.trim())
   return (

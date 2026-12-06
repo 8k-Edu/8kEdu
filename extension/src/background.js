@@ -1,5 +1,12 @@
+// @ts-check
 // All network lives here. YouTube's page CSP restricts connect-src, so a fetch issued from the
 // content script's world can be refused; a service-worker fetch never is.
+/**
+ * @param {unknown} error
+ * @returns {string}
+ */
+const failureText = (error) => String(/** @type {{ message?: unknown }} */ (error)?.message || error)
+
 const DEFAULTS = {
   api: 'https://dev.perspectivity.co/8kedu',
   app: 'https://8kedu.com',
@@ -16,11 +23,15 @@ const APP_PORTS = ['http://localhost:5173', 'http://localhost:5174']
 // the learner somewhere they did not choose.
 const LOOPBACK = /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/
 
+/**
+ * @param {string | undefined} source
+ * @returns {Promise<string>}
+ */
 async function appAddress(source) {
   if (source === 'kedu') return HOSTED_APP
   // The ports first, then a hand-set port if it is still answering. Checking the stored address
   // first would hand a link to a stale 5174 — the old default — over the 5173 actually serving.
-  const { ownApp } = await chrome.storage.local.get(['ownApp'])
+  const { ownApp } = /** @type {KeduStorage} */ (await chrome.storage.local.get(['ownApp']))
   const own = String(ownApp || '').replace(/\/$/, '')
   const tries = [...new Set([...APP_PORTS, ...(LOOPBACK.test(own) ? [own] : [])])]
   for (const candidate of tries) {
@@ -37,19 +48,29 @@ async function appAddress(source) {
 // widgets* is a different setting entirely.
 const LOCAL_API = 'http://localhost:8756'
 
+/** @returns {Promise<string>} */
 async function ownApi() {
-  const { ownApi: saved } = await chrome.storage.local.get(['ownApi'])
+  const { ownApi: saved } = /** @type {KeduStorage} */ (await chrome.storage.local.get(['ownApi']))
   return (saved || LOCAL_API).replace(/\/$/, '')
 }
 
+/** @returns {Promise<KeduSettings>} */
 async function settings() {
-  const held = await chrome.storage.local.get(['api', 'app', 'token', 'engine', 'model'])
+  const held = /** @type {KeduStorage} */ (
+    await chrome.storage.local.get(['api', 'app', 'token', 'engine', 'model'])
+  )
   const base = held.api ? DEFAULTS : ((await defaultAddress()) || DEFAULTS)
   return { ...DEFAULTS, ...base, ...held }
 }
 
+/**
+ * @param {string} path
+ * @param {unknown} body
+ * @returns {Promise<unknown>}
+ */
 async function call(path, body) {
   const { api, token } = await settings()
+  /** @type {Record<string, string>} */
   const headers = { 'Content-Type': 'application/json' }
   if (token) headers.Authorization = `Bearer ${token}`
   const res = await fetch(api + path, { method: 'POST', headers, body: JSON.stringify(body) })
@@ -57,6 +78,10 @@ async function call(path, body) {
   return res.json()
 }
 
+/**
+ * @param {string} path
+ * @returns {Promise<unknown>}
+ */
 async function get(path) {
   const { api, token } = await settings()
   const res = await fetch(api + path, {
@@ -68,18 +93,22 @@ async function get(path) {
 // json3 is the only timedtext format that survives without an XML parser in a worker. YouTube
 // gates this endpoint: it answers 200 with an empty body unless the request carries a
 // proof-of-origin the page does not hand out, so an empty reply is expected, not exceptional.
+/**
+ * @param {string} url
+ * @returns {Promise<KeduCue[]>}
+ */
 async function timedText(url) {
   const res = await fetch(url + '&fmt=json3')
   if (!res.ok) return []
   const body = await res.text()
   if (!body) return []
-  const data = JSON.parse(body)
+  const data = /** @type {KeduTimedText} */ (JSON.parse(body))
   return (data.events || [])
     .filter((e) => e.segs)
     .map((e) => ({
       start: (e.tStartMs || 0) / 1000,
       end: ((e.tStartMs || 0) + (e.dDurationMs || 0)) / 1000,
-      text: e.segs.map((s) => s.utf8 || '').join('').replace(/\s+/g, ' ').trim(),
+      text: (e.segs || []).map((s) => s.utf8 || '').join('').replace(/\s+/g, ' ').trim(),
     }))
     .filter((c) => c.text)
 }
@@ -87,7 +116,7 @@ async function timedText(url) {
 // Chrome does not persist openPanelOnActionClick across worker restarts, so reapply it on
 // every wake as well as when the setting flips.
 async function applyPanelBehavior() {
-  const { panelOnClick } = await chrome.storage.local.get(['panelOnClick'])
+  const { panelOnClick } = /** @type {KeduStorage} */ (await chrome.storage.local.get(['panelOnClick']))
   await chrome.sidePanel
     .setPanelBehavior({ openPanelOnActionClick: Boolean(panelOnClick) })
     .catch((e) => console.warn('setPanelBehavior', e))
@@ -121,8 +150,11 @@ chrome.storage.onChanged.addListener((changes, area) => {
 // nobody observed.
 const PANEL_TTL = 35000
 
+/** @returns {Promise<KeduPanelPresence>} */
 async function panelState() {
-  const { panelBeatAt, panelTab } = await chrome.storage.session.get(['panelBeatAt', 'panelTab'])
+  const { panelBeatAt, panelTab } = /** @type {KeduSessionStorage} */ (
+    await chrome.storage.session.get(['panelBeatAt', 'panelTab'])
+  )
   return { up: Date.now() - (panelBeatAt || 0) < PANEL_TTL, tabId: panelTab ?? null }
 }
 
@@ -131,6 +163,7 @@ async function panelState() {
 // closing first would destroy the panel before it could un-theater, leaving the restore to the
 // slower pagehide and sweep paths. Tab-scoped forms need a real tab id; a close requested from
 // the panel itself may not have one, and disabling the default panel would unarm the icon.
+/** @param {number | null | undefined} tabId */
 async function closePanel(tabId) {
   await chrome.runtime.sendMessage({ cmd: 'close' }).catch(() => {})
   let windowId
@@ -165,9 +198,13 @@ chrome.alarms.onAlarm.addListener((alarm) => {
 // A native icon click toggles the panel without running any extension code, and a real side
 // panel does not reliably deliver its own teardown messages — so the closed side is learned
 // here. onClosed fires for every close, including icon and ✕, immediately.
+/**
+ * @param {number | null} fallbackTab
+ * @returns {Promise<void>}
+ */
 async function panelClosed(fallbackTab) {
   await chrome.storage.session.set({ panelBeatAt: 0 }).catch(() => {})
-  const { panelTab } = await chrome.storage.session.get(['panelTab'])
+  const { panelTab } = /** @type {KeduSessionStorage} */ (await chrome.storage.session.get(['panelTab']))
   const at = panelTab ?? fallbackTab
   if (typeof at === 'number') chrome.tabs.sendMessage(at, { kind: 'theater', mode: 'out' }).catch(() => {})
 }
@@ -175,16 +212,18 @@ chrome.sidePanel.onClosed?.addListener((info) => {
   panelClosed(info?.tabId ?? null)
 })
 
+/** @type {KeduWorkerHandlers} */
 const HANDLERS = {
   async widget(msg) {
     const { engine = '', model = '' } = await settings()
+    /** @type {KeduWidgetSpec | undefined} */
     let spec
     try {
-      spec = await call('/api/frame-widget', { ...msg.payload, engine, model })
+      spec = /** @type {KeduWidgetSpec} */ (await call('/api/frame-widget', { ...msg.payload, engine, model }))
     } catch (error) {
       // The panel is watching storage, so a failure has to be published there too or it sits
       // on a spinner forever.
-      await chrome.storage.local.set({ specError: String(error?.message || error) })
+      await chrome.storage.local.set({ specError: failureText(error) })
       throw error
     }
     if (spec?.error) await chrome.storage.local.set({ specError: spec.error })
@@ -195,7 +234,9 @@ const HANDLERS = {
   // chaptered, and it is the only path that survives YouTube gating timedtext. A lecture with
   // neither still mints widgets — the model reads the frame, and the transcript is context.
   async transcript(msg) {
-    const stored = await get(`/api/transcript?video=${encodeURIComponent(msg.video)}`).catch(() => null)
+    const stored = /** @type {KeduTranscriptReply | null} */ (
+      await get(`/api/transcript?video=${encodeURIComponent(msg.video)}`).catch(() => null)
+    )
     if (stored?.cues?.length) return stored.cues
     const cues = msg.url ? await timedText(msg.url).catch(() => []) : []
     if (cues.length) call('/api/transcript', { video: msg.video, cues }).catch(() => {})
@@ -228,7 +269,7 @@ const HANDLERS = {
     return { url: await appAddress(msg?.source) }
   },
   async where() {
-    const { lectureTab } = await chrome.storage.session.get(['lectureTab'])
+    const { lectureTab } = /** @type {KeduSessionStorage} */ (await chrome.storage.session.get(['lectureTab']))
     return { tabId: lectureTab ?? null }
   },
   async session(msg) {
@@ -238,7 +279,7 @@ const HANDLERS = {
     return true
   },
   settings,
-  async reachable(msg) {
+  async reachable() {
     const [tab] = await chrome.tabs.query({ active: true, currentWindow: true })
     const onYouTube = /^https:\/\/(www\.)?youtube\.com\/watch/.test(tab?.url || '')
     if (!tab?.id) return { onYouTube: false, alive: false }
@@ -274,12 +315,12 @@ const HANDLERS = {
     return true
   },
   async 'panel-state'() {
-    const { panelBeatAt } = await chrome.storage.session.get(['panelBeatAt'])
+    const { panelBeatAt } = /** @type {KeduSessionStorage} */ (await chrome.storage.session.get(['panelBeatAt']))
     return { at: panelBeatAt, now: Date.now() }
   },
   async open(msg) {
     // The in-page "dashboard" button, which has no source of its own to pass.
-    const { source } = await chrome.storage.local.get(['source'])
+    const { source } = /** @type {KeduStorage} */ (await chrome.storage.local.get(['source']))
     await chrome.tabs.create({ url: (await appAddress(source)) + msg.path })
     return true
   },
@@ -287,6 +328,7 @@ const HANDLERS = {
   // popup, so anything the popup was waiting on dies with it.
   async siwcSignIn(msg, sender) {
     const home = await ownApi()
+    /** @type {KeduSignInStart} */
     let started
     try {
       started = await (await fetch(home + '/api/siwc/start', {
@@ -295,7 +337,7 @@ const HANDLERS = {
         body: JSON.stringify({}),
       })).json()
     } catch (error) {
-      return { ok: false, error: `could not reach the server — ${error.message}` }
+      return { ok: false, error: `could not reach the server — ${/** @type {{ message?: unknown }} */ (error).message}` }
     }
     if (!started.ok) return started
 
@@ -307,7 +349,7 @@ const HANDLERS = {
       siwcAuthTab: tab.id,
       siwcReturnTab: msg.returnTabId ?? sender.tab?.id ?? active?.id ?? null,
     })
-    await chrome.tabs.update(tab.id, { url: started.url })
+    await chrome.tabs.update(/** @type {number} */ (tab.id), { url: started.url })
     return { ok: true }
   },
 }
@@ -343,7 +385,9 @@ async function reviveOpenTabs() {
 //
 // Deliberately never written to storage: persisting it would race whatever sets the address
 // first and could overwrite a real choice. This only decides what "unset" means.
+/** @type {{ api: string } | null | undefined} */
 let localDefault
+/** @returns {Promise<{ api: string } | null>} */
 async function defaultAddress() {
   if (localDefault !== undefined) return localDefault
   const api = 'http://localhost:8756'
@@ -368,13 +412,16 @@ const CALLBACK = 'http://127.0.0.1:1455/auth/callback'
 
 chrome.tabs.onUpdated.addListener(async (tabId, changeInfo) => {
   if (!changeInfo.url || !changeInfo.url.startsWith(CALLBACK)) return
-  const { siwcAuthTab, siwcReturnTab } = await chrome.storage.local.get(
-    ['siwcAuthTab', 'siwcReturnTab'])
+  const { siwcAuthTab, siwcReturnTab } = /** @type {KeduStorage} */ (
+    await chrome.storage.local.get(['siwcAuthTab', 'siwcReturnTab'])
+  )
   if (siwcAuthTab !== tabId) return  // not a sign-in this extension started
 
   // The server exchanged the code before serving this page, so the session is ready to adopt.
   try {
-    const state = await (await fetch((await ownApi()) + '/api/siwc/status')).json()
+    const state = /** @type {{ signed_in?: boolean; token?: string; email?: string }} */ (
+      await (await fetch((await ownApi()) + '/api/siwc/status')).json()
+    )
     if (state.signed_in && state.token) {
       await chrome.storage.local.set({ token: state.token, handle: state.email || 'chatgpt' })
     }
@@ -385,12 +432,14 @@ chrome.tabs.onUpdated.addListener(async (tabId, changeInfo) => {
   if (siwcReturnTab != null) await chrome.tabs.update(siwcReturnTab, { active: true }).catch(() => {})
 })
 
-chrome.runtime.onMessage.addListener((msg, sender, respond) => {
-  const handler = HANDLERS[msg?.kind]
+chrome.runtime.onMessage.addListener((message, sender, respond) => {
+  const msg = /** @type {KeduWorkerMessage | undefined} */ (message)
+  if (!msg) return false
+  const handler = /** @type {KeduWorkerHandler | undefined} */ (HANDLERS[msg.kind])
   if (!handler) return false
   handler(msg, sender).then(
-    (result) => respond({ ok: true, result }),
-    (error) => respond({ ok: false, error: String(error?.message || error) }),
+    (result) => respond(/** @type {KeduWorkerReply} */ ({ ok: true, result })),
+    (error) => respond(/** @type {KeduWorkerReply} */ ({ ok: false, error: failureText(error) })),
   )
   return true
 })

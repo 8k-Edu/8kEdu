@@ -8,10 +8,13 @@
     "dev": "web-ext run --target chromium --source-dir . --chromium-profile .web-ext-profile --keep-profile-changes --profile-create-if-missing --start-url https://www.youtube.com/",
     "dev:fresh": "web-ext run --target chromium --source-dir . --start-url https://www.youtube.com/",
     "test": "playwright test",
-    "test:live": "KEDU_LIVE=1 playwright test"
+    "test:live": "KEDU_LIVE=1 playwright test",
+    "typecheck": "tsc --noEmit"
   },
   "devDependencies": {
     "@playwright/test": "^1.65.2",
+    "@types/chrome": "0.3.10",
+    "typescript": "7.0.2",
     "web-ext": "^10.8.0"
   }
 }
