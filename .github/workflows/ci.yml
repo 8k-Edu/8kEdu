@@ -16,30 +16,101 @@ permissions:
 # Every job is hermetic: no Postgres, Supabase, model server, GPU or paid API. Tests that
 # would need one mock it or skip with a reason (see tests/conftest.py, tests/test_siwc.py).
 jobs:
+  # Decides which component changed. The expensive jobs keep running on every event because
+  # the ruleset requires all five contexts on dev/main and a skipped required check blocks the
+  # merge; they gate their steps on these outputs and finish green in a few seconds instead.
+  changes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      python: ${{ steps.filter.outputs.python }}
+      app: ${{ steps.filter.outputs.app }}
+      extension: ${{ steps.filter.outputs.extension }}
+    steps:
+      # Pull requests diff through the API; a push needs history to diff before..after.
+      - uses: actions/checkout@v7
+        if: github.event_name == 'push'
+        with:
+          fetch-depth: 0
+      # base: before makes a push compare before..after; on a branch's first push the all-zero
+      # SHA falls back to a diff against the default branch. Ignored for pull_request events.
+      - uses: dorny/paths-filter@v3
+        id: filter
+        with:
+          base: ${{ github.event.before }}
+          filters: |
+            python:
+              - '**/*.py'
+              - 'pyproject.toml'
+              - 'uv.lock'
+              - '.python-version'
+              - 'tests/**'
+              - 'agent/**'
+              - 'catalog/**'
+              - 'scripts/**'
+              - 'supabase/**'
+              - 'data/**'
+              - '.github/workflows/ci.yml'
+            app:
+              - 'app/**'
+              - 'scripts/check-build.sh'
+              - 'scripts/vendor-pyodide.sh'
+              - '.github/workflows/ci.yml'
+            extension:
+              - 'extension/**'
+              - 'devtools/panel/**'
+              - '.github/workflows/ci.yml'
+
   python:
+    needs: changes
+    # Keeps the required check present; each step fails open if change detection itself broke.
+    if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
+        if: needs.changes.result != 'success' || needs.changes.outputs.python == 'true'
       - uses: astral-sh/setup-uv@v7
+        if: needs.changes.result != 'success' || needs.changes.outputs.python == 'true'
         with:
           enable-cache: true
+          cache-dependency-glob: uv.lock
       - run: uv sync --frozen
+        if: needs.changes.result != 'success' || needs.changes.outputs.python == 'true'
       - run: uv run pytest -q
+        if: needs.changes.result != 'success' || needs.changes.outputs.python == 'true'
+      - name: No Python changes
+        if: needs.changes.result == 'success' && needs.changes.outputs.python != 'true'
+        run: echo "No Python-related files changed; nothing to test."
 
   types:
     name: Type check (ty)
+    needs: changes
+    if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
+        if: needs.changes.result != 'success' || needs.changes.outputs.python == 'true'
       - uses: astral-sh/setup-uv@v7
+        if: needs.changes.result != 'success' || needs.changes.outputs.python == 'true'
         with:
           enable-cache: true
+          cache-dependency-glob: uv.lock
       - run: uv sync --frozen
+        if: needs.changes.result != 'success' || needs.changes.outputs.python == 'true'
       - run: uv run --frozen ty check --output-format github
+        if: needs.changes.result != 'success' || needs.changes.outputs.python == 'true'
+      - name: No Python changes
+        if: needs.changes.result == 'success' && needs.changes.outputs.python != 'true'
+        run: echo "No Python-related files changed; nothing to type check."
 
   app:
+    needs: changes
+    if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 15
     defaults:
@@ -47,20 +118,31 @@ jobs:
         working-directory: app
     steps:
       - uses: actions/checkout@v7
+        if: needs.changes.result != 'success' || needs.changes.outputs.app == 'true'
       - uses: actions/setup-node@v6
+        if: needs.changes.result != 'success' || needs.changes.outputs.app == 'true'
         with:
           node-version: 22
           cache: npm
           cache-dependency-path: app/package-lock.json
       - run: npm ci
+        if: needs.changes.result != 'success' || needs.changes.outputs.app == 'true'
       - run: npm run typecheck
+        if: needs.changes.result != 'success' || needs.changes.outputs.app == 'true'
       - run: npm test
+        if: needs.changes.result != 'success' || needs.changes.outputs.app == 'true'
       - name: Production build carries no dotfiles, logs or locks
+        if: needs.changes.result != 'success' || needs.changes.outputs.app == 'true'
         run: |
           npx vite build --outDir "$RUNNER_TEMP/dist" --emptyOutDir --logLevel warn
           ../scripts/check-build.sh "$RUNNER_TEMP/dist"
+      - name: No app changes
+        if: needs.changes.result == 'success' && needs.changes.outputs.app != 'true'
+        run: echo "No app changes; nothing to test."
 
   extension:
+    needs: changes
+    if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 20
     defaults:
@@ -68,15 +150,38 @@ jobs:
         working-directory: extension
     steps:
       - uses: actions/checkout@v7
+        if: needs.changes.result != 'success' || needs.changes.outputs.extension == 'true'
       - uses: actions/setup-node@v6
+        if: needs.changes.result != 'success' || needs.changes.outputs.extension == 'true'
         with:
           node-version: 22
           cache: npm
           cache-dependency-path: extension/package-lock.json
+      - name: Read the Playwright version
+        if: needs.changes.result != 'success' || needs.changes.outputs.extension == 'true'
+        id: playwright
+        run: |
+          version=$(node -p "require('./package-lock.json').packages['node_modules/playwright-core'].version")
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - name: Cache Playwright browsers
+        if: needs.changes.result != 'success' || needs.changes.outputs.extension == 'true'
+        id: playwright-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ steps.playwright.outputs.version }}-${{ hashFiles('extension/package-lock.json') }}
       - run: npm ci
+        if: needs.changes.result != 'success' || needs.changes.outputs.extension == 'true'
       - run: npm run typecheck
-      - run: npx playwright install --with-deps chromium
+        if: needs.changes.result != 'success' || needs.changes.outputs.extension == 'true'
+      - name: Install Chromium
+        if: (needs.changes.result != 'success' || needs.changes.outputs.extension == 'true') && steps.playwright-cache.outputs.cache-hit != 'true'
+        run: npx playwright install --with-deps chromium
+      - name: Install Chromium system dependencies
+        if: (needs.changes.result != 'success' || needs.changes.outputs.extension == 'true') && steps.playwright-cache.outputs.cache-hit == 'true'
+        run: npx playwright install-deps chromium
       - run: npm test
+        if: needs.changes.result != 'success' || needs.changes.outputs.extension == 'true'
       - uses: actions/upload-artifact@v7
         if: failure()
         with:
@@ -96,6 +201,9 @@ jobs:
           QA_RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           QA_ARTIFACT: extension/test-results/console-errors.json
         run: node devtools/qa/file-issue.mjs
+      - name: No extension changes
+        if: needs.changes.result == 'success' && needs.changes.outputs.extension != 'true'
+        run: echo "No extension changes; nothing to test."
 
   secrets:
     runs-on: ubuntu-latest
