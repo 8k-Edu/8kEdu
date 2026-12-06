@@ -143,8 +143,8 @@ export default function ExploreGuides() {
       setItems(loaded.map(v => ({ ...v, stats: summarise(v.data.concepts), concepts: v.data.concepts })))
       setLoading(false)
     }
-    boot()
-    jsonOr<PubFeedResponse | null>(`${P}/pub/feed?sort=hot`, null).then(feed => {
+    void boot()
+    void jsonOr<PubFeedResponse | null>(`${P}/pub/feed?sort=hot`, null).then(feed => {
       if (!alive || !feed?.ok) return
       const by: Record<string, VoteEntry> = {}
       for (const a of feed.items || []) {

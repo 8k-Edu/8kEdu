@@ -1,0 +1,38 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  // Scope this gate to type-aware rules; tsc and the tests cover the rest.
+  "categories": { "correctness": "off" },
+  "plugins": ["typescript"],
+  "options": { "typeAware": true },
+  "rules": {
+    "typescript/await-thenable": "error",
+    "typescript/no-array-delete": "error",
+    "typescript/no-extra-non-null-assertion": "error",
+    "typescript/no-floating-promises": [
+      "error",
+      {
+        "allowForKnownSafeCalls": [
+          { "from": "package", "name": "test", "package": "node:test" },
+          { "from": "package", "name": "it", "package": "node:test" },
+          { "from": "package", "name": "describe", "package": "node:test" },
+          { "from": "package", "name": "before", "package": "node:test" },
+          { "from": "package", "name": "after", "package": "node:test" },
+          { "from": "package", "name": "beforeEach", "package": "node:test" },
+          { "from": "package", "name": "afterEach", "package": "node:test" }
+        ]
+      }
+    ],
+    "typescript/no-for-in-array": "error",
+    "typescript/no-meaningless-void-operator": "error",
+    "typescript/no-misused-new": "error",
+    "typescript/no-misused-promises": [
+      "error",
+      { "checksVoidReturn": { "attributes": false } }
+    ],
+    "typescript/no-non-null-asserted-optional-chain": "error",
+    "typescript/no-unnecessary-type-assertion": "error",
+    "typescript/no-unsafe-declaration-merging": "error",
+    "typescript/no-unsafe-unary-minus": "error",
+    "typescript/unbound-method": "error"
+  }
+}

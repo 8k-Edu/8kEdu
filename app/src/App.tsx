@@ -279,7 +279,7 @@ function CommunityView({ onExit, onOpen }: CommunityViewProps) {
   const [err, setErr] = useState<string | null>(null)
   const [me, setMe] = useState<Identity | null>(null)
   const [authBusy, setAuthBusy] = useState(false)
-  useEffect(() => { restore().then(setMe) }, [])
+  useEffect(() => { void restore().then(setMe) }, [])
   const login = async () => { setAuthBusy(true); try { setMe(await signInGuest()) } finally { setAuthBusy(false) } }
   const logout = async () => { await signOut(); setMe(null) }
   const load = async (s?: 'hot' | 'new') => {
@@ -289,7 +289,7 @@ function CommunityView({ onExit, onOpen }: CommunityViewProps) {
       if (d.ok) { setItems(d.items); setErr(null) } else setErr(d.error)
     } catch { setErr('agent api offline — start agent/api.py') }
   }
-  useEffect(() => { load() }, [sort])
+  useEffect(() => { void load() }, [sort])
   const setVotes = (id: number, n: number) => setItems(x => x.map(a => a.id === id ? { ...a, votes: n } : a))
   const upvoteVia = async (id: number, voter: Identity | null) => {
     const r = await fetch(P + '/pub/vote', {
@@ -330,7 +330,7 @@ function CommunityView({ onExit, onOpen }: CommunityViewProps) {
         },
         body: JSON.stringify({ artifact_id: id }),
       })
-      load()
+      void load()
     } catch {}
   }
   return (

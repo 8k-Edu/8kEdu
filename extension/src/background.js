@@ -31,7 +31,9 @@ async function appAddress(source) {
   if (source === 'kedu') return HOSTED_APP
   // The ports first, then a hand-set port if it is still answering. Checking the stored address
   // first would hand a link to a stale 5174 — the old default — over the 5173 actually serving.
-  const { ownApp } = /** @type {KeduStorage} */ (await chrome.storage.local.get(['ownApp']))
+  /** @type {KeduStorage} */
+  const stored = await chrome.storage.local.get(['ownApp'])
+  const { ownApp } = stored
   const own = String(ownApp || '').replace(/\/$/, '')
   const tries = [...new Set([...APP_PORTS, ...(LOOPBACK.test(own) ? [own] : [])])]
   for (const candidate of tries) {
@@ -50,15 +52,16 @@ const LOCAL_API = 'http://localhost:8756'
 
 /** @returns {Promise<string>} */
 async function ownApi() {
-  const { ownApi: saved } = /** @type {KeduStorage} */ (await chrome.storage.local.get(['ownApi']))
+  /** @type {KeduStorage} */
+  const stored = await chrome.storage.local.get(['ownApi'])
+  const { ownApi: saved } = stored
   return (saved || LOCAL_API).replace(/\/$/, '')
 }
 
 /** @returns {Promise<KeduSettings>} */
 async function settings() {
-  const held = /** @type {KeduStorage} */ (
-    await chrome.storage.local.get(['api', 'app', 'token', 'engine', 'model'])
-  )
+  /** @type {KeduStorage} */
+  const held = await chrome.storage.local.get(['api', 'app', 'token', 'engine', 'model'])
   const base = held.api ? DEFAULTS : ((await defaultAddress()) || DEFAULTS)
   return { ...DEFAULTS, ...base, ...held }
 }
@@ -116,7 +119,9 @@ async function timedText(url) {
 // Chrome does not persist openPanelOnActionClick across worker restarts, so reapply it on
 // every wake as well as when the setting flips.
 async function applyPanelBehavior() {
-  const { panelOnClick } = /** @type {KeduStorage} */ (await chrome.storage.local.get(['panelOnClick']))
+  /** @type {KeduStorage} */
+  const stored = await chrome.storage.local.get(['panelOnClick'])
+  const { panelOnClick } = stored
   await chrome.sidePanel
     .setPanelBehavior({ openPanelOnActionClick: Boolean(panelOnClick) })
     .catch((e) => console.warn('setPanelBehavior', e))
@@ -137,9 +142,9 @@ async function rearmTabs() {
   }
 }
 
-applyPanelBehavior()
+void applyPanelBehavior()
 chrome.storage.onChanged.addListener((changes, area) => {
-  if (area === 'local' && changes.panelOnClick) applyPanelBehavior()
+  if (area === 'local' && changes.panelOnClick) void applyPanelBehavior()
 })
 
 // Chrome exposes no "is the panel open" query, and click-armed behavior opens the panel with
@@ -152,9 +157,9 @@ const PANEL_TTL = 35000
 
 /** @returns {Promise<KeduPanelPresence>} */
 async function panelState() {
-  const { panelBeatAt, panelTab } = /** @type {KeduSessionStorage} */ (
-    await chrome.storage.session.get(['panelBeatAt', 'panelTab'])
-  )
+  /** @type {KeduSessionStorage} */
+  const stored = await chrome.storage.session.get(['panelBeatAt', 'panelTab'])
+  const { panelBeatAt, panelTab } = stored
   return { up: Date.now() - (panelBeatAt || 0) < PANEL_TTL, tabId: panelTab ?? null }
 }
 
@@ -190,7 +195,7 @@ function sweepPanelGone() {
   }).catch(() => {})
 }
 
-chrome.alarms.create('panel-watch', { periodInMinutes: 0.5 })
+void chrome.alarms.create('panel-watch', { periodInMinutes: 0.5 })
 chrome.alarms.onAlarm.addListener((alarm) => {
   if (alarm.name === 'panel-watch') sweepPanelGone()
 })
@@ -204,12 +209,14 @@ chrome.alarms.onAlarm.addListener((alarm) => {
  */
 async function panelClosed(fallbackTab) {
   await chrome.storage.session.set({ panelBeatAt: 0 }).catch(() => {})
-  const { panelTab } = /** @type {KeduSessionStorage} */ (await chrome.storage.session.get(['panelTab']))
+  /** @type {KeduSessionStorage} */
+  const stored = await chrome.storage.session.get(['panelTab'])
+  const { panelTab } = stored
   const at = panelTab ?? fallbackTab
   if (typeof at === 'number') chrome.tabs.sendMessage(at, { kind: 'theater', mode: 'out' }).catch(() => {})
 }
 chrome.sidePanel.onClosed?.addListener((info) => {
-  panelClosed(info?.tabId ?? null)
+  void panelClosed(info?.tabId ?? null)
 })
 
 /** @type {KeduWorkerHandlers} */
@@ -269,7 +276,9 @@ const HANDLERS = {
     return { url: await appAddress(msg?.source) }
   },
   async where() {
-    const { lectureTab } = /** @type {KeduSessionStorage} */ (await chrome.storage.session.get(['lectureTab']))
+    /** @type {KeduSessionStorage} */
+    const stored = await chrome.storage.session.get(['lectureTab'])
+    const { lectureTab } = stored
     return { tabId: lectureTab ?? null }
   },
   async session(msg) {
@@ -315,12 +324,16 @@ const HANDLERS = {
     return true
   },
   async 'panel-state'() {
-    const { panelBeatAt } = /** @type {KeduSessionStorage} */ (await chrome.storage.session.get(['panelBeatAt']))
+    /** @type {KeduSessionStorage} */
+    const stored = await chrome.storage.session.get(['panelBeatAt'])
+    const { panelBeatAt } = stored
     return { at: panelBeatAt, now: Date.now() }
   },
   async open(msg) {
     // The in-page "dashboard" button, which has no source of its own to pass.
-    const { source } = /** @type {KeduStorage} */ (await chrome.storage.local.get(['source']))
+    /** @type {KeduStorage} */
+    const stored = await chrome.storage.local.get(['source'])
+    const { source } = stored
     await chrome.tabs.create({ url: (await appAddress(source)) + msg.path })
     return true
   },
@@ -403,18 +416,19 @@ async function defaultAddress() {
   return localDefault
 }
 
-chrome.runtime.onInstalled.addListener(reviveOpenTabs)
-chrome.runtime.onStartup.addListener(reviveOpenTabs)
+chrome.runtime.onInstalled.addListener(() => { void reviveOpenTabs() })
+chrome.runtime.onStartup.addListener(() => { void reviveOpenTabs() })
 
 // The loopback callback is a dead end for the learner — the sign-in is already finished by the
 // time it renders. Close it and put them back on the tab they started from.
 const CALLBACK = 'http://127.0.0.1:1455/auth/callback'
 
+// oxlint-disable-next-line typescript/no-misused-promises -- async DOM listener; the browser ignores the returned promise.
 chrome.tabs.onUpdated.addListener(async (tabId, changeInfo) => {
   if (!changeInfo.url || !changeInfo.url.startsWith(CALLBACK)) return
-  const { siwcAuthTab, siwcReturnTab } = /** @type {KeduStorage} */ (
-    await chrome.storage.local.get(['siwcAuthTab', 'siwcReturnTab'])
-  )
+  /** @type {KeduStorage} */
+  const stored = await chrome.storage.local.get(['siwcAuthTab', 'siwcReturnTab'])
+  const { siwcAuthTab, siwcReturnTab } = stored
   if (siwcAuthTab !== tabId) return  // not a sign-in this extension started
 
   // The server exchanged the code before serving this page, so the session is ready to adopt.
@@ -438,8 +452,8 @@ chrome.runtime.onMessage.addListener((message, sender, respond) => {
   const handler = /** @type {KeduWorkerHandler | undefined} */ (HANDLERS[msg.kind])
   if (!handler) return false
   handler(msg, sender).then(
-    (result) => respond(/** @type {KeduWorkerReply} */ ({ ok: true, result })),
-    (error) => respond(/** @type {KeduWorkerReply} */ ({ ok: false, error: failureText(error) })),
+    (result) => respond({ ok: true, result }),
+    (error) => respond({ ok: false, error: failureText(error) }),
   )
   return true
 })

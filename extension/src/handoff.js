@@ -37,7 +37,7 @@ function sync() {
   const seen = `${found?.token || ''}|${found?.handle || ''}|${found?.mode || ''}`
   if (seen === last) return
   last = seen
-  chrome.runtime.sendMessage({
+  void chrome.runtime.sendMessage({
     kind: 'session',
     token: found?.token || '',
     handle: found?.handle || '',

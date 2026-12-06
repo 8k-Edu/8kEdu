@@ -129,7 +129,7 @@ export async function signInEmail(email, password) {
   if (!c) return { error: 'accounts are not configured on this server' }
   const { data, error } = await c.auth.signInWithPassword({ email, password })
   if (error) return { error: error.message }
-  return { identity: cloud(/** @type {AuthSession} */ (data.session), c) }
+  return { identity: cloud(data.session, c) }
 }
 
 // Signs in, or signs up on first use. Supabase emails a link back to `redirectTo`.

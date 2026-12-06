@@ -8,7 +8,8 @@
     "test": "node --test src/*.test.js",
     "build": "vite build",
     "preview": "vite preview",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "lint": "oxlint --type-aware"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.110.7",
@@ -24,6 +25,8 @@
     "@types/react": "19.3.3",
     "@types/react-dom": "19.3.0",
     "@vitejs/plugin-react": "6.3.1",
+    "oxlint": "1.96.0",
+    "oxlint-tsgolint": "7.0.2009",
     "typescript": "7.0.2",
     "vite": "8.4.1"
   }
