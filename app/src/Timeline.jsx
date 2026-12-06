@@ -1,3 +1,4 @@
+// @ts-check
 import React from 'react'
 import {
   chapterTimelineRange,
@@ -7,6 +8,23 @@ import {
   timelineTickPercent,
 } from './timeline.js'
 
+/** @typedef {import('./api-types').Chapter} Chapter */
+/** @typedef {import('./refinement.js').WidgetSpec} WidgetSpec */
+/** @typedef {import('./surface.jsx').Theme} Theme */
+
+/**
+ * @param {{
+ *   chapters?: Chapter[],
+ *   concepts?: WidgetSpec[],
+ *   duration?: number|null,
+ *   time?: number|null,
+ *   active?: WidgetSpec|null,
+ *   onPick?: (concept: WidgetSpec) => void,
+ *   typeIcons?: Record<string, string>,
+ *   typeColors?: Record<string, string>,
+ *   theme?: Theme|null,
+ * }} props
+ */
 export function Timeline({
   chapters = [],
   concepts = [],
