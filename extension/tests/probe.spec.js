@@ -3,6 +3,9 @@ import { assertCleanConsole } from './console.js'
 import { launch, newPage, stubApi } from './harness.js'
 
 // Deliberately red: exercises the console guard and the Linear filing step end to end.
+// Opt-in only, so the normal suite stays green; set KEDU_QA_PROBE=1 to run it.
+test.skip(!process.env.KEDU_QA_PROBE, 'set KEDU_QA_PROBE=1 to run the deliberate console-error probe')
+
 let api
 let context
 
