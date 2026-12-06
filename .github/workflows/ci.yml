@@ -87,7 +87,8 @@ jobs:
         if: failure() && github.event_name == 'pull_request' && github.event.pull_request.head.repo.fork == false
         working-directory: ${{ github.workspace }}
         env:
-          LINEAR_API_KEY: ${{ secrets.LINEAR_API_KEY }}
+          LINEAR_CLIENT_ID: ${{ secrets.LINEAR_CLIENT_ID }}
+          LINEAR_CLIENT_SECRET: ${{ secrets.LINEAR_CLIENT_SECRET }}
           QA_TEAM_ID: f5654686-8fef-463f-9841-abc068fcfda1
           QA_PR_AUTHOR: ${{ github.event.pull_request.user.login }}
           QA_RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
