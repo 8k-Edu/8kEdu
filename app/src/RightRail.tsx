@@ -1,66 +1,66 @@
-// @ts-check
-import React, { useEffect, useMemo, useRef, useState } from 'react'
+import type { CSSProperties, ComponentType, ReactNode, RefObject } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { CATALOG, LiveWidget, P, Stamp, go, mono, thumb, useNarrow, videoData } from './surface'
 import { buildConceptIndex, searchTranscript, significantTokens } from './studyguide.js'
 import { SignInDialog } from './SignInDialog'
 
-/** @typedef {import('./surface').Theme} Theme */
-/** @typedef {import('./refinement.js').WidgetSpec & { time: number }} RailConcept */
-/** @typedef {import('./api-types').Identity} Identity */
-/** @typedef {import('./api-types').WidgetResponse} WidgetResponse */
-/** @typedef {import('./refinement.js').WidgetSpec} WidgetSpec */
-/** @typedef {import('./studyguide.js').Cue} Cue */
-/** @typedef {import('./studyguide.js').Exemplar} Exemplar */
+type Theme = import('./surface').Theme
+type RailConcept = import('./refinement.js').WidgetSpec & { time: number }
+type Identity = import('./api-types').Identity
+type WidgetResponse = import('./api-types').WidgetResponse
+type WidgetSpec = import('./refinement.js').WidgetSpec
+type Cue = import('./studyguide.js').Cue
+type Exemplar = import('./studyguide.js').Exemplar
+type Video = import('./studyguide.js').Video
 
-/** @typedef {WidgetSpec & { time: number }} TimedSpec */
+type TimedSpec = WidgetSpec & { time: number }
 
-/**
- * A cross-video concept as buildConceptIndex returns it.
- * @typedef {object} ConceptNode
- * @property {string} slug
- * @property {string} name
- * @property {Exemplar[]} exemplars
- * @property {string[]} videoIds
- * @property {string[]} teachers
- * @property {(string|undefined)[]} widgets
- * @property {boolean} crossVideo
- */
+// A cross-video concept as buildConceptIndex returns it.
+interface ConceptNode {
+  slug: string
+  name: string
+  exemplars: Exemplar[]
+  videoIds: string[]
+  teachers: string[]
+  widgets: (string | undefined)[]
+  crossVideo: boolean
+}
 
-/** @typedef {{ text: string, time: number, score?: number }} Hit */
+interface Hit {
+  text: string
+  time: number
+  score?: number
+}
 
-/**
- * @typedef {object} Turn
- * @property {string} q
- * @property {string|null} [answer]
- * @property {string|null} [empty]
- * @property {boolean} [thinking]
- * @property {boolean} [loading]
- * @property {boolean} [needSignIn]
- * @property {boolean} [needTranscript]
- * @property {Hit[]} [hits]
- * @property {ConceptNode[]} [nodes]
- * @property {TimedSpec} [spec]
- * @property {string} [note]
- * @property {object} [mark]
- */
+interface Turn {
+  q: string
+  answer?: string | null
+  empty?: string | null
+  thinking?: boolean
+  loading?: boolean
+  needSignIn?: boolean
+  needTranscript?: boolean
+  hits?: Hit[]
+  nodes?: ConceptNode[]
+  spec?: TimedSpec
+  note?: string
+  mark?: object
+}
 
-/**
- * @typedef {object} Tab
- * @property {string} id
- * @property {string} label
- * @property {number} [badge]
- */
+interface Tab {
+  id: string
+  label: string
+  badge?: number
+}
 
-/**
- * @typedef {object} SignInDialogProps
- * @property {Theme} T
- * @property {string} reason
- * @property {() => void} onClose
- * @property {(identity: Identity|null) => void} onIdentity
- */
+interface SignInDialogProps {
+  T: Theme
+  reason: string
+  onClose: () => void
+  onIdentity: (identity: Identity | null) => void
+}
 
-/** @type {React.ComponentType<SignInDialogProps>} */
-const SignInDialogTyped = SignInDialog
+const SignInDialogTyped: ComponentType<SignInDialogProps> = SignInDialog
 
 const OPEN_KEY = '8kedu-rail-open'
 const OPEN_EVENT = '8kedu-assistant-open'
@@ -70,30 +70,21 @@ export const openAssistant = () => dispatchEvent(new CustomEvent(OPEN_EVENT))
 
 // The rail is a column, so the page around it has to know how wide to be — which means this
 // state cannot live inside the rail alone.
-/** @returns {[boolean, (next: boolean) => void]} */
-export function useRailOpen() {
+export function useRailOpen(): [boolean, (next: boolean) => void] {
   const [open, setOpen] = useState(() => localStorage.getItem(OPEN_KEY) !== '0')
   useEffect(() => {
-    /** @param {Event} e */
-    const sync = (e) => setOpen(/** @type {CustomEvent<boolean>} */ (e).detail)
+    const sync = (e: Event) => setOpen((e as CustomEvent<boolean>).detail)
     addEventListener(TOGGLE_EVENT, sync)
     return () => removeEventListener(TOGGLE_EVENT, sync)
   }, [])
-  /** @param {boolean} next */
-  const set = (next) => {
+  const set = (next: boolean) => {
     localStorage.setItem(OPEN_KEY, next ? '1' : '0')
     dispatchEvent(new CustomEvent(TOGGLE_EVENT, { detail: next }))
   }
   return [open, set]
 }
 
-/**
- * @param {ConceptNode[]} nodes
- * @param {string} query
- * @param {number} [limit]
- * @returns {ConceptNode[]}
- */
-const rankConcepts = (nodes, query, limit = 6) => {
+const rankConcepts = (nodes: ConceptNode[], query: string, limit = 6): ConceptNode[] => {
   const wanted = new Set(significantTokens(query))
   if (!wanted.size) return []
   return nodes
@@ -107,32 +98,27 @@ const rankConcepts = (nodes, query, limit = 6) => {
     .map(x => x.node)
 }
 
-/**
- * @param {boolean} enabled
- * @returns {ConceptNode[] | null}
- */
-const useConceptIndex = (enabled) => {
-  const [index, setIndex] = useState(/** @type {ConceptNode[] | null} */ (null))
+const useConceptIndex = (enabled: boolean): ConceptNode[] | null => {
+  const [index, setIndex] = useState<ConceptNode[] | null>(null)
   const started = useRef(false)
   useEffect(() => {
     if (!enabled || started.current) return
     started.current = true
-    Promise.all(CATALOG.map(async v => ({ ...v, ...(await videoData(v.id)) })))
+    void Promise.all(CATALOG.map(async v => ({ ...v, ...(await videoData(v.id)) })))
       // api-types leaves widget params loose; studyguide reads the widget-specific shapes.
-      .then(loaded => setIndex(buildConceptIndex(
-        /** @type {import('./studyguide.js').Video[]} */ (/** @type {unknown} */ (loaded)))))
+      .then(loaded => setIndex(buildConceptIndex(loaded as unknown as Video[])))
   }, [enabled])
   return index
 }
 
-/**
- * @param {object} props
- * @param {Theme} props.T
- * @param {Tab[]} props.tabs
- * @param {string} props.value
- * @param {(id: string) => void} props.onChange
- */
-function Tabs({ T, tabs, value, onChange }) {
+interface TabsProps {
+  T: Theme
+  tabs: Tab[]
+  value: string
+  onChange: (id: string) => void
+}
+
+function Tabs({ T, tabs, value, onChange }: TabsProps) {
   return (
     <div style={{ display: 'flex', gap: 2, padding: '0 8px', borderBottom: `1px solid ${T.line}`, flexShrink: 0 }}>
       {tabs.map(t => {
@@ -158,14 +144,14 @@ function Tabs({ T, tabs, value, onChange }) {
   )
 }
 
-/**
- * @param {object} props
- * @param {Theme} props.T
- * @param {React.ReactNode} props.icon
- * @param {React.ReactNode} props.title
- * @param {React.ReactNode} props.children
- */
-function Card({ T, icon, title, children }) {
+interface CardProps {
+  T: Theme
+  icon: ReactNode
+  title: ReactNode
+  children: ReactNode
+}
+
+function Card({ T, icon, title, children }: CardProps) {
   return (
     <div style={{ border: `1px solid ${T.line}`, borderRadius: 12, padding: 16, background: T.quote }}>
       <div style={{ fontSize: 17, color: T.acc, marginBottom: 8 }}>{icon}</div>
@@ -175,14 +161,14 @@ function Card({ T, icon, title, children }) {
   )
 }
 
-/**
- * @param {object} props
- * @param {Theme} props.T
- * @param {string[] | null} [props.items]
- * @param {(s: string) => void} props.onPick
- * @param {boolean} props.busy
- */
-function Chips({ T, items, onPick, busy }) {
+interface ChipsProps {
+  T: Theme
+  items?: string[] | null
+  onPick: (s: string) => void
+  busy: boolean
+}
+
+function Chips({ T, items, onPick, busy }: ChipsProps) {
   if (!items?.length) return null
   return (
     <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
@@ -196,17 +182,17 @@ function Chips({ T, items, onPick, busy }) {
   )
 }
 
-/**
- * @param {object} props
- * @param {Theme} props.T
- * @param {boolean} props.grounded
- * @param {string[] | null} [props.suggestions]
- * @param {(s: string) => void} props.onPick
- * @param {boolean} props.busy
- * @param {(() => void | Promise<void>) | null} [props.onPullTranscript]
- * @param {boolean} props.pulling
- */
-function Landing({ T, grounded, suggestions, onPick, busy, onPullTranscript, pulling }) {
+interface LandingProps {
+  T: Theme
+  grounded: boolean
+  suggestions?: string[] | null
+  onPick: (s: string) => void
+  busy: boolean
+  onPullTranscript?: (() => void | Promise<void>) | null
+  pulling: boolean
+}
+
+function Landing({ T, grounded, suggestions, onPick, busy, onPullTranscript, pulling }: LandingProps) {
   return (
     <div style={{ padding: '24px 16px', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 16 }}>
       <div style={{ fontSize: 26, color: T.acc }}>✦</div>
@@ -236,15 +222,15 @@ function Landing({ T, grounded, suggestions, onPick, busy, onPullTranscript, pul
   )
 }
 
-/**
- * @param {object} props
- * @param {Theme} props.T
- * @param {Hit} props.hit
- * @param {(t: number) => void} [props.onSeek]
- * @param {(hit: Hit) => void | Promise<void>} props.onMint
- * @param {boolean} props.busy
- */
-function Answer({ T, hit, onSeek, onMint, busy }) {
+interface AnswerProps {
+  T: Theme
+  hit: Hit
+  onSeek?: (t: number) => void
+  onMint: (hit: Hit) => void | Promise<void>
+  busy: boolean
+}
+
+function Answer({ T, hit, onSeek, onMint, busy }: AnswerProps) {
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
       <div style={{ fontSize: 14, lineHeight: 1.7, color: T.sub }}>
@@ -259,12 +245,12 @@ function Answer({ T, hit, onSeek, onMint, busy }) {
   )
 }
 
-/**
- * @param {object} props
- * @param {Theme} props.T
- * @param {ConceptNode} props.node
- */
-function ConceptResult({ T, node }) {
+interface ConceptResultProps {
+  T: Theme
+  node: ConceptNode
+}
+
+function ConceptResult({ T, node }: ConceptResultProps) {
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
       <div style={{ fontSize: 14.5, fontWeight: 700, color: T.text, textTransform: 'capitalize' }}>{node.name}</div>
@@ -289,14 +275,13 @@ function ConceptResult({ T, node }) {
 
 // The model is asked for "- " lines, so render those as a list rather than as one run-on
 // paragraph with stray hyphens in it.
-/**
- * @param {object} props
- * @param {Theme} props.T
- * @param {string} props.text
- */
-function AnswerText({ T, text }) {
-  /** @type {({ list: true, items: string[] } | { list: false, text: string })[]} */
-  const blocks = []
+interface AnswerTextProps {
+  T: Theme
+  text: string
+}
+
+function AnswerText({ T, text }: AnswerTextProps) {
+  const blocks: ({ list: true; items: string[] } | { list: false; text: string })[] = []
   for (const line of String(text).split('\n')) {
     const row = line.trim()
     if (!row) continue
@@ -319,18 +304,18 @@ function AnswerText({ T, text }) {
   )
 }
 
-/**
- * @param {object} props
- * @param {Theme} props.T
- * @param {Turn[]} props.turns
- * @param {(t: number) => void} [props.onSeek]
- * @param {(hit: Hit) => void | Promise<void>} props.onMint
- * @param {(q: string) => void | Promise<void>} [props.onGenerate]
- * @param {(q: string) => void} [props.onSignIn]
- * @param {boolean} props.busy
- * @param {React.RefObject<HTMLDivElement|null>} props.endRef
- */
-function Thread({ T, turns, onSeek, onMint, onGenerate, onSignIn, busy, endRef }) {
+interface ThreadProps {
+  T: Theme
+  turns: Turn[]
+  onSeek?: (t: number) => void
+  onMint: (hit: Hit) => void | Promise<void>
+  onGenerate?: (q: string) => void | Promise<void>
+  onSignIn?: (q: string) => void
+  busy: boolean
+  endRef: RefObject<HTMLDivElement | null>
+}
+
+function Thread({ T, turns, onSeek, onMint, onGenerate, onSignIn, busy, endRef }: ThreadProps) {
   return (
     <div style={{ padding: 16, display: 'flex', flexDirection: 'column', gap: 22 }}>
       {turns.map((turn, i) => (
@@ -378,24 +363,23 @@ function Thread({ T, turns, onSeek, onMint, onGenerate, onSignIn, busy, endRef }
   )
 }
 
-/** @param {number|null|undefined} t @returns {string} */
-const formatAt = (t) => {
+const formatAt = (t: number | null | undefined): string => {
   const s = Math.max(0, Math.floor(t || 0))
   const m = Math.floor(s / 60)
   return `${m >= 60 ? `${Math.floor(m / 60)}:${String(m % 60).padStart(2, '0')}` : m}:${String(s % 60).padStart(2, '0')}`
 }
 
-/**
- * @param {object} props
- * @param {Theme} props.T
- * @param {string} props.value
- * @param {(value: string) => void} props.onChange
- * @param {() => void} props.onSubmit
- * @param {string} props.placeholder
- * @param {string|null} [props.engine]
- * @param {number|null} [props.at]
- */
-function Composer({ T, value, onChange, onSubmit, placeholder, engine, at }) {
+interface ComposerProps {
+  T: Theme
+  value: string
+  onChange: (value: string) => void
+  onSubmit: () => void
+  placeholder: string
+  engine?: string | null
+  at?: number | null
+}
+
+function Composer({ T, value, onChange, onSubmit, placeholder, engine, at }: ComposerProps) {
   return (
     <form onSubmit={e => { e.preventDefault(); onSubmit() }} style={{
       flexShrink: 0, margin: 12, border: `1px solid ${T.line}`, borderRadius: 12, background: T.quote,
@@ -423,13 +407,13 @@ function Composer({ T, value, onChange, onSubmit, placeholder, engine, at }) {
   )
 }
 
-/**
- * @param {object} props
- * @param {Theme} props.T
- * @param {RailConcept[] | null} [props.concepts]
- * @param {ConceptNode[] | null} props.index
- */
-function Similar({ T, concepts, index }) {
+interface SimilarProps {
+  T: Theme
+  concepts?: RailConcept[] | null
+  index: ConceptNode[] | null
+}
+
+function Similar({ T, concepts, index }: SimilarProps) {
   const related = useMemo(() => {
     if (!index) return null
     const mine = new Set((concepts || []).flatMap(c => significantTokens(c.title ?? '')))
@@ -465,29 +449,27 @@ function Similar({ T, concepts, index }) {
   )
 }
 
-/** @typedef {RailConcept & { mine?: boolean, by?: string }} Moment */
+type Moment = RailConcept & { mine?: boolean; by?: string }
 
 // Who made a moment comes from the server as `mine`/`by` — never a raw owner id, so a public
 // timeline cannot be read as a list of the people on it. See _attribution in serve.py.
-/** @type {{ id: 'all'|'mine'|'others', label: string }[]} */
-const MOMENT_FILTERS = [
+const MOMENT_FILTERS: { id: 'all' | 'mine' | 'others'; label: string }[] = [
   { id: 'all', label: 'All' },
   { id: 'mine', label: 'Yours' },
   { id: 'others', label: 'Others' },
 ]
 
-/**
- * @param {object} props
- * @param {Theme} props.T
- * @param {Moment[] | null} [props.concepts]
- * @param {(t: number) => void} [props.onSeek]
- */
-function Moments({ T, concepts, onSeek }) {
-  const [filter, setFilter] = useState(/** @type {'all'|'mine'|'others'} */ ('all'))
+interface MomentsProps {
+  T: Theme
+  concepts?: Moment[] | null
+  onSeek?: (t: number) => void
+}
+
+function Moments({ T, concepts, onSeek }: MomentsProps) {
+  const [filter, setFilter] = useState<'all' | 'mine' | 'others'>('all')
   const all = concepts || []
   const made = all.filter(c => c.user_made || c.by)
-  /** @type {Record<'all'|'mine'|'others', number>} */
-  const counts = {
+  const counts: Record<'all' | 'mine' | 'others', number> = {
     all: all.length,
     mine: made.filter(c => c.mine).length,
     others: made.filter(c => c.by && !c.mine).length,
@@ -541,38 +523,38 @@ function Moments({ T, concepts, onSeek }) {
 // alphaXiv's reader docks its assistant as a real column rather than floating it, so the answer
 // and the thing it is about stay on screen together. `hidden` veils it for the region drag
 // without unmounting — a thread the learner built must survive reaching for the video.
-/**
- * @param {object} props
- * @param {Theme} props.T
- * @param {string} [props.videoId]
- * @param {Cue[] | null} [props.cues]
- * @param {RailConcept[] | null} [props.concepts]
- * @param {(t: number) => void} [props.onSeek]
- * @param {(payload: { text: string, time: number, ask: string }) => void | Promise<unknown>} [props.onMint]
- * @param {(q: string) => void | Promise<unknown>} [props.onGenerate]
- * @param {string[]} [props.suggestions]
- * @param {number} [props.at]
- * @param {() => void | Promise<void>} [props.onPullTranscript]
- * @param {(q: string) => Promise<string>} [props.onAsk]
- * @param {boolean} [props.hidden]
- * @param {string | null} [props.engine]
- * @param {boolean} [props.showMoments]
- */
+interface RightRailProps {
+  T: Theme
+  videoId?: string
+  cues?: Cue[] | null
+  concepts?: RailConcept[] | null
+  onSeek?: (t: number) => void
+  onMint?: (payload: { text: string; time: number; ask: string }) => void | Promise<unknown>
+  onGenerate?: (q: string) => void | Promise<unknown>
+  suggestions?: string[]
+  at?: number
+  onPullTranscript?: () => void | Promise<void>
+  onAsk?: (q: string) => Promise<string>
+  hidden?: boolean
+  engine?: string | null
+  showMoments?: boolean
+}
+
 export function RightRail({ T, videoId, cues, concepts, onSeek, onMint, onGenerate, suggestions,
   at, onPullTranscript, onAsk,
-  hidden, engine, showMoments = true }) {
+  hidden, engine, showMoments = true }: RightRailProps) {
   const narrow = useNarrow(1100)
   const [open, setOpen] = useRailOpen()
   const [tab, setTab] = useState('assistant')
   const [q, setQ] = useState('')
-  const [turns, setTurns] = useState(/** @type {Turn[]} */ ([]))
+  const [turns, setTurns] = useState<Turn[]>([])
   const [pulling, setPulling] = useState(false)
   const [busy, setBusy] = useState(false)
   // The question that hit the account wall, held so it can be asked again once there is one.
-  const [signIn, setSignIn] = useState(/** @type {{ question: string } | null} */ (null))
+  const [signIn, setSignIn] = useState<{ question: string } | null>(null)
   const [slot, setSlot] = useState({ left: 0, width: 0 })
-  const endRef = useRef(/** @type {HTMLDivElement|null} */ (null))
-  const slotRef = useRef(/** @type {HTMLDivElement|null} */ (null))
+  const endRef = useRef<HTMLDivElement | null>(null)
+  const slotRef = useRef<HTMLDivElement | null>(null)
 
   const grounded = Boolean(videoId) && (cues || []).length > 0
   // Only a lecture earns a column of its own; elsewhere there is no document to sit beside.
@@ -609,8 +591,7 @@ export function RightRail({ T, videoId, cues, concepts, onSeek, onMint, onGenera
     setTurns(prev => prev.map(t => (t.loading ? { ...t, loading: false, nodes: rankConcepts(index, t.q) } : t)))
   }, [index])
 
-  /** @param {string} [text] */
-  const ask = async (text) => {
+  const ask = async (text?: string) => {
     const asked = (text ?? q).trim()
     if (!asked) return
     setQ('')
@@ -623,17 +604,15 @@ export function RightRail({ T, videoId, cues, concepts, onSeek, onMint, onGenera
         setTurns(prev => [...prev, { q: asked, hits, empty: hits.length ? null : "nothing in the transcript matches those words — try the teacher's own vocabulary." }])
         return
       }
-      /** @type {object} */
-      const mark = {}
+      const mark: object = {}
       setTurns(prev => [...prev, { q: asked, hits, thinking: true, mark }])
-      /** @param {Partial<Turn>} patch */
-      const settle = (patch) =>
+      const settle = (patch: Partial<Turn>) =>
         setTurns(prev => prev.map(t => (t.mark === mark ? { ...t, thinking: false, ...patch } : t)))
       try {
         const answer = await onAsk(asked)
         settle(answer ? { answer } : { empty: 'the model returned nothing — try again' })
       } catch (error) {
-        const failure = /** @type {{ message?: string, needSignIn?: boolean, needTranscript?: boolean }} */ (error)
+        const failure = error as { message?: string; needSignIn?: boolean; needTranscript?: boolean }
         if (failure?.needSignIn) setSignIn({ question: asked })
         settle({ empty: failure?.message || 'the model backend is offline — serve.py is not running',
                  needTranscript: Boolean(failure?.needTranscript),
@@ -648,33 +627,31 @@ export function RightRail({ T, videoId, cues, concepts, onSeek, onMint, onGenera
 
   // Asking searches what the teacher said; generating builds a widget for the question itself at
   // the current moment, which is the one thing transcript search cannot do when nothing matches.
-  const generate = onGenerate ? (async (/** @type {string} */ question) => {
+  const generate = onGenerate ? (async (question: string) => {
     setBusy(true)
     try { await onGenerate(question) } finally { setBusy(false) }
   }) : undefined
 
-  /** @param {Hit} hit */
-  const mint = async (hit) => {
+  const mint = async (hit: Hit) => {
     setBusy(true)
-    /** @param {string} note */
-    const fail = (note) => setTurns(prev => prev.map((t, i) => (i === prev.length - 1 ? { ...t, note } : t)))
+    const fail = (note: string) => setTurns(prev => prev.map((t, i) => (i === prev.length - 1 ? { ...t, note } : t)))
     try {
       if (onMint) { await onMint({ text: hit.text, time: hit.time, ask: '' }); return }
       const r = await fetch(`${P}/api/widget`, {
         method: 'POST', headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ video: videoId, time: hit.time, text: hit.text }),
       })
-      const spec = r.ok ? /** @type {WidgetResponse} */ (await r.json()) : null
+      const spec = r.ok ? (await r.json() as WidgetResponse) : null
       if (spec?.widget && spec.widget !== 'none') {
-        const timed = /** @type {TimedSpec} */ (spec)
+        // api-types leaves widget params loose; LiveWidget reads the widget-specific shapes.
+        const timed = spec as unknown as TimedSpec
         setTurns(prev => prev.map((t, i) => (i === prev.length - 1 ? { ...t, spec: timed } : t)))
       } else fail(spec?.error || 'the model backend is offline — serve.py is not running')
     } catch { fail('the model backend is offline — serve.py is not running') }
     finally { setBusy(false) }
   }
 
-  /** @type {React.CSSProperties | null} */
-  const veiled = hidden ? { visibility: 'hidden', pointerEvents: 'none' } : null
+  const veiled: CSSProperties | null = hidden ? { visibility: 'hidden', pointerEvents: 'none' } : null
 
   if (!open) {
     return (
@@ -686,15 +663,13 @@ export function RightRail({ T, videoId, cues, concepts, onSeek, onMint, onGenera
     )
   }
 
-  /** @type {Tab[]} */
-  const tabs = [
+  const tabs: Tab[] = [
     { id: 'assistant', label: 'Assistant' },
     ...(showMoments ? [{ id: 'moments', label: 'Moments', badge: concepts?.length ?? 0 }] : []),
     { id: 'similar', label: 'Similar' },
   ]
 
-  /** @type {React.CSSProperties} */
-  const frame = narrow
+  const frame: CSSProperties = narrow
     ? { position: 'fixed', left: 0, right: 0, bottom: 0, height: '72vh', borderTop: `1px solid ${T.line}`, zIndex: 8 }
     : docked
       ? { position: 'fixed', top: 12, bottom: 12, width: slot.width, left: slot.left,
@@ -751,7 +726,7 @@ export function RightRail({ T, videoId, cues, concepts, onSeek, onMint, onGenera
             // gets here — and when it does, the question should not have to be typed again.
             const again = signIn.question
             setSignIn(null)
-            if (again) ask(again)
+            if (again) void ask(again)
           }} />
       )}
     </aside>

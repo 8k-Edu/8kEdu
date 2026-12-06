@@ -98,7 +98,8 @@
   const addressFor = (name) => addressIn(name, own)
 
   function paint() {
-    for (const b of /** @type {NodeListOf<HTMLElement>} */ (document.querySelectorAll('#sources button'))) {
+    for (const b of document.querySelectorAll('#sources button')) {
+      if (!(b instanceof HTMLElement)) continue
       b.classList.toggle('on', b.dataset.source === source)
     }
     for (const name of Object.keys(CHIP)) $(`#pane-${name}`).hidden = name !== source
@@ -115,13 +116,14 @@
     paint()
     await check()
     await loadEngines()
-    keysRefresh()
-    if (name === 'kedu') billing()
+    void keysRefresh()
+    if (name === 'kedu') void billing()
   }
 
   async function load() {
-    const saved = /** @type {PopupStorage} */ (await chrome.storage.local.get(
-      ['source', 'api', 'app', 'ownApi', 'ownApp', 'token', 'handle', 'picks', 'panelOnClick']))
+    /** @type {PopupStorage} */
+    const saved = await chrome.storage.local.get(
+      ['source', 'api', 'app', 'ownApi', 'ownApp', 'token', 'handle', 'picks', 'panelOnClick'])
     source = saved.source && CHIP[saved.source] ? saved.source : 'local'
     picks = saved.picks || {}
     // An older install only stored api/app; treat those as this machine's address. The test is
@@ -158,7 +160,7 @@
     }
     $('#avatar').textContent = (who || 'G')[0].toUpperCase()
     $('#signOut').hidden = !saved.token
-    showRole()
+    void showRole()
   }
 
   // The server decides the role; the extension only reports it, so the two surfaces cannot
@@ -188,7 +190,9 @@
   // Credits only mean anything on the metered 8kEdu path; a self-hosted endpoint is unmetered and
   // a missing billing service is not an error worth showing here.
   async function billing() {
-    const { token } = /** @type {KeduStorage} */ (await chrome.storage.local.get(['token']))
+    /** @type {KeduStorage} */
+    const stored = await chrome.storage.local.get(['token'])
+    const { token } = stored
     if (!token) {
       $('#keduNote').textContent = 'Runs on 8kEdu\u2019s own servers and spends credits — sign in at the top first.'
       return
@@ -207,7 +211,9 @@
 
   /** @returns {Promise<Record<string, string>>} */
   async function authHeaders() {
-    const { token } = /** @type {KeduStorage} */ (await chrome.storage.local.get(['token']))
+    /** @type {KeduStorage} */
+    const stored = await chrome.storage.local.get(['token'])
+    const { token } = stored
     return token ? { Authorization: `Bearer ${token}` } : {}
   }
 
@@ -231,7 +237,7 @@
       // Nothing usable here, so clear what background.js reads — otherwise the previous source's
       // engine stays staged and the next request carries it to a server that has never heard of it.
       picks[source] = { engine: '', model: '' }
-      chrome.storage.local.set({ picks, engine: '', model: '' })
+      void chrome.storage.local.set({ picks, engine: '', model: '' })
       return
     }
     engine.disabled = false
@@ -306,7 +312,7 @@
   // per-source map keeps the others from leaking across a tab switch.
   function remember() {
     picks[source] = { engine: engineEl.value, model: modelEl.value }
-    chrome.storage.local.set({ picks, engine: engineEl.value, model: modelEl.value })
+    void chrome.storage.local.set({ picks, engine: engineEl.value, model: modelEl.value })
     // The dashboard is the same server's other face, so the choice is stored there rather than in
     // either surface's own storage — otherwise the two disagree about which engine is in use.
     {
@@ -448,11 +454,10 @@
     key.addEventListener('input', () => { save.disabled = !key.value.trim() })
     save.addEventListener('click', () => {
       const value = key.value.trim()
-      const chosen = /** @type {HTMLInputElement | HTMLSelectElement | null} */ (
-        form.querySelector('#byoModel'))
-      const model = chosen?.value || ''
+      const chosen = form.querySelector('#byoModel')
+      const model = chosen instanceof HTMLInputElement || chosen instanceof HTMLSelectElement ? chosen.value : ''
       key.value = ''
-      saveKey(p, value, model)
+      void saveKey(p, value, model)
     })
     const cancel = document.createElement('button')
     cancel.type = 'button'
@@ -462,7 +467,7 @@
     cancel.addEventListener('click', () => { editing = ''; paintProviders() })
     row.append(save, cancel)
     form.append(row)
-    loadModels(p, form)
+    void loadModels(p, form)
     return form
   }
 
@@ -499,9 +504,8 @@
   async function loadModels(p, form) {
     const models = await discoverModels(p)
     if (!models || !form.isConnected || form.dataset.provider !== p.id) return
-    const current = /** @type {HTMLInputElement | HTMLSelectElement | null} */ (
-      form.querySelector('#byoModel'))
-    if (!current) return
+    const current = form.querySelector('#byoModel')
+    if (!(current instanceof HTMLInputElement || current instanceof HTMLSelectElement)) return
     const next = modelField(p, models, current.value || p.defaultModel)
     current.replaceWith(next)
   }
@@ -603,7 +607,7 @@
       clear.type = 'button'
       clear.dataset.keyClear = p.id
       clear.textContent = 'clear'
-      clear.addEventListener('click', () => saveKey(p, '', ''))
+      clear.addEventListener('click', () => { void saveKey(p, '', '') })
       actions.append(clear)
     }
     head.append(actions)
@@ -722,9 +726,9 @@
       note.textContent = value ? 'saved for this session' : `${provider.label} cleared`
       note.className = 'faint'
       await keysRefresh()
-      loadEngines()
+      void loadEngines()
       // Saving closes the form, so cache this list for the next time it opens.
-      discoverModels(provider)
+      void discoverModels(provider)
     } catch (error) {
       note.textContent = `could not save — ${messageOf(error)}`
       note.className = 'warnText'
@@ -738,12 +742,13 @@
       [{ background: 'var(--acc-soft)' }, { background: 'transparent' }], { duration: 900 })
   })
 
+  // oxlint-disable-next-line typescript/no-misused-promises -- async DOM listener; the browser ignores the returned promise.
   $('#signOut').addEventListener('click', async () => {
     await fetch(ownBase() + '/api/siwc/signout', { method: 'POST' }).catch(() => {})
     await chrome.storage.local.set({ token: '', handle: '', mode: '' })
     chrome.storage.local.get(['token', 'handle'], paintAccount)
     await keysRefresh()
-    loadEngines()
+    void loadEngines()
   })
 
   async function check() {
@@ -807,18 +812,22 @@
     el.textContent = age < 35 ? `panel: live, beat ${age}s ago` : `panel: silent ${age}s`
   }
 
-  for (const b of /** @type {NodeListOf<HTMLElement>} */ (document.querySelectorAll('#sources button'))) {
-    b.addEventListener('click', () => pick(/** @type {KeduSource} */ (b.dataset.source)))
+  for (const b of document.querySelectorAll('#sources button')) {
+    if (!(b instanceof HTMLElement)) continue
+    b.addEventListener('click', () => { void pick(/** @type {KeduSource} */ (b.dataset.source)) })
   }
-  for (const b of /** @type {NodeListOf<HTMLElement>} */ (document.querySelectorAll('[data-act]'))) {
-    b.addEventListener('click', () => onTab(/** @type {string} */ (b.dataset.act)))
+  for (const b of document.querySelectorAll('[data-act]')) {
+    if (!(b instanceof HTMLElement)) continue
+    b.addEventListener('click', () => { void onTab(/** @type {string} */ (b.dataset.act)) })
   }
-  for (const b of /** @type {NodeListOf<HTMLElement>} */ (document.querySelectorAll('[data-open]'))) {
+  for (const b of document.querySelectorAll('[data-open]')) {
+    if (!(b instanceof HTMLElement)) continue
+    // oxlint-disable-next-line typescript/no-misused-promises -- async DOM listener; the browser ignores the returned promise.
     b.addEventListener('click', async (e) => {
       e.preventDefault()  // the footer link is an <a>, and its own navigation would win
       const reply = /** @type {{ url?: string } | null} */ (
         await askWorker({ kind: 'dashboard', source }))
-      chrome.tabs.create({ url: (reply?.url || trim(app.value)) + /** @type {string} */ (b.dataset.open) })
+      void chrome.tabs.create({ url: (reply?.url || trim(app.value)) + /** @type {string} */ (b.dataset.open) })
       window.close()
     })
   }
@@ -863,24 +872,25 @@
   const panelOnClick = /** @type {HTMLInputElement | null} */ ($('#panelOnClick'))
   panelOnClick?.addEventListener('change', (e) => {
     const target = /** @type {HTMLInputElement} */ (e.target)
-    chrome.storage.local.set({ panelOnClick: target.checked })
+    void chrome.storage.local.set({ panelOnClick: target.checked })
   })
   engineEl.addEventListener('change', () => fillModels(''))
   modelEl.addEventListener('change', remember)
   for (const el of [api, app]) {
+    // oxlint-disable-next-line typescript/no-misused-promises -- async DOM listener; the browser ignores the returned promise.
     el.addEventListener('change', async () => {
       const edited = { api: base(), app: trim(app.value) }
       if (source !== 'kedu') own = { ...edited }
       await chrome.storage.local.set({ ...edited, ownApi: own.api, ownApp: own.app })
       await check()
-      loadEngines()
+      void loadEngines()
     })
   }
 
-  load()
+  void load()
     .then(paintPanelState)
     .then(check)
     .then(loadEngines)
     .then(keysRefresh)
-    .then(() => { if (source === 'kedu') billing() })
+    .then(() => { if (source === 'kedu') void billing() })
 })()

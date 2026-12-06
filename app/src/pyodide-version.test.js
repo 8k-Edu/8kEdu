@@ -6,7 +6,7 @@ import { test } from 'node:test'
 test('Pyodide loader, CDN, and vendor versions stay aligned', async () => {
   const [packageSource, widgetsSource, vendorSource] = await Promise.all([
     readFile(new URL('../package.json', import.meta.url), 'utf8'),
-    readFile(new URL('./widgets.jsx', import.meta.url), 'utf8'),
+    readFile(new URL('./widgets.tsx', import.meta.url), 'utf8'),
     readFile(new URL('../../scripts/vendor-pyodide.sh', import.meta.url), 'utf8'),
   ])
   const version = JSON.parse(packageSource).dependencies.pyodide

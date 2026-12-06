@@ -1,49 +1,42 @@
-// @ts-check
-import React, { useEffect, useState } from 'react'
+import type { CSSProperties } from 'react'
+import { useEffect, useState } from 'react'
 import { P, Pill, go, jsonOr, mono, useNarrow, useTheme } from './surface'
 import AppShell from './Sidebar'
 
-/** @typedef {import('./surface').Theme} Theme */
-/** @typedef {import('./api-types').CatalogCard} CatalogCard */
-/** @typedef {import('./api-types').CatalogVideo} CatalogVideo */
-/** @typedef {import('./api-types').CatalogChannel} CatalogChannel */
-/** @typedef {import('./api-types').CatalogOverview} CatalogOverview */
+type Theme = import('./surface').Theme
+type CatalogCard = import('./api-types').CatalogCard
+type CatalogVideo = import('./api-types').CatalogVideo
+type CatalogChannel = import('./api-types').CatalogChannel
+type CatalogOverview = import('./api-types').CatalogOverview
 
-/** @typedef {Record<string, string>} Params */
-/** @typedef {CatalogOverview & { offline?: boolean }} Overview */
+type Params = Record<string, string>
+type Overview = CatalogOverview & { offline?: boolean }
 
 // The middle-of-video frame rather than the uploader's A/B-tested thumbnail, as HackerTube does.
-/** @param {string} vid */
-const frame = (vid) => `https://i.ytimg.com/vi/${vid}/hq2.jpg`
-/** @type {Record<string, string>} */
-const TIER_COLOR = { S: '#ff7a7a', A: '#ffb46b', B: '#ffe066', C: '#9be38a', D: '#7cc4ff' }
-/** @type {Record<string, string>} */
-const STANCE = { strong_rec: 'loves it', rec: 'recommends', reference: 'cites', critical: 'critical', joke: 'joke' }
+const frame = (vid: string) => `https://i.ytimg.com/vi/${vid}/hq2.jpg`
+const TIER_COLOR: Record<string, string> = { S: '#ff7a7a', A: '#ffb46b', B: '#ffe066', C: '#9be38a', D: '#7cc4ff' }
+const STANCE: Record<string, string> = { strong_rec: 'loves it', rec: 'recommends', reference: 'cites', critical: 'critical', joke: 'joke' }
 
-/** @returns {Params} */
-const params = () => Object.fromEntries(new URLSearchParams(location.search))
-/** @param {Params} next */
-const navigate = (next) => {
+const params = (): Params => Object.fromEntries(new URLSearchParams(location.search))
+const navigate = (next: Params) => {
   const q = new URLSearchParams({ view: 'library', ...next })
   for (const [k, v] of [...q]) if (!v) q.delete(k)
   go(q.toString())
 }
-/** @param {number | null | undefined} s */
-const duration = (s) => {
+const duration = (s: number | null | undefined) => {
   if (!s) return ''
   const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60)
   return h ? `${h}h ${String(m).padStart(2, '0')}m` : `${m}m`
 }
-/** @param {number | null | undefined} n */
-const count = (n) => ((n ?? 0) >= 1e6 ? `${((n ?? 0) / 1e6).toFixed(1)}M`
+const count = (n: number | null | undefined) => ((n ?? 0) >= 1e6 ? `${((n ?? 0) / 1e6).toFixed(1)}M`
   : (n ?? 0) >= 1e3 ? `${Math.round((n ?? 0) / 1e3)}K` : `${n ?? ''}`)
 
-/**
- * @param {object} props
- * @param {Theme} props.T
- * @param {CatalogCard} props.v
- */
-function VideoCard({ T, v }) {
+interface VideoCardProps {
+  T: Theme
+  v: CatalogCard
+}
+
+function VideoCard({ T, v }: VideoCardProps) {
   return (
     <button onClick={() => navigate({ ...params(), watch: v.vid })}
       style={{ background: 'none', border: 'none', padding: 0, textAlign: 'left', cursor: 'pointer', color: T.text, minWidth: 0 }}>
@@ -68,19 +61,17 @@ function VideoCard({ T, v }) {
   )
 }
 
-/**
- * @param {object} props
- * @param {Theme} props.T
- * @param {Overview | null} props.overview
- * @param {CatalogChannel[]} props.channels
- * @param {Params} props.p
- */
-function CategoryNav({ T, overview, channels, p }) {
-  /** @param {boolean} on @returns {React.CSSProperties} */
-  const item = (on) => ({ display: 'flex', width: '100%', gap: 8, background: on ? `${T.acc}22` : 'none', border: 'none',
+interface CategoryNavProps {
+  T: Theme
+  overview: Overview | null
+  channels: CatalogChannel[]
+  p: Params
+}
+
+function CategoryNav({ T, overview, channels, p }: CategoryNavProps) {
+  const item = (on: boolean): CSSProperties => ({ display: 'flex', width: '100%', gap: 8, background: on ? `${T.acc}22` : 'none', border: 'none',
     borderRadius: 8, padding: '5px 8px', color: on ? T.text : T.muted, fontSize: 12.5, cursor: 'pointer', textAlign: 'left' })
-  /** @type {React.CSSProperties} */
-  const n = { fontFamily: mono, fontSize: 10.5, color: T.faint, marginLeft: 'auto' }
+  const n: CSSProperties = { fontFamily: mono, fontSize: 10.5, color: T.faint, marginLeft: 'auto' }
   if (p.src === 'tristantube') {
     return ['S', 'A', 'B', 'C', 'D'].map(tier => (
       <div key={tier} style={{ marginBottom: 10 }}>
@@ -111,24 +102,23 @@ function CategoryNav({ T, overview, channels, p }) {
   ))
 }
 
-/**
- * @param {object} props
- * @param {Theme} props.T
- * @param {string} props.vid
- * @param {boolean} props.narrow
- */
-function Watch({ T, vid, narrow }) {
-  const [v, setV] = useState(/** @type {CatalogVideo | { error: true } | null} */ (null))
+interface WatchProps {
+  T: Theme
+  vid: string
+  narrow: boolean
+}
+
+function Watch({ T, vid, narrow }: WatchProps) {
+  const [v, setV] = useState<CatalogVideo | { error: true } | null>(null)
   useEffect(() => {
     setV(null)
-    jsonOr(`${P}/api/catalog/video?vid=${vid}`, /** @type {CatalogVideo | { error: true }} */ ({ error: true })).then(setV)
+    void jsonOr<CatalogVideo | { error: true }>(`${P}/api/catalog/video?vid=${vid}`, { error: true }).then(setV)
   }, [vid])
   if (!v) return <div style={{ color: T.faint, padding: 30 }}>loading…</div>
   if ('error' in v) return <div style={{ color: T.faint, padding: 30 }}>This video is not in the catalog.</div>
-  /** @param {boolean} primary @returns {React.CSSProperties} */
-  const button = (primary) => ({ background: primary ? T.acc : 'transparent', color: primary ? T.accText : T.text,
+  const button = (primary: boolean): CSSProperties => ({ background: primary ? T.acc : 'transparent', color: primary ? T.accText : T.text,
     border: primary ? 'none' : `1px solid ${T.line}`, borderRadius: 999, padding: '7px 15px', fontSize: 13, fontWeight: 750, cursor: 'pointer' })
-  const box = { background: T.panel, border: `1px solid ${T.line}`, borderRadius: 14, padding: 14 }
+  const box: CSSProperties = { background: T.panel, border: `1px solid ${T.line}`, borderRadius: 14, padding: 14 }
   return (
     <div style={{ display: 'grid', gridTemplateColumns: narrow ? '1fr' : 'minmax(0,1fr) 320px', gap: 22, alignItems: 'start' }}>
       <div style={{ minWidth: 0 }}>
@@ -155,7 +145,7 @@ function Watch({ T, vid, narrow }) {
         </div>
         {v.summary && <p style={{ fontSize: 14.5, lineHeight: 1.65, color: T.sub, margin: '0 0 8px' }}>{v.summary}</p>}
         {v.why && <p style={{ fontSize: 14, lineHeight: 1.6, color: T.text, margin: '0 0 10px' }}><b>Why HN points people here:</b> {v.why}</p>}
-        {v.categories?.length > 0 && <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 16 }}>
+        {(v.categories?.length ?? 0) > 0 && <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 16 }}>
           {v.categories.map(c => (
             <button key={c.id} onClick={() => navigate({ src: 'hackertube', area: c.area, cat: c.id })}
               style={{ background: 'none', border: 'none', padding: 0, cursor: 'pointer' }}><Pill T={T}>{c.name}</Pill></button>
@@ -166,7 +156,7 @@ function Watch({ T, vid, narrow }) {
             Tristan on {v.channel.name} <b style={{ color: TIER_COLOR[v.channel.tier ?? ''] }}>{v.channel.tier} tier</b> · {v.channel.tag}</div>
           <div style={{ fontSize: 13.5, lineHeight: 1.6, color: T.sub }}>{v.channel.blurb}</div>
         </div>}
-        {v.mentions?.length > 0 && <section>
+        {(v.mentions?.length ?? 0) > 0 && <section>
           <h2 style={{ fontSize: 15, margin: '18px 0 10px' }}>Discussion <span style={{ color: T.faint, fontWeight: 500 }}>· {v.mentions.length} Hacker News comments</span></h2>
           {v.mentions.map(m => (
             <div key={m.hn_comment_id} style={{ borderLeft: `2px solid ${m.stance.includes('rec') ? T.acc : T.line}`, padding: '4px 0 4px 12px', marginBottom: 14 }}>
@@ -180,7 +170,7 @@ function Watch({ T, vid, narrow }) {
         </section>}
       </div>
       <aside style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-        {v.related?.length > 0 && <div style={box}>
+        {(v.related?.length ?? 0) > 0 && <div style={box}>
           <div style={{ fontSize: 13.5, fontWeight: 750, marginBottom: 10 }}>The same people also recommend</div>
           {v.related.map(r => (
             <button key={r.vid} onClick={() => navigate({ ...params(), watch: r.vid })}
@@ -204,9 +194,9 @@ export default function Library() {
   const [T, theme, setTheme] = useTheme()
   const narrow = useNarrow()
   const [p, setP] = useState(params)
-  const [overview, setOverview] = useState(/** @type {Overview | null} */ (null))
-  const [channels, setChannels] = useState(/** @type {CatalogChannel[]} */ ([]))
-  const [videos, setVideos] = useState(/** @type {CatalogCard[]} */ ([]))
+  const [overview, setOverview] = useState<Overview | null>(null)
+  const [channels, setChannels] = useState<CatalogChannel[]>([])
+  const [videos, setVideos] = useState<CatalogCard[]>([])
   const [more, setMore] = useState(false)
   const [q, setQ] = useState(p.q || '')
   const src = p.src || 'hackertube'
@@ -214,15 +204,14 @@ export default function Library() {
   useEffect(() => {
     const sync = () => setP(params())
     addEventListener('popstate', sync)
-    jsonOr(`${P}/api/catalog/overview`, /** @type {Overview} */ ({ sources: [], areas: [], queue: {}, offline: true })).then(setOverview)
-    jsonOr(`${P}/api/catalog/channels`, /** @type {CatalogChannel[]} */ ([])).then(setChannels)
+    void jsonOr<Overview>(`${P}/api/catalog/overview`, { sources: [], areas: [], queue: {}, offline: true }).then(setOverview)
+    void jsonOr<CatalogChannel[]>(`${P}/api/catalog/channels`, []).then(setChannels)
     return () => removeEventListener('popstate', sync)
   }, [])
 
   const filters = { source: src, area: p.area, category: p.cat, channel: p.ch, tier: p.tier, q: p.q,
     long: p.long, ready: p.ready, sort: p.sort }
-  /** @param {number} offset */
-  const query = (offset) => {
+  const query = (offset: number) => {
     const u = new URLSearchParams({ offset: String(offset), limit: '36' })
     for (const [k, v] of Object.entries(filters)) if (v) u.set(k, v)
     return `${P}/api/catalog/videos?${u}`
@@ -230,19 +219,17 @@ export default function Library() {
   useEffect(() => {
     if (p.watch) return
     let alive = true
-    jsonOr(query(0), /** @type {CatalogCard[]} */ ([])).then(rows => { if (alive) { setVideos(rows); setMore(rows.length === 36) } })
+    void jsonOr<CatalogCard[]>(query(0), []).then(rows => { if (alive) { setVideos(rows); setMore(rows.length === 36) } })
     return () => { alive = false }
   }, [JSON.stringify(filters), p.watch])
   const loadMore = async () => {
-    const rows = await jsonOr(query(videos.length), /** @type {CatalogCard[]} */ ([]))
+    const rows = await jsonOr<CatalogCard[]>(query(videos.length), [])
     setVideos(v => [...v, ...rows]); setMore(rows.length === 36)
   }
 
-  /** @param {boolean} on @returns {React.CSSProperties} */
-  const tab = (on) => ({ background: on ? T.text : T.panel, color: on ? T.solid : T.text, border: `1px solid ${T.line}`,
+  const tab = (on: boolean): CSSProperties => ({ background: on ? T.text : T.panel, color: on ? T.solid : T.text, border: `1px solid ${T.line}`,
     borderRadius: 999, padding: '6px 14px', fontSize: 13, fontWeight: 700, cursor: 'pointer' })
-  /** @param {string} k */
-  const toggle = (k) => navigate({ ...p, watch: '', [k]: p[k] ? '' : '1' })
+  const toggle = (k: string) => navigate({ ...p, watch: '', [k]: p[k] ? '' : '1' })
   const source = overview?.sources?.find(s => s.id === src)
   const heading = p.ch ? channels.find(c => c.id === p.ch)?.name
     : p.cat ? overview?.areas?.flatMap(a => a.categories).find(c => c.id === p.cat)?.name

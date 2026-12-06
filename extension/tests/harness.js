@@ -224,5 +224,4 @@ export async function newPage(context) {
  * @returns {Promise<{ spec?: KeduWidgetSpec | null, video?: string }>}
  */
 export const storedSpec = (worker) =>
-  /** @type {Promise<{ spec?: KeduWidgetSpec | null, video?: string }>} */ (
-    worker.evaluate(() => chrome.storage.local.get(['spec', 'video'])))
+  worker.evaluate(() => chrome.storage.local.get(['spec', 'video']))

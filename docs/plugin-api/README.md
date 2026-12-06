@@ -105,7 +105,7 @@ VITE_KEDU_PLUGINS="https://plugins.example.org/bars/manifest.json" npx vite buil
 ```
 
 A manifest that fails to load or validate is skipped with a console warning; the rest of the
-app is unaffected. Lookups go through `useWidget(kind)` in `app/src/PluginWidget.jsx`, used by
+app is unaffected. Lookups go through `useWidget(kind)` in `app/src/PluginWidget.tsx`, used by
 the lab, the study guides and the embed view alike.
 
 ## Running the example

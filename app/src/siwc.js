@@ -15,8 +15,6 @@ import { P } from './surface'
 // its own module because that question is testable without a browser and this one is not.
 export { isLocalOrigin } from './origin.js'
 
-// surface.jsx is still unchecked, so its exported P is typed here rather than inferred.
-/** @type {string} */
 const base = P
 
 /** @typedef {{ ok: true, url: string } | { ok: false, error: string }} StartResponse */

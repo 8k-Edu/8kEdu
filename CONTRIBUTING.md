@@ -69,8 +69,10 @@ uv sync && uv run pytest                        # Python suite
 uv run ty check                                 # Python types (strict)
 (cd app && npm install && npm test)             # app unit tests
 (cd app && npm run typecheck)                   # app types (strict)
+(cd app && npm run lint)                        # app type-aware lint
 (cd extension && npm install && npm test)       # extension end-to-end suite
 (cd extension && npm run typecheck)             # extension types (strict)
+(cd extension && npm run lint)                  # extension type-aware lint
 ```
 
 The extension suite needs a Playwright Chromium (`npx playwright install chromium`). Behavior that
@@ -117,7 +119,7 @@ The repository is public and meant to stay small. Never commit:
 
 A built-in widget kind touches three places that must agree:
 
-1. `app/src/widgets.jsx`: write the component and register it in the `WIDGETS` map.
+1. `app/src/widgets.tsx`: write the component and register it in the `WIDGETS` map.
 2. `analyze.py`: add the kind to `ALLOWED` and teach `valid()` what a well-formed spec of that
    kind looks like, so the pipeline accepts it.
 3. The concept/widget spec JSON Schema, `docs/plugin-api/concept.schema.json`: add the kind to

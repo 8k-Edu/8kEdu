@@ -37,7 +37,7 @@ jobs:
           fetch-depth: 0
       # base: before makes a push compare before..after; on a branch's first push the all-zero
       # SHA falls back to a diff against the default branch. Ignored for pull_request events.
-      - uses: dorny/paths-filter@v3
+      - uses: dorny/paths-filter@v4
         id: filter
         with:
           base: ${{ github.event.before }}
@@ -129,6 +129,8 @@ jobs:
         if: needs.changes.result != 'success' || needs.changes.outputs.app == 'true'
       - run: npm run typecheck
         if: needs.changes.result != 'success' || needs.changes.outputs.app == 'true'
+      - run: npm run lint
+        if: needs.changes.result != 'success' || needs.changes.outputs.app == 'true'
       - run: npm test
         if: needs.changes.result != 'success' || needs.changes.outputs.app == 'true'
       - name: Production build carries no dotfiles, logs or locks
@@ -138,6 +140,7 @@ jobs:
           ../scripts/check-build.sh "$RUNNER_TEMP/dist"
       - name: No app changes
         if: needs.changes.result == 'success' && needs.changes.outputs.app != 'true'
+        working-directory: ${{ github.workspace }}
         run: echo "No app changes; nothing to test."
 
   extension:
@@ -166,13 +169,15 @@ jobs:
       - name: Cache Playwright browsers
         if: needs.changes.result != 'success' || needs.changes.outputs.extension == 'true'
         id: playwright-cache
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: ~/.cache/ms-playwright
           key: playwright-${{ runner.os }}-${{ steps.playwright.outputs.version }}-${{ hashFiles('extension/package-lock.json') }}
       - run: npm ci
         if: needs.changes.result != 'success' || needs.changes.outputs.extension == 'true'
       - run: npm run typecheck
+        if: needs.changes.result != 'success' || needs.changes.outputs.extension == 'true'
+      - run: npm run lint
         if: needs.changes.result != 'success' || needs.changes.outputs.extension == 'true'
       - name: Install Chromium
         if: (needs.changes.result != 'success' || needs.changes.outputs.extension == 'true') && steps.playwright-cache.outputs.cache-hit != 'true'
@@ -203,6 +208,7 @@ jobs:
         run: node devtools/qa/file-issue.mjs
       - name: No extension changes
         if: needs.changes.result == 'success' && needs.changes.outputs.extension != 'true'
+        working-directory: ${{ github.workspace }}
         run: echo "No extension changes; nothing to test."
 
   secrets:

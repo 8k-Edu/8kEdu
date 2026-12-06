@@ -1,5 +1,4 @@
-// @ts-check
-import React from 'react'
+import type { CSSProperties } from 'react'
 import {
   chapterTimelineRange,
   formatTimelineTime,
@@ -8,23 +7,22 @@ import {
   timelineTickPercent,
 } from './timeline.js'
 
-/** @typedef {import('./api-types').Chapter} Chapter */
-/** @typedef {import('./refinement.js').WidgetSpec} WidgetSpec */
-/** @typedef {import('./surface').Theme} Theme */
+type Chapter = import('./api-types').Chapter
+type WidgetSpec = import('./refinement.js').WidgetSpec
+type Theme = import('./surface').Theme
 
-/**
- * @param {{
- *   chapters?: Chapter[],
- *   concepts?: WidgetSpec[],
- *   duration?: number|null,
- *   time?: number|null,
- *   active?: WidgetSpec|null,
- *   onPick?: (concept: WidgetSpec) => void,
- *   typeIcons?: Record<string, string>,
- *   typeColors?: Record<string, string>,
- *   theme?: Theme|null,
- * }} props
- */
+interface TimelineProps {
+  chapters?: Chapter[]
+  concepts?: WidgetSpec[]
+  duration?: number | null
+  time?: number | null
+  active?: WidgetSpec | null
+  onPick?: (concept: WidgetSpec) => void
+  typeIcons?: Record<string, string>
+  typeColors?: Record<string, string>
+  theme?: Theme | null
+}
+
 export function Timeline({
   chapters = [],
   concepts = [],
@@ -35,9 +33,9 @@ export function Timeline({
   typeIcons = {},
   typeColors = {},
   theme,
-}) {
+}: TimelineProps) {
   const playhead = timelinePlayheadPercent(time, duration)
-  const track = theme
+  const track: CSSProperties = theme
     ? { background: theme.panel, border: `1px solid ${theme.line}` }
     : { background: 'linear-gradient(180deg, #161b22, #10141a)', border: '1px solid #30363d' }
   const cap = theme?.faint ?? '#6e7681'

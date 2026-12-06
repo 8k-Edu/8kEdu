@@ -1,44 +1,36 @@
-// @ts-check
-import React, { useCallback, useEffect, useState } from 'react'
+import type { CSSProperties } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { P } from './surface'
 import { fallbackProviders, keyState, modelsFor } from './byok.js'
 
-/** @typedef {import('./byok.js').Provider} Provider */
-/** @typedef {import('./surface').Theme} Theme */
+type Provider = import('./byok.js').Provider
+type Theme = import('./surface').Theme
 
-/**
- * @param {string|null|undefined} token
- * @returns {Record<string, string>}
- */
-const authHeaders = (token) => (token ? { Authorization: `Bearer ${token}` } : {})
+const authHeaders = (token: string | null | undefined): Record<string, string> =>
+  token ? { Authorization: `Bearer ${token}` } : {}
 
-/**
- * @param {string|null|undefined} token
- * @returns {Promise<{ providers: Provider[], held: string[] }>}
- */
-async function readKeys(token) {
+async function readKeys(token: string | null | undefined): Promise<{ providers: Provider[], held: string[] }> {
   const r = await fetch(P + '/api/keys', { headers: authHeaders(token) })
   if (!r.ok) throw new Error(`HTTP ${r.status}`)
   return keyState(await r.json())
 }
 
-/**
- * @param {{
- *   T: Theme,
- *   token?: string|null,
- *   onChange?: (providerId: string) => void,
- * }} props
- */
-export function ProviderPicker({ T, token, onChange }) {
+interface ProviderPickerProps {
+  T: Theme
+  token?: string | null
+  onChange?: (providerId: string) => void
+}
+
+export function ProviderPicker({ T, token, onChange }: ProviderPickerProps) {
   const [providers, setProviders] = useState(fallbackProviders)
-  const [held, setHeld] = useState(/** @type {string[]} */ ([]))
+  const [held, setHeld] = useState<string[]>([])
   const [offline, setOffline] = useState(false)
   const [editing, setEditing] = useState('')
   const [keyValue, setKeyValue] = useState('')
   const [modelValue, setModelValue] = useState('')
   const [saving, setSaving] = useState(false)
   const [note, setNote] = useState('')
-  const [modelsByProvider, setModelsByProvider] = useState(/** @type {Record<string, string[]>} */ ({}))
+  const [modelsByProvider, setModelsByProvider] = useState<Record<string, string[]>>({})
 
   const load = useCallback(async () => {
     try {
@@ -53,19 +45,15 @@ export function ProviderPicker({ T, token, onChange }) {
     }
   }, [token])
 
-  useEffect(() => { load() }, [load])
+  useEffect(() => { void load() }, [load])
 
-  /**
-   * @param {Provider} p
-   * @returns {Promise<string[]|null>}
-   */
-  const loadModels = async (p) => {
+  const loadModels = async (p: Provider): Promise<string[] | null> => {
     try {
       const r = await fetch(P + '/api/keys/models?provider=' + encodeURIComponent(p.id),
         { headers: authHeaders(token) })
-      const out = /** @type {unknown} */ (await r.json())
+      const out: unknown = await r.json()
       const listed = out && typeof out === 'object' && 'models' in out ? out.models : null
-      const list = Array.isArray(listed) ? /** @type {string[]} */ (listed) : []
+      const list = Array.isArray(listed) ? (listed as string[]) : []
       if (list.length) setModelsByProvider(prev => ({ ...prev, [p.id]: list }))
       return list.length ? list : null
     } catch {
@@ -73,13 +61,12 @@ export function ProviderPicker({ T, token, onChange }) {
     }
   }
 
-  /** @param {Provider} p */
-  const edit = (p) => {
+  const edit = (p: Provider) => {
     setEditing(p.id)
     setKeyValue('')
     setModelValue(p.models.length ? modelsFor(p)[0] || '' : '')
     setNote('')
-    loadModels(p).then(list => {
+    void loadModels(p).then(list => {
       if (list?.length) setModelValue(value => value || list[0])
     })
   }
@@ -90,12 +77,7 @@ export function ProviderPicker({ T, token, onChange }) {
     setModelValue('')
   }
 
-  /**
-   * @param {Provider} p
-   * @param {string} key
-   * @param {string} model
-   */
-  const submit = async (p, key, model) => {
+  const submit = async (p: Provider, key: string, model: string) => {
     setSaving(true)
     setNote('')
     try {
@@ -104,7 +86,7 @@ export function ProviderPicker({ T, token, onChange }) {
         headers: { 'Content-Type': 'application/json', ...authHeaders(token) },
         body: JSON.stringify({ provider: p.id, key, ...(model ? { model } : {}) }),
       })
-      const out = /** @type {unknown} */ (await r.json().catch(() => ({})))
+      const out: unknown = await r.json().catch(() => ({}))
       const saved = out && typeof out === 'object' && 'ok' in out ? out.ok : false
       if (!saved) {
         const message = out && typeof out === 'object' && 'error' in out && typeof out.error === 'string'
@@ -124,18 +106,15 @@ export function ProviderPicker({ T, token, onChange }) {
     }
   }
 
-  /** @type {import('react').CSSProperties} */
-  const input = {
+  const input: CSSProperties = {
     background: T.quote, border: `1px solid ${T.line}`, borderRadius: 6, color: T.text,
     padding: '6px 8px', fontSize: 12.5, outline: 'none', width: '100%', boxSizing: 'border-box',
   }
-  /** @type {import('react').CSSProperties} */
-  const small = {
+  const small: CSSProperties = {
     border: `1px solid ${T.line}`, background: 'transparent', color: T.text, borderRadius: 6,
     padding: '3px 7px', fontSize: 11, fontWeight: 600, cursor: 'pointer',
   }
-  /** @type {import('react').CSSProperties} */
-  const tag = {
+  const tag: CSSProperties = {
     fontSize: 9.5, letterSpacing: '.05em', textTransform: 'uppercase', color: T.faint,
     border: `1px solid ${T.line}`, borderRadius: 999, padding: '1px 5px', lineHeight: 1.4,
   }
@@ -191,7 +170,7 @@ export function ProviderPicker({ T, token, onChange }) {
                     onClick={() => {
                       const key = keyValue.trim()
                       setKeyValue('')
-                      submit(p, key, modelValue)
+                      void submit(p, key, modelValue)
                     }}
                     style={{ ...small, flex: 1, background: T.acc, borderColor: T.acc, color: T.accText }}>
                     {saving ? 'saving…' : 'save'}

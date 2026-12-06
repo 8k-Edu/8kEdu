@@ -6,7 +6,7 @@ const PAGE_TAG = '8kedu'
 
 /** @returns {YtMoviePlayerElement | null} */
 function moviePlayer() {
-  return /** @type {YtMoviePlayerElement | null} */ (document.querySelector('#movie_player'))
+  return document.querySelector('#movie_player')
 }
 
 /** @returns {YtPlayerResponse | null} */
@@ -49,8 +49,8 @@ document.addEventListener('click', (e) => {
 
 /** @param {string} [mode] */
 function theater(mode) {
-  const btn = /** @type {HTMLElement | null} */ (document.querySelector('.ytp-size-button'))
-  if (!btn) return false
+  const btn = document.querySelector('.ytp-size-button')
+  if (!(btn instanceof HTMLElement)) return false
   const up = document.querySelector('ytd-watch-flexy')?.hasAttribute('theater')
   if (mode === 'out') {
     if (panelTheater && up) btn.click()

@@ -1,5 +1,5 @@
-// @ts-check
-import React, { useEffect, useMemo, useState } from 'react'
+import type { CSSProperties } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { RightRail } from './RightRail'
 import AppShell from './Sidebar'
 import { buildConceptIndex, liveConcepts } from './studyguide.js'
@@ -7,60 +7,49 @@ import {
   CATALOG, KIND_COLOR, P, Pill, formatTimelineTime, go, jsonOr, mono, thumb, useNarrow, useTheme, videoData,
 } from './surface'
 
-/** @typedef {import('./surface').Theme} Theme */
-/** @typedef {import('./surface').VideoData} VideoData */
-/** @typedef {import('./api-types').Concept} Concept */
-/** @typedef {import('./api-types').PubFeedResponse} PubFeedResponse */
-/** @typedef {import('./api-types').PubVoteResponse} PubVoteResponse */
+type Theme = import('./surface').Theme
+type VideoData = import('./surface').VideoData
+type Concept = import('./api-types').Concept
+type PubFeedResponse = import('./api-types').PubFeedResponse
+type PubVoteResponse = import('./api-types').PubVoteResponse
 
-/**
- * @typedef {object} Summary
- * @property {number} count
- * @property {[string, number][]} kinds
- * @property {string} blurb
- * @property {number} span
- */
+interface Summary {
+  count: number
+  kinds: [string, number][]
+  blurb: string
+  span: number
+}
 
-/**
- * @typedef {object} GuideItem
- * @property {string} id
- * @property {string} title
- * @property {string} [channel]
- * @property {string} [tag]
- * @property {VideoData} data
- * @property {Summary} stats
- * @property {Concept[]} concepts
- */
+interface GuideItem {
+  id: string
+  title: string
+  channel?: string
+  tag?: string
+  data: VideoData
+  stats: Summary
+  concepts: Concept[]
+}
 
-/**
- * @typedef {object} VoteEntry
- * @property {number} count
- * @property {number} artifactId
- */
+interface VoteEntry {
+  count: number
+  artifactId: number
+}
 
-/**
- * @typedef {object} LibraryVideo
- * @property {string} video_id
- * @property {string} [title]
- * @property {string} [channel]
- * @property {string} [genre]
- */
+interface LibraryVideo {
+  video_id: string
+  title?: string
+  channel?: string
+  genre?: string
+}
 
-/**
- * @typedef {object} LibraryResponse
- * @property {boolean} [ok]
- * @property {LibraryVideo[]} [videos]
- */
+interface LibraryResponse {
+  ok?: boolean
+  videos?: LibraryVideo[]
+}
 
-/** @type {React.ComponentType<{ T: Theme }>} */
-const RightRailChecked = /** @type {React.ComponentType<{ T: Theme }>} */ (
-  /** @type {unknown} */ (RightRail))
-
-/** @param {Concept[]} concepts @returns {Summary} */
-const summarise = (concepts) => {
+const summarise = (concepts: Concept[]): Summary => {
   const live = liveConcepts(concepts)
-  /** @type {Record<string, number>} */
-  const kinds = {}
+  const kinds: Record<string, number> = {}
   for (const c of live) kinds[c.widget ?? ''] = (kinds[c.widget ?? ''] || 0) + 1
   return {
     count: live.length,
@@ -70,15 +59,15 @@ const summarise = (concepts) => {
   }
 }
 
-/**
- * @param {object} props
- * @param {Theme} props.T
- * @param {GuideItem} props.item
- * @param {VoteEntry} [props.votes]
- * @param {(item: GuideItem) => void} props.onVote
- * @param {boolean} props.narrow
- */
-function Card({ T, item, votes, onVote, narrow }) {
+interface CardProps {
+  T: Theme
+  item: GuideItem
+  votes?: VoteEntry
+  onVote: (item: GuideItem) => void
+  narrow: boolean
+}
+
+function Card({ T, item, votes, onVote, narrow }: CardProps) {
   const s = item.stats
   return (
     <article style={{ background: T.panel, border: `1px solid ${T.line}`, borderRadius: 16, padding: 16,
@@ -136,15 +125,15 @@ function Card({ T, item, votes, onVote, narrow }) {
 export default function ExploreGuides() {
   const [T, theme, setTheme] = useTheme()
   const narrow = useNarrow()
-  const [items, setItems] = useState(/** @type {GuideItem[]} */ ([]))
-  const [votes, setVotes] = useState(/** @type {Record<string, VoteEntry>} */ ({}))
-  const [live, setLive] = useState(/** @type {number | null} */ (null))
+  const [items, setItems] = useState<GuideItem[]>([])
+  const [votes, setVotes] = useState<Record<string, VoteEntry>>({})
+  const [live, setLive] = useState<number | null>(null)
   const [loading, setLoading] = useState(true)
 
   useEffect(() => {
     let alive = true
     const boot = async () => {
-      const lib = await jsonOr(`${P}/agent/library`, /** @type {LibraryResponse | null} */ (null))
+      const lib = await jsonOr<LibraryResponse | null>(`${P}/agent/library`, null)
       const extra = (lib?.videos || []).filter(v => !CATALOG.some(c => c.id === v.video_id))
         .map(v => ({ id: v.video_id, title: v.title || v.video_id, channel: v.channel || '', tag: v.genre || '' }))
       if (alive) setLive(lib?.ok ? (lib.videos || []).length : null)
@@ -154,11 +143,10 @@ export default function ExploreGuides() {
       setItems(loaded.map(v => ({ ...v, stats: summarise(v.data.concepts), concepts: v.data.concepts })))
       setLoading(false)
     }
-    boot()
-    jsonOr(`${P}/pub/feed?sort=hot`, /** @type {PubFeedResponse | null} */ (null)).then(feed => {
+    void boot()
+    void jsonOr<PubFeedResponse | null>(`${P}/pub/feed?sort=hot`, null).then(feed => {
       if (!alive || !feed?.ok) return
-      /** @type {Record<string, VoteEntry>} */
-      const by = {}
+      const by: Record<string, VoteEntry> = {}
       for (const a of feed.items || []) {
         const cur = by[a.video_id] || { count: 0, artifactId: a.id }
         by[a.video_id] = { count: cur.count + Number(a.votes || 0), artifactId: cur.artifactId }
@@ -168,8 +156,7 @@ export default function ExploreGuides() {
     return () => { alive = false }
   }, [])
 
-  /** @param {GuideItem} item */
-  const upvote = async (item) => {
+  const upvote = async (item: GuideItem) => {
     const entry = votes[item.id]
     if (!entry) return
     try {
@@ -177,14 +164,14 @@ export default function ExploreGuides() {
         method: 'POST', headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ artifact_id: entry.artifactId, voter: 'demo' }),
       })
-      const d = /** @type {PubVoteResponse | null} */ (/** @type {unknown} */ (res.ok ? await res.json() : null))
+      const raw: unknown = res.ok ? await res.json() : null
+      const d = raw && typeof raw === 'object' ? raw as PubVoteResponse : null
       if (d?.ok) setVotes(v => ({ ...v, [item.id]: { ...entry, count: d.votes } }))
     } catch { /* offline feed stays read-only */ }
   }
 
   const teachers = useMemo(() => {
-    /** @type {Record<string, { name: string, lectures: number, widgets: number }>} */
-    const by = {}
+    const by: Record<string, { name: string, lectures: number, widgets: number }> = {}
     for (const it of items) {
       if (!it.channel) continue
       const t = by[it.channel] || { name: it.channel, lectures: 0, widgets: 0 }
@@ -197,7 +184,7 @@ export default function ExploreGuides() {
   const concepts = useMemo(() => buildConceptIndex(items).filter(n => n.crossVideo).slice(0, 8), [items])
   const totalWidgets = items.reduce((n, it) => n + it.stats.count, 0)
 
-  const rail = { background: T.panel, border: `1px solid ${T.line}`, borderRadius: 14, padding: 14 }
+  const rail: CSSProperties = { background: T.panel, border: `1px solid ${T.line}`, borderRadius: 14, padding: 14 }
 
   return (
     <AppShell T={T} theme={theme} setTheme={setTheme}>
@@ -251,7 +238,7 @@ export default function ExploreGuides() {
           </aside>
         </div>
       </div>
-      <RightRailChecked T={T} />
+      <RightRail T={T} />
     </AppShell>
   )
 }

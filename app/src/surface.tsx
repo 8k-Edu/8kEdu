@@ -1,47 +1,44 @@
-// @ts-check
+import type { CSSProperties, Dispatch, ReactNode, RefObject, SetStateAction } from 'react'
 import React, { useEffect, useRef, useState } from 'react'
 import { useWidget } from './PluginWidget'
 import { formatTimelineTime } from './timeline.js'
 import { appRoot } from './route.js'
 
-/** @typedef {import('./refinement.js').WidgetSpec} WidgetSpec */
-/** @typedef {import('./api-types').Concept} Concept */
-/** @typedef {import('./api-types').Chapter} Chapter */
-/** @typedef {import('./api-types').TranscriptCue} TranscriptCue */
+type WidgetSpec = import('./refinement.js').WidgetSpec
+type Concept = import('./api-types').Concept
+type Chapter = import('./api-types').Chapter
+type TranscriptCue = import('./api-types').TranscriptCue
 
-/** @typedef {'dark'|'light'} ThemeName */
+export type ThemeName = 'dark' | 'light'
 
-/**
- * @typedef {object} Theme
- * @property {string} bg
- * @property {string} solid
- * @property {string} panel
- * @property {string} text
- * @property {string} sub
- * @property {string} muted
- * @property {string} faint
- * @property {string} line
- * @property {string} acc
- * @property {string} accText
- * @property {string} quote
- * @property {boolean} field
- */
+export interface Theme {
+  bg: string
+  solid: string
+  panel: string
+  text: string
+  sub: string
+  muted: string
+  faint: string
+  line: string
+  acc: string
+  accText: string
+  quote: string
+  field: boolean
+}
 
-/**
- * @typedef {object} CatalogEntry
- * @property {string} id
- * @property {string} title
- * @property {string} channel
- * @property {string} tag
- */
+export interface CatalogEntry {
+  id: string
+  title: string
+  channel: string
+  tag: string
+}
 
 export const P = import.meta.env.BASE_URL.replace(/\/$/, '')
 export const mono = 'ui-monospace, SFMono-Regular, Menlo, monospace'
 
 // `field` drives the landing's canvas backdrop, which paints its own pixels and so cannot
 // read any of the colour tokens above.
-/** @type {Record<ThemeName, Theme>} */
-export const THEMES = {
+export const THEMES: Record<ThemeName, Theme> = {
   dark: { bg: 'radial-gradient(1200px 600px at 50% -10%, #10160c 0%, #0a0d08 55%, #080a06 100%)',
     solid: '#0a0d08', panel: '#0f140b', text: '#f2f6ec', sub: '#cbd6c0', muted: '#8b9682',
     faint: '#66735b', line: '#2b3a1e', acc: '#7bd33f', accText: '#0a0d08', quote: '#0b0f08', field: false },
@@ -50,39 +47,29 @@ export const THEMES = {
     faint: '#8a9880', line: '#dbe4d1', acc: '#3f8f18', accText: '#ffffff', quote: '#fbfdf8', field: true },
 }
 
-/** @type {Record<string, string>} */
-export const KIND_COLOR = {
+export const KIND_COLOR: Record<string, string> = {
   softmax: '#ff9bce', attention: '#ffab70', matrix_mul: '#79c0ff',
   function_plot: '#56d364', notebook: '#b48eff', composite: '#79c0ff', spreadsheet: '#ffd479',
 }
 
-// App.jsx carries the only offline titles we have; there is no per-video metadata file.
-/** @type {CatalogEntry[]} */
-export const CATALOG = [
+// App.tsx carries the only offline titles we have; there is no per-video metadata file.
+export const CATALOG: CatalogEntry[] = [
   { id: 'kCc8FmEb1nY', title: "Let's build GPT: from scratch, in code, spelled out", channel: 'Andrej Karpathy', tag: 'AI & STEM' },
 ]
 
-/** @returns {ThemeName} */
-const storedTheme = () => localStorage.getItem('8kedu-theme') === 'light' ? 'light' : 'dark'
+const storedTheme = (): ThemeName => localStorage.getItem('8kedu-theme') === 'light' ? 'light' : 'dark'
 
-/**
- * @returns {[Theme, ThemeName, import('react').Dispatch<import('react').SetStateAction<ThemeName>>]}
- */
-export const useTheme = () => {
-  const [theme, setTheme] = useState(storedTheme)
+export const useTheme = (): [Theme, ThemeName, Dispatch<SetStateAction<ThemeName>>] => {
+  const [theme, setTheme] = useState<ThemeName>(storedTheme)
   useEffect(() => {
     localStorage.setItem('8kedu-theme', theme)
     document.documentElement.style.background = THEMES[theme].solid
-    document.documentElement.dataset.theme = theme  // widgets.css reads this; see widgets.jsx
+    document.documentElement.dataset.theme = theme  // widgets.css reads this; see widgets.tsx
   }, [theme])
   return [THEMES[theme], theme, setTheme]
 }
 
-/**
- * @param {number} [max]
- * @returns {boolean}
- */
-export function useNarrow(max = 900) {
+export function useNarrow(max = 900): boolean {
   const [narrow, setNarrow] = useState(() => window.innerWidth < max)
   useEffect(() => {
     const mq = window.matchMedia(`(max-width: ${max}px)`)
@@ -94,35 +81,24 @@ export function useNarrow(max = 900) {
   return narrow
 }
 
-/**
- * @template T
- * @param {string} url
- * @param {T} fallback
- * @returns {Promise<T>}
- */
-export const jsonOr = async (url, fallback) => {
+export const jsonOr = async <T,>(url: string, fallback: T): Promise<T> => {
   try {
     const r = await fetch(url)
-    return r.ok ? /** @type {T} */ (await r.json()) : fallback
+    return r.ok ? (await r.json()) as T : fallback
   } catch { return fallback }
 }
 
-/**
- * @typedef {object} VideoData
- * @property {string} id
- * @property {Concept[]} concepts
- * @property {Chapter[]} chapters
- * @property {TranscriptCue[]} cues
- */
+export interface VideoData {
+  id: string
+  concepts: Concept[]
+  chapters: Chapter[]
+  cues: TranscriptCue[]
+}
 
-/**
- * @param {string} id
- * @returns {Promise<VideoData>}
- */
-export const videoData = (id) => Promise.all([
-  jsonOr(`${P}/${id}/concepts.json`, /** @type {Concept[]} */ ([])),
-  jsonOr(`${P}/${id}/chapters.json`, /** @type {Chapter[]} */ ([])),
-  jsonOr(`${P}/${id}/transcript.json`, /** @type {TranscriptCue[]} */ ([])),
+export const videoData = (id: string): Promise<VideoData> => Promise.all([
+  jsonOr<Concept[]>(`${P}/${id}/concepts.json`, []),
+  jsonOr<Chapter[]>(`${P}/${id}/chapters.json`, []),
+  jsonOr<TranscriptCue[]>(`${P}/${id}/transcript.json`, []),
 ]).then(([concepts, chapters, cues]) => ({
   id,
   concepts: Array.isArray(concepts) ? concepts : [],
@@ -130,41 +106,34 @@ export const videoData = (id) => Promise.all([
   cues: Array.isArray(cues) ? cues : [],
 }))
 
-/** @param {string} id */
-export const thumb = (id) => `https://i.ytimg.com/vi/${id}/mqdefault.jpg`
+export const thumb = (id: string): string => `https://i.ytimg.com/vi/${id}/mqdefault.jpg`
 
-/** @param {string} query */
-export const go = (query) => {
+export const go = (query: string): void => {
   history.pushState({}, '', `${appRoot(location.pathname)}?${query}`)
   dispatchEvent(new PopStateEvent('popstate'))
 }
 
-/**
- * @typedef {object} YouTubePlayer
- * @property {() => number} [getCurrentTime]
- * @property {(seconds: number, allowSeekAhead?: boolean) => void} [seekTo]
- * @property {() => void} [playVideo]
- * @property {() => void} [destroy]
- */
+export interface YouTubePlayer {
+  getCurrentTime?: () => number
+  seekTo?: (seconds: number, allowSeekAhead?: boolean) => void
+  playVideo?: () => void
+  destroy?: () => void
+}
 
-/**
- * @typedef {object} YouTubeApi
- * @property {new (element: HTMLElement, options: { videoId: string, playerVars?: Record<string, number> }) => YouTubePlayer} Player
- */
+export interface YouTubeApi {
+  Player: new (element: HTMLElement, options: { videoId: string, playerVars?: Record<string, number> }) => YouTubePlayer
+}
 
 // startAt is read through a ref so seeking within a loaded video never re-creates the player;
 // only a change of videoId does, and that new player boots straight at the moment asked for.
-/**
- * @param {string|null|undefined} videoId
- * @param {number|null|undefined} startAt
- * @returns {{ holder: import('react').RefObject<HTMLDivElement|null>, time: number, seek: (t: number) => void }}
- */
-export function useYouTube(videoId, startAt) {
+export function useYouTube(
+  videoId: string | null | undefined,
+  startAt: number | null | undefined,
+): { holder: RefObject<HTMLDivElement | null>, time: number, seek: (t: number) => void } {
   // The iframe API mounts itself on window, which the DOM lib does not declare.
-  const yt = /** @type {Window & { YT?: YouTubeApi, onYouTubeIframeAPIReady?: () => void }} */ (
-    /** @type {unknown} */ (window))
-  const holder = useRef(/** @type {HTMLDivElement|null} */ (null))
-  const player = useRef(/** @type {YouTubePlayer|null} */ (null))
+  const yt = window as Window & { YT?: YouTubeApi, onYouTubeIframeAPIReady?: () => void }
+  const holder = useRef<HTMLDivElement | null>(null)
+  const player = useRef<YouTubePlayer | null>(null)
   const start = useRef(startAt)
   start.current = startAt
   const [time, setTime] = useState(0)
@@ -178,7 +147,7 @@ export function useYouTube(videoId, startAt) {
       const mount = document.createElement('div')
       mount.style.cssText = 'width:100%;height:100%'
       holder.current.replaceChildren(mount)
-      const api = /** @type {YouTubeApi} */ (yt.YT)
+      const api = yt.YT as YouTubeApi
       player.current = new api.Player(mount, {
         videoId,
         playerVars: { modestbranding: 1, rel: 0, start: Math.floor(start.current || 0) },
@@ -203,22 +172,21 @@ export function useYouTube(videoId, startAt) {
       holder.current?.replaceChildren()
     }
   }, [videoId])
-  /** @param {number} t */
-  const seek = (t) => {
+  const seek = (t: number) => {
     player.current?.seekTo?.(t, true)
     player.current?.playVideo?.()
   }
   return { holder, time, seek }
 }
 
-/**
- * @param {object} props
- * @param {Theme} props.T
- * @param {number} props.t
- * @param {(t: number) => void} [props.onSeek]
- * @param {string} [props.label]
- */
-export function Stamp({ T, t, onSeek, label }) {
+interface StampProps {
+  T: Theme
+  t: number
+  onSeek?: (t: number) => void
+  label?: string
+}
+
+export function Stamp({ T, t, onSeek, label }: StampProps) {
   const text = label || `[${formatTimelineTime(t)}]`
   return (
     <button onClick={() => onSeek?.(t)} title={`seek to ${formatTimelineTime(t)}`}
@@ -230,13 +198,13 @@ export function Stamp({ T, t, onSeek, label }) {
   )
 }
 
-/**
- * @param {object} props
- * @param {Theme} props.T
- * @param {React.ReactNode} props.children
- * @param {string} [props.color]
- */
-export function Pill({ T, children, color }) {
+interface PillProps {
+  T: Theme
+  children: ReactNode
+  color?: string
+}
+
+export function Pill({ T, children, color }: PillProps) {
   const c = color || T.muted
   return (
     <span style={{ fontFamily: mono, fontSize: 10.5, fontWeight: 700, textTransform: 'uppercase',
@@ -246,15 +214,15 @@ export function Pill({ T, children, color }) {
   )
 }
 
-/**
- * @param {object} props
- * @param {Theme} props.T
- * @param {React.ReactNode} props.label
- * @param {React.ReactNode} props.value
- * @param {React.ReactNode} [props.sub]
- * @param {string} [props.accent]
- */
-export function StatTile({ T, label, value, sub, accent }) {
+interface StatTileProps {
+  T: Theme
+  label: ReactNode
+  value: ReactNode
+  sub?: ReactNode
+  accent?: string
+}
+
+export function StatTile({ T, label, value, sub, accent }: StatTileProps) {
   return (
     <div style={{ flex: 1, minWidth: 150, background: T.panel, border: `1px solid ${T.line}`, borderRadius: 14, padding: '14px 16px' }}>
       <div style={{ fontFamily: mono, fontSize: 10.5, letterSpacing: '.1em', textTransform: 'uppercase', color: T.faint }}>{label}</div>
@@ -264,8 +232,7 @@ export function StatTile({ T, label, value, sub, accent }) {
   )
 }
 
-/** @param {{ acc: string }} props */
-export function KitStyles({ acc }) {
+export function KitStyles({ acc }: { acc: string }) {
   return <style>{`
     @keyframes eduGlow{0%,100%{opacity:.55}50%{opacity:1}}
     input:focus{box-shadow:0 0 0 3px ${acc}44;transition:box-shadow .15s ease}
@@ -279,17 +246,14 @@ export function KitStyles({ acc }) {
   `}</style>
 }
 
-/**
- * @typedef {object} WidgetBoundaryProps
- * @property {React.ReactNode} [children]
- * @property {React.ReactNode} [fallback]
- */
+interface WidgetBoundaryProps {
+  children?: ReactNode
+  fallback?: ReactNode
+}
 
 // A malformed spec must cost one card, not the whole guide.
-/** @extends {React.Component<WidgetBoundaryProps, { failed: boolean }>} */
-class WidgetBoundary extends React.Component {
-  /** @param {WidgetBoundaryProps} props */
-  constructor(props) { super(props); this.state = { failed: false } }
+class WidgetBoundary extends React.Component<WidgetBoundaryProps, { failed: boolean }> {
+  constructor(props: WidgetBoundaryProps) { super(props); this.state = { failed: false } }
   static getDerivedStateFromError() { return { failed: true } }
   render() {
     if (this.state.failed) return this.props.fallback
@@ -297,19 +261,19 @@ class WidgetBoundary extends React.Component {
   }
 }
 
-/** @typedef {WidgetSpec & { time: number }} TimedWidgetSpec */
+export type TimedWidgetSpec = WidgetSpec & { time: number }
 
-/**
- * @param {object} props
- * @param {Theme} props.T
- * @param {TimedWidgetSpec} props.spec
- * @param {(t: number) => void} [props.onSeek]
- */
-export function LiveWidget({ T, spec, onSeek }) {
+interface LiveWidgetProps {
+  T: Theme
+  spec: TimedWidgetSpec
+  onSeek?: (t: number) => void
+}
+
+export function LiveWidget({ T, spec, onSeek }: LiveWidgetProps) {
   const Kit = useWidget(spec.widget)
   const heavy = spec.widget === 'notebook'
   const [open, setOpen] = useState(false)
-  const box = useRef(/** @type {HTMLDivElement|null} */ (null))
+  const box = useRef<HTMLDivElement | null>(null)
   useEffect(() => {
     if (heavy || open || !box.current) return
     const io = new IntersectionObserver(([e]) => { if (e.isIntersecting) setOpen(true) }, { rootMargin: '200px' })
@@ -318,8 +282,7 @@ export function LiveWidget({ T, spec, onSeek }) {
   }, [heavy, open])
 
   const color = KIND_COLOR[spec.widget] || T.acc
-  /** @param {React.ReactNode} body */
-  const shell = (body) => (
+  const shell = (body: ReactNode) => (
     <div ref={box} style={{ background: T.panel, border: `1px solid ${T.line}`, borderLeft: `3px solid ${color}`,
       borderRadius: 12, padding: 14, margin: '14px 0' }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8, flexWrap: 'wrap' }}>
@@ -346,18 +309,18 @@ export function LiveWidget({ T, spec, onSeek }) {
   )
 }
 
-// Without onExit it is just the page's control strip: the sidebar (Sidebar.jsx) does navigation.
-/**
- * @param {object} props
- * @param {Theme} props.T
- * @param {ThemeName} [props.theme]
- * @param {(theme: ThemeName) => void} [props.setTheme]
- * @param {() => void} [props.onExit]
- * @param {string} [props.crumb]
- * @param {React.ReactNode} [props.right]
- */
-export function SurfaceBar({ T, theme, setTheme, onExit, crumb, right }) {
-  const link = { background: T.panel, border: `1px solid ${T.line}`, color: T.text, borderRadius: 999,
+interface SurfaceBarProps {
+  T: Theme
+  theme?: ThemeName
+  setTheme?: (theme: ThemeName) => void
+  onExit?: () => void
+  crumb?: string
+  right?: ReactNode
+}
+
+// Without onExit it is just the page's control strip: the sidebar (Sidebar.tsx) does navigation.
+export function SurfaceBar({ T, theme, setTheme, onExit, crumb, right }: SurfaceBarProps) {
+  const link: CSSProperties = { background: T.panel, border: `1px solid ${T.line}`, color: T.text, borderRadius: 999,
     padding: '6px 12px', fontSize: 12.5, cursor: 'pointer' }
   return (
     <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>

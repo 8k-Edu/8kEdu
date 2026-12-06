@@ -131,13 +131,11 @@ try {
     button.id = 'probe-open'
     button.textContent = 'open'
     button.style.cssText = 'position:fixed;top:0;left:0;z-index:2147483647;width:100px;height:40px'
-    button.addEventListener('click', async () => {
-      try {
-        await chrome.sidePanel.open({ tabId: Number(document.body.dataset.target) })
-        document.body.dataset.result = 'opened'
-      } catch (error) {
-        document.body.dataset.result = `failed: ${error?.message || error}`
-      }
+    button.addEventListener('click', () => {
+      chrome.sidePanel.open({ tabId: Number(document.body.dataset.target) }).then(
+        () => { document.body.dataset.result = 'opened' },
+        (error) => { document.body.dataset.result = `failed: ${error?.message || error}` },
+      )
     })
     document.body.appendChild(button)
   })
