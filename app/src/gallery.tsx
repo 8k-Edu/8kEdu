@@ -1,34 +1,35 @@
-// @ts-check
 import React, { useEffect, useRef, useState } from 'react'
+import type { CSSProperties, ReactElement, ReactNode } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import markUrl from './assets/mark.png'
 import { P, mono, thumb } from './surface'
 
-/** @typedef {import('./surface').Theme} Theme */
+type Theme = import('./surface').Theme
 
-/** @typedef {(id: string) => void} OpenVideo */
+type OpenVideo = (id: string) => void
 
-/**
- * @typedef {object} GalleryVideo
- * @property {string} id
- * @property {string} title
- * @property {{ count: string, mix: [string, number][], peek: [string, string, string][] }} inside
- * @property {string} [tag]
- * @property {boolean} [agent]
- */
+export interface GalleryVideo {
+  id: string
+  title: string
+  inside: { count: string, mix: [string, number][], peek: [string, string, string][] }
+  tag?: string
+  agent?: boolean
+}
 
-/**
- * @typedef {object} Scene
- * @property {string} key
- * @property {() => React.ReactElement} C
- * @property {string} title
- * @property {string} blurb
- */
+interface Scene {
+  key: string
+  C: () => ReactElement
+  title: string
+  blurb: string
+}
 
 // ambient attention-field — the app's own widget, alive, reacting to the cursor
-/** @param {{ light?: boolean }} props */
-export function AttentionField({ light = false }) {
-  const ref = useRef(/** @type {HTMLCanvasElement|null} */ (null))
+interface AttentionFieldProps {
+  light?: boolean
+}
+
+export function AttentionField({ light = false }: AttentionFieldProps) {
+  const ref = useRef<HTMLCanvasElement | null>(null)
   useEffect(() => {
     const cv = ref.current
     const ctx = cv?.getContext('2d')
@@ -46,7 +47,7 @@ export function AttentionField({ light = false }) {
       cols = Math.ceil(w / (CELL + GAP)) + 1; rows = Math.ceil(h / (CELL + GAP)) + 1
     }
     resize(); window.addEventListener('resize', resize)
-    const onMove = (/** @type {PointerEvent} */ e) => { const r = cv.getBoundingClientRect(); mx = e.clientX - r.left; my = e.clientY - r.top }
+    const onMove = (e: PointerEvent) => { const r = cv.getBoundingClientRect(); mx = e.clientX - r.left; my = e.clientY - r.top }
     const onLeave = () => { mx = -999; my = -999 }
     parent.addEventListener('pointermove', onMove)
     parent.addEventListener('pointerleave', onLeave)
@@ -80,8 +81,12 @@ export function AttentionField({ light = false }) {
 }
 
 // 8kEdu mark — a pixel grid that "upscales": dim/sparse corner → bright/dense corner (720p → 8K)
-/** @param {{ size?: number, wordColor?: string }} props */
-export function Logo({ size = 40, wordColor = '#f2f6ec' }) {
+interface LogoProps {
+  size?: number
+  wordColor?: string
+}
+
+export function Logo({ size = 40, wordColor = '#f2f6ec' }: LogoProps) {
   // brand mark: play-button dissolving into the pixel-8 (assets/mark.png, transparent)
   return (
     <span style={{ display: 'inline-flex', alignItems: 'center', gap: size * 0.3 }}>
@@ -99,14 +104,14 @@ export function Logo({ size = 40, wordColor = '#f2f6ec' }) {
 // ————— the "drop a lecture → artifacts burst out" showcase —————
 // Every card is a hand-drawn mini-render of a REAL artifact (real code, real numbers,
 // real frames from the lecture) — not an icon.
-/** @type {import('react').CSSProperties} */
-const cardBase = { width: 196, height: 162, borderRadius: 14, overflow: 'hidden', flexShrink: 0, position: 'relative', boxShadow: '0 18px 40px -18px rgba(0,0,0,.55)' }
-/**
- * @param {object} props
- * @param {React.ReactNode} props.children
- * @param {string} [props.color]
- */
-const Badge = ({ children, color = '#7bd33f' }) => (
+const cardBase: CSSProperties = { width: 196, height: 162, borderRadius: 14, overflow: 'hidden', flexShrink: 0, position: 'relative', boxShadow: '0 18px 40px -18px rgba(0,0,0,.55)' }
+
+interface BadgeProps {
+  children: ReactNode
+  color?: string
+}
+
+const Badge = ({ children, color = '#7bd33f' }: BadgeProps) => (
   <span style={{ position: 'absolute', top: 8, left: 8, zIndex: 2, fontFamily: mono, fontSize: 9, fontWeight: 700, letterSpacing: '.08em', textTransform: 'uppercase', background: '#0a0d08d9', color, borderRadius: 5, padding: '3px 7px' }}>{children}</span>
 )
 
@@ -139,11 +144,11 @@ const MindmapCard = () => (
         'M108,88 C88,70 70,62 50,54', 'M108,88 C128,68 148,60 168,50',
         'M108,88 C84,108 66,116 46,124', 'M108,88 C132,110 152,118 172,126', 'M108,88 C110,58 110,44 108,30',
       ].map((d, i) => <path key={i} d={d} stroke="#3f5a33" strokeWidth="1.4" fill="none" />)}
-      {(/** @type {[number, number, string, string, string][]} */ ([
+      {([
         [108, 88, 'attention', '#8ee23e', '#12240c'],
         [50, 50, 'queries', '#c9d1d9', '#161d18'], [170, 46, 'keys', '#c9d1d9', '#161d18'],
         [44, 128, 'values', '#c9d1d9', '#161d18'], [174, 130, 'softmax', '#c9d1d9', '#161d18'], [108, 26, 'heads ×8', '#c9d1d9', '#161d18'],
-      ])).map(([x, y, t, fg, bgc], i) => (
+      ] as [number, number, string, string, string][]).map(([x, y, t, fg, bgc], i) => (
         <g key={i}>
           <rect x={x - (i === 0 ? 34 : 26)} y={y - 11} width={i === 0 ? 68 : 52} height={22} rx={11} fill={bgc} stroke={i === 0 ? '#8ee23e' : '#2c3a2e'} strokeWidth={i === 0 ? 1.4 : 1} />
           <text x={x} y={y + 3.5} textAnchor="middle" fontFamily={mono} fontSize={i === 0 ? 10 : 9} fill={fg} fontWeight={i === 0 ? 700 : 400}>{t}</text>
@@ -289,8 +294,7 @@ const RemixCard = () => (
   </div>
 )
 
-/** @type {Scene[]} */
-const SCENES = [
+const SCENES: Scene[] = [
   { key: 'dashboard', C: DashboardCard, title: 'A dashboard you can touch', blurb: 'Every figure in the video becomes a live widget beside the player — drag the matrix, sweep the temperature, watch it recompute.' },
   { key: 'notebook', C: NotebookCard, title: 'Notebooks with the video\'s own code', blurb: 'The code on screen becomes runnable Python in your browser — sliders wired to the variables. Export to Jupyter for tonight\'s lab.' },
   { key: 'mindmap', C: MindmapCard, title: 'The lecture\'s concept graph', blurb: 'See how every idea hangs together — one glance instead of two hours of scrubbing.' },
@@ -303,11 +307,14 @@ const SCENES = [
 ]
 
 // a continuously flowing river of artifacts — never parks, slows on hover
-/** @param {{ T: Theme }} props */
-export function ArtifactCarousel({ T }) {
+interface ArtifactCarouselProps {
+  T: Theme
+}
+
+export function ArtifactCarousel({ T }: ArtifactCarouselProps) {
   const reduced = typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches
-  const refs = useRef(/** @type {(HTMLDivElement|null)[]} */ ([]))
-  const wrapRef = useRef(/** @type {HTMLDivElement|null} */ (null))
+  const refs = useRef<(HTMLDivElement | null)[]>([])
+  const wrapRef = useRef<HTMLDivElement | null>(null)
   const [centerIdx, setCenterIdx] = useState(0)
   const st = useRef({ t: 0, target: 0, hover: false, last: 0, center: 0 })
   const GAP = 252
@@ -317,7 +324,7 @@ export function ArtifactCarousel({ T }) {
     const s = st.current
     s.t = s.target = -TOTAL / 2 // scene 0 starts centered
     let raf = 0
-    const frame = (/** @type {number} */ now) => {
+    const frame = (now: number) => {
       const dt = Math.min(.05, (now - (s.last || now)) / 1000)
       s.last = now
       if (!s.hover) s.target += 34 * dt // the river's pace
@@ -340,8 +347,7 @@ export function ArtifactCarousel({ T }) {
     return () => cancelAnimationFrame(raf)
   }, [reduced])
   const S = SCENES[centerIdx]
-  /** @type {import('react').CSSProperties} */
-  const arrow = {
+  const arrow: CSSProperties = {
     background: T.panel, border: `1px solid ${T.line}`, color: T.text, width: 44, height: 44,
     borderRadius: 999, fontSize: 18, cursor: 'pointer', flexShrink: 0, zIndex: 6,
   }
@@ -381,13 +387,13 @@ export function ArtifactCarousel({ T }) {
 }
 
 // typewriter headline — types itself when scrolled into view, caret keeps blinking
-/**
- * @param {object} props
- * @param {string} props.text
- * @param {Theme} props.T
- */
-export function TypeTitle({ text, T }) {
-  const ref = useRef(/** @type {HTMLHeadingElement|null} */ (null))
+interface TypeTitleProps {
+  text: string
+  T: Theme
+}
+
+export function TypeTitle({ text, T }: TypeTitleProps) {
+  const ref = useRef<HTMLHeadingElement | null>(null)
   const [on, setOn] = useState(false)
   const [n, setN] = useState(0)
   useEffect(() => {
@@ -417,14 +423,13 @@ export function TypeTitle({ text, T }) {
 }
 
 // animated vector backdrops for the market tiles — one little world per persona
-/**
- * @param {object} props
- * @param {string} props.kind
- * @param {string} props.color
- */
-export function MarketBG({ kind, color }) {
-  /** @type {import('react').CSSProperties} */
-  const wrap = { position: 'absolute', inset: 0, pointerEvents: 'none', overflow: 'hidden', zIndex: 0 }
+interface MarketBGProps {
+  kind: string
+  color: string
+}
+
+export function MarketBG({ kind, color }: MarketBGProps) {
+  const wrap: CSSProperties = { position: 'absolute', inset: 0, pointerEvents: 'none', overflow: 'hidden', zIndex: 0 }
   if (kind === 'student') return ( // math drifting up from tonight's lab
     <div style={wrap} aria-hidden="true">
       {['∑', '∫', 'π', '∂', 'x²'].map((g, i) => (
@@ -452,7 +457,7 @@ export function MarketBG({ kind, color }) {
   )
   if (kind === 'creator') return ( // an equalizer that never stops
     <div style={wrap} aria-hidden="true">
-      {[...Array(9)].map((_, i) => (
+      {Array.from({ length: 9 }, (_, i) => (
         <motion.span key={i}
           animate={{ scaleY: [.25, 1, .4, .85, .25] }}
           transition={{ duration: 2.1 + (i % 4) * .35, repeat: Infinity, delay: i * .13, ease: 'easeInOut' }}
@@ -482,8 +487,11 @@ const HOW_STEPS = [
   { n: '04', title: 'Learn, remix, repeat', body: 'Tweak and run everything. Export to Jupyter, decks or threads. The agent keeps watching for new uploads on a heartbeat.', tag: 'you + agent · forever' },
 ]
 
-/** @param {{ T: Theme }} props */
-export function HowItWorks({ T }) {
+interface HowItWorksProps {
+  T: Theme
+}
+
+export function HowItWorks({ T }: HowItWorksProps) {
   return (
     <div style={{ maxWidth: 940, margin: '0 auto', padding: '54px 24px 10px' }}>
       <div style={{ textAlign: 'center' }}>
@@ -515,12 +523,12 @@ export function HowItWorks({ T }) {
 }
 
 // the hero loop — a lecture pours into the funnel, an artifact comes out. Forever.
-/**
- * @param {object} props
- * @param {Theme} props.T
- * @param {OpenVideo} props.onOpen
- */
-export function HeroDrop({ T, onOpen }) {
+interface HeroDropProps {
+  T: Theme
+  onOpen: OpenVideo
+}
+
+export function HeroDrop({ T, onOpen }: HeroDropProps) {
   const reduced = typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches
   const [cycle, setCycle] = useState(0)
   useEffect(() => {
@@ -531,8 +539,7 @@ export function HeroDrop({ T, onOpen }) {
   const scene = SCENES[cycle % SCENES.length]
   const Art = scene.C
   // shelf of artifacts already minted this session (newest right)
-  /** @type {{ s: Scene, k: number }[]} */
-  const made = []
+  const made: { s: Scene, k: number }[] = []
   for (let k = Math.max(0, cycle - 6); k < cycle; k++) made.push({ s: SCENES[k % SCENES.length], k })
   return (
     <div style={{ position: 'relative', marginTop: 6 }}>
@@ -620,29 +627,26 @@ export function HeroDrop({ T, onOpen }) {
 }
 
 // centered video coverflow — one shelf per genre, in flow
-/**
- * @param {object} props
- * @param {Theme} props.T
- * @param {OpenVideo} props.onOpen
- * @param {GalleryVideo[]} props.vids
- */
-export function VideoCarousel({ T, onOpen, vids }) {
+interface VideoCarouselProps {
+  T: Theme
+  onOpen: OpenVideo
+  vids: GalleryVideo[]
+}
+
+export function VideoCarousel({ T, onOpen, vids }: VideoCarouselProps) {
   const reduced = typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches
   const [idx, setIdx] = useState(0)
   const [paused, setPaused] = useState(false)
   const many = vids.length > 1
-  /** @param {number} n */
-  const go = (n) => setIdx((n + vids.length) % vids.length)
+  const go = (n: number) => setIdx((n + vids.length) % vids.length)
   useEffect(() => {
     if (reduced || paused || !many) return
     const id = setInterval(() => go(idx + 1), 4200)
     return () => clearInterval(id)
   }, [idx, paused, reduced, many])
-  /** @type {import('react').CSSProperties} */
-  const arrow = { background: T.panel, border: `1px solid ${T.line}`, color: T.text, width: 44, height: 44, borderRadius: 999, fontSize: 18, cursor: 'pointer', flexShrink: 0, zIndex: 6, visibility: many ? 'visible' : 'hidden' }
+  const arrow: CSSProperties = { background: T.panel, border: `1px solid ${T.line}`, color: T.text, width: 44, height: 44, borderRadius: 999, fontSize: 18, cursor: 'pointer', flexShrink: 0, zIndex: 6, visibility: many ? 'visible' : 'hidden' }
   // 3+ videos: full coverflow; 2: center + right wing; 1: lone centered card
-  /** @type {number[]} */
-  const offs = vids.length >= 3 ? [-1, 0, 1] : vids.length === 2 ? [0, 1] : [0]
+  const offs: number[] = vids.length >= 3 ? [-1, 0, 1] : vids.length === 2 ? [0, 1] : [0]
   return (
     <div style={{ textAlign: 'center' }} onMouseEnter={() => setPaused(true)} onMouseLeave={() => setPaused(false)}>
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 'clamp(6px,2vw,20px)' }}>

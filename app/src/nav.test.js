@@ -97,9 +97,9 @@ test('hiding the sidebar round-trips and survives a storage that throws', () => 
 describe('Sidebar rendering', () => {
   /** @type {import('vite').ViteDevServer | undefined} */
   let vite
-  /** @type {typeof import('./Sidebar.jsx').Sidebar} */
+  /** @type {typeof import('./Sidebar').Sidebar} */
   let Sidebar
-  /** @type {typeof import('./surface.jsx').THEMES} */
+  /** @type {typeof import('./surface').THEMES} */
   let THEMES
 
   before(async () => {
@@ -111,8 +111,8 @@ describe('Sidebar rendering', () => {
       appType: 'custom',
       logLevel: 'silent',
     })
-    ;({ Sidebar } = await vite.ssrLoadModule('/src/Sidebar.jsx'))
-    ;({ THEMES } = await vite.ssrLoadModule('/src/surface.jsx'))
+    ;({ Sidebar } = await vite.ssrLoadModule('/src/Sidebar'))
+    ;({ THEMES } = await vite.ssrLoadModule('/src/surface'))
   })
   after(async () => { await vite?.close() })
 

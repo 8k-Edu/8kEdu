@@ -33,7 +33,7 @@ describe('every widget spec renders', () => {
       appType: 'custom',
       logLevel: 'silent',
     })
-    ;({ WIDGETS } = await vite.ssrLoadModule('/src/widgets.jsx'))
+    ;({ WIDGETS } = await vite.ssrLoadModule('/src/widgets'))
   })
 
   after(async () => {

@@ -1,5 +1,5 @@
-// @ts-check
-import React, { useEffect, useState } from 'react'
+import type { CSSProperties, PointerEvent as ReactPointerEvent, ReactNode } from 'react'
+import { useEffect, useState } from 'react'
 import markUrl from './assets/mark.png'
 import {
   COLLAPSE_BELOW, MORE_ITEMS, NARROW_PX, NAV_ITEMS, RAIL_WIDTH, activeItem, clampWidth, labQuery, readCollapsed,
@@ -10,41 +10,26 @@ import { IDENTITY_EVENT, SignInDialog } from './SignInDialog'
 import { adoptChatGPTSession, isLocalOrigin, signOutChatGPT } from './siwc.js'
 import { restore, signOut } from './supa.js'
 
-/** @typedef {import('./surface').Theme} Theme */
-/** @typedef {import('./surface').ThemeName} ThemeName */
-/** @typedef {import('./nav.js').NavItem} NavItem */
-/** @typedef {import('./api-types').Identity} Identity */
-/**
- * The local server's ChatGPT plan session (siwc.js), which is cloud-shaped but not Supabase.
- * @typedef {object} ChatGPTAuth
- * @property {string} token
- * @property {string} handle
- * @property {'cloud'} mode
- * @property {null} client
- * @property {string} [email]
- * @property {boolean} [anonymous]
- */
-/** @typedef {Identity | ChatGPTAuth} Who */
+type Theme = import('./surface').Theme
+type ThemeName = import('./surface').ThemeName
+type NavItem = import('./nav.js').NavItem
+type Identity = import('./api-types').Identity
 
-/**
- * SignInDialog.jsx is unchecked, so its props are declared here.
- * @typedef {object} SignInDialogProps
- * @property {Theme} T
- * @property {() => void} onClose
- * @property {(identity: Identity | null) => void} [onIdentity]
- * @property {string} [reason]
- */
+// The local server's ChatGPT plan session (siwc.js), which is cloud-shaped but not Supabase.
+interface ChatGPTAuth {
+  token: string
+  handle: string
+  mode: 'cloud'
+  client: null
+  email?: string
+  anonymous?: boolean
+}
+
+type Who = Identity | ChatGPTAuth
 
 const REPO = 'https://github.com/8k-Edu/8kEdu'
 
-const SignInDialogChecked = /** @type {React.ComponentType<SignInDialogProps>} */ (
-  /** @type {unknown} */ (SignInDialog))
-
-/**
- * @param {NavItem} item
- * @param {string} search
- */
-const navigate = (item, search) => {
+const navigate = (item: NavItem, search: string) => {
   const query = item.id === 'lab' ? labQuery(search) : item.query
   if (query) go(query)
   else {
@@ -53,15 +38,15 @@ const navigate = (item, search) => {
   }
 }
 
-/**
- * @param {object} props
- * @param {Theme} props.T
- * @param {NavItem} props.item
- * @param {boolean} props.on
- * @param {boolean} props.collapsed
- * @param {(item: NavItem) => void} props.onPick
- */
-function Item({ T, item, on, collapsed, onPick }) {
+interface ItemProps {
+  T: Theme
+  item: NavItem
+  on: boolean
+  collapsed: boolean
+  onPick: (item: NavItem) => void
+}
+
+function Item({ T, item, on, collapsed, onPick }: ItemProps) {
   return (
     <button onClick={() => onPick(item)} title={collapsed ? item.label : undefined}
       aria-current={on ? 'page' : undefined} data-nav={item.id}
@@ -75,12 +60,12 @@ function Item({ T, item, on, collapsed, onPick }) {
   )
 }
 
-/**
- * @param {object} props
- * @param {Theme} props.T
- * @param {boolean} [props.collapsed]
- */
-function Brand({ T, collapsed }) {
+interface BrandProps {
+  T: Theme
+  collapsed?: boolean
+}
+
+function Brand({ T, collapsed }: BrandProps) {
   return (
     <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
       <img src={markUrl} alt="8kEdu" width={30} height={28} style={{ display: 'block', objectFit: 'contain' }} />
@@ -93,22 +78,22 @@ function Brand({ T, collapsed }) {
 // The account lives in the sidebar, as on alphaXiv, so every page — not only the lab — can sign
 // a visitor in. Google and the emailed link leave the page and return, so restore() on mount is
 // what notices them; a password sign-in reports back through onIdentity.
-/**
- * @param {object} props
- * @param {Theme} props.T
- * @param {boolean} props.collapsed
- * @param {React.CSSProperties} props.small
- */
-function Account({ T, collapsed, small }) {
-  const [who, setWho] = useState(/** @type {Who | null} */ (null))
+interface AccountProps {
+  T: Theme
+  collapsed: boolean
+  small: CSSProperties
+}
+
+function Account({ T, collapsed, small }: AccountProps) {
+  const [who, setWho] = useState<Who | null>(null)
   const [open, setOpen] = useState(false)
   // Who we are has two sources: the account (Supabase) and, on a local page, a ChatGPT plan
   // session the local server is already holding — a ChatGPT sign-in completes there and
   // redirects back, so restore() alone never notices it and this button kept saying "Sign in".
-  const read = () => (isLocalOrigin() ? adoptChatGPTSession().catch(() => null) : Promise.resolve(null))
-    .then(found => /** @type {Who | null} */ (found) || restore())
-    .then(setWho)
-    .catch(() => setWho(null))
+  const read = async () => {
+    const found = isLocalOrigin() ? await adoptChatGPTSession().catch(() => null) : null
+    setWho(found || await restore().catch(() => null))
+  }
   useEffect(() => { read() }, [])
   // A sign-in can now start anywhere — the rail, a page, this button — so re-read who we are
   // whenever one lands rather than only on mount.
@@ -138,23 +123,23 @@ function Account({ T, collapsed, small }) {
         <span aria-hidden style={{ width: 22, textAlign: 'center' }}>→</span>
         {!collapsed && 'Sign in'}
       </button>
-      {open && <SignInDialogChecked T={T} onClose={() => setOpen(false)}
+      {open && <SignInDialog T={T} onClose={() => setOpen(false)}
         onIdentity={(next) => { setWho(next); setOpen(false) }} />}
     </>
   )
 }
 
-/**
- * @param {object} props
- * @param {Theme} props.T
- * @param {ThemeName} props.theme
- * @param {(theme: ThemeName) => void} props.setTheme
- * @param {boolean} props.collapsed
- * @param {(want?: boolean) => void} [props.onToggle]
- * @param {() => void} [props.onHide]
- */
-function Footer({ T, theme, setTheme, collapsed, onToggle, onHide }) {
-  const small = { display: 'flex', alignItems: 'center', gap: 12, width: '100%', border: 'none', background: 'transparent',
+interface FooterProps {
+  T: Theme
+  theme: ThemeName
+  setTheme: (theme: ThemeName) => void
+  collapsed: boolean
+  onToggle?: (want?: boolean) => void
+  onHide?: () => void
+}
+
+function Footer({ T, theme, setTheme, collapsed, onToggle, onHide }: FooterProps) {
+  const small: CSSProperties = { display: 'flex', alignItems: 'center', gap: 12, width: '100%', border: 'none', background: 'transparent',
     color: T.muted, cursor: 'pointer', borderRadius: 10, padding: collapsed ? '9px 0' : '8px 12px', fontSize: 13,
     justifyContent: collapsed ? 'center' : 'flex-start', textDecoration: 'none', whiteSpace: 'nowrap' }
   return (
@@ -185,14 +170,14 @@ function Footer({ T, theme, setTheme, collapsed, onToggle, onHide }) {
   )
 }
 
-/**
- * @param {object} props
- * @param {Theme} props.T
- * @param {string | null} props.active
- * @param {boolean} props.collapsed
- * @param {(item: NavItem) => void} props.onPick
- */
-function Items({ T, active, collapsed, onPick }) {
+interface ItemsProps {
+  T: Theme
+  active: string | null
+  collapsed: boolean
+  onPick: (item: NavItem) => void
+}
+
+function Items({ T, active, collapsed, onPick }: ItemsProps) {
   return (
     <>
       <nav aria-label="main" style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
@@ -207,25 +192,25 @@ function Items({ T, active, collapsed, onPick }) {
   )
 }
 
-/**
- * @param {object} props
- * @param {Theme} props.T
- * @param {ThemeName} props.theme
- * @param {(theme: ThemeName) => void} props.setTheme
- * @param {string | null} props.active
- * @param {boolean} props.collapsed
- * @param {(want?: boolean) => void} [props.onToggle]
- * @param {boolean} props.narrow
- * @param {boolean} [props.open]
- * @param {(open: boolean) => void} [props.onOpen]
- * @param {(item: NavItem) => void} props.onPick
- * @param {number} [props.width]
- * @param {(w: number) => void} [props.onResize]
- * @param {() => void} [props.onHide]
- */
+interface SidebarProps {
+  T: Theme
+  theme: ThemeName
+  setTheme: (theme: ThemeName) => void
+  active: string | null
+  collapsed: boolean
+  onToggle?: (want?: boolean) => void
+  narrow: boolean
+  open?: boolean
+  onOpen?: (open: boolean) => void
+  onPick: (item: NavItem) => void
+  width?: number
+  onResize?: (w: number) => void
+  onHide?: () => void
+}
+
 // Prop-driven so it renders without a window (see sidebar.test.js); AppShell owns the state.
 export function Sidebar({ T, theme, setTheme, active, collapsed, onToggle, narrow, open, onOpen, onPick,
-  width = RAIL_WIDTH.open, onResize, onHide }) {
+  width = RAIL_WIDTH.open, onResize, onHide }: SidebarProps) {
   if (narrow) {
     return (
       <>
@@ -273,28 +258,27 @@ export function Sidebar({ T, theme, setTheme, active, collapsed, onToggle, narro
 // The sidebar's right edge: drag to resize, drag far left to collapse to icons, drag out of the
 // icon rail to expand again, double-click to toggle. Pointer capture keeps the drag alive when
 // the cursor runs over the page's iframes (the YouTube player would otherwise swallow it).
-/**
- * @param {object} props
- * @param {Theme} props.T
- * @param {boolean} props.collapsed
- * @param {number} props.width
- * @param {(w: number) => void} props.onResize
- * @param {(want?: boolean) => void} [props.onToggle]
- */
-function ResizeHandle({ T, collapsed, width, onResize, onToggle }) {
+interface ResizeHandleProps {
+  T: Theme
+  collapsed: boolean
+  width: number
+  onResize: (w: number) => void
+  onToggle?: (want?: boolean) => void
+}
+
+function ResizeHandle({ T, collapsed, width, onResize, onToggle }: ResizeHandleProps) {
   const [hot, setHot] = useState(false)
-  /** @param {React.PointerEvent<HTMLDivElement>} e */
-  const down = (e) => {
+  const down = (e: ReactPointerEvent<HTMLDivElement>) => {
     e.preventDefault()
     const handle = e.currentTarget
     handle.setPointerCapture(e.pointerId)
-    const parent = /** @type {HTMLElement} */ (handle.parentElement)
+    const parent = handle.parentElement
+    if (!parent) return
     const left = parent.getBoundingClientRect().left
     setHot(true)
     document.body.style.cursor = 'col-resize'
     document.body.style.userSelect = 'none'
-    /** @param {PointerEvent} ev */
-    const move = (ev) => {
+    const move = (ev: PointerEvent) => {
       const w = ev.clientX - left
       if (w < COLLAPSE_BELOW) { if (!collapsed) onToggle?.(true) }
       else { if (collapsed) onToggle?.(false); onResize(clampWidth(w)) }
@@ -327,12 +311,12 @@ function ResizeHandle({ T, collapsed, width, onResize, onToggle }) {
 }
 
 // Hidden: only this small tab is left, pinned top-left, to bring the sidebar back.
-/**
- * @param {object} props
- * @param {Theme} props.T
- * @param {() => void} props.onShow
- */
-function ShowTab({ T, onShow }) {
+interface ShowTabProps {
+  T: Theme
+  onShow: () => void
+}
+
+function ShowTab({ T, onShow }: ShowTabProps) {
   return (
     <button onClick={onShow} title={'show the sidebar (Ctrl+\\)'} aria-label="show the sidebar"
       style={{ position: 'fixed', top: 12, left: 12, zIndex: 40, width: 36, height: 36, borderRadius: 10,
@@ -341,14 +325,14 @@ function ShowTab({ T, onShow }) {
   )
 }
 
-/**
- * @param {object} props
- * @param {Theme} props.T
- * @param {ThemeName} props.theme
- * @param {(theme: ThemeName) => void} props.setTheme
- * @param {React.ReactNode} props.children
- */
-export default function AppShell({ T, theme, setTheme, children }) {
+interface AppShellProps {
+  T: Theme
+  theme: ThemeName
+  setTheme: (theme: ThemeName) => void
+  children: ReactNode
+}
+
+export default function AppShell({ T, theme, setTheme, children }: AppShellProps) {
   const narrow = useNarrow(NARROW_PX)
   const [collapsed, setCollapsed] = useState(readCollapsed)
   const [width, setWidth] = useState(readWidth)
@@ -363,20 +347,16 @@ export default function AppShell({ T, theme, setTheme, children }) {
   // The lab's docked assistant is position:fixed and re-measures its slot on resize.
   useEffect(() => { dispatchEvent(new Event('resize')) }, [collapsed, narrow, width, hidden])
   // toggle(true|false) sets it; toggle() flips it — the resize handle needs both.
-  /** @param {boolean} [want] */
-  const toggle = (want) => setCollapsed(c => {
+  const toggle = (want?: boolean) => setCollapsed(c => {
     const next = typeof want === 'boolean' ? want : !c
     writeCollapsed(next)
     return next
   })
-  /** @param {number} w */
-  const resize = (w) => { setWidth(w); writeWidth(w) }
-  /** @param {boolean} value */
-  const hide = (value) => { setHidden(value); writeHidden(value) }
+  const resize = (w: number) => { setWidth(w); writeWidth(w) }
+  const hide = (value: boolean) => { setHidden(value); writeHidden(value) }
   // Ctrl+\ (Cmd+\ on a Mac) hides and shows it from anywhere, as in editors with a side bar.
   useEffect(() => {
-    /** @param {KeyboardEvent} e */
-    const key = (e) => {
+    const key = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && e.key === '\\') { e.preventDefault(); setHidden(h => { writeHidden(!h); return !h }) }
     }
     addEventListener('keydown', key)
