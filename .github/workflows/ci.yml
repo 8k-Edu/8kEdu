@@ -53,6 +53,7 @@ jobs:
           cache: npm
           cache-dependency-path: app/package-lock.json
       - run: npm ci
+      - run: npm run typecheck
       - run: npm test
       - name: Production build carries no dotfiles, logs or locks
         run: |
@@ -73,6 +74,7 @@ jobs:
           cache: npm
           cache-dependency-path: extension/package-lock.json
       - run: npm ci
+      - run: npm run typecheck
       - run: npx playwright install --with-deps chromium
       - run: npm test
       - uses: actions/upload-artifact@v7
