@@ -104,7 +104,7 @@ def save(video: str, spec: dict[str, Any], owner: str, replaces: str = "",
     widget = spec.get("widget")
     if not widget:
         raise SaveRejected("only widget specs are saved, not answers")
-    # Off by default: a notebook's cells are executed on render (see Notebook in widgets.jsx),
+    # Off by default: a notebook's cells are executed on render (see Notebook in widgets.tsx),
     # so a persisted one runs for every later visitor. Opt in only once those cells are
     # confined to a worker with no DOM, storage or network reach.
     if widget == "notebook" and not _switch("KEDU_SAVE_NOTEBOOKS", "0"):

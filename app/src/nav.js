@@ -1,5 +1,5 @@
 // @ts-check
-// The app's top-level destinations. Each is a query string for go() in surface.jsx, so a deep
+// The app's top-level destinations. Each is a query string for go() in surface.tsx, so a deep
 // link and a sidebar click land on the same URL.
 /**
  * @typedef {{ id: string, label: string, icon: string, query: string }} NavItem

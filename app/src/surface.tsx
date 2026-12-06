@@ -52,7 +52,7 @@ export const KIND_COLOR: Record<string, string> = {
   function_plot: '#56d364', notebook: '#b48eff', composite: '#79c0ff', spreadsheet: '#ffd479',
 }
 
-// App.jsx carries the only offline titles we have; there is no per-video metadata file.
+// App.tsx carries the only offline titles we have; there is no per-video metadata file.
 export const CATALOG: CatalogEntry[] = [
   { id: 'kCc8FmEb1nY', title: "Let's build GPT: from scratch, in code, spelled out", channel: 'Andrej Karpathy', tag: 'AI & STEM' },
 ]
@@ -318,7 +318,7 @@ interface SurfaceBarProps {
   right?: ReactNode
 }
 
-// Without onExit it is just the page's control strip: the sidebar (Sidebar.jsx) does navigation.
+// Without onExit it is just the page's control strip: the sidebar (Sidebar.tsx) does navigation.
 export function SurfaceBar({ T, theme, setTheme, onExit, crumb, right }: SurfaceBarProps) {
   const link: CSSProperties = { background: T.panel, border: `1px solid ${T.line}`, color: T.text, borderRadius: 999,
     padding: '6px 12px', fontSize: 12.5, cursor: 'pointer' }
