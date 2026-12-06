@@ -101,14 +101,9 @@ const labels = await gql(
   { team: TEAM },
 )
 const existingLabels = new Map(labels.team.labels.nodes.map((label) => [label.name.toLowerCase(), label.id]))
-if (!existingLabels.has('ci')) {
-  const created = await gql(
-    `mutation($input: IssueLabelCreateInput!) { issueLabelCreate(input: $input) { issueLabel { id name } } }`,
-    { input: { teamId: TEAM, name: 'ci' } },
-  )
-  existingLabels.set('ci', created.issueLabelCreate.issueLabel.id)
-  log('created the `ci` label')
-}
+// Creating a label needs the `write` scope, which the app deliberately does not request. Attach an
+// existing `ci` label when the team has one and file without it otherwise.
+if (!existingLabels.has('ci')) log('team has no `ci` label; filing without one')
 
 const describe = (id, group) => {
   const first = group[0]
@@ -152,7 +147,7 @@ for (const [id, group] of groups) {
     teamId: TEAM,
     title,
     description: describe(id, group),
-    labelIds: [existingLabels.get('ci')],
+    ...(existingLabels.has('ci') ? { labelIds: [existingLabels.get('ci')] } : {}),
   }
   if (assigneeId) input.assigneeId = assigneeId
 
