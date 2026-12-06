@@ -1,22 +1,47 @@
-const { MODES, OWN, SOURCES, CREDIT_FULL, trim, modeOf, read, write, info,
-        engines: enginesCall, billing: billingCall, addressFor, enginesFor, EMPTY_HINT,
-        ownBase: ownBaseOf, apiFor, appFor } = window.KeduConfig
-const $ = (sel) => document.querySelector(sel)
+// @ts-check
+// tsc checks the extension's classic scripts in one global scope, and popup.js already owns
+// these names — so everything here that shares one is prefixed.
+const { MODES, OWN: PANEL_OWN, SOURCES: PANEL_SOURCES, CREDIT_FULL: PANEL_CREDIT_FULL,
+        trim: PANEL_trim, read, write, info,
+        engines: enginesCall, billing: billingCall, addressFor: PANEL_addressFor,
+        enginesFor: PANEL_enginesFor, EMPTY_HINT,
+        ownBase: PANEL_ownBaseOf, apiFor: PANEL_apiFor } = window.KeduConfig
+/**
+ * @typedef {KeduAddress & { ownApi?: string, ownApp?: string }} PanelConfig
+ * @typedef {KeduWidgetSpec & { user_made?: boolean }} PanelMoment
+ * @typedef {KeduEngine & { model_labels?: Record<string, string> }} PanelEngine
+ * @typedef {{ providers?: { id: string, label: string }[], held?: string[] }} PanelKeys
+ * @typedef {{ have?: boolean, cues?: number, error?: string }} PanelTranscriptHeld
+ */
+/** @type {(sel: string) => HTMLElement} */
+const PANEL_$ = (sel) => /** @type {HTMLElement} */ (document.querySelector(sel))
+/** @type {(sel: string) => HTMLInputElement} */
+const PANEL_input = (sel) => /** @type {HTMLInputElement} */ (PANEL_$(sel))
+/** @type {(sel: string) => HTMLSelectElement} */
+const PANEL_select = (sel) => /** @type {HTMLSelectElement} */ (PANEL_$(sel))
+/** @type {(sel: string) => HTMLButtonElement} */
+const PANEL_button = (sel) => /** @type {HTMLButtonElement} */ (PANEL_$(sel))
 const ARC = 157
 const BUCKET = 60 // a minute of lecture counts as covered if any moment lands in it
 
+/** @type {PanelConfig} */
 let cfg = { ...MODES.cloud }
+/** @type {KeduLectureState} */
 let state = { video: '', title: '', channel: '', time: 0, duration: 0 }
+/** @type {PanelMoment[]} */
 let concepts = []
 let engineModel = ''
+/** @type {KeduWidgetSpec | null} */
 let shownSpec = null
 
+/** @param {number} s */
 const clock = (s) => {
   const t = Math.max(0, Math.round(s))
   const m = Math.floor(t / 60)
   return `${m >= 60 ? `${Math.floor(m / 60)}:${String(m % 60).padStart(2, '0')}` : m}:${String(t % 60).padStart(2, '0')}`
 }
 
+/** @returns {Promise<number | undefined>} */
 async function activeTab() {
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true })
   return tab?.id
@@ -27,7 +52,22 @@ async function activeTab() {
 // browsing something else, or an extension page instead of the panel), say the worker where the
 // lecture last announced itself. lastTabId rides along to the worker so layout is restored on
 // the tab that actually saw the panel, not wherever focus wandered.
+/** @type {number | null} */
 let lastTabId = null
+/**
+ * @overload
+ * @param {{ kind: 'state' }} message
+ * @returns {Promise<KeduLectureState | null>}
+ */
+/**
+ * @overload
+ * @param {Exclude<KeduContentMessage, { kind: 'state' }>} message
+ * @returns {Promise<boolean | null>}
+ */
+/**
+ * @param {KeduContentMessage} message
+ * @returns {Promise<unknown>}
+ */
 async function tab(message) {
   const front = await activeTab()
   if (front !== undefined) {
@@ -39,6 +79,7 @@ async function tab(message) {
       return reply
     }
   }
+  /** @type {Partial<KeduWhereReply> | null} */
   const where = await chrome.runtime.sendMessage({ kind: 'where' }).catch(() => null)
   if (typeof where?.tabId !== 'number') return null
   lastTabId = where.tabId
@@ -47,12 +88,32 @@ async function tab(message) {
   return fallback
 }
 
+/**
+ * @template T
+ * @param {string} url
+ * @param {RequestInit} [init]
+ * @returns {Promise<T | null>}
+ */
 const json = (url, init) => fetch(url, init).then(r => (r.ok ? r.json() : null)).catch(() => null)
 
 // Capturing reads the player element, which only exists where the content script runs. On any
 // other tab the two frame actions cannot work, so say so rather than failing silently.
 // The worker answers {ok, result}: `ok` is the bus saying the handler ran, not the handler
 // saying it succeeded. Reading the envelope turns a failure into a silent success.
+/**
+ * @overload
+ * @param {{ kind: 'reachable' }} message
+ * @returns {Promise<Partial<KeduReachableReply> & { ok?: boolean, error?: string }>}
+ */
+/**
+ * @overload
+ * @param {{ kind: 'dashboard', source?: string }} message
+ * @returns {Promise<Partial<KeduDashboardReply> & { ok?: boolean, error?: string }>}
+ */
+/**
+ * @param {KeduWorkerMessage} message
+ * @returns {Promise<unknown>}
+ */
 async function askWorker(message) {
   const reply = await chrome.runtime.sendMessage(message).catch(() => null)
   if (!reply?.ok) return { ok: false, error: reply?.error || 'the extension worker did not answer' }
@@ -63,24 +124,34 @@ async function askWorker(message) {
 // script went away — which is what reloading the extension does to every open tab — is not the
 // same as a tab that was never YouTube, and telling someone to open YouTube while they are
 // looking at YouTube is worse than saying nothing.
+/**
+ * @param {boolean} ok
+ * @param {boolean} [onYouTube]
+ */
 function setReachable(ok, onYouTube = false) {
-  $('#notice').hidden = ok
-  for (const b of document.querySelectorAll('.act[data-act]')) b.disabled = !ok
+  PANEL_$('#notice').hidden = ok
+  for (const b of /** @type {NodeListOf<HTMLButtonElement>} */ (document.querySelectorAll('.act[data-act]'))) b.disabled = !ok
   if (ok) return
-  $('#noticeTitle').textContent = onYouTube ? 'This tab needs a reload.' : 'Not on a YouTube tab.'
-  $('#noticeBody').textContent = onYouTube
+  PANEL_$('#noticeTitle').textContent = onYouTube ? 'This tab needs a reload.' : 'Not on a YouTube tab.'
+  PANEL_$('#noticeBody').textContent = onYouTube
     ? 'The extension was updated after this tab was opened, so its player hook is gone.'
     : 'Capturing a frame reads the player directly, so the lecture has to be open on YouTube.'
-  $('#reloadTab').hidden = !onYouTube
-  $('#toYouTube').hidden = onYouTube
-  $('#toYouTube').disabled = !state.video
+  PANEL_$('#reloadTab').hidden = !onYouTube
+  PANEL_$('#toYouTube').hidden = onYouTube
+  PANEL_button('#toYouTube').disabled = !state.video
 }
 
-$('#reloadTab').addEventListener('click', async () => {
+PANEL_$('#reloadTab').addEventListener('click', async () => {
   const id = await activeTab()
   if (id !== undefined) await chrome.tabs.reload(id)
   setTimeout(loadLecture, 1500)
 })
+
+/**
+ * @param {unknown} value
+ * @returns {value is PanelMoment}
+ */
+const isMoment = (value) => typeof value === 'object' && value !== null && 'widget' in value
 
 async function loadLecture() {
   let live = await tab({ kind: 'state' })
@@ -95,9 +166,9 @@ async function loadLecture() {
   setReachable(Boolean(live), onYouTube)
   if (!state.video) return
 
-  $('#thumb').src = `https://i.ytimg.com/vi/${state.video}/mqdefault.jpg`
-  $('#title').textContent = state.title || `Lecture ${state.video}`
-  $('#channel').textContent = state.channel || ''
+  /** @type {HTMLImageElement} */ (PANEL_$('#thumb')).src = `https://i.ytimg.com/vi/${state.video}/mqdefault.jpg`
+  PANEL_$('#title').textContent = state.title || `Lecture ${state.video}`
+  PANEL_$('#channel').textContent = state.channel || ''
 
   const [pipeline, saved] = await Promise.all([
     json(`${cfg.app}/${state.video}/concepts.json`),
@@ -105,21 +176,22 @@ async function loadLecture() {
   ])
   const mine = Array.isArray(saved) ? saved : []
   concepts = [...(Array.isArray(pipeline) ? pipeline : []), ...mine]
-    .filter(c => c?.widget && c.widget !== 'none')
+    .filter(isMoment)
+    .filter(c => c.widget && c.widget !== 'none')
     .sort((a, b) => (a.time || 0) - (b.time || 0))
 
   const kinds = new Set(concepts.map(c => c.widget))
-  $('#tMoments').textContent = concepts.length
-  $('#tKinds').textContent = kinds.size
-  $('#tMine').textContent = mine.length
-  $('#momentCount').textContent = concepts.length || ''
+  PANEL_$('#tMoments').textContent = String(concepts.length)
+  PANEL_$('#tKinds').textContent = String(kinds.size)
+  PANEL_$('#tMine').textContent = String(mine.length)
+  PANEL_$('#momentCount').textContent = String(concepts.length || '')
 
-  const span = state.duration || (concepts.length ? concepts[concepts.length - 1].time + BUCKET : 0)
+  const span = state.duration || (concepts.length ? (concepts[concepts.length - 1].time || 0) + BUCKET : 0)
   const covered = new Set(concepts.map(c => Math.floor((c.time || 0) / BUCKET))).size
   const pct = span ? Math.min(100, Math.round((covered / Math.ceil(span / BUCKET)) * 100)) : 0
-  $('#coverage').textContent = concepts.length ? `${pct}%` : '—'
-  $('#arc').style.strokeDashoffset = String(ARC - (ARC * pct) / 100)
-  $('#gnote').textContent = concepts.length
+  PANEL_$('#coverage').textContent = concepts.length ? `${pct}%` : '—'
+  PANEL_$('#arc').style.strokeDashoffset = String(ARC - (ARC * pct) / 100)
+  PANEL_$('#gnote').textContent = concepts.length
     ? `${covered} of ${Math.ceil(span / BUCKET)} minutes have a live moment`
     : 'nothing processed yet — make the first widget'
 
@@ -127,7 +199,7 @@ async function loadLecture() {
 }
 
 function renderMoments() {
-  const box = $('#moments')
+  const box = PANEL_$('#moments')
   box.textContent = ''
   if (!concepts.length) {
     box.innerHTML = '<div class="empty"><p>No moments yet. Make a widget and it lands here.</p></div>'
@@ -138,8 +210,10 @@ function renderMoments() {
     b.className = 'moment'
     b.innerHTML = `<span class="stamp">${clock(c.time || 0)}</span>
       <span class="mt truncate"></span><span class="mk"></span>`
-    b.querySelector('.mt').textContent = c.title || c.widget
-    b.querySelector('.mk').textContent = c.user_made ? `${c.widget} · yours` : c.widget
+    const title = /** @type {HTMLElement} */ (b.querySelector('.mt'))
+    const kind = /** @type {HTMLElement} */ (b.querySelector('.mk'))
+    title.textContent = c.title || c.widget || ''
+    kind.textContent = c.user_made ? `${c.widget} · yours` : c.widget || ''
     // Seeking needs the player; with no YouTube tab to seek, open the lab at that moment.
     b.addEventListener('click', async () => {
       if (!(await tab({ kind: 'seek', time: c.time || 0 }))) openDashboard('lab', c)
@@ -152,6 +226,10 @@ function renderMoments() {
 // Answers come back as plain text with "- " list items on their own lines. textContent would
 // collapse those into one run-on paragraph, and innerHTML would hand the model a way to put
 // markup on the page — so the lines are built as elements.
+/**
+ * @param {HTMLElement} slot
+ * @param {unknown} text
+ */
 function renderAnswer(slot, text) {
   slot.textContent = ''
   slot.classList.remove('mut')
@@ -176,16 +254,21 @@ function renderAnswer(slot, text) {
   }
 }
 
+/**
+ * @param {string} question
+ * @returns {HTMLElement}
+ */
 function turn(question) {
   const el = document.createElement('div')
   el.className = 'turn'
   el.innerHTML = '<div class="q"></div><div class="a mut">thinking…</div>'
-  el.querySelector('.q').textContent = question
-  const thread = $('#thread')
+  const q = /** @type {HTMLElement} */ (el.querySelector('.q'))
+  q.textContent = question
+  const thread = PANEL_$('#thread')
   thread.querySelector('.empty')?.remove()
   thread.appendChild(el)
   thread.scrollTop = thread.scrollHeight
-  return el.querySelector('.a')
+  return /** @type {HTMLElement} */ (el.querySelector('.a'))
 }
 
 
@@ -199,40 +282,44 @@ async function paintContext() {
   if (state_?.video) state = { ...state, ...state_ }
   const at = clock(state.time || 0)
   if (!state.video) {
-    $('#ctxState').textContent = 'no lecture in front'
-    $('#pullCtx').hidden = true
+    PANEL_$('#ctxState').textContent = 'no lecture in front'
+    PANEL_$('#pullCtx').hidden = true
     return
   }
+  /** @type {PanelTranscriptHeld | null} */
   const held = await json(`${cfg.api}/api/transcript/have?video=${encodeURIComponent(state.video)}`)
   haveTranscript = Boolean(held?.have)
-  $('#pullCtx').hidden = haveTranscript
-  $('#ctxState').textContent = haveTranscript
-    ? `at ${at} · transcript ready (${held.cues} lines)`
+  PANEL_$('#pullCtx').hidden = haveTranscript
+  PANEL_$('#ctxState').textContent = haveTranscript
+    ? `at ${at} · transcript ready (${held?.cues} lines)`
     : `at ${at} · no transcript yet — answers will be guesswork`
-  $('#ctxState').className = haveTranscript ? 'mut' : 'warn'
+  PANEL_$('#ctxState').className = haveTranscript ? 'mut' : 'warn'
 }
 
-$('#pullCtx').addEventListener('click', async () => {
-  $('#pullCtx').disabled = true
-  $('#ctxState').textContent = 'fetching the transcript…'
-  $('#ctxState').className = 'mut'
+PANEL_$('#pullCtx').addEventListener('click', async () => {
+  PANEL_button('#pullCtx').disabled = true
+  PANEL_$('#ctxState').textContent = 'fetching the transcript…'
+  PANEL_$('#ctxState').className = 'mut'
   // Read the body on a 404 too: it says why (no captions, a refused grabber key), and a bare
   // repaint back to "no transcript yet" made the button look like it did nothing.
+  /** @type {PanelTranscriptHeld | null} */
   const res = await fetch(`${cfg.api}/api/transcript?video=${encodeURIComponent(state.video)}`)
     .then(r => r.json()).catch(() => null)
-  $('#pullCtx').disabled = false
+  PANEL_button('#pullCtx').disabled = false
   await paintContext()
   if (!haveTranscript) {
-    $('#ctxState').textContent = res?.error || 'the 8kEdu API is unreachable'
-    $('#ctxState').className = 'warn'
+    PANEL_$('#ctxState').textContent = res?.error || 'the 8kEdu API is unreachable'
+    PANEL_$('#ctxState').className = 'warn'
   }
 })
 
+/** @param {string} question */
 async function ask(question) {
   const slot = turn(question)
   const live = await tab({ kind: 'state' })
   if (live?.video) state = { ...state, ...live }
   paintContext()
+  /** @type {KeduWidgetSpec | null} */
   const spec = await json(`${cfg.api}/api/widget`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -255,55 +342,68 @@ async function ask(question) {
   loadLecture()
 }
 
+/** @param {KeduWidgetSpec} spec */
 const encode = (spec) => btoa(unescape(encodeURIComponent(JSON.stringify(spec))))
 
 // Firing a mint from the panel used to leave the learner watching nothing: the progress text
 // lives in the in-page bar, and the result had nowhere to land here.
+/**
+ * @param {string} label
+ * @param {{ keepShot?: boolean }} [opts]
+ */
 function showBusy(label, { keepShot = false } = {}) {
-  $('#result').hidden = false
-  $('#rBusy').hidden = false
-  $('#rBusyText').textContent = label
-  $('#rFrame').hidden = true
-  $('#rKind').textContent = 'working'
-  $('#rTitle').textContent = ''
-  $('#rWhy').textContent = ''
-  $('#rOpen').hidden = true
-  if (!keepShot) $('#rShot').hidden = true
+  PANEL_$('#result').hidden = false
+  PANEL_$('#rBusy').hidden = false
+  PANEL_$('#rBusyText').textContent = label
+  PANEL_$('#rFrame').hidden = true
+  PANEL_$('#rKind').textContent = 'working'
+  PANEL_$('#rTitle').textContent = ''
+  PANEL_$('#rWhy').textContent = ''
+  PANEL_$('#rOpen').hidden = true
+  if (!keepShot) PANEL_$('#rShot').hidden = true
 }
 
 // The attached frame is the one thing that tells a learner whether the model is even looking at
 // what they meant — so show the exact pixels, not a spinner alone.
+/**
+ * @param {string} dataUrl
+ * @param {boolean | undefined} isRegion
+ * @param {string} model
+ */
 function showAttachment(dataUrl, isRegion, model) {
   if (!dataUrl) return
   showBusy(`reading it with ${model || 'the model'}…`, { keepShot: true })
-  $('#rShot').hidden = false
-  $('#rShotImg').src = dataUrl
-  $('#rShotCap').textContent = isRegion ? 'attached · the region you drew' : 'attached · this frame'
+  PANEL_$('#rShot').hidden = false
+  const shot = /** @type {HTMLImageElement} */ (PANEL_$('#rShotImg'))
+  shot.src = dataUrl
+  PANEL_$('#rShotCap').textContent = isRegion ? 'attached · the region you drew' : 'attached · this frame'
 }
 
+/** @param {string} message */
 function showFailure(message) {
-  $('#result').hidden = false
-  $('#rBusy').hidden = true
-  $('#rFrame').hidden = true
-  $('#rOpen').hidden = true
-  $('#rKind').textContent = 'failed'
-  $('#rKind').className = 'chip bad'
-  $('#rTitle').textContent = 'Could not make a widget'
-  $('#rWhy').textContent = message
+  PANEL_$('#result').hidden = false
+  PANEL_$('#rBusy').hidden = true
+  PANEL_$('#rFrame').hidden = true
+  PANEL_$('#rOpen').hidden = true
+  PANEL_$('#rKind').textContent = 'failed'
+  PANEL_$('#rKind').className = 'chip bad'
+  PANEL_$('#rTitle').textContent = 'Could not make a widget'
+  PANEL_$('#rWhy').textContent = message
 }
 
+/** @param {KeduWidgetSpec | null} spec */
 function showSpec(spec) {
   if (!spec) return
   shownSpec = spec
-  $('#result').hidden = false
-  $('#rBusy').hidden = true
-  $('#rShot').hidden = true
-  $('#rOpen').hidden = false
-  $('#rKind').className = 'chip good'
-  $('#rKind').textContent = spec.widget || 'answer'
-  $('#rTitle').textContent = spec.title || (spec.widget ? spec.widget : 'Answer')
-  $('#rWhy').textContent = spec.explanation || spec.answer || ''
-  const frame = $('#rFrame')
+  PANEL_$('#result').hidden = false
+  PANEL_$('#rBusy').hidden = true
+  PANEL_$('#rShot').hidden = true
+  PANEL_$('#rOpen').hidden = false
+  PANEL_$('#rKind').className = 'chip good'
+  PANEL_$('#rKind').textContent = spec.widget || 'answer'
+  PANEL_$('#rTitle').textContent = spec.title || (spec.widget ? spec.widget : 'Answer')
+  PANEL_$('#rWhy').textContent = String(spec.explanation || spec.answer || '')
+  const frame = /** @type {HTMLIFrameElement} */ (PANEL_$('#rFrame'))
   if (spec.widget) {
     frame.hidden = false
     frame.src = `${cfg.app}/?view=embed#s=${encode(spec)}`
@@ -316,10 +416,14 @@ function showSpec(spec) {
 // Where the dashboard is right now, asked of the worker rather than read from cfg: the dev
 // server may have stopped, or the branch changed, since this panel opened — and when nothing
 // is serving locally the answer is the hosted site, not a dead port.
-const appBase = async () => (await askWorker({ kind: 'dashboard', source }))?.url || cfg.app
+const appBase = async () => (await askWorker({ kind: 'dashboard', source: PANEL_source }))?.url || cfg.app
 
 // Opening the lab from a result should land on the frame the widget was made from, with that
 // widget already selected — otherwise the learner arrives at the top of a two-hour lecture.
+/**
+ * @param {string} where
+ * @param {KeduWidgetSpec | null} spec
+ */
 async function openDashboard(where, spec) {
   const base = await appBase()
   if (where === 'study') {
@@ -334,57 +438,61 @@ async function openDashboard(where, spec) {
   chrome.tabs.create({ url: base + query + hash })
 }
 
+/** @param {string} name */
 function showTab(name) {
   if (name === 'assistant') setTimeout(paintContext, 0)
-  for (const x of document.querySelectorAll('#tabs button')) x.classList.toggle('on', x.dataset.tab === name)
-  for (const p of document.querySelectorAll('.pane')) p.hidden = p.id !== `pane-${name}`
+  for (const x of /** @type {NodeListOf<HTMLElement>} */ (document.querySelectorAll('#tabs button'))) x.classList.toggle('on', x.dataset.tab === name)
+  for (const p of /** @type {NodeListOf<HTMLElement>} */ (document.querySelectorAll('.pane'))) p.hidden = p.id !== `pane-${name}`
 }
 
-$('#tabs').addEventListener('click', (e) => {
-  const b = e.target.closest('button[data-tab]')
-  if (b) showTab(b.dataset.tab)
+PANEL_$('#tabs').addEventListener('click', (e) => {
+  const b = /** @type {HTMLElement | null} */ (/** @type {Element} */ (e.target).closest('button[data-tab]'))
+  if (b?.dataset.tab) showTab(b.dataset.tab)
 })
-$('#gear').addEventListener('click', () => showTab('settings'))
+PANEL_$('#gear').addEventListener('click', () => showTab('settings'))
 
 document.addEventListener('click', (e) => {
-  const act = e.target.closest('[data-act]')
+  const target = /** @type {Element} */ (e.target)
+  const act = /** @type {HTMLElement | null} */ (target.closest('[data-act]'))
   if (act) {
     showBusy(act.dataset.act === 'point' ? 'drag a box on the video…' : 'reading this frame…')
     tab({ kind: 'invoke', act: act.dataset.act })
     return
   }
-  const link = e.target.closest('[data-link]')
+  const link = /** @type {HTMLElement | null} */ (target.closest('[data-link]'))
   if (link) {
-    appBase().then((base) => chrome.tabs.create({ url: base + link.dataset.link }))
+    appBase().then((base) => chrome.tabs.create({ url: base + (link.dataset.link || '') }))
     return
   }
-  const open = e.target.closest('[data-open]')
-  if (open) openDashboard(open.dataset.open, shownSpec)
+  const open = /** @type {HTMLElement | null} */ (target.closest('[data-open]'))
+  if (open) openDashboard(open.dataset.open || '', shownSpec)
 })
 
-$('#rClose').addEventListener('click', () => { $('#result').hidden = true })
-$('#rOpen').addEventListener('click', () => openDashboard('lab', shownSpec))
+PANEL_$('#rClose').addEventListener('click', () => { PANEL_$('#result').hidden = true })
+PANEL_$('#rOpen').addEventListener('click', () => openDashboard('lab', shownSpec))
 
-$('#toYouTube').addEventListener('click', () => {
+PANEL_$('#toYouTube').addEventListener('click', () => {
   if (state.video) chrome.tabs.create({ url: `https://www.youtube.com/watch?v=${state.video}` })
 })
 
-$('#ask').addEventListener('submit', (e) => {
+PANEL_$('#ask').addEventListener('submit', (e) => {
   e.preventDefault()
-  const q = $('#q').value.trim()
+  const q = PANEL_input('#q').value.trim()
   if (!q) return
-  $('#q').value = ''
+  PANEL_input('#q').value = ''
   ask(q)
 })
 
 chrome.storage.onChanged.addListener(async (changes) => {
   if (changes.stage?.newValue === 'capturing') showBusy('capturing the frame…')
   if (changes.capture?.newValue) {
-    const { captureRegion } = await chrome.storage.local.get(['captureRegion'])
-    showAttachment(changes.capture.newValue, captureRegion, engineModel)
+    const { captureRegion } = /** @type {Pick<KeduStorage, 'captureRegion'>} */ (
+      await chrome.storage.local.get(['captureRegion'])
+    )
+    showAttachment(String(changes.capture.newValue), captureRegion, engineModel)
   }
-  if (changes.specError?.newValue) showFailure(changes.specError.newValue)
-  else if (changes.spec?.newValue) showSpec(changes.spec.newValue)
+  if (changes.specError?.newValue) showFailure(String(changes.specError.newValue))
+  else if (changes.spec?.newValue) showSpec(/** @type {KeduWidgetSpec} */ (changes.spec.newValue))
   // A new lecture taking over storage is a new tab announcing itself; hand THAT page the wide
   // layout, keeping the panel the single sender of theater.
   if (changes.video?.newValue && changes.video.newValue !== changes.video.oldValue) tab({ kind: 'theater' })
@@ -394,45 +502,49 @@ chrome.storage.onChanged.addListener(async (changes) => {
 // --- settings -------------------------------------------------------------------------------
 // Everything the toolbar popup can do lives here too, on the same storage keys through
 // KeduConfig: the panel is a first-class surface, not a viewer of the popup's choices.
-let catalogue = []
+/** @type {PanelEngine[]} */
+let PANEL_catalogue = []
 let serverModel = ''
 
 // Where widgets are made, not which server you are pointed at: "local" and "your own" are the
 // same machine. The account and credentials always live there — see config.js.
-let source = 'local'
-const ownAddress = () => ({ api: cfg.ownApi || OWN.api, app: cfg.ownApp || OWN.app })
-const ownBase = () => ownBaseOf(ownAddress())
+/** @type {KeduSource} */
+let PANEL_source = 'local'
+const ownAddress = () => ({ api: cfg.ownApi || PANEL_OWN.api, app: cfg.ownApp || PANEL_OWN.app })
+const PANEL_ownBase = () => PANEL_ownBaseOf(ownAddress())
 
 function paintMode() {
-  for (const b of document.querySelectorAll('#sources button')) {
-    b.classList.toggle('on', b.dataset.source === source)
+  for (const b of /** @type {NodeListOf<HTMLElement>} */ (document.querySelectorAll('#sources button'))) {
+    b.classList.toggle('on', b.dataset.source === PANEL_source)
   }
 }
 
+/** @param {boolean} online */
 function paintEngineChip(online) {
-  const shown = engineModel || (source === 'local' ? serverModel : '') || 'ready'
-  $('#engineChip').textContent = online ? String(shown).replace(/^.*\//, '').slice(0, 20) : 'offline'
-  $('#engineChip').classList.toggle('good', online)
-  $('#engineChip').classList.toggle('bad', !online)
+  const shown = engineModel || (PANEL_source === 'local' ? serverModel : '') || 'ready'
+  PANEL_$('#engineChip').textContent = online ? String(shown).replace(/^.*\//, '').slice(0, 20) : 'offline'
+  PANEL_$('#engineChip').classList.toggle('good', online)
+  PANEL_$('#engineChip').classList.toggle('bad', !online)
 }
 
-async function paintAccount(s) {
+/** @param {Partial<KeduStorage>} s */
+async function PANEL_paintAccount(s) {
   if (!s.token) return
   const who = s.handle ? s.handle.slice(0, 18) : 'your account'
-  $('#who').textContent = who
-  $('#whoSub').textContent = 'widgets save to your dashboard'
-  $('#avatar').textContent = who[0].toUpperCase()
+  PANEL_$('#who').textContent = who
+  PANEL_$('#whoSub').textContent = 'widgets save to your dashboard'
+  PANEL_$('#avatar').textContent = who[0].toUpperCase()
   // Credits only mean anything on the metered cloud path; a self-hosted endpoint is unmetered
   // and a missing billing service is not an error worth showing.
-  const { data } = await billingCall(s.api, s.token)
+  const { data } = await billingCall(s.api || cfg.api, s.token)
   if (typeof data?.credits !== 'number') return
-  $('#credits').hidden = false
-  $('#creditCount').textContent = `${data.credits} left`
-  $('#meterFill').style.width = `${Math.max(2, Math.min(100, (data.credits / CREDIT_FULL) * 100))}%`
+  PANEL_$('#credits').hidden = false
+  PANEL_$('#creditCount').textContent = `${data.credits} left`
+  PANEL_$('#meterFill').style.width = `${Math.max(2, Math.min(100, (data.credits / PANEL_CREDIT_FULL) * 100))}%`
 }
 
 async function checkServer() {
-  const status = $('#status')
+  const status = PANEL_$('#status')
   status.textContent = 'checking…'
   status.className = 'mono faint'
   const { ok, status: code, data, error } = await info(cfg.api)
@@ -441,10 +553,10 @@ async function checkServer() {
     status.className = 'mono bad'
     return paintEngineChip(false)
   }
-  serverModel = data.model
+  serverModel = data.model || ''
   // data.model is the backend this server runs on. Under "your own" or 8kEdu the engine is
   // something else entirely, so naming it here reads as if that source were running it.
-  status.textContent = source === 'local'
+  status.textContent = PANEL_source === 'local'
     ? String(data.model).replace(/^.*\//, '').slice(0, 28)
     : 'reachable'
   status.className = 'mono good'
@@ -454,50 +566,54 @@ async function checkServer() {
 
 // Which engine answers is a per-request choice the server routes; the panel only ever sends an
 // id from this list, never a url.
-async function loadEngines() {
-  $('#byoRow').hidden = source !== 'cloud'
-  if (source === 'cloud') keysRefresh()
-  const engine = $('#engine')
-  const model = $('#model')
+async function PANEL_loadEngines() {
+  PANEL_$('#byoRow').hidden = PANEL_source !== 'cloud'
+  if (PANEL_source === 'cloud') PANEL_keysRefresh()
+  const engine = PANEL_select('#engine')
+  const model = PANEL_select('#model')
   const saved = await read()
   engine.innerHTML = '<option value="">loading…</option>'
-  const { data } = await enginesCall(apiFor(source, ownAddress()))
-  catalogue = enginesFor(source, data?.engines || [])
+  const { data } = await enginesCall(PANEL_apiFor(PANEL_source, ownAddress()))
+  PANEL_catalogue = PANEL_enginesFor(PANEL_source, data?.engines || [])
   // An older server has no /api/engines, so it can only answer with whatever it was started
   // on. Say that plainly rather than leaving an empty box that reads as broken.
-  if (!catalogue.length) {
-    engine.innerHTML = `<option value="">${source === 'local' ? 'server default (no picker)' : 'nothing connected'}</option>`
+  if (!PANEL_catalogue.length) {
+    engine.innerHTML = `<option value="">${PANEL_source === 'local' ? 'server default (no picker)' : 'nothing connected'}</option>`
     engine.disabled = true
     // serverModel belongs to the local backend; showing it under "your own" or 8kEdu reads as
     // if that source were running it.
-    model.innerHTML = `<option value="">${source === 'local' ? (serverModel || 'unknown') : '—'}</option>`
+    model.innerHTML = `<option value="">${PANEL_source === 'local' ? (serverModel || 'unknown') : '—'}</option>`
     model.disabled = true
-    $('#engineNote').textContent = EMPTY_HINT[source] || 'This server answers on one fixed model.'
-    $('#useLocal').hidden = source !== 'kedu'
+    PANEL_$('#engineNote').textContent = EMPTY_HINT[PANEL_source] || 'This server answers on one fixed model.'
+    PANEL_$('#useLocal').hidden = PANEL_source !== 'kedu'
     return
   }
-  $('#useLocal').hidden = true
+  PANEL_$('#useLocal').hidden = true
   engine.disabled = false
   engine.innerHTML = ''
-  for (const e of catalogue) {
+  for (const e of PANEL_catalogue) {
     const o = document.createElement('option')
     o.value = e.id
     // A gate the learner only discovers after a failed generation is a gate in the wrong place.
     const tags = [!e.available && 'offline', e.auth && !saved.token && 'sign-in required'].filter(Boolean)
-    o.textContent = e.label + (tags.length ? ` · ${tags.join(' · ')}` : '')
+    o.textContent = String(e.label) + (tags.length ? ` · ${tags.join(' · ')}` : '')
     o.disabled = !e.available
     engine.appendChild(o)
   }
-  engine.value = catalogue.some(x => x.id === saved.engine) ? saved.engine : catalogue[0].id
-  fillModels(saved.model)
+  engine.value = PANEL_catalogue.some(x => x.id === saved.engine) ? saved.engine || '' : PANEL_catalogue[0].id
+  PANEL_fillModels(saved.model)
 }
 
 // `persist` is false while painting what was already chosen: boot echoing the stored choice
 // back at the server is pointless, and two fire-and-forget POSTs in flight can arrive in
 // either order — the boot one landing last would overwrite the choice just made.
-function fillModels(preferred, persist = false) {
-  const e = catalogue.find(x => x.id === $('#engine').value)
-  const model = $('#model')
+/**
+ * @param {string | undefined} preferred
+ * @param {boolean} [persist]
+ */
+function PANEL_fillModels(preferred, persist = false) {
+  const e = PANEL_catalogue.find(x => x.id === PANEL_select('#engine').value)
+  const model = PANEL_select('#model')
   model.innerHTML = ''
   const list = e?.models || []
   if (!list.length) {
@@ -513,22 +629,23 @@ function fillModels(preferred, persist = false) {
       o.textContent = labels[id] || id
       model.appendChild(o)
     }
-    model.value = list.includes(preferred) ? preferred : (list.includes(e.model) ? e.model : list[0])
+    const current = e?.model || ''
+    model.value = preferred && list.includes(preferred) ? preferred : (current && list.includes(current) ? current : list[0])
   }
   const bits = []
   if (e?.auth) bits.push('needs sign-in — the server default does not')
   if (e?.metered) bits.push('spends credits per generation')
   if (e?.id === 'openrouter') bits.push('only models that accept images are listed')
-  $('#engineNote').textContent = bits.join(' · ')
-  $('#engineNote').className = e?.auth ? 'warnText' : 'faint'
-  write({ engine: $('#engine').value, model: model.value })
+  PANEL_$('#engineNote').textContent = bits.join(' · ')
+  PANEL_$('#engineNote').className = e?.auth ? 'warnText' : 'faint'
+  write({ engine: PANEL_select('#engine').value, model: model.value })
   // Storage keeps the extension's own surfaces in step; the server is what the dashboard
   // reads, so a choice made here has to reach it too or the two disagree.
   if (persist) {
-    fetch(ownBase() + '/api/prefs', {
+    fetch(PANEL_ownBase() + '/api/prefs', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ source, engine: $('#engine').value, model: model.value }),
+      body: JSON.stringify({ source: PANEL_source, engine: PANEL_select('#engine').value, model: model.value }),
     }).catch(() => {})
   }
   engineModel = (model.value || e?.model || serverModel || '').replace(/^.*\//, '')
@@ -536,48 +653,50 @@ function fillModels(preferred, persist = false) {
 }
 
 async function saveEndpoints() {
-  cfg = { ...cfg, api: trim($('#api').value), app: trim($('#app').value) }
+  cfg = { ...cfg, api: PANEL_trim(PANEL_input('#api').value), app: PANEL_trim(PANEL_input('#app').value) }
   await write({ api: cfg.api, app: cfg.app })
   paintMode()
   await checkServer()
-  await loadEngines()
+  await PANEL_loadEngines()
   loadLecture()
 }
 
-async function paintPanelState() {
+async function PANEL_paintPanelState() {
+  /** @type {KeduPanelStateReply | null} */
   const reply = await chrome.runtime.sendMessage({ kind: 'panel-state' }).catch(() => null)
-  if (!reply?.at) return $('#panelState').textContent = 'panel: none — the worker has seen no panel'
+  if (!reply?.at) return PANEL_$('#panelState').textContent = 'panel: none — the worker has seen no panel'
   const age = Math.round((reply.now - reply.at) / 1000)
-  $('#panelState').textContent = age < 35 ? `panel: live, beat ${age}s ago` : `panel: silent ${age}s`
+  PANEL_$('#panelState').textContent = age < 35 ? `panel: live, beat ${age}s ago` : `panel: silent ${age}s`
 }
 
-$('#useLocal').addEventListener('click', async () => {
-  $('#api').value = MODES.local.api
-  $('#app').value = MODES.local.app
+PANEL_$('#useLocal').addEventListener('click', async () => {
+  PANEL_input('#api').value = MODES.local.api
+  PANEL_input('#app').value = MODES.local.app
   await saveEndpoints()
 })
-for (const b of document.querySelectorAll('#sources button')) {
+for (const b of /** @type {NodeListOf<HTMLElement>} */ (document.querySelectorAll('#sources button'))) {
   b.addEventListener('click', async () => {
-    source = b.dataset.source
-    const preset = addressFor(source, ownAddress())
-    $('#api').value = preset.api
-    $('#app').value = preset.app
-    await write({ source })
+    PANEL_source = /** @type {KeduSource} */ (b.dataset.source)
+    const preset = PANEL_addressFor(PANEL_source, ownAddress())
+    PANEL_input('#api').value = preset.api
+    PANEL_input('#app').value = preset.app
+    await write({ source: PANEL_source })
     await saveEndpoints()
     // The dashboard reads the same choice from the server, so the two never disagree.
-    fetch(ownBase() + '/api/prefs', {
+    fetch(PANEL_ownBase() + '/api/prefs', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ source, engine: $('#engine').value, model: $('#model').value }),
+      body: JSON.stringify({ source: PANEL_source, engine: PANEL_select('#engine').value, model: PANEL_select('#model').value }),
     }).catch(() => {})
   })
 }
 
 // Keys are held by the local server, whatever source is selected — same contract as the popup.
-async function keysRefresh() {
-  const select = $('#keyProvider')
+async function PANEL_keysRefresh() {
+  const select = PANEL_select('#keyProvider')
   try {
-    const held = await json(`${ownBase()}/api/keys`)
+    /** @type {PanelKeys | null} */
+    const held = await json(`${PANEL_ownBase()}/api/keys`)
     if (!select.options.length) {
       for (const provider of held?.providers || []) {
         const o = document.createElement('option')
@@ -587,61 +706,62 @@ async function keysRefresh() {
       }
     }
     const names = held?.held || []
-    $('#keyBtn').classList.toggle('on', names.length > 0)
-    $('#keyHint').textContent = names.length
+    PANEL_$('#keyBtn').classList.toggle('on', names.length > 0)
+    PANEL_$('#keyHint').textContent = names.length
       ? `${names.join(', ')} connected`
       : 'OpenAI, Anthropic, Gemini, OpenRouter'
-    $('#keyAction').textContent = names.length ? 'change' : 'add'
+    PANEL_$('#keyAction').textContent = names.length ? 'change' : 'add'
   } catch { /* an older server has no key store */ }
 }
 
-$('#keyBtn').addEventListener('click', () => { $('#keyForm').hidden = !$('#keyForm').hidden })
-$('#keyCancel').addEventListener('click', () => { $('#keyForm').hidden = true; $('#keyValue').value = '' })
+PANEL_$('#keyBtn').addEventListener('click', () => { PANEL_$('#keyForm').hidden = !PANEL_$('#keyForm').hidden })
+PANEL_$('#keyCancel').addEventListener('click', () => { PANEL_$('#keyForm').hidden = true; PANEL_input('#keyValue').value = '' })
 
-$('#keySave').addEventListener('click', async () => {
-  const body = { provider: $('#keyProvider').value, key: $('#keyValue').value.trim() }
-  $('#keyValue').value = ''  // never leave a key sitting in the DOM
-  const out = await json(`${ownBase()}/api/keys`, {
+PANEL_$('#keySave').addEventListener('click', async () => {
+  const body = { provider: PANEL_select('#keyProvider').value, key: PANEL_input('#keyValue').value.trim() }
+  PANEL_input('#keyValue').value = ''  // never leave a key sitting in the DOM
+  const out = await json(`${PANEL_ownBase()}/api/keys`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
   })
-  $('#keyNote').textContent = out?.ok ? 'saved for this session' : (out?.error || 'could not save')
-  $('#keyNote').className = out?.ok ? 'faint' : 'warn'
-  if (out?.ok) { $('#keyForm').hidden = true; await keysRefresh(); loadEngines() }
+  PANEL_$('#keyNote').textContent = out?.ok ? 'saved for this session' : (out?.error || 'could not save')
+  PANEL_$('#keyNote').className = out?.ok ? 'faint' : 'warn'
+  if (out?.ok) { PANEL_$('#keyForm').hidden = true; await PANEL_keysRefresh(); PANEL_loadEngines() }
 })
 
-$('#engine').addEventListener('change', () => fillModels('', true))
-$('#model').addEventListener('change', () => {
-  write({ model: $('#model').value })
-  engineModel = $('#model').value.replace(/^.*\//, '')
+PANEL_$('#engine').addEventListener('change', () => PANEL_fillModels('', true))
+PANEL_$('#model').addEventListener('change', () => {
+  write({ model: PANEL_select('#model').value })
+  engineModel = PANEL_select('#model').value.replace(/^.*\//, '')
   paintEngineChip(Boolean(serverModel))
   // Same reason as the engine: the dashboard reads this from the server, not from storage.
-  fetch(ownBase() + '/api/prefs', {
+  fetch(PANEL_ownBase() + '/api/prefs', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ source, engine: $('#engine').value, model: $('#model').value }),
+    body: JSON.stringify({ source: PANEL_source, engine: PANEL_select('#engine').value, model: PANEL_select('#model').value }),
   }).catch(() => {})
 })
-for (const el of [$('#api'), $('#app')]) el.addEventListener('change', saveEndpoints)
+for (const el of [PANEL_$('#api'), PANEL_$('#app')]) el.addEventListener('change', saveEndpoints)
 // The panel closes itself the same way the popup toggle does: the worker owns the close, so
 // one code path has to work from both surfaces.
-$('#closePanel').addEventListener('click', () => chrome.runtime.sendMessage({ kind: 'panel', toggle: true }).catch(() => {}))
+PANEL_$('#closePanel').addEventListener('click', () => chrome.runtime.sendMessage({ kind: 'panel', toggle: true }).catch(() => {}))
 
 async function boot() {
   const stored = await read()
+  /** @type {Pick<KeduStorage, 'video' | 'spec'>} */
   const extra = await chrome.storage.local.get(['video', 'spec'])
   cfg = { ...cfg, ...stored }
   state.video = extra.video || ''
   // Remember the last widget without re-showing it, so Open the lab still lands on its moment
   // after the panel has been closed and reopened.
   shownSpec = extra.spec || null
-  $('#panelOnClick').checked = Boolean(stored.panelOnClick)
-  $('#api').value = cfg.api
-  $('#app').value = cfg.app
+  PANEL_input('#panelOnClick').checked = Boolean(stored.panelOnClick)
+  PANEL_input('#api').value = cfg.api
+  PANEL_input('#app').value = cfg.app
   paintMode()
-  paintAccount(stored)
-  source = SOURCES.some(x => x.id === stored.source) ? stored.source : 'local'
+  PANEL_paintAccount(stored)
+  PANEL_source = PANEL_SOURCES.some(x => x.id === stored.source) && stored.source ? stored.source : 'local'
   // The widget preview builds its iframe src from cfg.app synchronously, so the live address
   // has to be in cfg before anything renders — a stale port shows an empty frame.
   cfg.app = await appBase()
@@ -649,9 +769,9 @@ async function boot() {
   await checkServer()
   engineModel = (stored.model || serverModel || '').replace(/^.*\//, '')
   paintEngineChip(Boolean(serverModel))
-  await loadEngines()
+  await PANEL_loadEngines()
   paintContext()
-  paintPanelState()
+  PANEL_paintPanelState()
   // Theater on open: the watch page keeps comments out of the way while the panel is up. Icon
   // clicks open the panel with no background involvement, so this is the one place every open
   // path passes through.
@@ -659,8 +779,8 @@ async function boot() {
   loadLecture()
 }
 
-$('#panelOnClick').addEventListener('change', () =>
-  chrome.storage.local.set({ panelOnClick: $('#panelOnClick').checked }))
+PANEL_$('#panelOnClick').addEventListener('change', () =>
+  chrome.storage.local.set({ panelOnClick: PANEL_input('#panelOnClick').checked }))
 
 // Presence is a periodic message rather than a port: it timestamps into session storage on
 // the worker side and survives worker restarts with no reconnect choreography. The panel
@@ -679,16 +799,18 @@ function leaveTheater() {
   if (leavingTheater) return
   leavingTheater = true
   const done = () => { leavingTheater = false }
+  /** @type {Promise<number | null | undefined>} */
   const target = typeof lastTabId === 'number'
     ? Promise.resolve(lastTabId)
-    : chrome.storage.session.get(['panelTab']).then(({ panelTab }) => panelTab)
+    : chrome.storage.session.get(['panelTab']).then((stored) => /** @type {KeduSessionStorage} */ (stored).panelTab)
   target.then((at) => {
     if (typeof at !== 'number') return done()
     return chrome.tabs.sendMessage(at, { kind: 'theater', mode: 'out' }).catch(() => {})
   }).then(done, done)
 }
 
-chrome.runtime.onMessage.addListener((msg) => {
+chrome.runtime.onMessage.addListener((message) => {
+  const msg = /** @type {{ cmd?: string } | null} */ (message)
   if (msg?.cmd !== 'close') return false
   // Zero the heartbeat while this page is still fully alive — a teardown message may be
   // dropped, but a storage write made now is not.
@@ -696,7 +818,7 @@ chrome.runtime.onMessage.addListener((msg) => {
   leaveTheater()
   window.close()
   // window.close() is the documented self-close; also try the API in case a build refuses.
-  chrome.sidePanel.close?.({ tabId: lastTabId ?? undefined }).catch(() => {})
+  if (typeof lastTabId === 'number') chrome.sidePanel.close?.({ tabId: lastTabId }).catch(() => {})
   return false
 })
 addEventListener('pagehide', () => {
