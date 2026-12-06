@@ -42,6 +42,13 @@ toggle also lives in the panel. Closing the panel by any of these paths hands th
 its own layout, not a forced default view: the exit only undoes theater the panel itself
 entered — a learner's own theater mode or a click of YouTube's size button is never overridden.
 
+The panel is tab-specific on purpose. A global panel — the manifest's `side_panel.default_path`
+— follows the learner to every tab: close it on a second tab and it reappears the next time you
+visit. That key is therefore absent, and each tab is armed separately when it announces a
+lecture. Chrome remembers each tab's open or closed state on its own, so closing the panel on
+one tab leaves the others exactly where they were. `tests/panel-tabs-probe.mjs` is the
+real-browser proof for that, including the non-lecture tab.
+
 The panel is the single sender of theater, on boot and when a new lecture tab announces
 itself. Opening a side panel needs a live user gesture, and some of the paths here cannot
 carry one (a content-script click relayed through the service worker is rejected even on

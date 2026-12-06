@@ -31,6 +31,9 @@ npm run panel      # from the repo root; http://127.0.0.1:8790
   "Make a widget" posts a real frame to `/api/frame-widget`; the still comes from
   `data/<video>/frames` when the lecture is processed, otherwise the video's thumbnail. "Point at
   the screen" needs a drawable surface and does nothing here.
+  It also has a two-tab strip (the lecture and a docs page) to preview the panel's per-tab state:
+  the panel belongs to the lecture tab, hides on the other, and its own close link only changes
+  that tab's dot. This is a UI prototype; only the real-browser probe can prove Chrome's side.
 
 `PANEL_VIDEO` picks the lecture whose `data/<video>/concepts.json` fills the moments list.
 `PANEL_PORT` moves the server. `PANEL_API` / `PANEL_APP` point `demo` at other addresses.
