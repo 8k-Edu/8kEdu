@@ -8,7 +8,7 @@ import type { CSSProperties } from 'react'
 import { useEffect, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { SignIn } from './SignIn'
-import { ProviderPicker } from './Byok.tsx'
+import { ProviderPicker } from './ByokPanel'
 import { go } from './surface'
 import { LOCAL_APP, isLocalOrigin, startChatGPTSignIn } from './siwc.js'
 

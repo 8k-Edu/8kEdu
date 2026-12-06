@@ -160,7 +160,7 @@ const occurrences = (text, pattern) => (text.match(pattern) ?? []).length
 describe('rendered timeline', () => {
   /** @type {import('vite').ViteDevServer | undefined} */
   let vite
-  /** @type {typeof import('./Timeline.tsx').Timeline} */
+  /** @type {typeof import('./TimelineView').Timeline} */
   let Timeline
 
   before(async () => {
@@ -173,7 +173,7 @@ describe('rendered timeline', () => {
       appType: 'custom',
       logLevel: 'silent',
     })
-    ;({ Timeline } = await vite.ssrLoadModule('/src/Timeline.tsx'))
+    ;({ Timeline } = await vite.ssrLoadModule('/src/TimelineView'))
   })
 
   after(async () => {
@@ -181,7 +181,7 @@ describe('rendered timeline', () => {
   })
 
   /**
-   * @param {Parameters<typeof import('./Timeline.tsx').Timeline>[0]} props
+   * @param {Parameters<typeof import('./TimelineView').Timeline>[0]} props
    * @returns {string}
    */
   const renderTimeline = (props) => renderToStaticMarkup(React.createElement(Timeline, props))
