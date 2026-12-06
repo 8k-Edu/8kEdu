@@ -1,36 +1,57 @@
+// @ts-check
 import React, { useEffect, useRef, useState } from 'react'
 import { restore, signOut } from './supa.js'
 import { SignIn } from './SignIn.jsx'
 import { P } from './surface.jsx'
 import { UPLOAD_EXTENSIONS, uploadProblem, uploadVideo } from './uploads.js'
 
-// Upload progress, then the same /api/ingest/status job a YouTube link gets.
-function FileAnalysis({ T, token, onOpen, onUsed }) {
-  const [job, setJob] = useState(null)  // {phase: 'uploading'|'analyzing'|'error', pct, step, error}
-  const input = useRef(null)
-  const poll = useRef(null)
-  useEffect(() => () => clearInterval(poll.current), [])
+/** @typedef {import('./surface.jsx').Theme} Theme */
+/** @typedef {import('./api-types').Identity} Identity */
+/** @typedef {{ phase: 'uploading', pct: number } | { phase: 'analyzing', step?: string } | { phase: 'error', error: string }} Job */
+/** @typedef {{ limit?: number | null, used?: number }} Usage */
+/** @typedef {{ ingest?: Usage }} Billing */
+/** @typedef {{ state?: string, step?: string, error?: string, video?: string }} IngestStatus */
 
+/**
+ * @param {object} props
+ * @param {Theme} props.T
+ * @param {string} props.token
+ * @param {(videoId: string) => void} props.onOpen
+ * @param {() => void} [props.onUsed]
+ */
+function FileAnalysis({ T, token, onOpen, onUsed }) {
+  const [job, setJob] = useState(/** @type {Job | null} */ (null))
+  const input = useRef(/** @type {HTMLInputElement | null} */ (null))
+  const poll = useRef(/** @type {ReturnType<typeof setInterval> | null} */ (null))
+  useEffect(() => () => {
+    if (poll.current !== null) clearInterval(poll.current)
+  }, [])
+
+  /** @param {string} vid */
   const watch = (vid) => {
     poll.current = setInterval(async () => {
       try {
-        const s = await fetch(P + `/api/ingest/status?video=${vid}`).then(r => r.json())
-        if (s.state === 'done') { clearInterval(poll.current); onOpen(vid) }
-        else if (s.state === 'error') { clearInterval(poll.current); setJob({ phase: 'error', error: s.error }) }
+        const s = /** @type {IngestStatus} */ (
+          await fetch(P + `/api/ingest/status?video=${vid}`).then(r => r.json())
+        )
+        if (s.state === 'done') { if (poll.current !== null) clearInterval(poll.current); onOpen(vid) }
+        else if (s.state === 'error') { if (poll.current !== null) clearInterval(poll.current); setJob({ phase: 'error', error: s.error ?? 'analysis failed' }) }
         else setJob({ phase: 'analyzing', step: s.step })
       } catch { /* keep polling */ }
     }, 2500)
   }
+  /** @param {File | undefined} file */
   const pick = async (file) => {
+    if (!file) return
     const problem = uploadProblem(file)
     if (problem) { setJob({ phase: 'error', error: problem }); return }
     setJob({ phase: 'uploading', pct: 0 })
     const out = await uploadVideo(P, file, token, (pct) => setJob({ phase: 'uploading', pct }))
-    if (out.state === 'error') { setJob({ phase: 'error', error: out.error }); return }
+    if (out.state === 'error') { setJob({ phase: 'error', error: out.error ?? 'upload failed' }); return }
     onUsed?.()
-    if (out.state === 'done') { onOpen(out.video); return }
+    if (out.state === 'done') { if (out.video) onOpen(out.video); return }
     setJob({ phase: 'analyzing', step: out.step })
-    watch(out.video)
+    if (out.video) watch(out.video)
   }
 
   const busy = job?.phase === 'uploading' || job?.phase === 'analyzing'
@@ -61,6 +82,10 @@ function FileAnalysis({ T, token, onOpen, onUsed }) {
   )
 }
 
+/**
+ * @param {string} url
+ * @returns {string | null}
+ */
 const parseVideoId = (url) => {
   const m = url.match(/(?:v=|youtu\.be\/|embed\/|shorts\/)([\w-]{11})/) || url.match(/^([\w-]{11})$/)
   return m ? m[1] : null
@@ -69,17 +94,22 @@ const parseVideoId = (url) => {
 // The landing's "Analyze your own video": sign in, then hand over a YouTube link. Analysis
 // spends a paid model, so the server takes an account and a daily free tier (serve.py
 // _claim_ingest); saying so up front beats a refusal after the click.
+/**
+ * @param {object} props
+ * @param {Theme} props.T
+ * @param {(videoId: string) => void} props.onOpen
+ */
 export function AnalyzeOwn({ T, onOpen }) {
-  const [identity, setIdentity] = useState(undefined)  // undefined: still restoring
-  const [usage, setUsage] = useState(null)
+  const [identity, setIdentity] = useState(/** @type {Identity | null | undefined} */ (undefined))
+  const [usage, setUsage] = useState(/** @type {Usage | null} */ (null))
   const [url, setUrl] = useState('')
-  const [err, setErr] = useState(null)
+  const [err, setErr] = useState(/** @type {string | null} */ (null))
   useEffect(() => { restore().then(setIdentity).catch(() => setIdentity(null)) }, [])
   const signedIn = !!identity?.token && !identity.anonymous
   const refreshUsage = () => {
-    if (!signedIn) { setUsage(null); return }
+    if (!signedIn || !identity) { setUsage(null); return }
     fetch(P + '/api/billing', { headers: { Authorization: `Bearer ${identity.token}` } })
-      .then(r => r.json()).then(b => setUsage(b.ingest || null)).catch(() => setUsage(null))
+      .then(r => r.json()).then(b => setUsage(/** @type {Billing} */ (b).ingest || null)).catch(() => setUsage(null))
   }
   useEffect(refreshUsage, [signedIn, identity?.token])
 
@@ -101,7 +131,7 @@ export function AnalyzeOwn({ T, onOpen }) {
           </h2>
           <p style={{ margin: '5px 0 0', color: T.sub, fontSize: 13.5, lineHeight: 1.5 }}>
             Paste a YouTube link or upload a recording, and get it back as touchable widgets. Free with an account
-            {left != null ? ` — ${left} of ${usage.limit} left today` : ', a couple of videos a day'}.
+            {left != null ? ` — ${left} of ${usage?.limit ?? 0} left today` : ', a couple of videos a day'}.
           </p>
         </div>
         {identity === undefined ? null : !signedIn ? (

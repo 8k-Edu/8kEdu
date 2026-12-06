@@ -1,9 +1,15 @@
+// @ts-check
 import React from 'react'
 import AppShell from './Sidebar.jsx'
 import { go, mono, useNarrow, useTheme } from './surface.jsx'
 
+/** @typedef {import('./surface.jsx').Theme} Theme */
+
 const REPO = 'https://github.com/8k-Edu/8kEdu'
 
+/**
+ * @param {{ T: Theme, kicker: string, title: string, children: import('react').ReactNode }} props
+ */
 function Section({ T, kicker, title, children }) {
   return (
     <section style={{ marginTop: 56 }}>
@@ -14,6 +20,15 @@ function Section({ T, kicker, title, children }) {
   )
 }
 
+/**
+ * @param {{
+ *   T: Theme,
+ *   primary?: boolean,
+ *   onClick?: () => void,
+ *   href?: string,
+ *   children: import('react').ReactNode,
+ * }} props
+ */
 function Cta({ T, primary, onClick, href, children }) {
   const style = { display: 'inline-block', borderRadius: 999, padding: '11px 22px', fontSize: 15, fontWeight: 800,
     cursor: 'pointer', textDecoration: 'none', background: primary ? T.acc : 'transparent',

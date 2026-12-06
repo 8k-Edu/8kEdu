@@ -1,9 +1,17 @@
+// @ts-check
 // MAIN world: ytInitialPlayerResponse and the player object are page globals an isolated
 // content script cannot see. This exposes just enough of them over postMessage.
-const TAG = '8kedu'
+// tsc checks both content scripts in one global scope; named apart from content.js's TAG.
+const PAGE_TAG = '8kedu'
 
+/** @returns {YtMoviePlayerElement | null} */
+function moviePlayer() {
+  return /** @type {YtMoviePlayerElement | null} */ (document.querySelector('#movie_player'))
+}
+
+/** @returns {YtPlayerResponse | null} */
 function playerResponse() {
-  const player = document.querySelector('#movie_player')
+  const player = moviePlayer()
   if (player && player.getPlayerResponse) {
     try {
       const live = player.getPlayerResponse()
@@ -13,6 +21,7 @@ function playerResponse() {
   return window.ytInitialPlayerResponse || null
 }
 
+/** @returns {KeduDetails} */
 function details() {
   const r = playerResponse()
   const tracks = r?.captions?.playerCaptionsTracklistRenderer?.captionTracks || []
@@ -35,10 +44,12 @@ function details() {
 // changing their mind — the flag drops and the panel stops owning the layout.
 let panelTheater = false
 document.addEventListener('click', (e) => {
-  if (e.isTrusted && e.target?.closest?.('.ytp-size-button')) panelTheater = false
+  if (e.isTrusted && e.target instanceof Element && e.target.closest('.ytp-size-button')) panelTheater = false
 }, true)
+
+/** @param {string} [mode] */
 function theater(mode) {
-  const btn = document.querySelector('.ytp-size-button')
+  const btn = /** @type {HTMLElement | null} */ (document.querySelector('.ytp-size-button'))
   if (!btn) return false
   const up = document.querySelector('ytd-watch-flexy')?.hasAttribute('theater')
   if (mode === 'out') {
@@ -53,15 +64,27 @@ function theater(mode) {
   return true
 }
 
+/**
+ * @param {unknown} value
+ * @returns {value is KeduPageRequest}
+ */
+function isRequest(value) {
+  if (typeof value !== 'object' || value === null) return false
+  const msg = /** @type {Record<string, unknown>} */ (value)
+  return msg.tag === PAGE_TAG && msg.dir === 'req'
+}
+
 window.addEventListener('message', (e) => {
-  if (e.source !== window || e.data?.tag !== TAG || e.data.dir !== 'req') return
+  const data = /** @type {unknown} */ (e.data)
+  if (e.source !== window || !isRequest(data)) return
+  /** @param {unknown} payload */
   const reply = (payload) =>
-    window.postMessage({ tag: TAG, dir: 'res', id: e.data.id, payload }, '*')
-  if (e.data.kind === 'details') reply(details())
-  else if (e.data.kind === 'seek') {
-    const player = document.querySelector('#movie_player')
-    try { player?.seekTo?.(e.data.time, true) } catch { /* ignore */ }
+    window.postMessage({ tag: PAGE_TAG, dir: 'res', id: data.id, payload }, '*')
+  if (data.kind === 'details') reply(details())
+  else if (data.kind === 'seek') {
+    const player = moviePlayer()
+    try { player?.seekTo?.(data.time, true) } catch { /* ignore */ }
     reply(true)
-  } else if (e.data.kind === 'theater') reply(theater(e.data.mode))
+  } else if (data.kind === 'theater') reply(theater(data.mode))
   else reply(null)
 })

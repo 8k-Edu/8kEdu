@@ -1,3 +1,4 @@
+// @ts-check
 // Sign in with ChatGPT, in one place.
 //
 // It can only run against a server on the learner's own machine: OpenAI issues the client
@@ -14,12 +15,25 @@ import { P } from './surface.jsx'
 // its own module because that question is testable without a browser and this one is not.
 export { isLocalOrigin } from './origin.js'
 
+// surface.jsx is still unchecked, so its exported P is typed here rather than inferred.
+/** @type {string} */
+const base = P
+
+/** @typedef {{ ok: true, url: string } | { ok: false, error: string }} StartResponse */
+/** @typedef {{ pending: true }} StartPending */
+/** @typedef {{ signed_in?: boolean, token?: string, email?: string }} SignInStatus */
+/** @typedef {{ token: string, handle: string, mode: 'cloud', client: null }} ChatGPTAuth */
+
 // Where a learner on the hosted site can run this instead. Both ports because Vite picks its
 // own from the branch, and a packaged local server serves the app on 8756.
 export const LOCAL_APP = 'http://localhost:5173'
 
+/**
+ * @returns {Promise<StartResponse | StartPending>}
+ */
 export async function startChatGPTSignIn() {
-  const started = await fetch(P + '/api/siwc/start', {
+  /** @type {StartResponse} */
+  const started = await fetch(base + '/api/siwc/start', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     // The server sends the browser back here when it is done, so the learner lands on the
@@ -32,8 +46,12 @@ export async function startChatGPTSignIn() {
 }
 
 // A session the server already holds — after the redirect back, or in another tab.
+/**
+ * @returns {Promise<ChatGPTAuth | null>}
+ */
 export async function adoptChatGPTSession() {
-  const state = await fetch(P + '/api/siwc/status').then(r => r.ok ? r.json() : null).catch(() => null)
+  /** @type {SignInStatus | null} */
+  const state = await fetch(base + '/api/siwc/status').then(r => r.ok ? r.json() : null).catch(() => null)
   return state?.signed_in && state.token
     ? { token: state.token, handle: state.email || 'chatgpt', mode: 'cloud', client: null }
     : null
@@ -41,6 +59,9 @@ export async function adoptChatGPTSession() {
 
 // The plan session lives in the local server, not in Supabase, so signing out of the account
 // alone would leave it connected with nothing on screen saying so.
+/**
+ * @returns {Promise<void>}
+ */
 export async function signOutChatGPT() {
-  await fetch(P + '/api/siwc/signout', { method: 'POST' }).catch(() => {})
+  await fetch(base + '/api/siwc/signout', { method: 'POST' }).catch(() => {})
 }

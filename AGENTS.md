@@ -28,6 +28,8 @@ samples keyframes, `analyze.py` reads them with a vision model into concept spec
 ```bash
 uv sync && uv run pytest          # Python suite
 uv run ty check                   # Python types (strict; CI-enforced)
+(cd app && npm run typecheck)     # app types (strict; CI-enforced)
+(cd extension && npm run typecheck)  # extension types (strict; CI-enforced)
 ./run.sh                          # whole stack: serve :8756, agent API, dashboard :5174
 ./run.sh --stop                   # stop it; --loop adds the 60s heartbeat
 cd extension && npm test          # extension suite, hermetic, ~8s

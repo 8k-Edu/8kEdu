@@ -62,13 +62,15 @@ Common types: `feat:`, `fix:`, `docs:`, `refactor:`, `test:`, `chore:`.
 
 ## Tests
 
-Run all four before opening a PR:
+Run all checks before opening a PR:
 
 ```bash
 uv sync && uv run pytest                        # Python suite
 uv run ty check                                 # Python types (strict)
-cd app && npm install && npm test               # app unit tests; npm install is required first
-cd extension && npm install && npm test         # extension end-to-end suite
+(cd app && npm install && npm test)             # app unit tests
+(cd app && npm run typecheck)                   # app types (strict)
+(cd extension && npm install && npm test)       # extension end-to-end suite
+(cd extension && npm run typecheck)             # extension types (strict)
 ```
 
 The extension suite needs a Playwright Chromium (`npx playwright install chromium`). Behavior that

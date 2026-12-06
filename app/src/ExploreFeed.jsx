@@ -1,11 +1,37 @@
+// @ts-check
 import React, { useCallback, useEffect, useState } from 'react'
 import { P, Pill, go, jsonOr, mono, useNarrow, useTheme } from './surface.jsx'
 import AppShell from './Sidebar.jsx'
+
+/** @typedef {import('./surface.jsx').Theme} Theme */
+/** @typedef {import('./surface.jsx').ThemeName} ThemeName */
+/** @typedef {import('./api-types').CatalogCard} CatalogCard */
+/** @typedef {import('./api-types').CatalogArea} CatalogArea */
+/** @typedef {import('./api-types').CatalogOverview} CatalogOverview */
+
+/**
+ * A feed row as catalog/api.py returns it.
+ * @typedef {object} Feed
+ * @property {string} id
+ * @property {string} name
+ * @property {string} owner
+ * @property {string} description
+ * @property {number} followers
+ * @property {number} [videos]
+ * @property {string} kind
+ * @property {boolean} [following]
+ */
+
+/** @typedef {{ T: Theme, theme: ThemeName, setTheme: (theme: ThemeName) => void, children: React.ReactNode }} ShellProps */
+
+/** @type {React.ComponentType<ShellProps>} */
+const Shell = AppShell
 
 const API = `${P}/api/catalog`
 const PAGE = 20
 
 // Follows are kept per browser until the catalog knows about accounts.
+/** @returns {string} */
 const followerId = () => {
   try {
     let id = localStorage.getItem('kedu.follower')
@@ -17,17 +43,31 @@ const followerId = () => {
   } catch { return '' }
 }
 
+/** @returns {Set<string>} */
 const readSaved = () => {
-  try { return new Set(JSON.parse(localStorage.getItem('kedu.saved') || '[]')) } catch { return new Set() }
+  try {
+    const raw = /** @type {unknown} */ (JSON.parse(localStorage.getItem('kedu.saved') || '[]'))
+    /** @type {Set<string>} */
+    const saved = new Set()
+    for (const vid of Array.isArray(raw) ? raw : []) if (typeof vid === 'string') saved.add(vid)
+    return saved
+  } catch { return new Set() }
 }
 
+/** @param {string} vid @returns {string} */
 const frame = (vid) => `https://i.ytimg.com/vi/${vid}/hqdefault.jpg`
+/** @param {number|null|undefined} s @returns {string} */
 const clock = (s) => {
   if (!s) return ''
   const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60)
   return h ? `${h}h ${m}m` : `${m} min`
 }
-const count = (n) => (n >= 1e6 ? `${(n / 1e6).toFixed(1)}M` : n >= 1e3 ? `${Math.round(n / 1e3)}K` : `${n || 0}`)
+/** @param {number|null|undefined} n @returns {string} */
+const count = (n) => {
+  const value = n || 0
+  return value >= 1e6 ? `${(value / 1e6).toFixed(1)}M` : value >= 1e3 ? `${Math.round(value / 1e3)}K` : `${value}`
+}
+/** @param {string|null|undefined} iso @returns {string} */
 const ago = (iso) => {
   if (!iso) return ''
   const years = (Date.now() - new Date(iso).getTime()) / 3.156e10
@@ -36,8 +76,17 @@ const ago = (iso) => {
   return months >= 1 ? `${months} month${months > 1 ? 's' : ''} ago` : 'this month'
 }
 
+/** @type {Record<string, string>} */
 const KIND_ICON = { area: '◎', category: '◇', tier: '★', channel: '▶', custom: '✎' }
 
+/**
+ * @param {object} props
+ * @param {Theme} props.T
+ * @param {() => void} props.onClick
+ * @param {string} props.title
+ * @param {boolean} [props.active]
+ * @param {React.ReactNode} props.children
+ */
 function IconButton({ T, onClick, title, active, children }) {
   return (
     <button onClick={onClick} title={title}
@@ -49,6 +98,14 @@ function IconButton({ T, onClick, title, active, children }) {
   )
 }
 
+/**
+ * @param {object} props
+ * @param {Theme} props.T
+ * @param {CatalogCard} props.v
+ * @param {boolean} props.narrow
+ * @param {boolean} props.saved
+ * @param {(vid: string) => void} props.onSave
+ */
 function Card({ T, v, narrow, saved, onSave }) {
   const [more, setMore] = useState(false)
   const open = () => go(`view=library&watch=${v.vid}`)
@@ -104,7 +161,7 @@ function Card({ T, v, narrow, saved, onSave }) {
         {v.why && <p style={{ fontSize: 13.5, color: T.muted, margin: '10px 0 0', fontStyle: 'italic' }}>Why HN recommends it: {v.why}</p>}
 
         <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', marginTop: 16 }}>
-          {v.recommenders > 0 && (
+          {(v.recommenders ?? 0) > 0 && (
             <IconButton T={T} title="Hacker News commenters who recommend it" onClick={open}>▲ {v.recommenders}</IconButton>
           )}
           <IconButton T={T} title={saved ? 'saved' : 'save for later'} active={saved} onClick={() => onSave(v.vid)}>
@@ -132,6 +189,12 @@ function Card({ T, v, narrow, saved, onSave }) {
   )
 }
 
+/**
+ * @param {object} props
+ * @param {Theme} props.T
+ * @param {Feed} props.f
+ * @param {(f: Feed) => void} props.onFollow
+ */
 function FeedCard({ T, f, onFollow }) {
   return (
     <div style={{ border: `1px solid ${T.line}`, borderRadius: 16, padding: 16, display: 'flex', flexDirection: 'column', gap: 8, background: T.panel }}>
@@ -160,6 +223,13 @@ function FeedCard({ T, f, onFollow }) {
   )
 }
 
+/**
+ * @param {object} props
+ * @param {Theme} props.T
+ * @param {CatalogArea[]} props.areas
+ * @param {string} props.me
+ * @param {(id: string) => void} props.onMade
+ */
 function CreateFeed({ T, areas, me, onMade }) {
   const [name, setName] = useState('')
   const [keywords, setKeywords] = useState('')
@@ -169,8 +239,9 @@ function CreateFeed({ T, areas, me, onMade }) {
   const make = async () => {
     const res = await fetch(`${API}/feeds`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ name, keywords, area_id: area || null, follower: me }) }).catch(() => null)
-    const d = res ? await res.json().catch(() => null) : null
-    if (!d?.id) { setError(d?.error || 'could not create the feed'); return }
+    const body = /** @type {unknown} */ (res ? await res.json().catch(() => null) : null)
+    const d = body && typeof body === 'object' ? /** @type {{ id?: unknown, error?: unknown }} */ (body) : null
+    if (!d || typeof d.id !== 'string') { setError(typeof d?.error === 'string' ? d.error : 'could not create the feed'); return }
     onMade(d.id)
   }
   return (
@@ -190,29 +261,42 @@ function CreateFeed({ T, areas, me, onMade }) {
   )
 }
 
+/**
+ * @param {object} props
+ * @param {Theme} props.T
+ * @param {string} props.me
+ * @param {boolean} props.narrow
+ * @param {() => void} props.onClose
+ * @param {() => void} props.onChange
+ */
 function Feeds({ T, me, narrow, onClose, onChange }) {
-  const [tab, setTab] = useState('discover')
+  const [tab, setTab] = useState(/** @type {'discover'|'yours'} */ ('discover'))
   const [q, setQ] = useState('')
-  const [list, setList] = useState(null)
+  const [list, setList] = useState(/** @type {Feed[]|null} */ (null))
   const [creating, setCreating] = useState(false)
-  const [areas, setAreas] = useState([])
+  const [areas, setAreas] = useState(/** @type {CatalogArea[]} */ ([]))
 
   const load = useCallback(async () => {
     const qs = new URLSearchParams({ follower: me, q, mine: tab === 'yours' ? 'true' : 'false', limit: '120' })
-    setList(await jsonOr(`${API}/feeds?${qs}`, []))
+    setList(await jsonOr(`${API}/feeds?${qs}`, /** @type {Feed[]} */ ([])))
   }, [me, q, tab])
   useEffect(() => { const t = setTimeout(load, 200); return () => clearTimeout(t) }, [load])
-  useEffect(() => { jsonOr(`${API}/overview`, null).then(o => setAreas(o?.areas || [])) }, [])
+  useEffect(() => { jsonOr(`${API}/overview`, /** @type {CatalogOverview|null} */ (null)).then(o => setAreas(o?.areas || [])) }, [])
 
+  /** @param {Feed} f */
   const follow = async (f) => {
     const res = await fetch(`${API}/follow`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ feed_id: f.id, follower: me, on: !f.following }) }).catch(() => null)
-    const d = res?.ok ? await res.json() : null
+    const body = /** @type {unknown} */ (res?.ok ? await res.json() : null)
+    const d = body && typeof body === 'object' ? /** @type {{ following?: unknown, followers?: unknown }} */ (body) : null
     if (!d) return
-    setList(l => l.map(x => (x.id === f.id ? { ...x, following: d.following, followers: d.followers } : x)))
+    setList(l => (l || []).map(x => (x.id === f.id
+      ? { ...x, following: d.following === true, followers: typeof d.followers === 'number' ? d.followers : x.followers }
+      : x)))
     onChange()
   }
 
+  /** @param {'discover'|'yours'} id @param {string} label */
   const seg = (id, label) => (
     <button onClick={() => setTab(id)} style={{ border: 'none', borderRadius: 999, padding: '7px 14px', fontSize: 14, cursor: 'pointer',
       background: tab === id ? T.panel : 'transparent', color: tab === id ? T.acc : T.muted, fontWeight: 700 }}>{label}</button>
@@ -253,15 +337,15 @@ export default function ExploreFeed() {
   const [T, theme, setTheme] = useTheme()
   const narrow = useNarrow()
   const [me] = useState(followerId)
-  const [tab, setTab] = useState('foryou')
+  const [tab, setTab] = useState(/** @type {'foryou'|'trending'|'feed'} */ ('foryou'))
   const [feedId, setFeedId] = useState('')
   const [q, setQ] = useState('')
   const [query, setQuery] = useState('')
-  const [items, setItems] = useState([])
+  const [items, setItems] = useState(/** @type {CatalogCard[]} */ ([]))
   const [done, setDone] = useState(false)
   const [loading, setLoading] = useState(true)
   const [offline, setOffline] = useState(false)
-  const [mine, setMine] = useState([])
+  const [mine, setMine] = useState(/** @type {Feed[]} */ ([]))
   const [showFeeds, setShowFeeds] = useState(() => new URLSearchParams(location.search).has('feeds'))
   useEffect(() => {
     const sync = () => setShowFeeds(new URLSearchParams(location.search).has('feeds'))
@@ -273,14 +357,15 @@ export default function ExploreFeed() {
   const [saved, setSaved] = useState(readSaved)
 
   const loadMine = useCallback(() => {
-    jsonOr(`${API}/feeds?${new URLSearchParams({ follower: me, mine: 'true', limit: '50' })}`, []).then(setMine)
+    jsonOr(`${API}/feeds?${new URLSearchParams({ follower: me, mine: 'true', limit: '50' })}`, /** @type {Feed[]} */ ([])).then(setMine)
   }, [me])
   useEffect(loadMine, [loadMine])
 
+  /** @type {(offset: number) => Promise<CatalogCard[]>} */
   const page = useCallback(async (offset) => {
     const qs = new URLSearchParams({ tab, follower: me, q: query, offset: String(offset), limit: String(PAGE) })
     if (feedId) qs.set('feed_id', feedId)
-    const rows = await jsonOr(`${API}/feed?${qs}`, null)
+    const rows = await jsonOr(`${API}/feed?${qs}`, /** @type {CatalogCard[]|null} */ (null))
     setOffline(rows === null)
     return rows || []
   }, [tab, feedId, query, me])
@@ -298,6 +383,7 @@ export default function ExploreFeed() {
     setItems(xs => [...xs, ...rows]); setDone(rows.length < PAGE); setLoading(false)
   }
 
+  /** @param {string} vid */
   const save = (vid) => setSaved(s => {
     const next = new Set(s)
     next.has(vid) ? next.delete(vid) : next.add(vid)
@@ -305,14 +391,16 @@ export default function ExploreFeed() {
     return next
   })
 
+  /** @param {'foryou'|'trending'|'feed'} t @param {string} [f] */
   const pick = (t, f = '') => { setTab(t); setFeedId(f) }
+  /** @param {boolean} active @param {React.ReactNode} label @param {() => void} onClick @param {string} key */
   const chip = (active, label, onClick, key) => (
     <button key={key} onClick={onClick} style={{ border: 'none', borderRadius: 999, padding: '8px 16px', fontSize: 15, cursor: 'pointer',
       whiteSpace: 'nowrap', background: active ? `${T.acc}24` : 'transparent', color: active ? T.acc : T.text, fontWeight: 650 }}>{label}</button>
   )
 
   return (
-    <AppShell T={T} theme={theme} setTheme={setTheme}>
+    <Shell T={T} theme={theme} setTheme={setTheme}>
       <div style={{ maxWidth: 1080, margin: '0 auto', padding: narrow ? '14px 16px 80px' : '18px 24px 80px' }}>
         <form onSubmit={e => { e.preventDefault(); setQuery(q.trim()) }} style={{ marginTop: 8 }}>
           <input value={q} onChange={e => setQ(e.target.value)} placeholder="Search 53,000 lectures, talks and explainers"
@@ -353,6 +441,6 @@ export default function ExploreFeed() {
         </div>
       </div>
       {showFeeds && <Feeds T={T} me={me} narrow={narrow} onClose={closeFeeds} onChange={loadMine} />}
-    </AppShell>
+    </Shell>
   )
 }
