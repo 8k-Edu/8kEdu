@@ -3,7 +3,7 @@
  * One caption fragment from transcript.json.
  * @typedef {object} Cue
  * @property {number} start
- * @property {number} end
+ * @property {number} [end]
  * @property {string} text
  */
 

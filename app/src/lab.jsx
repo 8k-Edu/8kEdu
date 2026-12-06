@@ -1,7 +1,5 @@
 // @ts-check
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-// qrcode ships no type declarations and @types/qrcode is not installed.
-// @ts-expect-error — see the comment above
 import QRCodeModule from 'qrcode'
 import { useWidget } from './PluginWidget.jsx'
 import { ankiUrl, buildDeckHtml, buildMarkdown, buildNotebook, download } from './exporters.js'
@@ -1119,10 +1117,10 @@ function RefineBox({ T, onRefine, busy }) {
 /**
  * @param {object} props
  * @param {string} props.videoId
- * @param {string} props.role
+ * @param {string | null} props.role
  */
 export function Lecture({ videoId, role }) {
-  const roleCfg = ROLES[role]
+  const roleCfg = role ? ROLES[role] : undefined
   const [T, theme, setTheme] = useTheme()
   const narrow = useNarrow(1080)
   const wide = useNarrow(1100) === false

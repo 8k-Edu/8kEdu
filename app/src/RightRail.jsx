@@ -5,7 +5,7 @@ import { buildConceptIndex, searchTranscript, significantTokens } from './studyg
 import { SignInDialog } from './SignInDialog.jsx'
 
 /** @typedef {import('./surface.jsx').Theme} Theme */
-/** @typedef {import('./api-types').Concept} Concept */
+/** @typedef {import('./refinement.js').WidgetSpec & { time: number }} RailConcept */
 /** @typedef {import('./api-types').Identity} Identity */
 /** @typedef {import('./api-types').WidgetResponse} WidgetResponse */
 /** @typedef {import('./refinement.js').WidgetSpec} WidgetSpec */
@@ -426,13 +426,13 @@ function Composer({ T, value, onChange, onSubmit, placeholder, engine, at }) {
 /**
  * @param {object} props
  * @param {Theme} props.T
- * @param {Concept[] | null} [props.concepts]
+ * @param {RailConcept[] | null} [props.concepts]
  * @param {ConceptNode[] | null} props.index
  */
 function Similar({ T, concepts, index }) {
   const related = useMemo(() => {
     if (!index) return null
-    const mine = new Set((concepts || []).flatMap(c => significantTokens(c.title)))
+    const mine = new Set((concepts || []).flatMap(c => significantTokens(c.title ?? '')))
     return index
       .filter(n => n.crossVideo && significantTokens(n.name).some(w => mine.has(w)))
       .slice(0, 12)
@@ -465,7 +465,7 @@ function Similar({ T, concepts, index }) {
   )
 }
 
-/** @typedef {Concept & { mine?: boolean, by?: string }} Moment */
+/** @typedef {RailConcept & { mine?: boolean, by?: string }} Moment */
 
 // Who made a moment comes from the server as `mine`/`by` — never a raw owner id, so a public
 // timeline cannot be read as a list of the people on it. See _attribution in serve.py.
@@ -546,10 +546,10 @@ function Moments({ T, concepts, onSeek }) {
  * @param {Theme} props.T
  * @param {string} [props.videoId]
  * @param {Cue[] | null} [props.cues]
- * @param {Concept[] | null} [props.concepts]
+ * @param {RailConcept[] | null} [props.concepts]
  * @param {(t: number) => void} [props.onSeek]
- * @param {(payload: { text: string, time: number, ask: string }) => void | Promise<void>} [props.onMint]
- * @param {(q: string) => void | Promise<void>} [props.onGenerate]
+ * @param {(payload: { text: string, time: number, ask: string }) => void | Promise<unknown>} [props.onMint]
+ * @param {(q: string) => void | Promise<unknown>} [props.onGenerate]
  * @param {string[]} [props.suggestions]
  * @param {number} [props.at]
  * @param {() => void | Promise<void>} [props.onPullTranscript]
