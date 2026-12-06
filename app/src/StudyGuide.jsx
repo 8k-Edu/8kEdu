@@ -1,3 +1,4 @@
+// @ts-check
 import React, { useEffect, useMemo, useState } from 'react'
 import { RightRail, openAssistant, useRailOpen } from './RightRail.jsx'
 import AppShell from './Sidebar.jsx'
@@ -9,8 +10,53 @@ import {
   thumb, useNarrow, useTheme, useYouTube, videoData,
 } from './surface.jsx'
 
+/** @typedef {import('./surface.jsx').Theme} Theme */
+/** @typedef {import('./surface.jsx').VideoData} VideoData */
+/** @typedef {import('./api-types').CatalogCard} CatalogCard */
+/** @typedef {import('./api-types').Concept} Concept */
+/** @typedef {import('./api-types').TranscriptCue} TranscriptCue */
+/** @typedef {import('./api-types').TranscriptResponse} TranscriptResponse */
+/** @typedef {import('./api-types').WidgetResponse} WidgetResponse */
+/** @typedef {import('./studyguide.js').Section} Section */
+
+/**
+ * RightRail.jsx is unchecked, so its props are declared here.
+ * @typedef {object} RightRailProps
+ * @property {Theme} T
+ * @property {string} [videoId]
+ * @property {TranscriptCue[]} [cues]
+ * @property {Concept[]} [concepts]
+ * @property {(t: number) => void} [onSeek]
+ * @property {() => void} [onPullTranscript]
+ * @property {(question: string) => Promise<string>} [onAsk]
+ */
+
+/**
+ * lab.jsx's Transcript, likewise unchecked.
+ * @typedef {object} TranscriptProps
+ * @property {Theme} T
+ * @property {TranscriptCue[]} cues
+ * @property {number} time
+ * @property {(t: number) => void} seek
+ * @property {number} [maxHeight]
+ */
+
+/** @type {React.ComponentType<RightRailProps>} */
+const RightRailChecked = /** @type {React.ComponentType<RightRailProps>} */ (
+  /** @type {unknown} */ (RightRail))
+/** @type {React.ComponentType<TranscriptProps>} */
+const TranscriptChecked = /** @type {React.ComponentType<TranscriptProps>} */ (
+  /** @type {unknown} */ (Transcript))
+
+/** @param {string} id */
 const known = (id) => CATALOG.find(v => v.id === id)
 
+/**
+ * @param {object} props
+ * @param {Theme} props.T
+ * @param {React.ReactNode} props.label
+ * @param {React.ReactNode} props.value
+ */
 function Meta({ T, label, value }) {
   return (
     <div>
@@ -20,6 +66,13 @@ function Meta({ T, label, value }) {
   )
 }
 
+/**
+ * @param {object} props
+ * @param {Theme} props.T
+ * @param {Section} props.section
+ * @param {(t: number) => void} props.onSeek
+ * @param {boolean} props.playing
+ */
 function Section({ T, section, onSeek, playing }) {
   return (
     <section id={section.id} style={{ scrollMarginTop: 20, padding: '26px 0 6px', borderTop: `1px solid ${T.line}` }}>
@@ -49,7 +102,7 @@ function Section({ T, section, onSeek, playing }) {
               <Stamp T={T} t={entry.concept.time} onSeek={onSeek} />
             </p>
           )}
-          <LiveWidget T={T} spec={entry.concept} onSeek={onSeek} />
+          <LiveWidget T={T} spec={/** @type {import('./surface.jsx').TimedWidgetSpec} */ (entry.concept)} onSeek={onSeek} />
           {entry.passage && (
             <p style={{ fontSize: 12.5, lineHeight: 1.6, color: T.faint, margin: '2px 0 0', fontStyle: 'italic' }}>
               “{entry.passage}”
@@ -73,43 +126,49 @@ function Section({ T, section, onSeek, playing }) {
   )
 }
 
+/**
+ * @param {object} props
+ * @param {string} props.videoId
+ * @param {() => void} [props.onExit]
+ */
 export default function StudyGuide({ videoId, onExit }) {
   const [T, theme, setTheme] = useTheme()
   const narrow = useNarrow()
   const wide = useNarrow(1100) === false
   const [railOpen] = useRailOpen()
-  const [data, setData] = useState(null)
+  const [data, setData] = useState(/** @type {VideoData | null} */ (null))
   const [copied, setCopied] = useState(false)
-  const { holder, time, seek } = useYouTube(videoId)
+  const { holder, time, seek } = useYouTube(videoId, undefined)
 
   // The catalog card: the real title and channel, plus the summary and key points written from
   // the transcript — the page is useful before anyone has run the widget pipeline on the video.
-  const [card, setCard] = useState(null)
+  const [card, setCard] = useState(/** @type {CatalogCard | null} */ (null))
   // A lecture nobody has ingested has no transcript.json on disk, but the server can fetch one
   // from the transcript service on demand, so the assistant can still answer from the lecture.
-  const [fetched, setFetched] = useState(null)
+  const [fetched, setFetched] = useState(/** @type {TranscriptCue[] | null} */ (null))
 
   useEffect(() => { let live = true; videoData(videoId).then(d => live && setData(d)); return () => { live = false } }, [videoId])
   useEffect(() => {
     let live = true
     setCard(null)
-    jsonOr(`${P}/api/catalog/video?vid=${encodeURIComponent(videoId)}`, null)
-      .then(c => live && setCard(c && !c.error ? c : null))
+    jsonOr(`${P}/api/catalog/video?vid=${encodeURIComponent(videoId)}`, /** @type {CatalogCard | { error: true } | null} */ (null))
+      .then(c => live && setCard(c && !('error' in c) ? c : null))
     return () => { live = false }
   }, [videoId])
   const pullTranscript = async () => {
-    const got = await jsonOr(`${P}/api/transcript?video=${encodeURIComponent(videoId)}`, null)
+    const got = await jsonOr(`${P}/api/transcript?video=${encodeURIComponent(videoId)}`, /** @type {TranscriptResponse | null} */ (null))
     setFetched(Array.isArray(got?.cues) ? got.cues : [])
   }
   useEffect(() => {
     setFetched(null)
     if (data && !(data.cues || []).length) pullTranscript()
   }, [data, videoId]) // eslint-disable-line react-hooks/exhaustive-deps
-  const cues = (data?.cues || []).length ? data.cues : (fetched || [])
+  const cues = data && data.cues.length ? data.cues : (fetched || [])
 
   // Without this the assistant could only list matching transcript lines; with it the server
   // answers from the lecture, the same way the lab's assistant does. The session rides along
   // because a cloud model is only spent for a signed-in account.
+  /** @param {string} question @returns {Promise<string>} */
   const askLecture = async (question) => {
     const who = await restore().catch(() => null)
     const r = await fetch(`${P}/api/widget`, {
@@ -118,11 +177,12 @@ export default function StudyGuide({ videoId, onExit }) {
                  ...(who?.token ? { Authorization: `Bearer ${who.token}` } : {}) },
       body: JSON.stringify({ video: videoId, time, ask: question, text: '', answer: true }),
     })
-    const spec = await r.json()
+    const spec = /** @type {WidgetResponse} */ (/** @type {unknown} */ (await r.json()))
     if (spec.error) {
       // A guest out of credits needs an account, not a sentence pointing at a button that is
       // hidden on a narrow screen. The rail opens the sign-in itself from this flag.
       const needSignIn = Boolean(spec.need_account) || (Boolean(spec.need_credits) && !who?.token)
+      /** @type {Error & { needTranscript?: boolean, needSignIn?: boolean }} */
       const err = new Error(needSignIn ? 'Sign in to ask this lecture.' : spec.error)
       err.needTranscript = Boolean(spec.need_transcript)
       err.needSignIn = needSignIn
@@ -132,7 +192,7 @@ export default function StudyGuide({ videoId, onExit }) {
   }
 
   const sections = useMemo(
-    () => (data ? buildSections(data.chapters, data.concepts, data.cues) : []), [data])
+    () => (data ? buildSections(data.chapters, data.concepts, /** @type {import('./studyguide.js').Cue[]} */ (data.cues)) : []), [data])
   const summary = useMemo(
     () => (data ? guideSummary(sections, data.concepts) : null), [sections, data])
 
@@ -189,9 +249,9 @@ export default function StudyGuide({ videoId, onExit }) {
               {!sections.length && card?.summary ? (
               <>
                 <p style={{ fontSize: 15, lineHeight: 1.75, color: T.sub, margin: '8px 0 0' }}>{card.summary}</p>
-                {card.key_points?.length > 0 && (
+                {(card.key_points?.length ?? 0) > 0 && (
                   <ul style={{ margin: '10px 0 0', paddingLeft: 18, color: T.sub, fontSize: 14, lineHeight: 1.7 }}>
-                    {card.key_points.map(k => <li key={k}>{k}</li>)}
+                    {(card.key_points ?? []).map(k => <li key={k}>{k}</li>)}
                   </ul>
                 )}
               </>
@@ -199,7 +259,7 @@ export default function StudyGuide({ videoId, onExit }) {
               <p style={{ fontSize: 15, lineHeight: 1.75, color: T.sub, margin: '8px 0 0' }}>
                 This walkthrough follows the lecture end to end. Every heading is a chapter of the video;
                 every widget below is the figure the teacher drew at that moment, rebuilt as something you can edit.
-                {summary?.highlights?.length ? ` It opens on ${summary.highlights.map(h => h.title.toLowerCase()).join(', ')}.` : ''}
+                {summary?.highlights?.length ? ` It opens on ${summary.highlights.map(h => (h.title || '').toLowerCase()).join(', ')}.` : ''}
               </p>
               )}
               <div style={{ display: 'flex', gap: 8, marginTop: 14, flexWrap: 'wrap' }}>
@@ -226,7 +286,7 @@ export default function StudyGuide({ videoId, onExit }) {
               </div>
             )}
             {!sections.length && cues.length > 0 && (
-              <Transcript T={T} cues={cues} time={time} seek={seek} maxHeight={620} />
+              <TranscriptChecked T={T} cues={cues} time={time} seek={seek} maxHeight={620} />
             )}
             {sections.map(s => (
               <Section key={s.id} T={T} section={s} onSeek={seek} playing={s.index - 1 === playingIndex} />
@@ -252,7 +312,7 @@ export default function StudyGuide({ videoId, onExit }) {
             {(summary?.highlights || []).length > 0 && <div style={railCard}>
               <div style={{ fontSize: 13.5, fontWeight: 750, marginBottom: 8 }}>Concepts in this lecture</div>
               {(summary?.highlights || []).map(h => (
-                <button key={h.time} onClick={() => go(`view=concept&c=${slugify(h.title.split(' ')[0])}`)}
+                <button key={h.time} onClick={() => go(`view=concept&c=${slugify((h.title || '').split(' ')[0])}`)}
                   style={{ display: 'block', width: '100%', textAlign: 'left', background: 'none', border: 'none',
                     padding: '5px 0', color: T.muted, fontSize: 12.5, cursor: 'pointer' }}>
                   ↗ {h.title}
@@ -270,7 +330,7 @@ export default function StudyGuide({ videoId, onExit }) {
           </aside>
         </div>
       </div>
-      <RightRail T={T} videoId={videoId} cues={cues} concepts={data?.concepts} onSeek={seek}
+      <RightRailChecked T={T} videoId={videoId} cues={cues} concepts={data?.concepts} onSeek={seek}
         onPullTranscript={pullTranscript} onAsk={askLecture} />
       </div>
     </div>

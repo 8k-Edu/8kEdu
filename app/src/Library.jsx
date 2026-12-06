@@ -1,25 +1,48 @@
+// @ts-check
 import React, { useEffect, useState } from 'react'
 import { P, Pill, go, jsonOr, mono, useNarrow, useTheme } from './surface.jsx'
 import AppShell from './Sidebar.jsx'
 
+/** @typedef {import('./surface.jsx').Theme} Theme */
+/** @typedef {import('./api-types').CatalogCard} CatalogCard */
+/** @typedef {import('./api-types').CatalogVideo} CatalogVideo */
+/** @typedef {import('./api-types').CatalogChannel} CatalogChannel */
+/** @typedef {import('./api-types').CatalogOverview} CatalogOverview */
+
+/** @typedef {Record<string, string>} Params */
+/** @typedef {CatalogOverview & { offline?: boolean }} Overview */
+
 // The middle-of-video frame rather than the uploader's A/B-tested thumbnail, as HackerTube does.
+/** @param {string} vid */
 const frame = (vid) => `https://i.ytimg.com/vi/${vid}/hq2.jpg`
+/** @type {Record<string, string>} */
 const TIER_COLOR = { S: '#ff7a7a', A: '#ffb46b', B: '#ffe066', C: '#9be38a', D: '#7cc4ff' }
+/** @type {Record<string, string>} */
 const STANCE = { strong_rec: 'loves it', rec: 'recommends', reference: 'cites', critical: 'critical', joke: 'joke' }
 
+/** @returns {Params} */
 const params = () => Object.fromEntries(new URLSearchParams(location.search))
+/** @param {Params} next */
 const navigate = (next) => {
   const q = new URLSearchParams({ view: 'library', ...next })
   for (const [k, v] of [...q]) if (!v) q.delete(k)
   go(q.toString())
 }
+/** @param {number | null | undefined} s */
 const duration = (s) => {
   if (!s) return ''
   const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60)
   return h ? `${h}h ${String(m).padStart(2, '0')}m` : `${m}m`
 }
-const count = (n) => (n >= 1e6 ? `${(n / 1e6).toFixed(1)}M` : n >= 1e3 ? `${Math.round(n / 1e3)}K` : `${n ?? ''}`)
+/** @param {number | null | undefined} n */
+const count = (n) => ((n ?? 0) >= 1e6 ? `${((n ?? 0) / 1e6).toFixed(1)}M`
+  : (n ?? 0) >= 1e3 ? `${Math.round((n ?? 0) / 1e3)}K` : `${n ?? ''}`)
 
+/**
+ * @param {object} props
+ * @param {Theme} props.T
+ * @param {CatalogCard} props.v
+ */
 function VideoCard({ T, v }) {
   return (
     <button onClick={() => navigate({ ...params(), watch: v.vid })}
@@ -45,9 +68,18 @@ function VideoCard({ T, v }) {
   )
 }
 
+/**
+ * @param {object} props
+ * @param {Theme} props.T
+ * @param {Overview | null} props.overview
+ * @param {CatalogChannel[]} props.channels
+ * @param {Params} props.p
+ */
 function CategoryNav({ T, overview, channels, p }) {
+  /** @param {boolean} on @returns {React.CSSProperties} */
   const item = (on) => ({ display: 'flex', width: '100%', gap: 8, background: on ? `${T.acc}22` : 'none', border: 'none',
     borderRadius: 8, padding: '5px 8px', color: on ? T.text : T.muted, fontSize: 12.5, cursor: 'pointer', textAlign: 'left' })
+  /** @type {React.CSSProperties} */
   const n = { fontFamily: mono, fontSize: 10.5, color: T.faint, marginLeft: 'auto' }
   if (p.src === 'tristantube') {
     return ['S', 'A', 'B', 'C', 'D'].map(tier => (
@@ -70,7 +102,7 @@ function CategoryNav({ T, overview, channels, p }) {
         <span>{a.name}</span><span style={n}>{a.videos}</span>
       </button>
       {(p.area === a.id) && a.categories.map(c => (
-        <button key={c.id} title={c.description} onClick={() => navigate({ src: 'hackertube', area: a.id, cat: c.id })}
+        <button key={c.id} title={c.description ?? undefined} onClick={() => navigate({ src: 'hackertube', area: a.id, cat: c.id })}
           style={{ ...item(p.cat === c.id), paddingLeft: 18 }}>
           <span>{c.name}</span><span style={n}>{c.videos}</span>
         </button>
@@ -79,11 +111,21 @@ function CategoryNav({ T, overview, channels, p }) {
   ))
 }
 
+/**
+ * @param {object} props
+ * @param {Theme} props.T
+ * @param {string} props.vid
+ * @param {boolean} props.narrow
+ */
 function Watch({ T, vid, narrow }) {
-  const [v, setV] = useState(null)
-  useEffect(() => { setV(null); jsonOr(`${P}/api/catalog/video?vid=${vid}`, { error: true }).then(setV) }, [vid])
+  const [v, setV] = useState(/** @type {CatalogVideo | { error: true } | null} */ (null))
+  useEffect(() => {
+    setV(null)
+    jsonOr(`${P}/api/catalog/video?vid=${vid}`, /** @type {CatalogVideo | { error: true }} */ ({ error: true })).then(setV)
+  }, [vid])
   if (!v) return <div style={{ color: T.faint, padding: 30 }}>loading…</div>
-  if (v.error) return <div style={{ color: T.faint, padding: 30 }}>This video is not in the catalog.</div>
+  if ('error' in v) return <div style={{ color: T.faint, padding: 30 }}>This video is not in the catalog.</div>
+  /** @param {boolean} primary @returns {React.CSSProperties} */
   const button = (primary) => ({ background: primary ? T.acc : 'transparent', color: primary ? T.accText : T.text,
     border: primary ? 'none' : `1px solid ${T.line}`, borderRadius: 999, padding: '7px 15px', fontSize: 13, fontWeight: 750, cursor: 'pointer' })
   const box = { background: T.panel, border: `1px solid ${T.line}`, borderRadius: 14, padding: 14 }
@@ -121,7 +163,7 @@ function Watch({ T, vid, narrow }) {
         </div>}
         {v.channel?.blurb && <div style={{ ...box, marginBottom: 16 }}>
           <div style={{ fontSize: 12, fontFamily: mono, color: T.faint, marginBottom: 6 }}>
-            Tristan on {v.channel.name} <b style={{ color: TIER_COLOR[v.channel.tier] }}>{v.channel.tier} tier</b> · {v.channel.tag}</div>
+            Tristan on {v.channel.name} <b style={{ color: TIER_COLOR[v.channel.tier ?? ''] }}>{v.channel.tier} tier</b> · {v.channel.tag}</div>
           <div style={{ fontSize: 13.5, lineHeight: 1.6, color: T.sub }}>{v.channel.blurb}</div>
         </div>}
         {v.mentions?.length > 0 && <section>
@@ -162,9 +204,9 @@ export default function Library() {
   const [T, theme, setTheme] = useTheme()
   const narrow = useNarrow()
   const [p, setP] = useState(params)
-  const [overview, setOverview] = useState(null)
-  const [channels, setChannels] = useState([])
-  const [videos, setVideos] = useState([])
+  const [overview, setOverview] = useState(/** @type {Overview | null} */ (null))
+  const [channels, setChannels] = useState(/** @type {CatalogChannel[]} */ ([]))
+  const [videos, setVideos] = useState(/** @type {CatalogCard[]} */ ([]))
   const [more, setMore] = useState(false)
   const [q, setQ] = useState(p.q || '')
   const src = p.src || 'hackertube'
@@ -172,38 +214,41 @@ export default function Library() {
   useEffect(() => {
     const sync = () => setP(params())
     addEventListener('popstate', sync)
-    jsonOr(`${P}/api/catalog/overview`, { offline: true }).then(setOverview)
-    jsonOr(`${P}/api/catalog/channels`, []).then(setChannels)
+    jsonOr(`${P}/api/catalog/overview`, /** @type {Overview} */ ({ sources: [], areas: [], queue: {}, offline: true })).then(setOverview)
+    jsonOr(`${P}/api/catalog/channels`, /** @type {CatalogChannel[]} */ ([])).then(setChannels)
     return () => removeEventListener('popstate', sync)
   }, [])
 
   const filters = { source: src, area: p.area, category: p.cat, channel: p.ch, tier: p.tier, q: p.q,
     long: p.long, ready: p.ready, sort: p.sort }
+  /** @param {number} offset */
   const query = (offset) => {
-    const u = new URLSearchParams({ offset, limit: 36 })
+    const u = new URLSearchParams({ offset: String(offset), limit: '36' })
     for (const [k, v] of Object.entries(filters)) if (v) u.set(k, v)
     return `${P}/api/catalog/videos?${u}`
   }
   useEffect(() => {
     if (p.watch) return
     let alive = true
-    jsonOr(query(0), []).then(rows => { if (alive) { setVideos(rows); setMore(rows.length === 36) } })
+    jsonOr(query(0), /** @type {CatalogCard[]} */ ([])).then(rows => { if (alive) { setVideos(rows); setMore(rows.length === 36) } })
     return () => { alive = false }
   }, [JSON.stringify(filters), p.watch])
   const loadMore = async () => {
-    const rows = await jsonOr(query(videos.length), [])
+    const rows = await jsonOr(query(videos.length), /** @type {CatalogCard[]} */ ([]))
     setVideos(v => [...v, ...rows]); setMore(rows.length === 36)
   }
 
+  /** @param {boolean} on @returns {React.CSSProperties} */
   const tab = (on) => ({ background: on ? T.text : T.panel, color: on ? T.solid : T.text, border: `1px solid ${T.line}`,
     borderRadius: 999, padding: '6px 14px', fontSize: 13, fontWeight: 700, cursor: 'pointer' })
+  /** @param {string} k */
   const toggle = (k) => navigate({ ...p, watch: '', [k]: p[k] ? '' : '1' })
   const source = overview?.sources?.find(s => s.id === src)
   const heading = p.ch ? channels.find(c => c.id === p.ch)?.name
     : p.cat ? overview?.areas?.flatMap(a => a.categories).find(c => c.id === p.cat)?.name
     : p.area ? overview?.areas?.find(a => a.id === p.area)?.name
     : p.tier ? `${p.tier} tier` : p.q ? `“${p.q}”` : src === 'tristantube' ? "Tristan's tier list" : 'What Hacker News keeps recommending'
-  const channel = p.ch && channels.find(c => c.id === p.ch)
+  const channel = p.ch ? channels.find(c => c.id === p.ch) : undefined
   const done = overview?.queue?.done || 0
   const total = overview?.queue ? Object.values(overview.queue).reduce((a, b) => a + b, 0) : 0
 
@@ -239,7 +284,7 @@ export default function Library() {
             <main style={{ minWidth: 0 }}>
               <h1 style={{ fontSize: 'clamp(22px,3vw,30px)', letterSpacing: '-.03em', margin: '0 0 6px' }}>{heading}</h1>
               {channel?.blurb && <p style={{ color: T.sub, fontSize: 13.5, lineHeight: 1.6, maxWidth: 820, margin: '0 0 8px' }}>
-                {channel.blurb} <a href={channel.url} target="_blank" rel="noopener" style={{ color: T.muted }}>channel ↗</a></p>}
+                {channel.blurb} <a href={channel.url ?? undefined} target="_blank" rel="noopener" style={{ color: T.muted }}>channel ↗</a></p>}
               <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', margin: '8px 0 16px' }}>
                 {[['long', 'Longs (40m+)'], ['ready', 'transcript ready']].map(([k, label]) => (
                   <button key={k} onClick={() => toggle(k)} style={{ ...tab(!!p[k]), padding: '4px 11px', fontSize: 12 }}>{label}</button>
@@ -250,7 +295,7 @@ export default function Library() {
                   <option value="recent">newest</option><option value="long">longest</option>
                 </select>
                 {source && <span style={{ fontSize: 11.5, color: T.faint }}>
-                  {source.videos.toLocaleString()} videos · <a href={source.url} target="_blank" rel="noopener" style={{ color: T.faint }}>{source.attribution}</a></span>}
+                  {source.videos.toLocaleString()} videos · <a href={source.url ?? undefined} target="_blank" rel="noopener" style={{ color: T.faint }}>{source.attribution}</a></span>}
               </div>
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(230px, 1fr))', gap: '22px 16px' }}>
                 {videos.map(v => <VideoCard key={v.vid} T={T} v={v} />)}
