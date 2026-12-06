@@ -620,7 +620,7 @@ export function Notebook({ params, onState }: { params: NotebookParams, onState?
   }, [])
 
   useEffect(() => {
-    const t = setTimeout(() => run(cells, vals), 350) // debounce slider drags
+    const t = setTimeout(() => { void run(cells, vals) }, 350) // debounce slider drags
     return () => clearTimeout(t)
   }, [cells, vals, run])
 

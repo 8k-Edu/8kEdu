@@ -94,12 +94,13 @@ function Account({ T, collapsed, small }: AccountProps) {
     const found = isLocalOrigin() ? await adoptChatGPTSession().catch(() => null) : null
     setWho(found || await restore().catch(() => null))
   }
-  useEffect(() => { read() }, [])
+  useEffect(() => { void read() }, [])
   // A sign-in can now start anywhere — the rail, a page, this button — so re-read who we are
   // whenever one lands rather than only on mount.
   useEffect(() => {
-    addEventListener(IDENTITY_EVENT, read)
-    return () => removeEventListener(IDENTITY_EVENT, read)
+    const onIdentity = () => { void read() }
+    addEventListener(IDENTITY_EVENT, onIdentity)
+    return () => removeEventListener(IDENTITY_EVENT, onIdentity)
   }, [])  // eslint-disable-line react-hooks/exhaustive-deps
   const name = who?.email || (who?.token ? who.handle : '')
   const signedIn = who?.mode === 'cloud' && !who.anonymous && name

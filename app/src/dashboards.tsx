@@ -185,7 +185,7 @@ const authHeaders = (token: string | null): Record<string, string> => token ? { 
 
 function useSessionToken(): string | null {
   const [token, setToken] = useState<string | null>(null)
-  useEffect(() => { restore().then(identity => setToken(identity?.token || null)) }, [])
+  useEffect(() => { void restore().then(identity => setToken(identity?.token || null)) }, [])
   return token
 }
 
@@ -237,8 +237,8 @@ function XPosts({ T }: XPostsProps) {
   useEffect(() => {
     const load = () => fetch(P + '/agent/xposts?limit=8').then(r => r.json())
       .then((d: XPostsResponse) => { if (d.ok) setPosts(d.posts) }).catch(() => {})
-    load()
-    const id = setInterval(load, 30000)
+    void load()
+    const id = setInterval(() => { void load() }, 30000)
     return () => clearInterval(id)
   }, [])
   return (
@@ -289,8 +289,8 @@ export function AgentDashboard({ onExit }: DashboardProps) {
     } catch (e) { setErr('agent api offline — start agent/api.py') }
   }
   useEffect(() => {
-    load(); fetch(P + '/agent/containment').then(r => r.json()).then((d: Containment) => setContain(d)).catch(() => {})
-    const id = setInterval(load, 2500)
+    void load(); fetch(P + '/agent/containment').then(r => r.json()).then((d: Containment) => setContain(d)).catch(() => {})
+    const id = setInterval(() => { void load() }, 2500)
     return () => clearInterval(id)
   }, [])
 
@@ -625,7 +625,7 @@ export function RecursiveDashboard({ onExit }: DashboardProps) {
       setErr(error instanceof Error ? error.message : 'agent api offline')
     }
   }
-  useEffect(() => { load() }, [])
+  useEffect(() => { void load() }, [])
 
   const runAction = async (kind: string, path: string, payload: unknown) => {
     setBusy(kind)
@@ -941,8 +941,8 @@ function EngineLivePanel({ T }: EngineLivePanelProps) {
         setErr(true)
       }
     }
-    tick()
-    const id = setInterval(tick, 1000)
+    void tick()
+    const id = setInterval(() => { void tick() }, 1000)
     return () => { alive = false; clearInterval(id) }
   }, [])
 
@@ -978,7 +978,7 @@ export function PerfDashboard({ onExit }: DashboardProps) {
       setErr('agent api offline — start agent/api.py')
     }
   }
-  useEffect(() => { load(); const id = setInterval(load, 2000); return () => clearInterval(id) }, [scope, token])
+  useEffect(() => { void load(); const id = setInterval(() => { void load() }, 2000); return () => clearInterval(id) }, [scope, token])
 
   const events = data?.events || []
   const agg = data?.aggregates || {}

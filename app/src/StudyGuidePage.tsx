@@ -120,13 +120,13 @@ export default function StudyGuide({ videoId }: StudyGuideProps) {
 
   useEffect(() => {
     let live = true
-    videoData(videoId).then(d => { if (live) setData(d) })
+    void videoData(videoId).then(d => { if (live) setData(d) })
     return () => { live = false }
   }, [videoId])
   useEffect(() => {
     let live = true
     setCard(null)
-    jsonOr<CatalogCard | { error: true } | null>(`${P}/api/catalog/video?vid=${encodeURIComponent(videoId)}`, null)
+    void jsonOr<CatalogCard | { error: true } | null>(`${P}/api/catalog/video?vid=${encodeURIComponent(videoId)}`, null)
       .then(c => { if (live) setCard(c && !('error' in c) ? c : null) })
     return () => { live = false }
   }, [videoId])
@@ -136,7 +136,7 @@ export default function StudyGuide({ videoId }: StudyGuideProps) {
   }
   useEffect(() => {
     setFetched(null)
-    if (data && !(data.cues || []).length) pullTranscript()
+    if (data && !(data.cues || []).length) void pullTranscript()
   }, [data, videoId]) // eslint-disable-line react-hooks/exhaustive-deps
   const cues = data && data.cues.length ? data.cues : (fetched || [])
 
@@ -175,7 +175,7 @@ export default function StudyGuide({ videoId }: StudyGuideProps) {
 
   const cite = () => {
     const title = meta?.title || videoId
-    navigator.clipboard?.writeText(
+    void navigator.clipboard?.writeText(
       `8kEdu study guide — ${title}${meta ? ` (${meta.channel})` : ''}. ${summary?.moments ?? 0} grounded interactive moments. ${location.href}`)
     setCopied(true); setTimeout(() => setCopied(false), 1600)
   }

@@ -95,7 +95,7 @@ export default function ConceptPage({ slug, onExit }: ConceptPageProps) {
       setNodes(buildConceptIndex(loaded))
       setSource('stitched in the browser from the committed pipeline data')
     }
-    boot()
+    void boot()
     return () => { alive = false }
   }, [])
 

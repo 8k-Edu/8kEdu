@@ -45,7 +45,7 @@ export function ProviderPicker({ T, token, onChange }: ProviderPickerProps) {
     }
   }, [token])
 
-  useEffect(() => { load() }, [load])
+  useEffect(() => { void load() }, [load])
 
   const loadModels = async (p: Provider): Promise<string[] | null> => {
     try {
@@ -66,7 +66,7 @@ export function ProviderPicker({ T, token, onChange }: ProviderPickerProps) {
     setKeyValue('')
     setModelValue(p.models.length ? modelsFor(p)[0] || '' : '')
     setNote('')
-    loadModels(p).then(list => {
+    void loadModels(p).then(list => {
       if (list?.length) setModelValue(value => value || list[0])
     })
   }
@@ -170,7 +170,7 @@ export function ProviderPicker({ T, token, onChange }: ProviderPickerProps) {
                     onClick={() => {
                       const key = keyValue.trim()
                       setKeyValue('')
-                      submit(p, key, modelValue)
+                      void submit(p, key, modelValue)
                     }}
                     style={{ ...small, flex: 1, background: T.acc, borderColor: T.acc, color: T.accText }}>
                     {saving ? 'saving…' : 'save'}
