@@ -96,14 +96,29 @@ if (AUTHOR && !owners[AUTHOR] && !process.env.QA_DEFAULT_ASSIGNEE) {
   log(`no Linear user mapped for GitHub @${AUTHOR}; filing unassigned (add them to owners.json)`)
 }
 
+// `ci` is a workspace label; team labels alone would miss it.
 const labels = await gql(
-  `query($team: String!) { team(id: $team) { labels(first: 100) { nodes { id name } } } }`,
+  `query($team: String!) {
+    team(id: $team) { labels(first: 100) { nodes { id name } } }
+    issueLabels(first: 100) { nodes { id name } }
+  }`,
   { team: TEAM },
 )
-const existingLabels = new Map(labels.team.labels.nodes.map((label) => [label.name.toLowerCase(), label.id]))
+const existingLabels = new Map(
+  [...labels.team.labels.nodes, ...labels.issueLabels.nodes].map((label) => [label.name.toLowerCase(), label.id]),
+)
 // Creating a label needs the `write` scope, which the app deliberately does not request. Attach an
 // existing `ci` label when the team has one and file without it otherwise.
 if (!existingLabels.has('ci')) log('team has no `ci` label; filing without one')
+
+// Closed issues do not describe today's failure, so a recurrence refiles; only an open one dedupes.
+const states = await gql(
+  `query($team: String!) { team(id: $team) { states(first: 50) { nodes { id name type } } } }`,
+  { team: TEAM },
+)
+const targetState =
+  states.team.states.nodes.find((state) => state.name.toLowerCase() === 'todo') ||
+  states.team.states.nodes.find((state) => state.type === 'unstarted')
 
 const describe = (id, group) => {
   const first = group[0]
@@ -135,16 +150,19 @@ for (const [id, group] of groups) {
   const title = `[qa-${id}] Console error in ${short(first.test || first.spec || 'a test', 80)}: ${short(first.text, 70)}`
 
   const found = await gql(
-    `query($team: ID!, $q: String!) { issues(filter: { team: { id: { eq: $team } }, title: { contains: $q } }, first: 1) { nodes { identifier url } } }`,
+    `query($team: ID!, $q: String!) { issues(filter: { team: { id: { eq: $team } }, title: { contains: $q } }, first: 10) { nodes { identifier url state { type } } } }`,
     { team: TEAM, q: `[qa-${id}]` },
   )
-  if (found.issues.nodes.length) {
-    log(`${id}: already filed as ${found.issues.nodes[0].identifier}; skipping`)
+  const open = found.issues.nodes.find((node) => !['completed', 'canceled'].includes(node.state.type))
+  if (open) {
+    log(`${id}: already open as ${open.identifier}; skipping`)
     continue
   }
+  if (found.issues.nodes.length) log(`${id}: previous issue closed; filing again`)
 
   const input = {
     teamId: TEAM,
+    ...(targetState ? { stateId: targetState.id } : {}),
     title,
     description: describe(id, group),
     ...(existingLabels.has('ci') ? { labelIds: [existingLabels.get('ci')] } : {}),
