@@ -1,6 +1,13 @@
+// @ts-check
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { evalFormula } from './formula.js'
 import './widgets.css'
+
+/** @typedef {import('./refinement.js').WidgetParams} WidgetParams */
+/** @typedef {import('./refinement.js').WidgetParamValue} WidgetParamValue */
+
+/** @typedef {number[][]} Matrix */
+/** @typedef {(state: WidgetParams) => void} OnState */
 
 // ---------- Alammar-style role colors (Illustrated Transformer) ----------
 export const ROLE = {
@@ -10,6 +17,7 @@ export const ROLE = {
   w: '#56d364',   // weights / outputs — green
 }
 
+/** @type {import('react').CSSProperties} */
 const card = {
   background: 'var(--kw-surface)', border: '1px solid var(--kw-line)', borderRadius: 12,
   padding: 16, display: 'flex', flexDirection: 'column', gap: 10,
@@ -17,22 +25,49 @@ const card = {
 
 // Value drives lightness, and which way depends on the page behind it: darker-is-more on a
 // light background, brighter-is-more on a dark one.
+/**
+ * @param {number} v
+ * @param {number} lo
+ * @param {number} hi
+ * @returns {number}
+ */
 function heatLightness(v, lo, hi) {
   const t = hi === lo ? 0.5 : Math.max(0, Math.min(1, (v - lo) / (hi - lo)))
   return document.documentElement.dataset.theme === 'light' ? 92 - t * 42 : 18 + t * 38
 }
 
+/**
+ * @param {number} v
+ * @param {number} lo
+ * @param {number} hi
+ * @param {number} [hue]
+ * @returns {string}
+ */
 function heat(v, lo, hi, hue = 210) {
   return `hsl(${hue}, 65%, ${heatLightness(v, lo, hi)}%)`
 }
 
+/**
+ * @param {Matrix} m
+ * @param {number} rows
+ * @param {number} cols
+ * @returns {Matrix}
+ */
 export const resizeMatrix = (m, rows, cols) =>
   Array.from({ length: rows }, (_, i) =>
     Array.from({ length: cols }, (_, j) => m[i]?.[j] ?? 0))
 
 const MDIM_MIN = 1, MDIM_MAX = 6
 
+/**
+ * @param {object} props
+ * @param {string} props.label
+ * @param {number} props.value
+ * @param {(value: number) => void} props.onChange
+ * @param {string} [props.color]
+ */
 function DimStepper({ label, value, onChange, color }) {
+  /** @type {import('react').CSSProperties} */
   const btn = {
     background: 'none', border: '1px solid var(--kw-line)', color: 'var(--kw-muted)',
     borderRadius: 4, width: 16, height: 16, fontSize: 10, lineHeight: '13px', padding: 0,
@@ -47,6 +82,8 @@ function DimStepper({ label, value, onChange, color }) {
 }
 
 // fill generators — the matrix toolkit
+/** @typedef {{ key: string, icon: string, hint: string, gen: (r: number, c: number) => Matrix }} Fill */
+/** @type {Fill[]} */
 const FILLS = [
   { key: 'dice', icon: '🎲', hint: 'random ints 0–9', gen: (r, c) => grid(r, c, () => Math.floor(Math.random() * 10)) },
   { key: 'noise', icon: '±', hint: 'random −1…1', gen: (r, c) => grid(r, c, () => Math.round((Math.random() * 2 - 1) * 10) / 10) },
@@ -54,8 +91,20 @@ const FILLS = [
   { key: 'tril', icon: '◣', hint: 'lower-triangular ones', gen: (r, c) => grid(r, c, (i, j) => (j <= i ? 1 : 0)) },
   { key: 'zeros', icon: '0', hint: 'zeros', gen: (r, c) => grid(r, c, () => 0) },
 ]
+/**
+ * @param {number} r
+ * @param {number} c
+ * @param {(i: number, j: number) => number} f
+ * @returns {Matrix}
+ */
 const grid = (r, c, f) => Array.from({ length: r }, (_, i) => Array.from({ length: c }, (_, j) => f(i, j)))
 
+/**
+ * @param {object} props
+ * @param {Matrix} props.m
+ * @param {(m: Matrix) => void} props.onChange
+ * @param {string} [props.color]
+ */
 function MatrixToolkit({ m, onChange, color }) {
   return (
     <span style={{ display: 'inline-flex', gap: 3, marginLeft: 8 }}>
@@ -71,6 +120,16 @@ function MatrixToolkit({ m, onChange, color }) {
   )
 }
 
+/**
+ * @param {object} props
+ * @param {Matrix} props.m
+ * @param {(m: Matrix) => void} props.onChange
+ * @param {string} props.label
+ * @param {string} [props.color]
+ * @param {boolean} [props.resizable]
+ * @param {boolean} [props.lockRows]
+ * @param {boolean} [props.lockCols]
+ */
 function MatrixInput({ m, onChange, label, color = 'var(--kw-muted)', resizable = true, lockRows = false, lockCols = false }) {
   const [rows, cols] = [m.length, m[0].length]
   return (
@@ -96,6 +155,14 @@ function MatrixInput({ m, onChange, label, color = 'var(--kw-muted)', resizable 
   )
 }
 
+/**
+ * @param {object} props
+ * @param {Matrix} props.m
+ * @param {string} props.label
+ * @param {boolean} [props.colorize]
+ * @param {number} [props.hue]
+ * @param {string} [props.color]
+ */
 function MatrixView({ m, label, colorize, hue = 210, color = 'var(--kw-muted)' }) {
   const flat = m.flat()
   const [lo, hi] = [Math.min(...flat), Math.max(...flat)]
@@ -117,9 +184,19 @@ function MatrixView({ m, label, colorize, hue = 210, color = 'var(--kw-muted)' }
   )
 }
 
+/**
+ * @param {Matrix} a
+ * @param {Matrix} b
+ * @returns {Matrix}
+ */
 const matmul = (a, b) =>
   a.map(row => b[0].map((_, j) => row.reduce((s, v, k) => s + v * b[k][j], 0)))
 
+/**
+ * @param {number[]} row
+ * @param {number} [temp]
+ * @returns {number[]}
+ */
 const softmaxRow = (row, temp = 1) => {
   const mx = Math.max(...row)
   const ex = row.map(v => Math.exp((v - mx) / temp))
@@ -127,6 +204,12 @@ const softmaxRow = (row, temp = 1) => {
   return ex.map(v => v / sum)
 }
 
+/**
+ * @param {object} props
+ * @param {number} props.temp
+ * @param {(temp: number) => void} props.setTemp
+ * @param {number} [props.min]
+ */
 function TempSlider({ temp, setTemp, min = 0.05 }) {
   return (
     <label style={{ fontSize: 12, color: 'var(--kw-muted)' }}>
@@ -139,14 +222,19 @@ function TempSlider({ temp, setTemp, min = 0.05 }) {
 
 // ---------- the four widgets (all report live state via onState) ----------
 
+/** @typedef {WidgetParams & { a?: Matrix, b?: Matrix }} MatrixMulParams */
+
+/** @param {{ params: MatrixMulParams, onState?: OnState }} props */
 export function MatrixMul({ params, onState }) {
-  const [a, setA] = useState(params.a ?? [[1, 2], [3, 4]])
-  const [b, setB] = useState(params.b ?? [[5, 6], [7, 8]])
+  const [a, setA] = useState(/** @type {Matrix} */ (params.a ?? [[1, 2], [3, 4]]))
+  const [b, setB] = useState(/** @type {Matrix} */ (params.b ?? [[5, 6], [7, 8]]))
   useEffect(() => { onState?.({ a, b }) }, [a, b, onState])
+  /** @param {Matrix} next */
   const changeA = (next) => {
     setA(next)
     if (next[0].length !== b.length) setB(resizeMatrix(b, next[0].length, b[0].length))
   }
+  /** @param {Matrix} next */
   const changeB = (next) => {
     setB(next.length === a[0].length ? next : resizeMatrix(next, a[0].length, next[0].length))
   }
@@ -159,22 +247,27 @@ export function MatrixMul({ params, onState }) {
         <span style={{ fontSize: 22, color: 'var(--kw-muted)' }}>×</span>
         <MatrixInput m={b} onChange={changeB} label={`B (${b.length}×${b[0].length}) — rows follow A`} color={ROLE.k} lockRows />
         <span style={{ fontSize: 22, color: 'var(--kw-muted)' }}>=</span>
-        {ok ? <MatrixView m={c} label="A·B — edit inputs, watch it move" colorize hue={130} color={ROLE.w} />
+        {ok && c ? <MatrixView m={c} label="A·B — edit inputs, watch it move" colorize hue={130} color={ROLE.w} />
             : <span style={{ color: 'var(--kw-error)' }}>shape mismatch</span>}
       </div>
     </div>
   )
 }
 
+/** @typedef {WidgetParams & { q?: Matrix, k?: Matrix, temperature?: number }} AttentionParams */
+
+/** @param {{ params: AttentionParams, onState?: OnState }} props */
 export function Attention({ params, onState }) {
-  const [q, setQ] = useState(params.q ?? [[1, 0], [0, 1], [1, 1]])
-  const [k, setK] = useState(params.k ?? [[1, 0], [0, 1], [1, -1]])
+  const [q, setQ] = useState(/** @type {Matrix} */ (params.q ?? [[1, 0], [0, 1], [1, 1]]))
+  const [k, setK] = useState(/** @type {Matrix} */ (params.k ?? [[1, 0], [0, 1], [1, -1]]))
   const [temp, setTemp] = useState(params.temperature ?? 1)
   useEffect(() => { onState?.({ q, k, temperature: temp }) }, [q, k, temp, onState])
+  /** @param {Matrix} next */
   const changeQ = (next) => {
     setQ(next)
     if (next[0].length !== k[0].length) setK(resizeMatrix(k, k.length, next[0].length))
   }
+  /** @param {Matrix} next */
   const changeK = (next) => {
     setK(next)
     if (next[0].length !== q[0].length) setQ(resizeMatrix(q, q.length, next[0].length))
@@ -196,8 +289,11 @@ export function Attention({ params, onState }) {
   )
 }
 
+/** @typedef {WidgetParams & { logits?: number[], temperature?: number }} SoftmaxParams */
+
+/** @param {{ params: SoftmaxParams, onState?: OnState }} props */
 export function Softmax({ params, onState }) {
-  const [logits, setLogits] = useState(params.logits ?? [2, 1, 0.5, -1])
+  const [logits, setLogits] = useState(/** @type {number[]} */ (params.logits ?? [2, 1, 0.5, -1]))
   const [temp, setTemp] = useState(params.temperature ?? 1)
   useEffect(() => { onState?.({ logits, temperature: temp }) }, [logits, temp, onState])
   const probs = softmaxRow(logits, temp)
@@ -234,6 +330,10 @@ export function Softmax({ params, onState }) {
   )
 }
 
+/** @typedef {{ name?: string, min?: number, max?: number, value?: number, step?: number }} RawSlider */
+/** @typedef {WidgetParams & { sliders?: (string|RawSlider)[], expr?: string }} FunctionPlotParams */
+
+/** @param {{ params: FunctionPlotParams, onState?: OnState }} props */
 export function FunctionPlot({ params, onState }) {
   // the VLM sometimes emits sliders as bare names ("w") and exprs as equations ("y = w*x") —
   // normalize both so a loose spec renders instead of crashing the app
@@ -241,7 +341,8 @@ export function FunctionPlot({ params, onState }) {
     typeof s === 'string'
       ? { name: s, min: -5, max: 5, value: 1 }
       : { name: s.name ?? 'k', min: s.min ?? -5, max: s.max ?? 5, value: s.value ?? 1 })
-  const [vals, setVals] = useState(Object.fromEntries(sliders.map(s => [s.name, s.value])))
+  const [vals, setVals] = useState(/** @type {Record<string, number>} */ (
+    Object.fromEntries(sliders.map(s => [s.name, s.value]))))
   const expr = String(params.expr ?? 'Math.sin(x)').replace(/^\s*[A-Za-z_]\w*\s*=\s*/, '')
   useEffect(() => {
     onState?.({ expr, sliders: sliders.map(s => ({ ...s, value: vals[s.name] ?? s.value })) })
@@ -255,6 +356,7 @@ export function FunctionPlot({ params, onState }) {
   const pts = useMemo(() => {
     if (!fn) return ''
     const args = Object.values(vals)
+    /** @type {[number, number][]} */
     const ys = []
     for (let i = 0; i <= 200; i++) {
       const x = -6 + (12 * i) / 200
@@ -288,6 +390,19 @@ export function FunctionPlot({ params, onState }) {
 // spec: { widget: "composite", components: [{id, type, ...}], }
 // expr components recompute from a scope of all earlier component values.
 
+/**
+ * @typedef {object} CompositeEnv
+ * @property {(a: Matrix, b: Matrix) => Matrix} matmul
+ * @property {(v: number[], t?: number) => number[]} softmax
+ * @property {(m: Matrix) => Matrix} rowNormalize
+ * @property {(n: number) => Matrix} lowerTriOnes
+ * @property {(m: Matrix) => Matrix} transpose
+ * @property {(n: number) => number[]} range
+ * @property {(x: number, d?: number) => number} round
+ * @property {Math} Math
+ */
+
+/** @type {CompositeEnv} */
 const ENV = {
   matmul,
   softmax: (v, t = 1) => softmaxRow(v, t),
@@ -303,6 +418,11 @@ const ENV = {
   Math,
 }
 
+/**
+ * @param {string} expr
+ * @param {Record<string, unknown>} scope
+ * @returns {unknown}
+ */
 function evalExpr(expr, scope) {
   try {
     // curated source: exprs come from our pipeline specs, scope values are data
@@ -314,14 +434,32 @@ function evalExpr(expr, scope) {
   }
 }
 
+/** @typedef {{ id: string, label?: string, color?: string }} CompositeBase */
+/** @typedef {CompositeBase & { type: 'slider', min?: number, max?: number, step?: number, value?: number }} SliderComp */
+/** @typedef {CompositeBase & { type: 'matrix', editable?: boolean, value?: Matrix }} MatrixComp */
+/** @typedef {CompositeBase & { type: 'heatmap', hue?: number, value?: Matrix }} HeatmapComp */
+/** @typedef {CompositeBase & { type: 'bars', hue?: number, value?: number[] }} BarsComp */
+/** @typedef {CompositeBase & { type: 'plot', expr: string, xmin?: number, xmax?: number }} PlotComp */
+/** @typedef {CompositeBase & { type: 'text', value?: string }} TextComp */
+/** @typedef {CompositeBase & { type: 'value', value?: WidgetParamValue }} ValueComp */
+/** @typedef {SliderComp|MatrixComp|HeatmapComp|BarsComp|PlotComp|TextComp|ValueComp} CompositeComponent */
+
+/**
+ * @param {object} props
+ * @param {CompositeComponent} props.comp
+ * @param {unknown} props.value
+ * @param {Record<string, unknown>} props.scope
+ * @param {(value: WidgetParamValue) => void} props.onInput
+ */
 function CompositeStage({ comp, value, scope, onInput }) {
   const t = comp.type
   if (t === 'slider') {
+    const shown = /** @type {string|number} */ (value)
     return (
       <label style={{ fontSize: 12, color: 'var(--kw-muted)' }}>
-        {comp.label ?? comp.id} = {typeof value === 'number' ? value.toFixed(comp.step >= 1 ? 0 : 2) : value}
+        {comp.label ?? comp.id} = {typeof shown === 'number' ? shown.toFixed(comp.step !== undefined && comp.step >= 1 ? 0 : 2) : shown}
         <input type="range" min={comp.min ?? 0} max={comp.max ?? 10} step={comp.step ?? (((comp.max ?? 10) - (comp.min ?? 0)) / 100 || 0.1)}
-          value={value} style={{ width: '100%' }}
+          value={shown} style={{ width: '100%' }}
           onChange={e => onInput(parseFloat(e.target.value))} />
       </label>
     )
@@ -359,7 +497,7 @@ function CompositeStage({ comp, value, scope, onInput }) {
     const pts = []
     for (let i = 0; i <= 160; i++) {
       const x = (comp.xmin ?? -6) + ((comp.xmax ?? 6) - (comp.xmin ?? -6)) * i / 160
-      const y = evalExpr(comp.expr, { ...scope, x })
+      const y = /** @type {number} */ (evalExpr(comp.expr, { ...scope, x }))
       pts.push([x, Number.isFinite(y) ? y : 0])
     }
     const ymax = Math.max(1e-9, ...pts.map(p => Math.abs(p[1])))
@@ -389,26 +527,31 @@ function CompositeStage({ comp, value, scope, onInput }) {
   return null
 }
 
+/** @typedef {WidgetParams & { components?: CompositeComponent[], inputs?: WidgetParams }} CompositeParams */
+
+/** @param {{ params: CompositeParams, onState?: OnState }} props */
 export function Composite({ params, onState }) {
   const comps = params.components ?? []
-  const [inputs, setInputs] = useState(() => {
+  const [inputs, setInputs] = useState(/** @type {() => WidgetParams} */ (() => {
     if (params.inputs) return params.inputs // remixed state from a share link
+    /** @type {WidgetParams} */
     const init = {}
     comps.forEach(c => {
       if (c.type === 'slider') init[c.id] = c.value ?? c.min ?? 0
       else if (c.type === 'matrix' && c.editable) init[c.id] = c.value ?? [[1, 0], [0, 1]]
     })
     return init
-  })
+  }))
   useEffect(() => { onState?.({ ...params, inputs }) }, [inputs]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // linear dataflow: each component sees all earlier values in scope
+  /** @type {Record<string, unknown>} */
   const scope = {}
   const rendered = comps.map(c => {
     let value
     if (c.id in inputs) value = inputs[c.id]
-    else if (c.expr) value = evalExpr(c.expr, scope)
-    else value = c.value
+    else if ('expr' in c && c.expr) value = evalExpr(c.expr, scope)
+    else value = 'value' in c ? c.value : undefined
     scope[c.id] = value
     return (
       <CompositeStage key={c.id} comp={c} value={value} scope={scope}
@@ -434,6 +577,7 @@ async function pickIndexURL() {
   return PYODIDE_LOCAL
 }
 
+/** @type {Promise<import('pyodide').PyodideAPI>|null} */
 let pyodidePromise = null
 function getPyodide() {
   if (!pyodidePromise) {
@@ -473,17 +617,25 @@ def _capture(code, env):
   return pyodidePromise
 }
 
+/** @typedef {{ name: string, min: number, max: number, value: number, step?: number }} NotebookSlider */
+/** @typedef {WidgetParams & { cells?: string[], sliders?: NotebookSlider[] }} NotebookParams */
+/** @typedef {{ text: string, imgs: string[], error?: true }} NotebookOutput */
+/** @typedef {{ get: (index: number) => unknown, destroy?: () => void }} PyResult */
+/** @typedef {{ toJs: () => string[] }} PyList */
+
+/** @param {{ params: NotebookParams, onState?: OnState }} props */
 export function Notebook({ params, onState }) {
-  const [cells, setCells] = useState(params.cells ?? ['import numpy as np\nprint(np.eye(3))'])
-  const [vals, setVals] = useState(
+  const [cells, setCells] = useState(/** @type {string[]} */ (params.cells ?? ['import numpy as np\nprint(np.eye(3))']))
+  const [vals, setVals] = useState(/** @type {Record<string, number>} */ (
     Object.fromEntries((params.sliders ?? []).map(s => [s.name, s.value]))
-  )
-  const [outputs, setOutputs] = useState([])
-  const [status, setStatus] = useState('loading python… (~10s first time)')
+  ))
+  const [outputs, setOutputs] = useState(/** @type {NotebookOutput[]} */ ([]))
+  const [status, setStatus] = useState(/** @type {string|null} */ ('loading python… (~10s first time)'))
   const runId = useRef(0)
   useEffect(() => { onState?.({ ...params, cells, sliders: (params.sliders ?? []).map(s => ({ ...s, value: vals[s.name] ?? s.value })) }) },
     [cells, vals]) // eslint-disable-line react-hooks/exhaustive-deps
 
+  /** @type {(curCells: string[], curVals: Record<string, number>) => Promise<void>} */
   const run = useCallback(async (curCells, curVals) => {
     const id = ++runId.current
     try {
@@ -492,12 +644,14 @@ export function Notebook({ params, onState }) {
       setStatus('running…')
       const env = py.toPy({ ...curVals })
       await py.runPythonAsync('import builtins')
+      /** @type {NotebookOutput[]} */
       const results = []
       for (const cell of curCells) {
         try {
-          const capture = py.globals.get('_capture')
-          const res = capture(cell, env)
-          const [text, imgs] = [res.get(0), res.get(1).toJs()]
+          const capture = /** @type {(code: string, env: unknown) => unknown} */ (py.globals.get('_capture'))
+          const res = /** @type {PyResult} */ (capture(cell, env))
+          const text = String(res.get(0))
+          const imgs = /** @type {PyList} */ (res.get(1)).toJs()
           results.push({ text, imgs })
           res.destroy?.()
         } catch (e) {
@@ -555,6 +709,37 @@ export function Notebook({ params, onState }) {
   )
 }
 
+/** @typedef {'left'|'center'|'right'} CellAlign */
+/** @typedef {{ rows: number, cols: number }} MergeSpan */
+/**
+ * @typedef {object} CellStyle
+ * @property {CellAlign} [align]
+ * @property {boolean} [wrap]
+ * @property {boolean} [shrink]
+ * @property {number} [orient]
+ * @property {boolean} [bold]
+ * @property {boolean} [italic]
+ * @property {boolean} [underline]
+ * @property {string|null} [fill]
+ * @property {'currency'|'percent'|null} [numFmt]
+ * @property {number} [decimals]
+ * @property {MergeSpan} [merged]
+ * @property {boolean} [covered]
+ */
+/** @typedef {{ value: string|number, style: CellStyle }} SheetCell */
+/** @typedef {{ r0: number, c0: number, r1: number, c1: number }} CellRange */
+/** @typedef {{ row: number, col: number }} CellRef */
+/** @typedef {WidgetParams & { cells?: (string|number|null)[][], features?: string[], highlight?: CellRef }} SpreadsheetParams */
+/**
+ * @typedef {object} SpreadsheetFeature
+ * @property {string} id
+ * @property {string} group
+ * @property {string} label
+ * @property {boolean} [structural]
+ * @property {(style: CellStyle) => CellStyle} [apply]
+ */
+
+/** @type {SpreadsheetFeature[]} */
 const SS_FEATURES = [
   { id: 'align_left',   group: 'Align',  label: '⯇',    apply: s => ({ ...s, align: 'left' }) },
   { id: 'align_center', group: 'Align',  label: '≡',    apply: s => ({ ...s, align: 'center' }) },
@@ -572,8 +757,15 @@ const SS_FEATURES = [
   { id: 'decimals',     group: 'Number', label: '.00',  apply: s => ({ ...s, decimals: ((s.decimals ?? 0) + 1) % 4 }) },
 ]
 const SS_BY_ID = Object.fromEntries(SS_FEATURES.map(f => [f.id, f]))
+/** @param {number} c @returns {string} */
 const colName = (c) => { let s = '', n = c + 1; while (n > 0) { s = String.fromCharCode(65 + (n - 1) % 26) + s; n = Math.floor((n - 1) / 26) } return s }
 
+/**
+ * @param {string|number} raw
+ * @param {import('./formula.js').Grid} grid
+ * @param {CellStyle} style
+ * @returns {string|number}
+ */
 function fmtDisplay(raw, grid, style) {
   let v = (typeof raw === 'string' && raw.startsWith('=')) ? evalFormula(raw, grid) : raw
   if (typeof v === 'number') {
@@ -585,7 +777,9 @@ function fmtDisplay(raw, grid, style) {
   return v ?? ''
 }
 
+/** @param {{ params: SpreadsheetParams, onState?: OnState }} props */
 export function Spreadsheet({ params, onState }) {
+  /** @type {SheetCell[][]} */
   const seed = (params.cells && params.cells.length ? params.cells : [['']]).map(
     row => row.map(v => ({ value: v == null ? '' : String(v), style: {} }))
   )
@@ -593,7 +787,7 @@ export function Spreadsheet({ params, onState }) {
   const norm = seed.map(r => { const c = r.slice(); while (c.length < cols) c.push({ value: '', style: {} }); return c })
   const [grid, setGrid] = useState(norm)
   const [sel, setSel] = useState({ r: 0, c: 0 })
-  const [range, setRange] = useState(null) // {r0,c0,r1,c1} or null
+  const [range, setRange] = useState(/** @type {CellRange|null} */ (null)) // {r0,c0,r1,c1} or null
   const dragging = useRef(false)
   const spotlight = new Set(params.features ?? [])
   const hi = params.highlight
@@ -606,12 +800,23 @@ export function Spreadsheet({ params, onState }) {
     return () => window.removeEventListener('mouseup', stop)
   }, [])
 
+  /**
+   * @param {number} r
+   * @param {number} c
+   * @returns {boolean|null}
+   */
   const inRange = (r, c) => range && r >= Math.min(range.r0, range.r1) && r <= Math.max(range.r0, range.r1)
     && c >= Math.min(range.c0, range.c1) && c <= Math.max(range.c0, range.c1)
 
   const rawGrid = grid.map(r => r.map(c => ({ value: c.value, style: c.style })))
+  /**
+   * @param {number} r
+   * @param {number} c
+   * @param {Partial<SheetCell>} patch
+   */
   const setCell = (r, c, patch) => setGrid(g => g.map((row, ri) => row.map((cell, ci) =>
     ri === r && ci === c ? { ...cell, ...patch } : cell)))
+  /** @param {SpreadsheetFeature} f */
   const applyFeature = (f) => {
     if (f.id === 'merge_center') {
       if (!range) return
@@ -624,7 +829,8 @@ export function Spreadsheet({ params, onState }) {
       })))
       return
     }
-    if (!f.structural) setCell(sel.r, sel.c, { style: f.apply(grid[sel.r][sel.c].style) })
+    const apply = f.apply
+    if (apply) setCell(sel.r, sel.c, { style: apply(grid[sel.r][sel.c].style) })
   }
   const groups = ['Align', 'Text', 'Number']
 
@@ -708,7 +914,9 @@ export function Spreadsheet({ params, onState }) {
     </div>
   )
 }
+/** @type {import('react').CSSProperties} */
 const ssHead = { border: '1px solid var(--kw-line)', background: 'var(--kw-surface)', color: 'var(--kw-muted)', fontSize: 11, padding: '2px 6px', textAlign: 'center' }
+/** @type {import('react').CSSProperties} */
 const ssAddBtn = { fontSize: 11, padding: '3px 9px', border: '1px solid var(--kw-line)', background: 'var(--kw-surface)', color: 'var(--kw-muted)', borderRadius: 5, cursor: 'pointer' }
 
 export const WIDGETS = {

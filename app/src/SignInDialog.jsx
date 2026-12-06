@@ -1,3 +1,4 @@
+// @ts-check
 // The one sign-in dialog, shared by every surface.
 //
 // It used to live inside the sidebar's Account button, which meant the only way to offer a
@@ -11,15 +12,20 @@ import { ProviderPicker } from './Byok.jsx'
 import { go } from './surface.jsx'
 import { LOCAL_APP, isLocalOrigin, startChatGPTSignIn } from './siwc.js'
 
+/** @typedef {import('./api-types').Identity} Identity */
+/** @typedef {import('./surface.jsx').Theme} Theme */
+
 // A sign-in can start anywhere now, so the surfaces that cache who you are need to hear about
 // it. Cheaper than threading a callback through every page that might open the dialog.
 export const IDENTITY_EVENT = 'kedu:identity'
+/** @param {Identity|null|undefined} identity */
 export const announceIdentity = (identity) =>
   dispatchEvent(new CustomEvent(IDENTITY_EVENT, { detail: identity || null }))
 
 // Spending a ChatGPT plan is only open to a server on the learner's own machine: its sign-in
 // must return to 127.0.0.1, and that server keeps the tokens. On a local page this really runs;
 // on the hosted site it can only point at the two places where it does.
+/** @param {{ T: Theme, onClose: () => void }} props */
 function ChatGPT({ T, onClose }) {
   const [busy, setBusy] = useState(false)
   const [note, setNote] = useState('')
@@ -32,7 +38,7 @@ function ChatGPT({ T, onClose }) {
           setBusy(true); setNote('')
           try {
             const result = await startChatGPTSignIn()
-            if (result.error) setNote(result.error)
+            if ('error' in result) setNote(result.error)
           } finally { setBusy(false) }
         }} disabled={busy} style={outline(T, busy)}>
           {busy ? 'opening ChatGPT…' : 'Continue with ChatGPT'}
@@ -51,6 +57,7 @@ function ChatGPT({ T, onClose }) {
 // Deliberately does not probe localhost from here: an https page fetching a loopback address
 // makes Chrome ask the learner for local-network permission, which is a worse first impression
 // than simply naming the two places this works.
+/** @param {{ T: Theme, onClose: () => void }} props */
 function Elsewhere({ T, onClose }) {
   const [open, setOpen] = useState(false)
   return (
@@ -79,6 +86,10 @@ function Elsewhere({ T, onClose }) {
   )
 }
 
+/**
+ * @param {Theme} T
+ * @param {boolean} busy
+ */
 const outline = (T, busy) => ({
   width: '100%', background: 'transparent', color: T.text, border: `1px solid ${T.line}`,
   borderRadius: 8, padding: '10px 12px', fontSize: 13.5, fontWeight: 650,
@@ -87,12 +98,22 @@ const outline = (T, busy) => ({
 
 // A centred dialog rather than a popover: the sidebar is too narrow to hold the form, and a
 // popover anchored in it was clipped by the page beside it.
+/**
+ * @param {{
+ *   T: Theme,
+ *   onClose: () => void,
+ *   onIdentity?: (identity: Identity|null) => void,
+ *   reason?: string,
+ * }} props
+ */
 export function SignInDialog({ T, onClose, onIdentity, reason }) {
   useEffect(() => {
+    /** @param {KeyboardEvent} e */
     const esc = (e) => { if (e.key === 'Escape') onClose() }
     addEventListener('keydown', esc)
     return () => removeEventListener('keydown', esc)
   }, [onClose])
+  /** @param {Identity|null} next */
   const settle = (next) => { announceIdentity(next); onIdentity?.(next) }
   return createPortal(
     <div onClick={onClose} role="presentation" style={{ position: 'fixed', inset: 0, zIndex: 1000,
