@@ -173,7 +173,7 @@ describe('rendered timeline', () => {
       appType: 'custom',
       logLevel: 'silent',
     })
-    ;({ Timeline } = await vite.ssrLoadModule('/src/Timeline.jsx'))
+    ;({ Timeline } = await vite.ssrLoadModule('/src/Timeline'))
   })
 
   after(async () => {
