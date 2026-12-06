@@ -1,3 +1,4 @@
+// @ts-check
 import React, { useEffect, useMemo, useState } from 'react'
 import { motion } from 'framer-motion'
 import { restore, signInGuest, signOut } from './supa.js'
@@ -16,10 +17,47 @@ import { AnalyzeOwn } from './AnalyzeOwn.jsx'
 import { KIND_COLOR, KitStyles, P, SurfaceBar, go, mono, useTheme } from './surface.jsx'
 import { appRoot, videoFromLocation } from './route.js'
 
+/** @typedef {import('./surface.jsx').Theme} Theme */
+/** @typedef {import('./api-types').Identity} Identity */
+/** @typedef {import('./api-types').Artifact} Artifact */
+/** @typedef {import('./api-types').PubFeedResponse} PubFeedResponse */
+/** @typedef {import('./api-types').PubVoteResponse} PubVoteResponse */
+/** @typedef {import('./gallery.jsx').GalleryVideo} GalleryVideo */
+/** @typedef {(id: string, role?: string | null) => void} OpenVideo */
+
+/**
+ * @typedef {object} AgentLibraryVideo
+ * @property {string} video_id
+ * @property {string} title
+ * @property {string} [genre]
+ * @property {number} widgets
+ * @property {string[]} [widget_kinds]
+ */
+
+/**
+ * @typedef {object} GalleryCategory
+ * @property {string} name
+ * @property {string} icon
+ * @property {GalleryVideo[]} videos
+ */
+
+/**
+ * @typedef {object} LectureProps
+ * @property {string} videoId
+ * @property {string | null} role
+ */
+
+/**
+ * @typedef {object} AnalyzeOwnProps
+ * @property {Theme} T
+ * @property {OpenVideo} onOpen
+ */
+
 const DEFAULT_URL = 'https://www.youtube.com/watch?v=kCc8FmEb1nY' // Karpathy — Let's build GPT
 
 // the showcase shelf — videos with pipeline data available, grouped by theme.
 // `inside` = the real artifacts the agent produced from each (sneak peek).
+/** @type {GalleryCategory[]} */
 const CATEGORIES = [
   {
     name: 'AI & STEM', icon: '🧠',
@@ -32,21 +70,64 @@ const CATEGORIES = [
 ]
 const VIDEOS = CATEGORIES.flatMap(c => c.videos.map(v => ({ ...v, tag: c.name })))
 
-const GENRE_TO_CAT = { ai_stem: 'AI & STEM', how_to: 'How-To', real_estate: 'Real estate', finance: 'Fintech & markets', cooking: 'Cooking', fitness: 'Fitness', unknown: 'More' }
-const CAT_ICON = { 'AI & STEM': '🧠', 'How-To': '🍳', 'Real estate': '🏠', 'Fintech & markets': '💰', 'Cooking': '🍜', 'Fitness': '🏋️', 'More': '✨' }
+/** @type {[string, string, string, string, string, string, string, number, string][]} */
+const MARKETS = [
+  ['student', '🎓', 'Students', '$400B', 'e-learning', '1.5B learners', 'tonight\'s lab, from tonight\'s lecture', .92, '#79c0ff'],
+  ['teacher', '👩‍🏫', 'Teachers', '$160B', 'edtech tools', '85M educators', 'one-click decks, live in class', .55, '#ffab70'],
+  ['creator', '✍️', 'Creators', '$250B', 'creator economy', '200M creators', 'one lecture → endless content', .72, '#ff9bce'],
+  ['researcher', '🔬', 'Researchers', '$35B', 'research tools', '10M researchers', 'mint the widget you need', .3, '#b48eff'],
+]
 
+/** @type {Record<string, string>} */
+const GENRE_TO_CAT = { ai_stem: 'AI & STEM', how_to: 'How-To', real_estate: 'Real estate', finance: 'Fintech & markets', cooking: 'Cooking', fitness: 'Fitness', unknown: 'More' }
+/** @type {Record<string, string>} */
+const CAT_ICON = { 'AI & STEM': '🧠', 'How-To': '🍳', 'Real estate': '🏠', 'Fintech & markets': '💰', 'Cooking': '🍜', 'Fitness': '🏋️', 'More': '✨' }
+/** @type {('hot'|'new')[]} */
+const FEED_SORTS = ['hot', 'new']
+
+/**
+ * @param {unknown} value
+ * @returns {value is { ok: true, videos: AgentLibraryVideo[] }}
+ */
+function isLibraryResponse(value) {
+  if (typeof value !== 'object' || value === null) return false
+  const d = /** @type {{ ok?: unknown, videos?: unknown }} */ (value)
+  return d.ok === true && Array.isArray(d.videos)
+}
+
+/**
+ * @param {unknown} value
+ * @param {string} fallback
+ * @returns {string}
+ */
+function errorText(value, fallback) {
+  if (typeof value === 'object' && value !== null) {
+    const { error } = /** @type {{ error?: unknown }} */ (value)
+    if (typeof error === 'string' && error) return error
+  }
+  return fallback
+}
+
+/**
+ * @param {AgentLibraryVideo[] | null | undefined} live
+ * @returns {GalleryCategory[]}
+ */
 function mergeGallery(live) {
   const cats = CATEGORIES.map(c => ({ ...c, videos: [...c.videos] }))
-  const byName = Object.fromEntries(cats.map(c => [c.name, c]))
+  /** @type {Record<string, GalleryCategory>} */
+  const byName = Object.fromEntries(cats.map(c => /** @type {[string, GalleryCategory]} */ ([c.name, c])))
   const seen = new Set(VIDEOS.map(v => v.id))
   for (const v of (live || [])) {
     if (seen.has(v.video_id)) continue
     seen.add(v.video_id)
-    const name = GENRE_TO_CAT[v.genre] || 'More'
+    const name = (v.genre && GENRE_TO_CAT[v.genre]) || 'More'
     let cat = byName[name]
     if (!cat) { cat = { name, icon: CAT_ICON[name] || '✨', videos: [] }; byName[name] = cat; cats.push(cat) }
     const kinds = (v.widget_kinds || []).filter(Boolean)
-    const mix = kinds.length ? kinds.map(k => [KIND_COLOR[k] || '#8ee23e', 1]) : [['#8ee23e', 1]]
+    /** @type {[string, number][]} */
+    const mix = kinds.length
+      ? kinds.map(k => /** @type {[string, number]} */ ([KIND_COLOR[k] || '#8ee23e', 1]))
+      : [['#8ee23e', 1]]
     cat.videos.push({
       id: v.video_id, title: v.title, agent: true,
       inside: {
@@ -59,19 +140,30 @@ function mergeGallery(live) {
   return cats
 }
 
+/**
+ * @param {string} url
+ * @returns {string | null}
+ */
 const parseVideoId = (url) => {
   const m = url.match(/(?:v=|youtu\.be\/|embed\/)([\w-]{11})/) || url.match(/^([\w-]{11})$/)
   return m ? m[1] : null
 }
 
 
+/**
+ * @param {object} props
+ * @param {OpenVideo} props.onOpen
+ */
 function Landing({ onOpen }) {
   const [url, setUrl] = useState('')
-  const [err, setErr] = useState(null)
+  const [err, setErr] = useState(/** @type {string | null} */ (null))
   const [T, theme, setTheme] = useTheme()
-  const [live, setLive] = useState(null)
+  const [live, setLive] = useState(/** @type {AgentLibraryVideo[] | null} */ (null))
   useEffect(() => {
-    fetch(P + '/agent/library').then(r => r.json()).then(d => { if (d.ok) setLive(d.videos) }).catch(() => {})
+    fetch(P + '/agent/library').then(r => r.json()).then((raw) => {
+      const body = /** @type {unknown} */ (raw)
+      if (isLibraryResponse(body)) setLive(body.videos)
+    }).catch(() => {})
   }, [])
   const gallery = useMemo(() => mergeGallery(live), [live])
   const submit = () => {
@@ -81,6 +173,7 @@ function Landing({ onOpen }) {
     sessionStorage.setItem('8kedu-auto-process', id)
     onOpen(id)
   }
+  /** @type {import('framer-motion').Variants} */
   const rise = { hide: { opacity: 0, y: 16 }, show: { opacity: 1, y: 0, transition: { type: 'spring', stiffness: 120, damping: 18 } } }
   return (
     <AppShell T={T} theme={theme} setTheme={setTheme}>
@@ -114,7 +207,7 @@ function Landing({ onOpen }) {
         </motion.div>
       </div>
 
-      <AnalyzeOwn T={T} onOpen={onOpen} />
+      <AnalyzeOwnView T={T} onOpen={onOpen} />
 
       {/* LOOK CLOSER — full-size artifact carousel */}
       <ArtifactCarousel T={T} />
@@ -127,12 +220,7 @@ function Landing({ onOpen }) {
           <div style={{ color: T.muted, fontSize: 13.5 }}>every video analyzed once is cached for all — marginal cost per learner → 0</div>
         </div>
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 12, marginTop: 18 }}>
-          {[
-            ['student', '🎓', 'Students', '$400B', 'e-learning', '1.5B learners', 'tonight\'s lab, from tonight\'s lecture', .92, '#79c0ff'],
-            ['teacher', '👩‍🏫', 'Teachers', '$160B', 'edtech tools', '85M educators', 'one-click decks, live in class', .55, '#ffab70'],
-            ['creator', '✍️', 'Creators', '$250B', 'creator economy', '200M creators', 'one lecture → endless content', .72, '#ff9bce'],
-            ['researcher', '🔬', 'Researchers', '$35B', 'research tools', '10M researchers', 'mint the widget you need', .3, '#b48eff'],
-          ].map(([key, icon, title, big, label, pop, hook, arc, c], i) => (
+          {MARKETS.map(([key, icon, title, big, label, pop, hook, arc, c], i) => (
             <motion.button key={key} onClick={() => onOpen('kCc8FmEb1nY', key)}
               initial={{ opacity: 0, y: 20 }} whileInView={{ opacity: 1, y: 0 }}
               viewport={{ once: true, margin: '-40px' }}
@@ -207,24 +295,39 @@ function Landing({ onOpen }) {
 }
 
 // ————— R2: Community — the remix network —————
+/**
+ * @param {object} props
+ * @param {() => void} props.onExit
+ * @param {OpenVideo} props.onOpen
+ */
 function CommunityView({ onExit, onOpen }) {
   const [T, theme, setTheme] = useTheme()
-  const [sort, setSort] = useState('hot')
-  const [items, setItems] = useState([])
-  const [err, setErr] = useState(null)
-  const [me, setMe] = useState(null)
+  const [sort, setSort] = useState(/** @type {'hot'|'new'} */ ('hot'))
+  const [items, setItems] = useState(/** @type {Artifact[]} */ ([]))
+  const [err, setErr] = useState(/** @type {string | null} */ (null))
+  const [me, setMe] = useState(/** @type {Identity | null} */ (null))
   const [authBusy, setAuthBusy] = useState(false)
   useEffect(() => { restore().then(setMe) }, [])
   const login = async () => { setAuthBusy(true); try { setMe(await signInGuest()) } finally { setAuthBusy(false) } }
   const logout = async () => { await signOut(); setMe(null) }
+  /** @param {'hot'|'new'} [s] */
   const load = async (s) => {
     try {
-      const r = await fetch(P + `/pub/feed?sort=${s ?? sort}`); const d = await r.json()
+      const r = await fetch(P + `/pub/feed?sort=${s ?? sort}`)
+      const d = /** @type {PubFeedResponse} */ (/** @type {unknown} */ (await r.json()))
       if (d.ok) { setItems(d.items); setErr(null) } else setErr(d.error)
     } catch (e) { setErr('agent api offline — start agent/api.py') }
   }
   useEffect(() => { load() }, [sort])
+  /**
+   * @param {number} id
+   * @param {number} n
+   */
   const setVotes = (id, n) => setItems(x => x.map(a => a.id === id ? { ...a, votes: n } : a))
+  /**
+   * @param {number} id
+   * @param {Identity | null} voter
+   */
   const upvoteVia = async (id, voter) => {
     const r = await fetch(P + '/pub/vote', {
       method: 'POST',
@@ -234,8 +337,10 @@ function CommunityView({ onExit, onOpen }) {
       },
       body: JSON.stringify({ artifact_id: id, voter: voter?.uid || `me-${Math.floor(Date.now() / 1)}` }),
     })
-    const d = await r.json(); if (d.ok) setVotes(id, d.votes)
+    const d = /** @type {PubVoteResponse} */ (/** @type {unknown} */ (await r.json()))
+    if (d.ok) setVotes(id, d.votes)
   }
+  /** @param {number} id */
   const upvote = async (id) => {
     let voter = me
     if (!voter) {
@@ -253,6 +358,7 @@ function CommunityView({ onExit, onOpen }) {
     }
     try { await upvoteVia(id, voter) } catch (e) {}
   }
+  /** @param {number} id */
   const remix = async (id) => {
     try {
       await fetch(P + '/pub/fork', {
@@ -290,7 +396,7 @@ function CommunityView({ onExit, onOpen }) {
           <h1 style={{ fontSize: 'clamp(26px,4vw,42px)', letterSpacing: '-.03em', margin: '8px 0 0', textWrap: 'balance' }}>Every artifact is a remix waiting to happen.</h1>
           <p style={{ color: T.sub, fontSize: 15, marginTop: 8 }}>learners publish what the agent made · upvote the best · fork any of it into your own</p>
           <div style={{ display: 'inline-flex', gap: 4, marginTop: 16, background: T.panel, border: `1px solid ${T.line}`, borderRadius: 999, padding: 4 }}>
-            {['hot', 'new'].map(s => (
+            {FEED_SORTS.map(s => (
               <button key={s} onClick={() => setSort(s)} style={{ background: sort === s ? T.acc : 'transparent', color: sort === s ? T.accText : T.muted, border: 'none', borderRadius: 999, padding: '6px 18px', fontSize: 13, fontWeight: 700, cursor: 'pointer', textTransform: 'capitalize' }}>{s === 'hot' ? '🔥 hot' : '🆕 new'}</button>
             ))}
           </div>
@@ -338,36 +444,123 @@ function CommunityView({ onExit, onOpen }) {
 }
 
 // ————— R1: Learn — dynamic curriculum, Duolingo-style —————
+/**
+ * @typedef {object} LearnPathVideo
+ * @property {string} id
+ * @property {string} title
+ */
+
+/**
+ * @typedef {object} LearnPath
+ * @property {number} id
+ * @property {string} label
+ * @property {string} rationale
+ * @property {string[]} video_ids
+ * @property {LearnPathVideo[]} videos
+ * @property {number} est_minutes
+ */
+
+/**
+ * @typedef {object} LearnProposal
+ * @property {number} goal_id
+ * @property {string} subject
+ * @property {Record<string, string>} titles
+ * @property {LearnPath[]} paths
+ */
+
+/**
+ * @typedef {object} LearnUnit
+ * @property {string} video_id
+ * @property {string} title
+ * @property {number} widgets
+ */
+
+/**
+ * @typedef {object} LearnCourse
+ * @property {LearnUnit[]} units
+ */
+
+/**
+ * @param {unknown} value
+ * @returns {value is LearnPath}
+ */
+function isLearnPath(value) {
+  if (typeof value !== 'object' || value === null) return false
+  const p = /** @type {{ id?: unknown, label?: unknown, rationale?: unknown, video_ids?: unknown, videos?: unknown, est_minutes?: unknown }} */ (value)
+  return typeof p.id === 'number' && typeof p.label === 'string' && typeof p.rationale === 'string'
+    && Array.isArray(p.video_ids) && Array.isArray(p.videos) && typeof p.est_minutes === 'number'
+}
+
+/**
+ * @param {unknown} value
+ * @returns {value is LearnProposal}
+ */
+function isLearnProposal(value) {
+  if (typeof value !== 'object' || value === null) return false
+  const p = /** @type {{ ok?: unknown, goal_id?: unknown, subject?: unknown, titles?: unknown, paths?: unknown }} */ (value)
+  return p.ok === true && typeof p.goal_id === 'number' && typeof p.subject === 'string'
+    && typeof p.titles === 'object' && p.titles !== null && !Array.isArray(p.titles)
+    && Array.isArray(p.paths) && p.paths.every(isLearnPath)
+}
+
+/**
+ * @param {unknown} value
+ * @returns {value is LearnUnit}
+ */
+function isLearnUnit(value) {
+  if (typeof value !== 'object' || value === null) return false
+  const u = /** @type {{ video_id?: unknown, title?: unknown, widgets?: unknown }} */ (value)
+  return typeof u.video_id === 'string' && typeof u.title === 'string' && typeof u.widgets === 'number'
+}
+
+/**
+ * @param {unknown} value
+ * @returns {value is LearnCourse}
+ */
+function isLearnCourse(value) {
+  if (typeof value !== 'object' || value === null) return false
+  const c = /** @type {{ ok?: unknown, units?: unknown }} */ (value)
+  return c.ok === true && Array.isArray(c.units) && c.units.every(isLearnUnit)
+}
+
+/**
+ * @param {object} props
+ * @param {() => void} props.onExit
+ * @param {OpenVideo} props.onOpen
+ */
 function LearnView({ onExit, onOpen }) {
   const [T, theme, setTheme] = useTheme()
-  const [stage, setStage] = useState('intake')      // intake → paths → course
+  const [stage, setStage] = useState(/** @type {'intake'|'paths'|'course'} */ ('intake'))
   const [subject, setSubject] = useState('')
   const [kind, setKind] = useState('subject')
   const [busy, setBusy] = useState(false)
-  const [err, setErr] = useState(null)
-  const [proposal, setProposal] = useState(null)    // {goal_id, paths, titles}
-  const [course, setCourse] = useState(null)        // {units}
+  const [err, setErr] = useState(/** @type {string | null} */ (null))
+  const [proposal, setProposal] = useState(/** @type {LearnProposal | null} */ (null))
+  const [course, setCourse] = useState(/** @type {LearnCourse | null} */ (null))
 
   const SUGGEST = ['Reinforcement Learning', 'Deep Learning', 'How to buy my first house', 'How to make sourdough']
 
+  /** @param {string} [subj] */
   const propose = async (subj) => {
     const s = (subj ?? subject).trim()
     if (!s) { setErr('type a subject'); return }
     setSubject(s); setBusy(true); setErr(null)
     try {
       const r = await fetch(P + '/agent/learn/propose', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ subject: s, kind }) })
-      const d = await r.json()
-      if (!d.ok) { setErr(d.error || 'propose failed'); setBusy(false); return }
+      const d = /** @type {unknown} */ (await r.json())
+      if (!isLearnProposal(d)) { setErr(errorText(d, 'propose failed')); setBusy(false); return }
       setProposal(d); setStage('paths')
     } catch (e) { setErr('agent api offline — start agent/api.py') }
     setBusy(false)
   }
+  /** @param {number} path_id */
   const choose = async (path_id) => {
+    if (!proposal) return
     setBusy(true)
     try {
       const r = await fetch(P + '/agent/learn/choose', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ goal_id: proposal.goal_id, path_id, titles: proposal.titles }) })
-      const d = await r.json()
-      if (!d.ok) { setErr(d.error || 'choose failed'); setBusy(false); return }
+      const d = /** @type {unknown} */ (await r.json())
+      if (!isLearnCourse(d)) { setErr(errorText(d, 'choose failed')); setBusy(false); return }
       setCourse(d); setStage('course')
     } catch (e) { setErr('choose failed') }
     setBusy(false)
@@ -446,7 +639,7 @@ function LearnView({ onExit, onOpen }) {
           </motion.div>
         )}
 
-        {stage === 'course' && course && (
+        {stage === 'course' && proposal && course && (
           <motion.div initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} style={{ marginTop: 40 }}>
             <div style={{ textAlign: 'center' }}>
               <div style={{ fontFamily: mono, fontSize: 12, letterSpacing: '.2em', textTransform: 'uppercase', color: T.acc }}>your course · {course.units.length} units</div>
@@ -456,7 +649,7 @@ function LearnView({ onExit, onOpen }) {
             {/* Duolingo-style unit spine */}
             <div style={{ maxWidth: 560, margin: '30px auto 0', position: 'relative' }}>
               {course.units.map((u, i) => {
-                const unlocked = i === 0 || course.units[i - 1]?.widgets > 0
+                const unlocked = i === 0 || (course.units[i - 1]?.widgets ?? 0) > 0
                 const ready = u.widgets > 0
                 return (
                   <motion.div key={u.video_id} initial={{ opacity: 0, x: i % 2 ? 30 : -30 }} animate={{ opacity: 1, x: 0 }} transition={{ delay: i * .12, type: 'spring', stiffness: 140, damping: 18 }}
@@ -497,14 +690,23 @@ function LearnView({ onExit, onOpen }) {
 }
 
 
+/** @type {import('react').ComponentType<LectureProps>} */
+const LectureView = Lecture
+/** @type {import('react').ComponentType<AnalyzeOwnProps>} */
+const AnalyzeOwnView = AnalyzeOwn
+
 export default function App() {
   const [view, setView] = useState(() => new URLSearchParams(location.search).get('view'))
   const [videoId, setVideoId] = useState(() => {
     const linked = videoFromLocation(location.pathname, location.search)
     if (linked) return linked
-    return specFromHash() ? parseVideoId(DEFAULT_URL) : null // remix links open the default lecture
+    return /** @type {unknown} */ (specFromHash()) ? parseVideoId(DEFAULT_URL) : null // remix links open the default lecture
   })
   const [role, setRole] = useState(() => new URLSearchParams(location.search).get('role'))
+  /**
+   * @param {string} id
+   * @param {string | null} [r]
+   */
   const open = (id, r) => {
     history.pushState({}, '', `${appRoot(location.pathname)}?v=${id}${r ? `&role=${r}` : ''}`)
     setView(null)   // leave community/learn so the lesson actually renders
@@ -532,7 +734,7 @@ export default function App() {
   if (view === 'guides') return <ExploreGuides />
   if (view === 'library') return <Library />
   if (view === 'about') return <About />
-  if (view === 'concept') return <ConceptPage slug={new URLSearchParams(location.search).get('c')} onExit={exitView} />
+  if (view === 'concept') return <ConceptPage slug={new URLSearchParams(location.search).get('c') ?? undefined} onExit={exitView} />
   if (view === 'embed') return <EmbedView />
-  return videoId ? <Lecture key={`${videoId}-${role}`} videoId={videoId} role={role} /> : <Landing onOpen={open} />
+  return videoId ? <LectureView key={`${videoId}-${role}`} videoId={videoId} role={role} /> : <Landing onOpen={open} />
 }
