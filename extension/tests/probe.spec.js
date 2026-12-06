@@ -20,6 +20,6 @@ test.afterEach(async ({}, testInfo) => {
 test('qa probe: a console error reaches Linear', async () => {
   const page = await newPage(context)
   await page.goto('about:blank')
-  await page.evaluate(() => console.error('qa-probe: deliberate console error for the Linear filer'))
+  await page.evaluate(() => console.error('qa-probe-2: deliberate console error for the owner mention'))
   await page.waitForTimeout(200)
 })
