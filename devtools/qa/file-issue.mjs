@@ -62,7 +62,7 @@ if (process.env.QA_DRY_RUN === '1') {
   process.exit(0)
 }
 
-if (!KEY && !(CLIENT_ID && CLIENT_SECRET)) {
+if (!(CLIENT_ID && CLIENT_SECRET) && !KEY) {
   log('no Linear credential (client credentials or API key); skipping')
   process.exit(0)
 }
@@ -70,7 +70,7 @@ if (!KEY && !(CLIENT_ID && CLIENT_SECRET)) {
 // CI asks for a fresh app-actor token per run rather than storing one: no refresh token to rotate,
 // no 24h expiry to beat. See devtools/qa/README.md.
 let bearer = null
-if (!KEY) {
+if (CLIENT_ID && CLIENT_SECRET) {
   const body = new URLSearchParams({
     grant_type: 'client_credentials',
     scope: 'read,issues:create',
