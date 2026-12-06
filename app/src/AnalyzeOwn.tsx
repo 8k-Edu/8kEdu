@@ -1,47 +1,60 @@
-// @ts-check
-import React, { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { restore, signOut } from './supa.js'
 import { SignIn } from './SignIn'
 import { P } from './surface'
 import { UPLOAD_EXTENSIONS, uploadProblem, uploadVideo } from './uploads.js'
 
-/** @typedef {import('./surface').Theme} Theme */
-/** @typedef {import('./api-types').Identity} Identity */
-/** @typedef {{ phase: 'uploading', pct: number } | { phase: 'analyzing', step?: string } | { phase: 'error', error: string }} Job */
-/** @typedef {{ limit?: number | null, used?: number }} Usage */
-/** @typedef {{ ingest?: Usage }} Billing */
-/** @typedef {{ state?: string, step?: string, error?: string, video?: string }} IngestStatus */
+type Theme = import('./surface').Theme
+type Identity = import('./api-types').Identity
 
-/**
- * @param {object} props
- * @param {Theme} props.T
- * @param {string} props.token
- * @param {(videoId: string) => void} props.onOpen
- * @param {() => void} [props.onUsed]
- */
-function FileAnalysis({ T, token, onOpen, onUsed }) {
-  const [job, setJob] = useState(/** @type {Job | null} */ (null))
-  const input = useRef(/** @type {HTMLInputElement | null} */ (null))
-  const poll = useRef(/** @type {ReturnType<typeof setInterval> | null} */ (null))
+type Job =
+  | { phase: 'uploading'; pct: number }
+  | { phase: 'analyzing'; step?: string }
+  | { phase: 'error'; error: string }
+
+interface Usage {
+  limit?: number | null
+  used?: number
+}
+
+interface Billing {
+  ingest?: Usage
+}
+
+interface IngestStatus {
+  state?: string
+  step?: string
+  error?: string
+  video?: string
+}
+
+interface FileAnalysisProps {
+  T: Theme
+  token: string
+  onOpen: (videoId: string) => void
+  onUsed?: () => void
+}
+
+function FileAnalysis({ T, token, onOpen, onUsed }: FileAnalysisProps) {
+  const [job, setJob] = useState<Job | null>(null)
+  const input = useRef<HTMLInputElement | null>(null)
+  const poll = useRef<ReturnType<typeof setInterval> | null>(null)
   useEffect(() => () => {
     if (poll.current !== null) clearInterval(poll.current)
   }, [])
 
-  /** @param {string} vid */
-  const watch = (vid) => {
+  const watch = (vid: string) => {
     poll.current = setInterval(async () => {
       try {
-        const s = /** @type {IngestStatus} */ (
-          await fetch(P + `/api/ingest/status?video=${vid}`).then(r => r.json())
-        )
+        const raw: unknown = await fetch(P + `/api/ingest/status?video=${vid}`).then(r => r.json())
+        const s = raw as IngestStatus
         if (s.state === 'done') { if (poll.current !== null) clearInterval(poll.current); onOpen(vid) }
         else if (s.state === 'error') { if (poll.current !== null) clearInterval(poll.current); setJob({ phase: 'error', error: s.error ?? 'analysis failed' }) }
         else setJob({ phase: 'analyzing', step: s.step })
       } catch { /* keep polling */ }
     }, 2500)
   }
-  /** @param {File | undefined} file */
-  const pick = async (file) => {
+  const pick = async (file: File | undefined) => {
     if (!file) return
     const problem = uploadProblem(file)
     if (problem) { setJob({ phase: 'error', error: problem }); return }
@@ -82,34 +95,30 @@ function FileAnalysis({ T, token, onOpen, onUsed }) {
   )
 }
 
-/**
- * @param {string} url
- * @returns {string | null}
- */
-const parseVideoId = (url) => {
+const parseVideoId = (url: string): string | null => {
   const m = url.match(/(?:v=|youtu\.be\/|embed\/|shorts\/)([\w-]{11})/) || url.match(/^([\w-]{11})$/)
   return m ? m[1] : null
+}
+
+interface AnalyzeOwnProps {
+  T: Theme
+  onOpen: (videoId: string) => void
 }
 
 // The landing's "Analyze your own video": sign in, then hand over a YouTube link. Analysis
 // spends a paid model, so the server takes an account and a daily free tier (serve.py
 // _claim_ingest); saying so up front beats a refusal after the click.
-/**
- * @param {object} props
- * @param {Theme} props.T
- * @param {(videoId: string) => void} props.onOpen
- */
-export function AnalyzeOwn({ T, onOpen }) {
-  const [identity, setIdentity] = useState(/** @type {Identity | null | undefined} */ (undefined))
-  const [usage, setUsage] = useState(/** @type {Usage | null} */ (null))
+export function AnalyzeOwn({ T, onOpen }: AnalyzeOwnProps) {
+  const [identity, setIdentity] = useState<Identity | null | undefined>(undefined)
+  const [usage, setUsage] = useState<Usage | null>(null)
   const [url, setUrl] = useState('')
-  const [err, setErr] = useState(/** @type {string | null} */ (null))
+  const [err, setErr] = useState<string | null>(null)
   useEffect(() => { restore().then(setIdentity).catch(() => setIdentity(null)) }, [])
   const signedIn = !!identity?.token && !identity.anonymous
   const refreshUsage = () => {
     if (!signedIn || !identity) { setUsage(null); return }
     fetch(P + '/api/billing', { headers: { Authorization: `Bearer ${identity.token}` } })
-      .then(r => r.json()).then(b => setUsage(/** @type {Billing} */ (b).ingest || null)).catch(() => setUsage(null))
+      .then(r => r.json()).then((raw: unknown) => setUsage((raw as Billing).ingest || null)).catch(() => setUsage(null))
   }
   useEffect(refreshUsage, [signedIn, identity?.token])
 
@@ -134,7 +143,7 @@ export function AnalyzeOwn({ T, onOpen }) {
             {left != null ? ` — ${left} of ${usage?.limit ?? 0} left today` : ', a couple of videos a day'}.
           </p>
         </div>
-        {identity === undefined ? null : !signedIn ? (
+        {identity === undefined ? null : !identity || !signedIn ? (
           <SignIn T={T} onIdentity={setIdentity} />
         ) : (
           <>
@@ -149,7 +158,7 @@ export function AnalyzeOwn({ T, onOpen }) {
               </button>
             </div>
             {err && <div role="alert" style={{ color: '#e5484d', fontSize: 12.5 }}>{err}</div>}
-            {left !== 0 && <FileAnalysis T={T} token={identity.token} onOpen={onOpen} onUsed={refreshUsage} />}
+            {left !== 0 && <FileAnalysis T={T} token={identity.token ?? ''} onOpen={onOpen} onUsed={refreshUsage} />}
             {left === 0 && <div style={{ color: T.muted, fontSize: 12.5 }}>You've used today's free analyses — they reset at midnight UTC.</div>}
             <div style={{ color: T.faint, fontSize: 12 }}>
               Signed in as {identity.email || identity.handle} ·{' '}
