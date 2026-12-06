@@ -1,18 +1,221 @@
+// @ts-check
 import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import { formatTimelineTime as fmt } from './timeline.js'
 import { KitStyles, P, StatTile, SurfaceBar, mono, useNarrow, useTheme } from './surface.jsx'
 import { restore } from './supa.js'
 
+/** @typedef {import('./surface.jsx').Theme} Theme */
+
+/**
+ * @typedef {object} XPost
+ * @property {string} [ts]
+ * @property {string} [status]
+ * @property {string[]} [reasons]
+ * @property {string} [error]
+ * @property {boolean} [link_resolved]
+ * @property {string} [tweet_id]
+ * @property {string} [video_id]
+ */
+
+/** @typedef {{ ok: boolean, posts: XPost[] }} XPostsResponse */
+
+/**
+ * @typedef {object} AgentActions
+ * @property {boolean} [reused]
+ * @property {number} [concepts]
+ * @property {string} [source]
+ * @property {{ title?: string }[]} [added]
+ * @property {unknown[]} [found]
+ * @property {string} [note]
+ */
+
+/**
+ * @typedef {object} AgentRun
+ * @property {string} id
+ * @property {{ action?: string, why?: string }} [decided]
+ * @property {AgentActions} [actions]
+ * @property {string} [woke_at]
+ */
+
+/**
+ * @typedef {object} CacheStats
+ * @property {number} concepts_cached
+ * @property {number} videos_cached
+ * @property {number} reuses
+ * @property {number} widgets_served_free
+ * @property {number} [infer_entries]
+ * @property {number} [hit_rate]
+ * @property {number} [infer_hits]
+ * @property {number} [usd_saved]
+ */
+
+/**
+ * @typedef {object} CurriculumItem
+ * @property {string} [video_id]
+ * @property {string|number} seq
+ * @property {string} [state]
+ * @property {string} [title]
+ * @property {string} [rationale]
+ */
+
+/**
+ * @typedef {object} WatchedChannel
+ * @property {string} channel_id
+ * @property {string} [last_checked]
+ */
+
+/** @typedef {{ genre: string, videos: number }} LibraryRow */
+
+/**
+ * @typedef {object} Containment
+ * @property {boolean} [active]
+ * @property {string} [policy]
+ * @property {number} [denied_actions]
+ * @property {string[]} [allow]
+ */
+
+/**
+ * @typedef {object} AgentState
+ * @property {string} [goal]
+ * @property {AgentRun[]} [runs]
+ * @property {CurriculumItem[]} [curriculum]
+ * @property {WatchedChannel[]} [channels]
+ * @property {LibraryRow[]} [library]
+ * @property {CacheStats} [cache]
+ */
+
+/**
+ * @typedef {object} Exemplar
+ * @property {string|number} id
+ * @property {string} [video_id]
+ * @property {string} [video_title]
+ * @property {string} [channel]
+ * @property {number} [t_s]
+ * @property {{ title?: string }} [spec]
+ */
+
+/**
+ * @typedef {object} ConceptNode
+ * @property {string|number} id
+ * @property {string} label
+ * @property {number} exemplar_count
+ * @property {Exemplar[]} [exemplars]
+ * @property {string[]} [teachers]
+ * @property {string[]} [widgets]
+ */
+
+/**
+ * @typedef {object} GraphEdge
+ * @property {string|number} src_id
+ * @property {string|number} dst_id
+ * @property {string} kind
+ * @property {number} weight
+ */
+
+/**
+ * @typedef {object} GraphSummary
+ * @property {number} [node_count]
+ * @property {number} [exemplar_count]
+ * @property {number} [video_count]
+ * @property {number} [teacher_count]
+ * @property {number} [reinforced_nodes]
+ */
+
+/**
+ * @typedef {object} GraphResponse
+ * @property {boolean} [ok]
+ * @property {string} [error]
+ * @property {ConceptNode[]} nodes
+ * @property {GraphEdge[]} edges
+ * @property {GraphSummary} [summary]
+ */
+
+/**
+ * @typedef {object} RecursionRun
+ * @property {string} id
+ * @property {string} mode
+ * @property {string} [experiment_id]
+ * @property {number} [frames_analyzed]
+ * @property {number} [frames_total]
+ * @property {number} vlm_calls
+ * @property {number} build_ms
+ * @property {number} [widgets_reused]
+ * @property {number|null} [concept_recall]
+ */
+
+/** @typedef {{ ok?: boolean, error?: string, runs?: RecursionRun[] }} RecursionResponse */
+
+/**
+ * @typedef {object} PerfEvent
+ * @property {string|number} id
+ * @property {string} [kind]
+ * @property {string} [widget_kind]
+ * @property {boolean} [cache_hit]
+ * @property {boolean} [spec_valid]
+ * @property {number} [t_total_ms]
+ * @property {number} [t_backend_ask_ms]
+ * @property {number} [t_cache_lookup_ms]
+ * @property {string} [created_at]
+ */
+
+/**
+ * @typedef {object} PerfAggregates
+ * @property {number} [t_total_p50_ms]
+ * @property {number} [t_total_p90_ms]
+ * @property {number} [t_backend_ask_p50_ms]
+ * @property {number} [cache_hit_rate]
+ */
+
+/**
+ * @typedef {object} PerfResponse
+ * @property {boolean} [ok]
+ * @property {string} [error]
+ * @property {string} [detail]
+ * @property {string} [handle]
+ * @property {PerfEvent[]} [events]
+ * @property {PerfAggregates} [aggregates]
+ */
+
+/**
+ * @typedef {object} EngineMetrics
+ * @property {string} [model_name]
+ * @property {boolean} [awake]
+ * @property {number} [num_requests_running]
+ * @property {number} [num_requests_waiting]
+ * @property {number} [num_preemptions_total]
+ * @property {number} [kv_cache_usage_perc]
+ * @property {number} [prefix_cache_queries_total]
+ * @property {number} [prefix_cache_hits_total]
+ * @property {number} [mm_cache_queries_total]
+ * @property {number} [mm_cache_hits_total]
+ * @property {number} generation_tokens_total
+ * @property {number[]} [spark]
+ * @property {number|null} [tokPerSec]
+ */
+
+/** @typedef {'vision'|'brain'} EngineKey */
+/** @typedef {Record<EngineKey, EngineMetrics|null>} Engines */
+/** @typedef {{ engines?: Partial<Record<EngineKey, EngineMetrics>> }} MetricsResponse */
+
+/** @type {EngineKey[]} */
+const ENGINE_KEYS = ['vision', 'brain']
+
+/**
+ * @param {string|null} token
+ * @returns {Record<string, string>}
+ */
 const authHeaders = (token) => token ? { Authorization: `Bearer ${token}` } : {}
 
+/** @returns {string|null} */
 function useSessionToken() {
-  const [token, setToken] = useState(null)
+  const [token, setToken] = useState(/** @type {string|null} */ (null))
   useEffect(() => { restore().then(identity => setToken(identity?.token || null)) }, [])
   return token
 }
 
 // ————— P3: the agent, live — judges SEE the autonomy —————
+/** @type {Record<string, { c: string, label: string, glyph: string }>} */
 const ACTION_STYLE = {
   FIND_VIDEO: { c: '#79c0ff', label: 'find', glyph: '🔎' },
   PROCESS_VIDEO: { c: '#56d364', label: 'process', glyph: '⚙' },
@@ -22,9 +225,21 @@ const ACTION_STYLE = {
   XPOST: { c: '#79c0ff', label: 'x post', glyph: '𝕏' },
   IDLE: { c: '#8b9682', label: 'idle', glyph: '·' },
 }
+/** @type {Record<string, string>} */
 const GENRE_LABEL = { ai_stem: 'AI & STEM', how_to: 'How-To', cooking: 'Cooking', finance: 'Finance', real_estate: 'Real estate', fitness: 'Fitness', unknown: 'Uncategorized' }
-const tclock = (iso) => { try { return new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }) } catch { return '' } }
+/**
+ * @param {string|undefined} iso
+ * @returns {string}
+ */
+const tclock = (iso) => { try { return new Date(/** @type {string} */ (iso)).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }) } catch { return '' } }
 
+/**
+ * @param {object} props
+ * @param {Theme} props.T
+ * @param {boolean} props.down
+ * @param {string} props.label
+ * @param {string} [props.downLabel]
+ */
 function Live({ T, down, label, downLabel = 'offline' }) {
   return (
     <span style={{ display: 'flex', alignItems: 'center', gap: 7, fontFamily: mono, fontSize: 12, color: T.muted }}>
@@ -35,6 +250,7 @@ function Live({ T, down, label, downLabel = 'offline' }) {
   )
 }
 
+/** @type {Record<string, { c: string, label: string }>} */
 const XPOST_STATUS = {
   posted: { c: '#56d364', label: 'posted' },
   dry_run: { c: '#79c0ff', label: 'dry run' },
@@ -44,11 +260,12 @@ const XPOST_STATUS = {
 
 // The weekly X job's log (agent/xpost.py → /agent/xposts). A post whose share link didn't
 // resolve to its preview page is flagged, since it went out without a card.
+/** @param {{ T: Theme }} props */
 function XPosts({ T }) {
-  const [posts, setPosts] = useState([])
+  const [posts, setPosts] = useState(/** @type {XPost[]} */ ([]))
   useEffect(() => {
     const load = () => fetch(P + '/agent/xposts?limit=8').then(r => r.json())
-      .then(d => { if (d.ok) setPosts(d.posts) }).catch(() => {})
+      .then(/** @param {XPostsResponse} d */ d => { if (d.ok) setPosts(d.posts) }).catch(() => {})
     load()
     const id = setInterval(load, 30000)
     return () => clearInterval(id)
@@ -58,7 +275,7 @@ function XPosts({ T }) {
       <div style={{ fontSize: 15, fontWeight: 750, marginBottom: 4 }}>Posted to X</div>
       <div style={{ fontSize: 11.5, color: T.muted, marginBottom: 12 }}>one analyzed lecture a week, after a quality gate</div>
       {posts.map((p, i) => {
-        const st = XPOST_STATUS[p.status] || XPOST_STATUS.error
+        const st = XPOST_STATUS[p.status || 'error'] || XPOST_STATUS.error
         const note = p.status === 'skipped' ? (p.reasons || []).join('; ')
           : p.status === 'error' ? p.error
           : p.link_resolved === false ? 'link preview missing'
@@ -81,23 +298,24 @@ function XPosts({ T }) {
   )
 }
 
+/** @param {{ onExit?: () => void }} props */
 export function AgentDashboard({ onExit }) {
   const [T, theme, setTheme] = useTheme()
   const narrow = useNarrow()
-  const [state, setState] = useState(null)
-  const [contain, setContain] = useState(null)
+  const [state, setState] = useState(/** @type {AgentState|null} */ (null))
+  const [contain, setContain] = useState(/** @type {Containment|null} */ (null))
   const [ticking, setTicking] = useState(false)
-  const [err, setErr] = useState(null)
+  const [err, setErr] = useState(/** @type {string|null} */ (null))
   const token = useSessionToken()
 
   const load = async () => {
     try {
-      const r = await fetch(P + '/agent/state'); const d = await r.json()
+      const r = await fetch(P + '/agent/state'); const d = /** @type {AgentState & { ok?: boolean, error?: string }} */ (await r.json())
       if (d.ok) { setState(d); setErr(null) } else setErr(d.error || 'agent api down')
     } catch (e) { setErr('agent api offline — start agent/api.py') }
   }
   useEffect(() => {
-    load(); fetch(P + '/agent/containment').then(r => r.json()).then(setContain).catch(() => {})
+    load(); fetch(P + '/agent/containment').then(r => r.json()).then(/** @param {Containment} d */ d => setContain(d)).catch(() => {})
     const id = setInterval(load, 2500)
     return () => clearInterval(id)
   }, [])
@@ -106,10 +324,10 @@ export function AgentDashboard({ onExit }) {
     setTicking(true)
     try {
       const response = await fetch(P + '/agent/tick', { method: 'POST', headers: authHeaders(token) })
-      const data = await response.json()
+      const data = /** @type {{ ok?: boolean, error?: string }} */ (await response.json())
       if (!data.ok) throw new Error(data.error || 'tick needs an operator account')
       await load()
-    } catch (e) { setErr(e.message || 'tick failed') } finally { setTicking(false) }
+    } catch (e) { setErr(e instanceof Error ? e.message : 'tick failed') } finally { setTicking(false) }
   }
 
   const runs = state?.runs || []
@@ -138,8 +356,8 @@ export function AgentDashboard({ onExit }) {
         {/* stat tiles */}
         <div style={{ display: 'flex', gap: 12, marginTop: 20, flexWrap: 'wrap' }}>
           <StatTile T={T} label="cache moat" value={cache.concepts_cached} sub={`widgets cached · ${cache.videos_cached} video${cache.videos_cached === 1 ? '' : 's'} · reused by every learner`} />
-          <StatTile T={T} label="cache hit-rate" value={cache.infer_entries ? `${Math.round(cache.hit_rate * 100)}%` : '—'}
-            sub={cache.infer_entries ? `${cache.infer_hits} of ${cache.infer_hits + cache.infer_entries} asks served without a model call` : 'frame-level ask cache'} accent="#56d364" />
+          <StatTile T={T} label="cache hit-rate" value={cache.infer_entries ? `${Math.round((cache.hit_rate || 0) * 100)}%` : '—'}
+            sub={cache.infer_entries ? `${cache.infer_hits} of ${(cache.infer_hits || 0) + cache.infer_entries} asks served without a model call` : 'frame-level ask cache'} accent="#56d364" />
           <StatTile T={T} label="cost saved" value={`$${(cache.usd_saved || 0).toFixed(2)}`} sub="vs recomputing on a cloud VLM · marginal cost → $0" accent="#56d364" />
           <StatTile T={T} label="containment" value={contain?.active ? 'ON' : '—'}
             sub={contain?.active ? `${contain.policy} policy · ${contain.denied_actions} exfil blocked` : 'scoutclaw sandbox'}
@@ -160,7 +378,7 @@ export function AgentDashboard({ onExit }) {
             <div style={{ display: 'flex', flexDirection: 'column', gap: 8, maxHeight: 460, overflowY: 'auto' }}>
               <AnimatePresence initial={false}>
                 {runs.map(run => {
-                  const st = ACTION_STYLE[run.decided?.action] || ACTION_STYLE.IDLE
+                  const st = ACTION_STYLE[run.decided?.action || 'IDLE'] || ACTION_STYLE.IDLE
                   const a = run.actions || {}
                   const detail = a.reused ? `⚡ ${a.concepts} widgets reused from cache (${a.source})`
                     : a.added?.length ? `+ added "${a.added[0].title?.slice(0, 46)}"`
@@ -282,12 +500,21 @@ export function AgentDashboard({ onExit }) {
   )
 }
 
+/**
+ * @param {object} props
+ * @param {ConceptNode[]} props.nodes
+ * @param {GraphEdge[]} props.edges
+ * @param {ConceptNode|null} props.selected
+ * @param {(node: ConceptNode) => void} props.onSelect
+ * @param {Theme} props.T
+ */
 function ConceptGraph({ nodes, edges, selected, onSelect, T }) {
   const width = 680
   const height = 430
   const visible = nodes.slice(0, 28)
   const visibleIds = new Set(visible.map(node => node.id))
   const positions = useMemo(() => {
+    /** @type {Record<string, { x: number, y: number }>} */
     const map = {}
     visible.forEach((node, index) => {
       const ring = index < 7 ? 0 : 1
@@ -334,6 +561,12 @@ function ConceptGraph({ nodes, edges, selected, onSelect, T }) {
   )
 }
 
+/**
+ * @param {object} props
+ * @param {RecursionRun|null|undefined} props.cold
+ * @param {RecursionRun|null|undefined} props.warm
+ * @param {Theme} props.T
+ */
 function RecursiveLearningCurve({ cold, warm, T }) {
   if (!cold || !warm) {
     return <div style={{ minHeight: 190, display: 'grid', placeItems: 'center', color: T.faint, fontSize: 13 }}>Run the controlled cold/warm experiment to draw the learning curve.</div>
@@ -387,14 +620,15 @@ function RecursiveLearningCurve({ cold, warm, T }) {
   )
 }
 
+/** @param {{ onExit?: () => void }} props */
 export function RecursiveDashboard({ onExit }) {
   const [T, theme, setTheme] = useTheme()
   const narrow = useNarrow()
-  const [graph, setGraph] = useState(null)
-  const [runs, setRuns] = useState([])
-  const [selected, setSelected] = useState(null)
-  const [busy, setBusy] = useState(null)
-  const [err, setErr] = useState(null)
+  const [graph, setGraph] = useState(/** @type {GraphResponse|null} */ (null))
+  const [runs, setRuns] = useState(/** @type {RecursionRun[]} */ ([]))
+  const [selected, setSelected] = useState(/** @type {ConceptNode|null} */ (null))
+  const [busy, setBusy] = useState(/** @type {string|null} */ (null))
+  const [err, setErr] = useState(/** @type {string|null} */ (null))
   const token = useSessionToken()
   const recursiveTopic = new URLSearchParams(window.location.search).get('topic') || 'ai_stem_pair_p20260719a'
   const pairedTopic = recursiveTopic.startsWith('ai_stem_pair_')
@@ -405,22 +639,27 @@ export function RecursiveDashboard({ onExit }) {
         fetch(P + `/agent/graph?topic=${encodeURIComponent(recursiveTopic)}`),
         fetch(P + `/agent/recursion?topic=${encodeURIComponent(recursiveTopic)}&limit=30`),
       ])
-      const graphData = await graphResponse.json()
-      const runsData = await runsResponse.json()
+      const graphData = /** @type {GraphResponse} */ (await graphResponse.json())
+      const runsData = /** @type {RecursionResponse} */ (await runsResponse.json())
       if (!graphData.ok) throw new Error(graphData.error || 'graph unavailable')
       setGraph(graphData)
       setRuns(runsData.runs || [])
       const crossTeacher = graphData.nodes.find(node => (node.teachers || []).length > 1)
-      setSelected(current => current
+      setSelected(current => (current
         ? graphData.nodes.find(node => node.id === current.id) || crossTeacher || graphData.nodes[0]
-        : crossTeacher || graphData.nodes[0])
+        : crossTeacher || graphData.nodes[0]) || null)
       setErr(null)
     } catch (error) {
-      setErr(error.message || 'agent api offline')
+      setErr(error instanceof Error ? error.message : 'agent api offline')
     }
   }
   useEffect(() => { load() }, [])
 
+  /**
+   * @param {string} kind
+   * @param {string} path
+   * @param {unknown} payload
+   */
   const runAction = async (kind, path, payload) => {
     setBusy(kind)
     setErr(null)
@@ -430,11 +669,11 @@ export function RecursiveDashboard({ onExit }) {
         headers: { 'Content-Type': 'application/json', ...authHeaders(token) },
         body: JSON.stringify(payload),
       })
-      const data = await response.json()
+      const data = /** @type {{ ok?: boolean, error?: string }} */ (await response.json())
       if (!data.ok) throw new Error(data.error || `${kind} failed`)
       await load()
     } catch (error) {
-      setErr(error.message)
+      setErr(error instanceof Error ? error.message : `${kind} failed`)
     } finally {
       setBusy(null)
     }
@@ -454,6 +693,7 @@ export function RecursiveDashboard({ onExit }) {
   const teacherLeads = [...new Map(exemplars.map(exemplar => [exemplar.channel || 'Unknown teacher', exemplar])).values()]
   const teacherLeadIds = new Set(teacherLeads.map(exemplar => exemplar.id))
   const featuredExemplars = [...teacherLeads, ...exemplars.filter(exemplar => !teacherLeadIds.has(exemplar.id))]
+  /** @type {Map<string|undefined, { video_id?: string, title?: string, channel: string, moments: number }>} */
   const sourceMap = new Map()
   nodes.forEach(node => (node.exemplars || []).forEach(exemplar => {
     const current = sourceMap.get(exemplar.video_id) || {
@@ -481,9 +721,9 @@ export function RecursiveDashboard({ onExit }) {
             <div style={{ color: T.sub, fontSize: 15, marginTop: 10, maxWidth: 760 }}>Concepts collapse across teachers into persistent memory. This executed pair runs the same 64 VisualAI frames cold and warm—no retraining, no same-video cache.</div>
           </div>
           {!pairedTopic && <div style={{ display: 'flex', gap: 8 }}>
-            <button disabled={busy} onClick={() => runAction('build', '/agent/kg/build', { topic: 'ai_stem', video_ids: ['kCc8FmEb1nY'] })}
+            <button disabled={!!busy} onClick={() => runAction('build', '/agent/kg/build', { topic: 'ai_stem', video_ids: ['kCc8FmEb1nY'] })}
               style={{ background: T.panel, border: `1px solid ${T.line}`, color: T.text, borderRadius: 9, padding: '10px 14px', fontWeight: 700, cursor: busy ? 'wait' : 'pointer' }}>{busy === 'build' ? 'learning…' : '1 · learn Karpathy'}</button>
-            <button disabled={busy || !nodes.length} onClick={() => runAction('replay', '/agent/recursion/replay', { topic: 'ai_stem', target_video_id: 'kCc8FmEb1nY', add_to_graph: true })}
+            <button disabled={!!busy || !nodes.length} onClick={() => runAction('replay', '/agent/recursion/replay', { topic: 'ai_stem', target_video_id: 'kCc8FmEb1nY', add_to_graph: true })}
               style={{ background: T.acc, border: 'none', color: T.accText, borderRadius: 9, padding: '10px 14px', fontWeight: 800, cursor: busy ? 'wait' : 'pointer' }}>{busy === 'replay' ? 'measuring…' : '2 · test unseen teacher'}</button>
           </div>}
         </div>
@@ -574,11 +814,19 @@ export function RecursiveDashboard({ onExit }) {
 }
 
 // ---------- ?view=perf: live observability for /api/widget + /api/region ----------
+/** @param {number|null|undefined} v */
 function fmtMs(v) {
   if (v == null) return '—'
   return v >= 1000 ? `${(v / 1000).toFixed(1)} s` : `${v} ms`
 }
 
+/**
+ * @param {object} props
+ * @param {Theme} props.T
+ * @param {number} props.ms
+ * @param {number} props.max
+ * @param {string} props.color
+ */
 function TimingBar({ T, ms, max, color }) {
   const w = max ? Math.min(100, (ms / max) * 100) : 0
   return (
@@ -590,7 +838,16 @@ function TimingBar({ T, ms, max, color }) {
 
 // `width` is the drawing grid only — the viewBox scales it to whatever the panel gives us,
 // so a phone never gets a horizontally scrolling dashboard.
+/**
+ * @param {object} props
+ * @param {number[]} props.values
+ * @param {number} [props.width]
+ * @param {number} [props.height]
+ * @param {string} [props.color]
+ * @param {number} [props.threshold]
+ */
 function Sparkline({ values, width = 220, height = 32, color = '#8ee23e', threshold }) {
+  /** @type {import('react').CSSProperties} */
   const fluid = { display: 'block', width: '100%', height }
   if (!values || !values.length) return <svg viewBox={`0 0 ${width} ${height}`} style={fluid} />
   const max = Math.max(...values, threshold || 0, 1)
@@ -611,6 +868,13 @@ function Sparkline({ values, width = 220, height = 32, color = '#8ee23e', thresh
   )
 }
 
+/**
+ * @param {object} props
+ * @param {Theme} props.T
+ * @param {string} props.label
+ * @param {React.ReactNode} props.value
+ * @param {string} [props.accent]
+ */
 function MiniTile({ T, label, value, accent }) {
   return (
     <div>
@@ -620,6 +884,12 @@ function MiniTile({ T, label, value, accent }) {
   )
 }
 
+/**
+ * @param {object} props
+ * @param {Theme} props.T
+ * @param {string} props.name
+ * @param {EngineMetrics|null} props.m
+ */
 function EngineCard({ T, name, m }) {
   if (!m) return (
     <div style={{ background: T.panel, border: `1px solid ${T.line}`, borderRadius: 14, padding: '14px 16px', opacity: 0.55 }}>
@@ -648,10 +918,10 @@ function EngineCard({ T, name, m }) {
         </span>
       </div>
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 10, marginTop: 12 }}>
-        <MiniTile T={T} label="running" value={Math.round(m.num_requests_running || 0)} accent={m.num_requests_running > 0 ? T.acc : T.muted} />
-        <MiniTile T={T} label="queued" value={Math.round(m.num_requests_waiting || 0)} accent={m.num_requests_waiting > 0 ? '#ffab70' : T.muted} />
+        <MiniTile T={T} label="running" value={Math.round(m.num_requests_running || 0)} accent={(m.num_requests_running || 0) > 0 ? T.acc : T.muted} />
+        <MiniTile T={T} label="queued" value={Math.round(m.num_requests_waiting || 0)} accent={(m.num_requests_waiting || 0) > 0 ? '#ffab70' : T.muted} />
         <MiniTile T={T} label="kv %" value={`${kvPct}%`} accent={kvPct > 80 ? '#e5484d' : kvPct > 40 ? '#ffab70' : T.acc} />
-        <MiniTile T={T} label="preempt" value={Math.round(m.num_preemptions_total || 0)} accent={m.num_preemptions_total > 0 ? '#e5484d' : T.muted} />
+        <MiniTile T={T} label="preempt" value={Math.round(m.num_preemptions_total || 0)} accent={(m.num_preemptions_total || 0) > 0 ? '#e5484d' : T.muted} />
       </div>
       <div style={{ marginTop: 12, background: T.quote, border: `1px solid ${T.line}`, borderRadius: 10, padding: '10px 12px' }}>
         <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between' }}>
@@ -668,25 +938,28 @@ function EngineCard({ T, name, m }) {
   )
 }
 
+/** @param {{ T: Theme }} props */
 function EngineLivePanel({ T }) {
-  const [engines, setEngines] = useState({ vision: null, brain: null })
+  const [engines, setEngines] = useState(/** @type {Engines} */ ({ vision: null, brain: null }))
   const [err, setErr] = useState(false)
-  const histRef = useRef({ vision: [], brain: [] })
-  const prevRef = useRef({ vision: null, brain: null })
+  const histRef = useRef(/** @type {Record<EngineKey, number[]>} */ ({ vision: [], brain: [] }))
+  const prevRef = useRef(/** @type {Record<EngineKey, { gen: number, t: number }|null>} */ ({ vision: null, brain: null }))
 
   useEffect(() => {
     let alive = true
     const tick = async () => {
       try {
         const r = await fetch(P + '/agent/vllm_metrics')
-        const d = await r.json()
+        const d = /** @type {MetricsResponse} */ (await r.json())
         if (!alive) return
         const now = performance.now()
-        const next = {}
-        for (const key of ['vision', 'brain']) {
+        /** @type {Engines} */
+        const next = { vision: null, brain: null }
+        for (const key of ENGINE_KEYS) {
           const m = d.engines?.[key]
           if (!m) { next[key] = null; continue }
           const prev = prevRef.current[key]
+          /** @type {number|null} */
           let tokPerSec = null
           if (prev && now > prev.t && m.generation_tokens_total >= prev.gen) {
             const dt = (now - prev.t) / 1000
@@ -715,7 +988,7 @@ function EngineLivePanel({ T }) {
         <span style={{ fontFamily: mono, fontSize: 11, color: err ? '#e5484d' : T.faint }}>{err ? '/agent/vllm_metrics offline' : 'polled 1×/s'}</span>
       </div>
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: 12 }}>
-        {['vision', 'brain'].map(key => (
+        {ENGINE_KEYS.map(key => (
           <EngineCard key={key} T={T} name={key} m={engines[key]} />
         ))}
       </div>
@@ -723,18 +996,19 @@ function EngineLivePanel({ T }) {
   )
 }
 
+/** @param {{ onExit?: () => void }} props */
 export function PerfDashboard({ onExit }) {
   const [T, theme, setTheme] = useTheme()
   const narrow = useNarrow()
-  const [data, setData] = useState(null)
-  const [err, setErr] = useState(null)
+  const [data, setData] = useState(/** @type {PerfResponse|null} */ (null))
+  const [err, setErr] = useState(/** @type {string|null} */ (null))
   const [scope, setScope] = useState('mine')
   const token = useSessionToken()
 
   const load = async () => {
     try {
       const r = await fetch(P + `/agent/perf?scope=${scope}&limit=50`, { headers: authHeaders(token) })
-      const d = await r.json()
+      const d = /** @type {PerfResponse} */ (await r.json())
       if (d.ok) { setData(d); setErr(null) } else setErr(d.error || d.detail || 'unknown error')
     } catch (e) {
       setErr('agent api offline — start agent/api.py')
@@ -748,6 +1022,7 @@ export function PerfDashboard({ onExit }) {
   const totalSpark = oldestFirst.map(e => e.t_total_ms || 0)
   const maxBar = Math.max(1, ...events.map(e => e.t_total_ms || 0))
 
+  /** @type {Record<string, number>} */
   const kindCounts = {}
   events.forEach(e => {
     const k = e.widget_kind || 'unknown'
