@@ -1,32 +1,35 @@
-// @ts-check
 // The one sign-in dialog, shared by every surface.
 //
 // It used to live inside the sidebar's Account button, which meant the only way to offer a
 // sign-in was to tell the learner where that button is — and the sidebar is hidden entirely on
 // a narrow screen, so that sentence could point at nothing. Anything that needs an account now
 // opens this directly.
-import React, { useEffect, useState } from 'react'
+import type { CSSProperties } from 'react'
+import { useEffect, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { SignIn } from './SignIn'
 import { ProviderPicker } from './Byok.jsx'
 import { go } from './surface'
 import { LOCAL_APP, isLocalOrigin, startChatGPTSignIn } from './siwc.js'
 
-/** @typedef {import('./api-types').Identity} Identity */
-/** @typedef {import('./surface').Theme} Theme */
+type Identity = import('./api-types').Identity
+type Theme = import('./surface').Theme
 
 // A sign-in can start anywhere now, so the surfaces that cache who you are need to hear about
 // it. Cheaper than threading a callback through every page that might open the dialog.
 export const IDENTITY_EVENT = 'kedu:identity'
-/** @param {Identity|null|undefined} identity */
-export const announceIdentity = (identity) =>
+export const announceIdentity = (identity: Identity | null | undefined) =>
   dispatchEvent(new CustomEvent(IDENTITY_EVENT, { detail: identity || null }))
+
+interface ChatGPTProps {
+  T: Theme
+  onClose: () => void
+}
 
 // Spending a ChatGPT plan is only open to a server on the learner's own machine: its sign-in
 // must return to 127.0.0.1, and that server keeps the tokens. On a local page this really runs;
 // on the hosted site it can only point at the two places where it does.
-/** @param {{ T: Theme, onClose: () => void }} props */
-function ChatGPT({ T, onClose }) {
+function ChatGPT({ T, onClose }: ChatGPTProps) {
   const [busy, setBusy] = useState(false)
   const [note, setNote] = useState('')
   const local = isLocalOrigin()
@@ -57,8 +60,7 @@ function ChatGPT({ T, onClose }) {
 // Deliberately does not probe localhost from here: an https page fetching a loopback address
 // makes Chrome ask the learner for local-network permission, which is a worse first impression
 // than simply naming the two places this works.
-/** @param {{ T: Theme, onClose: () => void }} props */
-function Elsewhere({ T, onClose }) {
+function Elsewhere({ T, onClose }: ChatGPTProps) {
   const [open, setOpen] = useState(false)
   return (
     <>
@@ -86,35 +88,28 @@ function Elsewhere({ T, onClose }) {
   )
 }
 
-/**
- * @param {Theme} T
- * @param {boolean} busy
- */
-const outline = (T, busy) => ({
+const outline = (T: Theme, busy: boolean): CSSProperties => ({
   width: '100%', background: 'transparent', color: T.text, border: `1px solid ${T.line}`,
   borderRadius: 8, padding: '10px 12px', fontSize: 13.5, fontWeight: 650,
   cursor: busy ? 'wait' : 'pointer', opacity: busy ? .6 : 1,
 })
 
+interface SignInDialogProps {
+  T: Theme
+  onClose: () => void
+  onIdentity?: (identity: Identity | null) => void
+  reason?: string
+}
+
 // A centred dialog rather than a popover: the sidebar is too narrow to hold the form, and a
 // popover anchored in it was clipped by the page beside it.
-/**
- * @param {{
- *   T: Theme,
- *   onClose: () => void,
- *   onIdentity?: (identity: Identity|null) => void,
- *   reason?: string,
- * }} props
- */
-export function SignInDialog({ T, onClose, onIdentity, reason }) {
+export function SignInDialog({ T, onClose, onIdentity, reason }: SignInDialogProps) {
   useEffect(() => {
-    /** @param {KeyboardEvent} e */
-    const esc = (e) => { if (e.key === 'Escape') onClose() }
+    const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose() }
     addEventListener('keydown', esc)
     return () => removeEventListener('keydown', esc)
   }, [onClose])
-  /** @param {Identity|null} next */
-  const settle = (next) => { announceIdentity(next); onIdentity?.(next) }
+  const settle = (next: Identity | null) => { announceIdentity(next); onIdentity?.(next) }
   return createPortal(
     <div onClick={onClose} role="presentation" style={{ position: 'fixed', inset: 0, zIndex: 1000,
       background: 'rgba(0,0,0,.55)', display: 'grid', placeItems: 'center', padding: 16 }}>
