@@ -60,8 +60,7 @@
     const reply = /** @type {KeduWorkerReply | null} */ (
       await chrome.runtime.sendMessage(message).catch(() => null)
     )
-    if (reply && !reply.ok) return { ok: false, error: reply.error || 'the extension worker did not answer' }
-    return reply ? reply.result : { ok: false, error: 'the extension worker did not answer' }
+    return reply?.ok ? reply.result : null
   }
 
   /**
@@ -776,9 +775,10 @@
       window.close()
       return
     }
-    const reply = /** @type {KeduPanelReply | null} */ (
-      await chrome.runtime.sendMessage({ kind: 'panel', toggle: true, tabId: tab?.id }).catch(() => null)
-    )
+    const answer = await askWorker({ kind: 'panel', toggle: true, tabId: tab?.id })
+    const reply = answer && typeof answer === 'object'
+      ? /** @type {KeduPanelReply} */ (answer)
+      : null
     if (reply?.closed) {
       $('#panelState').textContent = 'panel: closed ✓'
     } else {
@@ -797,7 +797,7 @@
 
   async function paintPanelState() {
     const reply = /** @type {KeduPanelStateReply | null} */ (
-      await chrome.runtime.sendMessage({ kind: 'panel-state' }).catch(() => null)
+      await askWorker({ kind: 'panel-state' })
     )
     const el = $('#panelState')
     if (!el) return
