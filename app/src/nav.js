@@ -1,7 +1,15 @@
+// @ts-check
 // The app's top-level destinations. Each is a query string for go() in surface.jsx, so a deep
 // link and a sidebar click land on the same URL.
+/**
+ * @typedef {{ id: string, label: string, icon: string, query: string }} NavItem
+ * @typedef {{ open: number, collapsed: number, min: number, max: number }} RailWidth
+ * @typedef {{ getItem(key: string): string | null, setItem(key: string, value: string): void }} WebStorage
+ */
+
 export const DEFAULT_LECTURE = 'kCc8FmEb1nY'
 
+/** @type {NavItem[]} */
 export const NAV_ITEMS = [
   { id: 'home', label: 'Home', icon: '⌂', query: '' },
   { id: 'explore', label: 'Explore', icon: '◎', query: 'view=explore' },
@@ -12,6 +20,7 @@ export const NAV_ITEMS = [
 ]
 
 // Older surfaces that stay reachable but do not earn a top-level slot.
+/** @type {NavItem[]} */
 export const MORE_ITEMS = [
   { id: 'learn', label: 'Learn a subject', icon: '✎', query: 'view=learn' },
   { id: 'community', label: 'Community', icon: '⑃', query: 'view=community' },
@@ -20,11 +29,16 @@ export const MORE_ITEMS = [
   { id: 'about', label: 'About 8kEdu', icon: 'ⓘ', query: 'view=about' },
 ]
 
+/** @type {Record<string, string>} */
 const VIEW_TO_ITEM = {
   explore: 'explore', library: 'library', guides: 'guides', study: 'guides', concept: 'guides',
   learn: 'learn', community: 'community', agent: 'agent', graph: 'graph', perf: 'graph', about: 'about',
 }
 
+/**
+ * @param {string} search
+ * @returns {string | null}
+ */
 export function activeItem(search) {
   const p = new URLSearchParams(search)
   const view = p.get('view')
@@ -34,9 +48,19 @@ export function activeItem(search) {
 }
 
 const LECTURE_KEY = 'kedu.lastLecture'
+
+/**
+ * @param {unknown} v
+ * @returns {v is string}
+ */
 const isVideoId = (v) => typeof v === 'string' && /^[\w-]{11}$/.test(v)
 
 // The lab item reopens the lecture you were last in rather than always the sample.
+/**
+ * @param {string} search
+ * @param {WebStorage} [storage]
+ * @returns {string}
+ */
 export function labQuery(search, storage = globalThis.localStorage) {
   const here = new URLSearchParams(search).get('v')
   if (isVideoId(here)) {
@@ -50,14 +74,24 @@ export function labQuery(search, storage = globalThis.localStorage) {
 
 const COLLAPSE_KEY = 'kedu.sidebar.collapsed'
 
+/**
+ * @param {WebStorage} [storage]
+ * @returns {boolean}
+ */
 export function readCollapsed(storage = globalThis.localStorage) {
   try { return storage?.getItem(COLLAPSE_KEY) === '1' } catch { return false }
 }
 
+/**
+ * @param {boolean} value
+ * @param {WebStorage} [storage]
+ * @returns {void}
+ */
 export function writeCollapsed(value, storage = globalThis.localStorage) {
   try { storage?.setItem(COLLAPSE_KEY, value ? '1' : '0') } catch { /* private window */ }
 }
 
+/** @type {RailWidth} */
 export const RAIL_WIDTH = { open: 216, collapsed: 64, min: 180, max: 380 }
 
 // The dragged width and whether the sidebar is hidden outright, both remembered per browser.
@@ -65,20 +99,42 @@ export const RAIL_WIDTH = { open: 216, collapsed: 64, min: 180, max: 380 }
 const WIDTH_KEY = 'kedu.sidebar.width'
 const HIDDEN_KEY = 'kedu.sidebar.hidden'
 
+/**
+ * @param {unknown} w
+ * @returns {number}
+ */
 export const clampWidth = (w) => Math.round(Math.min(RAIL_WIDTH.max, Math.max(RAIL_WIDTH.min, Number(w) || RAIL_WIDTH.open)))
 
+/**
+ * @param {WebStorage} [storage]
+ * @returns {number}
+ */
 export function readWidth(storage = globalThis.localStorage) {
   try { return clampWidth(storage?.getItem(WIDTH_KEY) ?? RAIL_WIDTH.open) } catch { return RAIL_WIDTH.open }
 }
 
+/**
+ * @param {unknown} value
+ * @param {WebStorage} [storage]
+ * @returns {void}
+ */
 export function writeWidth(value, storage = globalThis.localStorage) {
   try { storage?.setItem(WIDTH_KEY, String(clampWidth(value))) } catch { /* private window */ }
 }
 
+/**
+ * @param {WebStorage} [storage]
+ * @returns {boolean}
+ */
 export function readHidden(storage = globalThis.localStorage) {
   try { return storage?.getItem(HIDDEN_KEY) === '1' } catch { return false }
 }
 
+/**
+ * @param {boolean} value
+ * @param {WebStorage} [storage]
+ * @returns {void}
+ */
 export function writeHidden(value, storage = globalThis.localStorage) {
   try { storage?.setItem(HIDDEN_KEY, value ? '1' : '0') } catch { /* private window */ }
 }
