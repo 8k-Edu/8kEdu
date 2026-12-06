@@ -293,7 +293,7 @@ export function Attention({ params, onState }) {
 
 /** @param {{ params: SoftmaxParams, onState?: OnState }} props */
 export function Softmax({ params, onState }) {
-  const [logits, setLogits] = useState(/** @type {number[]} */ (params.logits ?? [2, 1, 0.5, -1]))
+  const [logits, setLogits] = useState(params.logits ?? [2, 1, 0.5, -1])
   const [temp, setTemp] = useState(params.temperature ?? 1)
   useEffect(() => { onState?.({ logits, temperature: temp }) }, [logits, temp, onState])
   const probs = softmaxRow(logits, temp)
@@ -625,7 +625,7 @@ def _capture(code, env):
 
 /** @param {{ params: NotebookParams, onState?: OnState }} props */
 export function Notebook({ params, onState }) {
-  const [cells, setCells] = useState(/** @type {string[]} */ (params.cells ?? ['import numpy as np\nprint(np.eye(3))']))
+  const [cells, setCells] = useState(params.cells ?? ['import numpy as np\nprint(np.eye(3))'])
   const [vals, setVals] = useState(/** @type {Record<string, number>} */ (
     Object.fromEntries((params.sliders ?? []).map(s => [s.name, s.value]))
   ))
@@ -666,7 +666,7 @@ export function Notebook({ params, onState }) {
   }, [])
 
   useEffect(() => {
-    const t = setTimeout(() => run(cells, vals), 350) // debounce slider drags
+    const t = setTimeout(() => { void run(cells, vals) }, 350) // debounce slider drags
     return () => clearTimeout(t)
   }, [cells, vals, run])
 

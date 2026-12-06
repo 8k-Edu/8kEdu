@@ -117,7 +117,7 @@ const useConceptIndex = (enabled) => {
   useEffect(() => {
     if (!enabled || started.current) return
     started.current = true
-    Promise.all(CATALOG.map(async v => ({ ...v, ...(await videoData(v.id)) })))
+    void Promise.all(CATALOG.map(async v => ({ ...v, ...(await videoData(v.id)) })))
       // api-types leaves widget params loose; studyguide reads the widget-specific shapes.
       .then(loaded => setIndex(buildConceptIndex(
         /** @type {import('./studyguide.js').Video[]} */ (/** @type {unknown} */ (loaded)))))
@@ -751,7 +751,7 @@ export function RightRail({ T, videoId, cues, concepts, onSeek, onMint, onGenera
             // gets here — and when it does, the question should not have to be typed again.
             const again = signIn.question
             setSignIn(null)
-            if (again) ask(again)
+            if (again) void ask(again)
           }} />
       )}
     </aside>

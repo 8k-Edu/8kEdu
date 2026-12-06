@@ -307,7 +307,7 @@ function CommunityView({ onExit, onOpen }) {
   const [err, setErr] = useState(/** @type {string | null} */ (null))
   const [me, setMe] = useState(/** @type {Identity | null} */ (null))
   const [authBusy, setAuthBusy] = useState(false)
-  useEffect(() => { restore().then(setMe) }, [])
+  useEffect(() => { void restore().then(setMe) }, [])
   const login = async () => { setAuthBusy(true); try { setMe(await signInGuest()) } finally { setAuthBusy(false) } }
   const logout = async () => { await signOut(); setMe(null) }
   /** @param {'hot'|'new'} [s] */
@@ -318,7 +318,7 @@ function CommunityView({ onExit, onOpen }) {
       if (d.ok) { setItems(d.items); setErr(null) } else setErr(d.error)
     } catch (e) { setErr('agent api offline — start agent/api.py') }
   }
-  useEffect(() => { load() }, [sort])
+  useEffect(() => { void load() }, [sort])
   /**
    * @param {number} id
    * @param {number} n
@@ -369,7 +369,7 @@ function CommunityView({ onExit, onOpen }) {
         },
         body: JSON.stringify({ artifact_id: id }),
       })
-      load()
+      void load()
     } catch (e) {}
   }
   return (

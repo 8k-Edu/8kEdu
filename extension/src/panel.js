@@ -130,7 +130,7 @@ async function askWorker(message) {
  */
 function setReachable(ok, onYouTube = false) {
   PANEL_$('#notice').hidden = ok
-  for (const b of /** @type {NodeListOf<HTMLButtonElement>} */ (document.querySelectorAll('.act[data-act]'))) b.disabled = !ok
+  for (const b of document.querySelectorAll('.act[data-act]')) if (b instanceof HTMLButtonElement) b.disabled = !ok
   if (ok) return
   PANEL_$('#noticeTitle').textContent = onYouTube ? 'This tab needs a reload.' : 'Not on a YouTube tab.'
   PANEL_$('#noticeBody').textContent = onYouTube
@@ -141,10 +141,11 @@ function setReachable(ok, onYouTube = false) {
   PANEL_button('#toYouTube').disabled = !state.video
 }
 
+// oxlint-disable-next-line typescript/no-misused-promises -- async DOM listener; the browser ignores the returned promise.
 PANEL_$('#reloadTab').addEventListener('click', async () => {
   const id = await activeTab()
   if (id !== undefined) await chrome.tabs.reload(id)
-  setTimeout(loadLecture, 1500)
+  setTimeout(() => { void loadLecture() }, 1500)
 })
 
 /**
@@ -215,8 +216,9 @@ function renderMoments() {
     title.textContent = c.title || c.widget || ''
     kind.textContent = c.user_made ? `${c.widget} · yours` : c.widget || ''
     // Seeking needs the player; with no YouTube tab to seek, open the lab at that moment.
+    // oxlint-disable-next-line typescript/no-misused-promises -- async DOM listener; the browser ignores the returned promise.
     b.addEventListener('click', async () => {
-      if (!(await tab({ kind: 'seek', time: c.time || 0 }))) openDashboard('lab', c)
+      if (!(await tab({ kind: 'seek', time: c.time || 0 }))) void openDashboard('lab', c)
     })
     box.appendChild(b)
   }
@@ -296,6 +298,7 @@ async function paintContext() {
   PANEL_$('#ctxState').className = haveTranscript ? 'mut' : 'warn'
 }
 
+// oxlint-disable-next-line typescript/no-misused-promises -- async DOM listener; the browser ignores the returned promise.
 PANEL_$('#pullCtx').addEventListener('click', async () => {
   PANEL_button('#pullCtx').disabled = true
   PANEL_$('#ctxState').textContent = 'fetching the transcript…'
@@ -318,7 +321,7 @@ async function ask(question) {
   const slot = turn(question)
   const live = await tab({ kind: 'state' })
   if (live?.video) state = { ...state, ...live }
-  paintContext()
+  void paintContext()
   /** @type {KeduWidgetSpec | null} */
   const spec = await json(`${cfg.api}/api/widget`, {
     method: 'POST',
@@ -336,10 +339,10 @@ async function ask(question) {
   const stamp = document.createElement('button')
   stamp.className = 'stamp'
   stamp.textContent = clock(spec.time || state.time || 0)
-  stamp.addEventListener('click', () => tab({ kind: 'seek', time: spec.time || 0 }))
+  stamp.addEventListener('click', () => { void tab({ kind: 'seek', time: spec.time || 0 }) })
   slot.appendChild(stamp)
   await chrome.storage.local.set({ spec, video: state.video })
-  loadLecture()
+  void loadLecture()
 }
 
 /** @param {KeduWidgetSpec} spec */
@@ -427,7 +430,7 @@ const appBase = async () => (await askWorker({ kind: 'dashboard', source: PANEL_
 async function openDashboard(where, spec) {
   const base = await appBase()
   if (where === 'study') {
-    chrome.tabs.create({ url: `${base}/?view=study&v=${state.video}` })
+    void chrome.tabs.create({ url: `${base}/?view=study&v=${state.video}` })
     return
   }
   // A spec's own timestamp beats the live playhead: off a YouTube tab there is no playhead at
@@ -435,44 +438,44 @@ async function openDashboard(where, spec) {
   const at = Math.floor(Number(spec?.time) || state.time || 0)
   const query = `/?v=${state.video}${at > 0 ? `&t=${at}` : ''}`
   const hash = spec?.widget ? `#s=${encode(spec)}` : ''
-  chrome.tabs.create({ url: base + query + hash })
+  void chrome.tabs.create({ url: base + query + hash })
 }
 
 /** @param {string} name */
 function showTab(name) {
-  if (name === 'assistant') setTimeout(paintContext, 0)
-  for (const x of /** @type {NodeListOf<HTMLElement>} */ (document.querySelectorAll('#tabs button'))) x.classList.toggle('on', x.dataset.tab === name)
-  for (const p of /** @type {NodeListOf<HTMLElement>} */ (document.querySelectorAll('.pane'))) p.hidden = p.id !== `pane-${name}`
+  if (name === 'assistant') setTimeout(() => { void paintContext() }, 0)
+  for (const x of document.querySelectorAll('#tabs button')) if (x instanceof HTMLElement) x.classList.toggle('on', x.dataset.tab === name)
+  for (const p of document.querySelectorAll('.pane')) if (p instanceof HTMLElement) p.hidden = p.id !== `pane-${name}`
 }
 
 PANEL_$('#tabs').addEventListener('click', (e) => {
-  const b = /** @type {HTMLElement | null} */ (/** @type {Element} */ (e.target).closest('button[data-tab]'))
-  if (b?.dataset.tab) showTab(b.dataset.tab)
+  const b = e.target instanceof Element ? e.target.closest('button[data-tab]') : null
+  if (b instanceof HTMLElement && b.dataset.tab) showTab(b.dataset.tab)
 })
 PANEL_$('#gear').addEventListener('click', () => showTab('settings'))
 
 document.addEventListener('click', (e) => {
   const target = /** @type {Element} */ (e.target)
-  const act = /** @type {HTMLElement | null} */ (target.closest('[data-act]'))
-  if (act) {
+  const act = target.closest('[data-act]')
+  if (act instanceof HTMLElement) {
     showBusy(act.dataset.act === 'point' ? 'drag a box on the video…' : 'reading this frame…')
-    tab({ kind: 'invoke', act: act.dataset.act })
+    void tab({ kind: 'invoke', act: act.dataset.act })
     return
   }
-  const link = /** @type {HTMLElement | null} */ (target.closest('[data-link]'))
-  if (link) {
-    appBase().then((base) => chrome.tabs.create({ url: base + (link.dataset.link || '') }))
+  const link = target.closest('[data-link]')
+  if (link instanceof HTMLElement) {
+    void appBase().then((base) => chrome.tabs.create({ url: base + (link.dataset.link || '') }))
     return
   }
-  const open = /** @type {HTMLElement | null} */ (target.closest('[data-open]'))
-  if (open) openDashboard(open.dataset.open || '', shownSpec)
+  const open = target.closest('[data-open]')
+  if (open instanceof HTMLElement) void openDashboard(open.dataset.open || '', shownSpec)
 })
 
 PANEL_$('#rClose').addEventListener('click', () => { PANEL_$('#result').hidden = true })
-PANEL_$('#rOpen').addEventListener('click', () => openDashboard('lab', shownSpec))
+PANEL_$('#rOpen').addEventListener('click', () => { void openDashboard('lab', shownSpec) })
 
 PANEL_$('#toYouTube').addEventListener('click', () => {
-  if (state.video) chrome.tabs.create({ url: `https://www.youtube.com/watch?v=${state.video}` })
+  if (state.video) void chrome.tabs.create({ url: `https://www.youtube.com/watch?v=${state.video}` })
 })
 
 PANEL_$('#ask').addEventListener('submit', (e) => {
@@ -480,23 +483,24 @@ PANEL_$('#ask').addEventListener('submit', (e) => {
   const q = PANEL_input('#q').value.trim()
   if (!q) return
   PANEL_input('#q').value = ''
-  ask(q)
+  void ask(q)
 })
 
+// oxlint-disable-next-line typescript/no-misused-promises -- async DOM listener; the browser ignores the returned promise.
 chrome.storage.onChanged.addListener(async (changes) => {
   if (changes.stage?.newValue === 'capturing') showBusy('capturing the frame…')
   if (changes.capture?.newValue) {
-    const { captureRegion } = /** @type {Pick<KeduStorage, 'captureRegion'>} */ (
-      await chrome.storage.local.get(['captureRegion'])
-    )
+    /** @type {Pick<KeduStorage, 'captureRegion'>} */
+    const stored = await chrome.storage.local.get(['captureRegion'])
+    const { captureRegion } = stored
     showAttachment(String(changes.capture.newValue), captureRegion, engineModel)
   }
   if (changes.specError?.newValue) showFailure(String(changes.specError.newValue))
   else if (changes.spec?.newValue) showSpec(/** @type {KeduWidgetSpec} */ (changes.spec.newValue))
   // A new lecture taking over storage is a new tab announcing itself; hand THAT page the wide
   // layout, keeping the panel the single sender of theater.
-  if (changes.video?.newValue && changes.video.newValue !== changes.video.oldValue) tab({ kind: 'theater' })
-  if (changes.spec || changes.video) loadLecture()
+  if (changes.video?.newValue && changes.video.newValue !== changes.video.oldValue) void tab({ kind: 'theater' })
+  if (changes.spec || changes.video) void loadLecture()
 })
 
 // --- settings -------------------------------------------------------------------------------
@@ -514,7 +518,8 @@ const ownAddress = () => ({ api: cfg.ownApi || PANEL_OWN.api, app: cfg.ownApp ||
 const PANEL_ownBase = () => PANEL_ownBaseOf(ownAddress())
 
 function paintMode() {
-  for (const b of /** @type {NodeListOf<HTMLElement>} */ (document.querySelectorAll('#sources button'))) {
+  for (const b of document.querySelectorAll('#sources button')) {
+    if (!(b instanceof HTMLElement)) continue
     b.classList.toggle('on', b.dataset.source === PANEL_source)
   }
 }
@@ -568,7 +573,7 @@ async function checkServer() {
 // id from this list, never a url.
 async function PANEL_loadEngines() {
   PANEL_$('#byoRow').hidden = PANEL_source !== 'cloud'
-  if (PANEL_source === 'cloud') PANEL_keysRefresh()
+  if (PANEL_source === 'cloud') void PANEL_keysRefresh()
   const engine = PANEL_select('#engine')
   const model = PANEL_select('#model')
   const saved = await read()
@@ -638,7 +643,7 @@ function PANEL_fillModels(preferred, persist = false) {
   if (e?.id === 'openrouter') bits.push('only models that accept images are listed')
   PANEL_$('#engineNote').textContent = bits.join(' · ')
   PANEL_$('#engineNote').className = e?.auth ? 'warnText' : 'faint'
-  write({ engine: PANEL_select('#engine').value, model: model.value })
+  void write({ engine: PANEL_select('#engine').value, model: model.value })
   // Storage keeps the extension's own surfaces in step; the server is what the dashboard
   // reads, so a choice made here has to reach it too or the two disagree.
   if (persist) {
@@ -658,7 +663,7 @@ async function saveEndpoints() {
   paintMode()
   await checkServer()
   await PANEL_loadEngines()
-  loadLecture()
+  void loadLecture()
 }
 
 async function PANEL_paintPanelState() {
@@ -669,12 +674,15 @@ async function PANEL_paintPanelState() {
   PANEL_$('#panelState').textContent = age < 35 ? `panel: live, beat ${age}s ago` : `panel: silent ${age}s`
 }
 
+// oxlint-disable-next-line typescript/no-misused-promises -- async DOM listener; the browser ignores the returned promise.
 PANEL_$('#useLocal').addEventListener('click', async () => {
   PANEL_input('#api').value = MODES.local.api
   PANEL_input('#app').value = MODES.local.app
   await saveEndpoints()
 })
-for (const b of /** @type {NodeListOf<HTMLElement>} */ (document.querySelectorAll('#sources button'))) {
+for (const b of document.querySelectorAll('#sources button')) {
+  if (!(b instanceof HTMLElement)) continue
+  // oxlint-disable-next-line typescript/no-misused-promises -- async DOM listener; the browser ignores the returned promise.
   b.addEventListener('click', async () => {
     PANEL_source = /** @type {KeduSource} */ (b.dataset.source)
     const preset = PANEL_addressFor(PANEL_source, ownAddress())
@@ -717,6 +725,7 @@ async function PANEL_keysRefresh() {
 PANEL_$('#keyBtn').addEventListener('click', () => { PANEL_$('#keyForm').hidden = !PANEL_$('#keyForm').hidden })
 PANEL_$('#keyCancel').addEventListener('click', () => { PANEL_$('#keyForm').hidden = true; PANEL_input('#keyValue').value = '' })
 
+// oxlint-disable-next-line typescript/no-misused-promises -- async DOM listener; the browser ignores the returned promise.
 PANEL_$('#keySave').addEventListener('click', async () => {
   const body = { provider: PANEL_select('#keyProvider').value, key: PANEL_input('#keyValue').value.trim() }
   PANEL_input('#keyValue').value = ''  // never leave a key sitting in the DOM
@@ -727,12 +736,12 @@ PANEL_$('#keySave').addEventListener('click', async () => {
   })
   PANEL_$('#keyNote').textContent = out?.ok ? 'saved for this session' : (out?.error || 'could not save')
   PANEL_$('#keyNote').className = out?.ok ? 'faint' : 'warn'
-  if (out?.ok) { PANEL_$('#keyForm').hidden = true; await PANEL_keysRefresh(); PANEL_loadEngines() }
+  if (out?.ok) { PANEL_$('#keyForm').hidden = true; await PANEL_keysRefresh(); void PANEL_loadEngines() }
 })
 
 PANEL_$('#engine').addEventListener('change', () => PANEL_fillModels('', true))
 PANEL_$('#model').addEventListener('change', () => {
-  write({ model: PANEL_select('#model').value })
+  void write({ model: PANEL_select('#model').value })
   engineModel = PANEL_select('#model').value.replace(/^.*\//, '')
   paintEngineChip(Boolean(serverModel))
   // Same reason as the engine: the dashboard reads this from the server, not from storage.
@@ -742,10 +751,10 @@ PANEL_$('#model').addEventListener('change', () => {
     body: JSON.stringify({ source: PANEL_source, engine: PANEL_select('#engine').value, model: PANEL_select('#model').value }),
   }).catch(() => {})
 })
-for (const el of [PANEL_$('#api'), PANEL_$('#app')]) el.addEventListener('change', saveEndpoints)
+for (const el of [PANEL_$('#api'), PANEL_$('#app')]) el.addEventListener('change', () => { void saveEndpoints() })
 // The panel closes itself the same way the popup toggle does: the worker owns the close, so
 // one code path has to work from both surfaces.
-PANEL_$('#closePanel').addEventListener('click', () => chrome.runtime.sendMessage({ kind: 'panel', toggle: true }).catch(() => {}))
+PANEL_$('#closePanel').addEventListener('click', () => { void chrome.runtime.sendMessage({ kind: 'panel', toggle: true }).catch(() => {}) })
 
 async function boot() {
   const stored = await read()
@@ -760,7 +769,7 @@ async function boot() {
   PANEL_input('#api').value = cfg.api
   PANEL_input('#app').value = cfg.app
   paintMode()
-  PANEL_paintAccount(stored)
+  void PANEL_paintAccount(stored)
   PANEL_source = PANEL_SOURCES.some(x => x.id === stored.source) && stored.source ? stored.source : 'local'
   // The widget preview builds its iframe src from cfg.app synchronously, so the live address
   // has to be in cfg before anything renders — a stale port shows an empty frame.
@@ -770,25 +779,26 @@ async function boot() {
   engineModel = (stored.model || serverModel || '').replace(/^.*\//, '')
   paintEngineChip(Boolean(serverModel))
   await PANEL_loadEngines()
-  paintContext()
-  PANEL_paintPanelState()
+  void paintContext()
+  void PANEL_paintPanelState()
   // Theater on open: the watch page keeps comments out of the way while the panel is up. Icon
   // clicks open the panel with no background involvement, so this is the one place every open
   // path passes through.
-  tab({ kind: 'theater' })
-  loadLecture()
+  void tab({ kind: 'theater' })
+  void loadLecture()
 }
 
-PANEL_$('#panelOnClick').addEventListener('change', () =>
-  chrome.storage.local.set({ panelOnClick: PANEL_input('#panelOnClick').checked }))
+PANEL_$('#panelOnClick').addEventListener('change', () => {
+  void chrome.storage.local.set({ panelOnClick: PANEL_input('#panelOnClick').checked })
+})
 
 // Presence is a periodic message rather than a port: it timestamps into session storage on
 // the worker side and survives worker restarts with no reconnect choreography. The panel
 // reports gone during teardown so the worker can restore the page's layout right away; the
 // worker's TTL is the safety net for a teardown nobody observed.
 const beat = () => chrome.runtime.sendMessage({ kind: 'panel-present' }).catch(() => {})
-beat()
-setInterval(beat, 15000)
+void beat()
+setInterval(() => { void beat() }, 15000)
 // Handing the layout back is the one option both close paths funnel through: a popup-initiated
 // close broadcasts the close command and arrives while this page is fully alive, and a native
 // ✕ or icon close has only pagehide. Both end in tab({kind:'theater', mode:'out'}) — the same
@@ -826,4 +836,4 @@ addEventListener('pagehide', () => {
   leaveTheater()
 })
 
-boot()
+void boot()

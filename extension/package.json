@@ -9,12 +9,15 @@
     "dev:fresh": "web-ext run --target chromium --source-dir . --start-url https://www.youtube.com/",
     "test": "playwright test",
     "test:live": "KEDU_LIVE=1 playwright test",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "lint": "oxlint --type-aware"
   },
   "devDependencies": {
     "@playwright/test": "^1.65.2",
     "@types/chrome": "0.3.10",
     "@types/node": "^26.6.11",
+    "oxlint": "1.96.0",
+    "oxlint-tsgolint": "7.0.2009",
     "typescript": "7.0.2",
     "web-ext": "^10.8.0"
   }

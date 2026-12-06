@@ -121,7 +121,8 @@ function Watch({ T, vid, narrow }) {
   const [v, setV] = useState(/** @type {CatalogVideo | { error: true } | null} */ (null))
   useEffect(() => {
     setV(null)
-    jsonOr(`${P}/api/catalog/video?vid=${vid}`, /** @type {CatalogVideo | { error: true }} */ ({ error: true })).then(setV)
+    const missing = /** @type {CatalogVideo | { error: true }} */ ({ error: true })
+    void jsonOr(`${P}/api/catalog/video?vid=${vid}`, missing).then(setV)
   }, [vid])
   if (!v) return <div style={{ color: T.faint, padding: 30 }}>loading…</div>
   if ('error' in v) return <div style={{ color: T.faint, padding: 30 }}>This video is not in the catalog.</div>
@@ -214,8 +215,8 @@ export default function Library() {
   useEffect(() => {
     const sync = () => setP(params())
     addEventListener('popstate', sync)
-    jsonOr(`${P}/api/catalog/overview`, /** @type {Overview} */ ({ sources: [], areas: [], queue: {}, offline: true })).then(setOverview)
-    jsonOr(`${P}/api/catalog/channels`, /** @type {CatalogChannel[]} */ ([])).then(setChannels)
+    void jsonOr(`${P}/api/catalog/overview`, { sources: [], areas: [], queue: {}, offline: true }).then(setOverview)
+    void jsonOr(`${P}/api/catalog/channels`, /** @type {CatalogChannel[]} */ ([])).then(setChannels)
     return () => removeEventListener('popstate', sync)
   }, [])
 
@@ -230,7 +231,7 @@ export default function Library() {
   useEffect(() => {
     if (p.watch) return
     let alive = true
-    jsonOr(query(0), /** @type {CatalogCard[]} */ ([])).then(rows => { if (alive) { setVideos(rows); setMore(rows.length === 36) } })
+    void jsonOr(query(0), /** @type {CatalogCard[]} */ ([])).then(rows => { if (alive) { setVideos(rows); setMore(rows.length === 36) } })
     return () => { alive = false }
   }, [JSON.stringify(filters), p.watch])
   const loadMore = async () => {

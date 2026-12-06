@@ -92,8 +92,8 @@ test('the panel is shown the exact frame that was attached', async () => {
   await page.click('#kedu-make')
   await expect(page.locator('#kedu-status')).toContainText('is ready')
 
-  const { stage, capture, captureRegion } = /** @type {Partial<KeduStorage>} */ (
-    await worker.evaluate(() => chrome.storage.local.get(['stage', 'capture', 'captureRegion'])))
+  const { stage, capture, captureRegion } =
+    await worker.evaluate(() => chrome.storage.local.get(['stage', 'capture', 'captureRegion']))
   expect(stage).toBe('reading')
   expect(text(capture).startsWith('data:image/jpeg;base64,')).toBe(true)
   expect(text(capture).length).toBeGreaterThan(500)
@@ -109,15 +109,14 @@ test('a drawn region is previewed cropped, not as the whole frame', async () => 
   await page.mouse.up()
   await expect(page.locator('#kedu-status')).toContainText('is ready')
 
-  const { capture, captureRegion } = /** @type {Partial<KeduStorage>} */ (
-    await worker.evaluate(() => chrome.storage.local.get(['capture', 'captureRegion'])))
+  const { capture, captureRegion } =
+    await worker.evaluate(() => chrome.storage.local.get(['capture', 'captureRegion']))
   expect(captureRegion).toBe(true)
-  const size = /** @type {{ w: number, h: number }} */ (
-    await page.evaluate((src) => new Promise((resolve) => {
-      const i = new Image()
-      i.onload = () => resolve({ w: i.naturalWidth, h: i.naturalHeight })
-      i.src = src
-    }), text(capture)))
+  const size = await page.evaluate((src) => new Promise((resolve) => {
+    const i = new Image()
+    i.onload = () => resolve({ w: i.naturalWidth, h: i.naturalHeight })
+    i.src = src
+  }), text(capture))
   const video = await page.evaluate(() => {
     const v = document.querySelector('video')
     if (!v) throw new Error('no video')
@@ -523,7 +522,7 @@ const onDashboard = async (ctx, seed) => {
 }
 
 /** @param {Worker} w @returns {Promise<Partial<KeduStorage>>} */
-const stored = async (w) => /** @type {Partial<KeduStorage>} */ (
+const stored = async (w) => (
   await w.evaluate(() => chrome.storage.local.get(['token', 'handle', 'mode'])))
 
 test('a real dashboard session reaches the extension', async () => {

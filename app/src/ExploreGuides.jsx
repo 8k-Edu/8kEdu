@@ -52,7 +52,6 @@ import {
  * @property {LibraryVideo[]} [videos]
  */
 
-/** @type {React.ComponentType<{ T: Theme }>} */
 const RightRailChecked = /** @type {React.ComponentType<{ T: Theme }>} */ (
   /** @type {unknown} */ (RightRail))
 
@@ -154,8 +153,8 @@ export default function ExploreGuides() {
       setItems(loaded.map(v => ({ ...v, stats: summarise(v.data.concepts), concepts: v.data.concepts })))
       setLoading(false)
     }
-    boot()
-    jsonOr(`${P}/pub/feed?sort=hot`, /** @type {PubFeedResponse | null} */ (null)).then(feed => {
+    void boot()
+    void jsonOr(`${P}/pub/feed?sort=hot`, /** @type {PubFeedResponse | null} */ (null)).then(feed => {
       if (!alive || !feed?.ok) return
       /** @type {Record<string, VoteEntry>} */
       const by = {}

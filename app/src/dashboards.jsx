@@ -210,7 +210,7 @@ const authHeaders = (token) => token ? { Authorization: `Bearer ${token}` } : {}
 /** @returns {string|null} */
 function useSessionToken() {
   const [token, setToken] = useState(/** @type {string|null} */ (null))
-  useEffect(() => { restore().then(identity => setToken(identity?.token || null)) }, [])
+  useEffect(() => { void restore().then(identity => setToken(identity?.token || null)) }, [])
   return token
 }
 
@@ -266,8 +266,8 @@ function XPosts({ T }) {
   useEffect(() => {
     const load = () => fetch(P + '/agent/xposts?limit=8').then(r => r.json())
       .then(/** @param {XPostsResponse} d */ d => { if (d.ok) setPosts(d.posts) }).catch(() => {})
-    load()
-    const id = setInterval(load, 30000)
+    void load()
+    const id = setInterval(() => { void load() }, 30000)
     return () => clearInterval(id)
   }, [])
   return (
@@ -315,8 +315,8 @@ export function AgentDashboard({ onExit }) {
     } catch (e) { setErr('agent api offline — start agent/api.py') }
   }
   useEffect(() => {
-    load(); fetch(P + '/agent/containment').then(r => r.json()).then(/** @param {Containment} d */ d => setContain(d)).catch(() => {})
-    const id = setInterval(load, 2500)
+    void load(); fetch(P + '/agent/containment').then(r => r.json()).then(/** @param {Containment} d */ d => setContain(d)).catch(() => {})
+    const id = setInterval(() => { void load() }, 2500)
     return () => clearInterval(id)
   }, [])
 
@@ -653,7 +653,7 @@ export function RecursiveDashboard({ onExit }) {
       setErr(error instanceof Error ? error.message : 'agent api offline')
     }
   }
-  useEffect(() => { load() }, [])
+  useEffect(() => { void load() }, [])
 
   /**
    * @param {string} kind
@@ -976,8 +976,8 @@ function EngineLivePanel({ T }) {
         setErr(true)
       }
     }
-    tick()
-    const id = setInterval(tick, 1000)
+    void tick()
+    const id = setInterval(() => { void tick() }, 1000)
     return () => { alive = false; clearInterval(id) }
   }, [])
 
@@ -1014,7 +1014,7 @@ export function PerfDashboard({ onExit }) {
       setErr('agent api offline — start agent/api.py')
     }
   }
-  useEffect(() => { load(); const id = setInterval(load, 2000); return () => clearInterval(id) }, [scope, token])
+  useEffect(() => { void load(); const id = setInterval(() => { void load() }, 2000); return () => clearInterval(id) }, [scope, token])
 
   const events = data?.events || []
   const agg = data?.aggregates || {}

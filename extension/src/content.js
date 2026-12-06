@@ -29,8 +29,7 @@ let dragging = null
  */
 const send = (msg) => chrome.runtime.sendMessage(msg)
 /** @returns {HTMLVideoElement | null} */
-const videoEl = () => /** @type {HTMLVideoElement | null} */ (
-  document.querySelector('.html5-main-video') || document.querySelector('video'))
+const videoEl = () => document.querySelector('.html5-main-video') || document.querySelector('video')
 const playerEl = () => document.querySelector('.html5-video-player')
 const adShowing = () =>
   !!document.querySelector('.ad-showing, .ytp-ad-player-overlay, .ytp-ad-player-overlay-layout')
@@ -171,17 +170,17 @@ async function mint(region) {
   const panelReply = await send({ kind: 'panel' })
   const panel = /** @type {PanelResult | null} */ (panelReply?.result)
   const panelShown = Boolean(panel?.opened || panel?.closed)
-  send({ kind: 'progress', stage: 'capturing' })
+  void send({ kind: 'progress', stage: 'capturing' })
   const shot = await capture()
   if ('error' in shot) {
-    send({ kind: 'progress', stage: 'error', error: shot.error })
+    void send({ kind: 'progress', stage: 'error', error: shot.error })
     return showStatus(shot.error, true)
   }
   showStatus(region ? 'reading that region…' : 'reading this frame…')
-  send({ kind: 'progress', stage: 'reading', preview: previewOf(shot.canvas, region), region: Boolean(region) })
+  void send({ kind: 'progress', stage: 'reading', preview: previewOf(shot.canvas, region), region: Boolean(region) })
   const details = await askPage('details')
   if (!details?.video) {
-    send({ kind: 'progress', stage: 'error', error: 'could not identify this video' })
+    void send({ kind: 'progress', stage: 'error', error: 'could not identify this video' })
     return showStatus('could not identify this video', true)
   }
   const text = windowAt(await transcriptFor(details), shot.time)
@@ -221,7 +220,7 @@ function showStatus(text, bad = false) {
  * @param {number} [n]
  */
 function theaterize(mode = 'in', n = 4) {
-  askPage('theater', { mode }).then((done) => {
+  void askPage('theater', { mode }).then((done) => {
     if (!done && n > 1) setTimeout(() => theaterize(mode, n - 1), 700)
   })
 }
@@ -266,7 +265,7 @@ function startPointing() {
     const h = Math.abs(e.clientY - r.top - dragging.y0)
     stop()
     if (w < 12 || h < 12) return showStatus('that box was too small')
-    mint({ x: x / r.width, y: y / r.height, w: w / r.width, h: h / r.height })
+    void mint({ x: x / r.width, y: y / r.height, w: w / r.width, h: h / r.height })
   })
   layer.addEventListener('keydown', (e) => e.key === 'Escape' && stop())
   document.addEventListener('keydown', function esc(e) {
@@ -311,11 +310,12 @@ function mountBar() {
   const make = /** @type {HTMLElement} */ (bar.querySelector('#kedu-make'))
   const point = /** @type {HTMLElement} */ (bar.querySelector('#kedu-point'))
   const dash = /** @type {HTMLElement} */ (bar.querySelector('#kedu-open'))
-  make.addEventListener('click', () => mint(null))
+  make.addEventListener('click', () => { void mint(null) })
   point.addEventListener('click', startPointing)
+  // oxlint-disable-next-line typescript/no-misused-promises -- async DOM listener; the browser ignores the returned promise.
   dash.addEventListener('click', async () => {
     const details = await askPage('details')
-    send({ kind: 'open', path: `/?v=${details?.video || ''}` })
+    void send({ kind: 'open', path: `/?v=${details?.video || ''}` })
   })
 }
 
@@ -323,7 +323,7 @@ function reset() {
   cues = null
   cuesFor = ''
   document.querySelector('#kedu-bar')?.remove()
-  setTimeout(() => { mountBar(); announce() }, 1200)
+  setTimeout(() => { mountBar(); void announce() }, 1200)
 }
 
 // The popup and the side panel are separate documents with no access to this page, so they ask
@@ -333,7 +333,7 @@ chrome.runtime.onMessage.addListener((raw, _sender, respond) => {
   const msg = raw
   if (msg?.kind === 'invoke') {
     if (msg.act === 'point') startPointing()
-    else mint(null)
+    else void mint(null)
     respond(true)
     return false
   }
@@ -343,13 +343,13 @@ chrome.runtime.onMessage.addListener((raw, _sender, respond) => {
     return false
   }
   if (msg?.kind === 'seek') {
-    askPage('seek', { time: msg.time })
+    void askPage('seek', { time: msg.time })
     videoEl()?.play?.().catch(() => {})
     respond(true)
     return false
   }
   if (msg?.kind === 'state') {
-    askPage('details').then((d) => respond({
+    void askPage('details').then((d) => respond({
       video: d?.video || '',
       title: d?.title || '',
       channel: d?.author || '',
@@ -387,4 +387,4 @@ new MutationObserver(scheduleMount).observe(document.body || document.documentEl
   subtree: true,
 })
 mountBar()
-setTimeout(announce, 1500)
+setTimeout(() => { void announce() }, 1500)

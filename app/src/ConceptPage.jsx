@@ -37,7 +37,6 @@ import {
  * @property {{ node_count?: number }} [summary]
  */
 
-/** @type {React.ComponentType<{ T: Theme }>} */
 const RightRailChecked = /** @type {React.ComponentType<{ T: Theme }>} */ (
   /** @type {unknown} */ (RightRail))
 
@@ -110,7 +109,7 @@ export default function ConceptPage({ slug, onExit }) {
       setNodes(buildConceptIndex(loaded))
       setSource('stitched in the browser from the committed pipeline data')
     }
-    boot()
+    void boot()
     return () => { alive = false }
   }, [])
 

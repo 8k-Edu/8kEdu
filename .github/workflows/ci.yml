@@ -129,6 +129,8 @@ jobs:
         if: needs.changes.result != 'success' || needs.changes.outputs.app == 'true'
       - run: npm run typecheck
         if: needs.changes.result != 'success' || needs.changes.outputs.app == 'true'
+      - run: npm run lint
+        if: needs.changes.result != 'success' || needs.changes.outputs.app == 'true'
       - run: npm test
         if: needs.changes.result != 'success' || needs.changes.outputs.app == 'true'
       - name: Production build carries no dotfiles, logs or locks
@@ -173,6 +175,8 @@ jobs:
       - run: npm ci
         if: needs.changes.result != 'success' || needs.changes.outputs.extension == 'true'
       - run: npm run typecheck
+        if: needs.changes.result != 'success' || needs.changes.outputs.extension == 'true'
+      - run: npm run lint
         if: needs.changes.result != 'success' || needs.changes.outputs.extension == 'true'
       - name: Install Chromium
         if: (needs.changes.result != 'success' || needs.changes.outputs.extension == 'true') && steps.playwright-cache.outputs.cache-hit != 'true'

@@ -69,8 +69,10 @@ uv sync && uv run pytest                        # Python suite
 uv run ty check                                 # Python types (strict)
 (cd app && npm install && npm test)             # app unit tests
 (cd app && npm run typecheck)                   # app types (strict)
+(cd app && npm run lint)                        # app type-aware lint
 (cd extension && npm install && npm test)       # extension end-to-end suite
 (cd extension && npm run typecheck)             # extension types (strict)
+(cd extension && npm run lint)                  # extension type-aware lint
 ```
 
 The extension suite needs a Playwright Chromium (`npx playwright install chromium`). Behavior that

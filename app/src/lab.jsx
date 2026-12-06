@@ -211,7 +211,7 @@ const mergeTimed = (base, saved) => /** @type {TimedWidgetSpec[]} */ (mergeConce
  * @param {TimedWidgetSpec[]} specs
  * @returns {ExportedConcept[]}
  */
-const asExported = (specs) => /** @type {ExportedConcept[]} */ (specs)
+const asExported = (specs) => specs
 
 // Timeline.jsx is still unchecked, so its defaulted props infer as never[]; this is the
 // surface lab.jsx hands it.
@@ -389,7 +389,7 @@ function ShareModal({ T, url, onClose }) {
   const [qr, setQr] = useState(/** @type {string|null} */ (null))
   const [copied, setCopied] = useState(false)
   useEffect(() => {
-    QRCode.toDataURL(url, { width: 380, margin: 1, color: { dark: '#0d1117', light: '#e6edf3' } })
+    void QRCode.toDataURL(url, { width: 380, margin: 1, color: { dark: '#0d1117', light: '#e6edf3' } })
       .then(setQr)
   }, [url])
   return (
@@ -403,7 +403,7 @@ function ShareModal({ T, url, onClose }) {
       }}>
         <div style={{ fontSize: 18, fontWeight: 700 }}>remix this — exact state, your phone</div>
         {qr && <img src={qr} alt="QR" style={{ borderRadius: 12, width: 320, maxWidth: '80vw' }} />}
-        <button onClick={() => { navigator.clipboard.writeText(url); setCopied(true) }} style={{
+        <button onClick={() => { void navigator.clipboard.writeText(url); setCopied(true) }} style={{
           background: T.acc, color: T.accText, border: 'none',
           borderRadius: 8, padding: '10px 18px', fontSize: 14, fontWeight: 600,
         }}>{copied ? 'copied ✓' : 'copy link'}</button>
@@ -1138,7 +1138,7 @@ export function Lecture({ videoId, role }) {
   const [engine, setEngine] = useState(/** @type {EngineInfo|null} */ (null))
   const [railOpen] = /** @type {[boolean, (next: boolean) => void]} */ (useRailOpen())
   const [tab, setTab] = useState(roleCfg?.tab ?? 'transcript')
-  const [checked, setChecked] = useState(/** @type {Set<number|undefined>} */ (new Set()))
+  const [checked, setChecked] = useState(new Set())
   const [touchMode, setTouchMode] = useState(false)
   const liveParams = useRef(/** @type {WidgetParams|null} */ (null))
   const published = useRef(/** @type {string|null} */ (null))
@@ -1183,10 +1183,10 @@ export function Lecture({ videoId, role }) {
     fetch(P + '/api/billing', { headers: { Authorization: `Bearer ${identity.token}` } }).then(r => r.json()).then(setBilling).catch(() => setBilling(null))
   }, [identity?.token])
   const reloadEngines = useCallback(() => {
-    jsonOr(P + '/api/engines', /** @type {EngineCatalogue} */ ({ engines: [] })).then(cat => setCatalogue(cat.engines || []))
+    void jsonOr(P + '/api/engines', { engines: [] }).then(cat => setCatalogue(cat.engines || []))
   }, [])
   useEffect(() => {
-    adoptChatGPTSession().then(found => found ? setIdentity(found) : restore().then(setIdentity))
+    void adoptChatGPTSession().then(found => found ? setIdentity(found) : restore().then(setIdentity))
   }, [])
   const refreshMe = useCallback(() => {
     fetch(P + '/api/me', {
@@ -1213,14 +1213,16 @@ export function Lecture({ videoId, role }) {
 
   useEffect(() => {
     fetch(P + '/api/info').then(r => r.json()).then(setEngine).catch(() => setEngine(null))
-    jsonOr(P + '/api/flags', /** @type {FeatureFlags|null} */ (null)).then(setFeatureFlags)
+    void jsonOr(P + '/api/flags', /** @type {FeatureFlags|null} */ (null)).then(setFeatureFlags)
   }, [])
 
   useEffect(() => {
     let alive = true
-    Promise.all([
-      jsonOr(P + '/api/engines', /** @type {EngineCatalogue} */ ({ engines: [] })),
-      jsonOr(P + '/api/prefs', /** @type {Prefs} */ ({})),
+    const enginesFallback = /** @type {EngineCatalogue} */ ({ engines: [] })
+    const prefsFallback = /** @type {Prefs} */ ({})
+    void Promise.all([
+      jsonOr(P + '/api/engines', enginesFallback),
+      jsonOr(P + '/api/prefs', prefsFallback),
     ])
       .then(([cat, prefs]) => {
         if (!alive) return
@@ -1266,7 +1268,7 @@ export function Lecture({ videoId, role }) {
       // set by the landing "drop a video" box — start the agent without another click
       if (sessionStorage.getItem('8kedu-auto-process') === videoId) {
         sessionStorage.removeItem('8kedu-auto-process')
-        processVideo()
+        void processVideo()
       }
     }
     const controller = new AbortController()
@@ -1276,16 +1278,16 @@ export function Lecture({ videoId, role }) {
     const saved = fetchSavedWidgets(videoId, signal, identity?.token)
     // The pipeline's concepts land on their own: a slow or rolled-back /api/saved-widgets
     // must never hold the timeline back.
-    base.then(cs => { if (!signal.aborted) setConcepts(cur => mergeTimed(cs, generatedHere(cur))) })
-    Promise.all([base, saved]).then(([cs, ss]) => {
+    void base.then(cs => { if (!signal.aborted) setConcepts(cur => mergeTimed(cs, generatedHere(cur))) })
+    void Promise.all([base, saved]).then(([cs, ss]) => {
       if (signal.aborted) return
       setConcepts(cur => mergeTimed(cs, [...ss, ...generatedHere(cur)]))
       if (cs.length || ss.length) setAnalyzed(true)
       else autoProcess()
     })
-    fetchCues(videoId, signal).then(v => { if (!signal.aborted) setCues(v) })
-    jsonArray(dataUrl(P, videoId, 'chapters.json'), { signal }).then(v => { if (!signal.aborted) setChapters(/** @type {Chapter[]} */ (v)) })
-    jsonOr(dataUrl(P, videoId, 'metadata.json'), /** @type {VideoMetadata|null} */ (null), { signal }).then(v => { if (!signal.aborted) setMetadata(v) })
+    void fetchCues(videoId, signal).then(v => { if (!signal.aborted) setCues(v) })
+    void jsonArray(dataUrl(P, videoId, 'chapters.json'), { signal }).then(v => { if (!signal.aborted) setChapters(/** @type {Chapter[]} */ (v)) })
+    void jsonOr(dataUrl(P, videoId, 'metadata.json'), /** @type {VideoMetadata|null} */ (null), { signal }).then(v => { if (!signal.aborted) setMetadata(v) })
     return () => controller.abort()
   }, [videoId])
 
@@ -1294,7 +1296,7 @@ export function Lecture({ videoId, role }) {
   useEffect(() => {
     if (!videoId) return undefined
     let alive = true
-    fetchSavedWidgets(videoId, undefined, identity?.token)
+    void fetchSavedWidgets(videoId, undefined, identity?.token)
       .then(ss => { if (alive && ss.length) setConcepts(cur => mergeTimed(cur, ss)) })
     return () => { alive = false }
   }, [videoId, identity?.token])
@@ -1532,7 +1534,7 @@ export function Lecture({ videoId, role }) {
     watchIngest()
   }
   const watchIngest = () => {
-    const poll = setInterval(async () => {
+    const pollOnce = async () => {
       try {
         const s = await fetch(P + `/api/ingest/status?video=${videoId}`).then(r => r.json())
         setProc(s)
@@ -1541,12 +1543,13 @@ export function Lecture({ videoId, role }) {
           const [cs, ss] = await Promise.all([fetchBaseConcepts(videoId), fetchSavedWidgets(videoId, undefined, identity?.token)])
           setConcepts(cur => mergeTimed(cs, [...ss, ...generatedHere(cur)]))
           if (cs.length || ss.length) setAnalyzed(true)
-          jsonArray(dataUrl(P, videoId, 'transcript.json')).then(v => setCues(/** @type {TranscriptCue[]} */ (v)))
-          jsonArray(dataUrl(P, videoId, 'chapters.json')).then(v => setChapters(/** @type {Chapter[]} */ (v)))
-          jsonOr(dataUrl(P, videoId, 'metadata.json'), /** @type {VideoMetadata|null} */ (null)).then(setMetadata)
+          void jsonArray(dataUrl(P, videoId, 'transcript.json')).then(v => setCues(/** @type {TranscriptCue[]} */ (v)))
+          void jsonArray(dataUrl(P, videoId, 'chapters.json')).then(v => setChapters(/** @type {Chapter[]} */ (v)))
+          void jsonOr(dataUrl(P, videoId, 'metadata.json'), /** @type {VideoMetadata|null} */ (null)).then(setMetadata)
         } else if (s.state === 'error') { clearInterval(poll); setToast(`processing failed: ${s.error}`) }
       } catch { /* keep polling */ }
-    }, 2500)
+    }
+    const poll = setInterval(() => { void pollOnce() }, 2500)
   }
 
   const active = selected
@@ -1778,7 +1781,7 @@ export function Lecture({ videoId, role }) {
           ) : (
             <>
               {proc?.state === 'error' && <IngestRefusal T={T} proc={proc}
-                onIdentity={(next) => { setIdentity(next); processVideo() }} />}
+                onIdentity={(next) => { setIdentity(next); void processVideo() }} />}
               <div style={{ color: T.text }}>This video isn't analyzed yet. Let the agent process it — it ingests the transcript + keyframes and mints interactive widgets.</div>
               <div style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
                 <button onClick={processVideo} style={{ background: T.acc, color: T.accText, border: 'none', borderRadius: 8, padding: '9px 16px', fontSize: 13, fontWeight: 700, cursor: 'pointer' }}>⚡ Process this video</button>

@@ -44,7 +44,6 @@ import {
 /** @type {React.ComponentType<RightRailProps>} */
 const RightRailChecked = /** @type {React.ComponentType<RightRailProps>} */ (
   /** @type {unknown} */ (RightRail))
-/** @type {React.ComponentType<TranscriptProps>} */
 const TranscriptChecked = /** @type {React.ComponentType<TranscriptProps>} */ (
   /** @type {unknown} */ (Transcript))
 
@@ -147,11 +146,11 @@ export default function StudyGuide({ videoId, onExit }) {
   // from the transcript service on demand, so the assistant can still answer from the lecture.
   const [fetched, setFetched] = useState(/** @type {TranscriptCue[] | null} */ (null))
 
-  useEffect(() => { let live = true; videoData(videoId).then(d => live && setData(d)); return () => { live = false } }, [videoId])
+  useEffect(() => { let live = true; void videoData(videoId).then(d => live && setData(d)); return () => { live = false } }, [videoId])
   useEffect(() => {
     let live = true
     setCard(null)
-    jsonOr(`${P}/api/catalog/video?vid=${encodeURIComponent(videoId)}`, /** @type {CatalogCard | { error: true } | null} */ (null))
+    void jsonOr(`${P}/api/catalog/video?vid=${encodeURIComponent(videoId)}`, /** @type {CatalogCard | { error: true } | null} */ (null))
       .then(c => live && setCard(c && !('error' in c) ? c : null))
     return () => { live = false }
   }, [videoId])
@@ -161,7 +160,7 @@ export default function StudyGuide({ videoId, onExit }) {
   }
   useEffect(() => {
     setFetched(null)
-    if (data && !(data.cues || []).length) pullTranscript()
+    if (data && !(data.cues || []).length) void pullTranscript()
   }, [data, videoId]) // eslint-disable-line react-hooks/exhaustive-deps
   const cues = data && data.cues.length ? data.cues : (fetched || [])
 
@@ -201,7 +200,7 @@ export default function StudyGuide({ videoId, onExit }) {
 
   const cite = () => {
     const title = meta?.title || videoId
-    navigator.clipboard?.writeText(
+    void navigator.clipboard?.writeText(
       `8kEdu study guide — ${title}${meta ? ` (${meta.channel})` : ''}. ${summary?.moments ?? 0} grounded interactive moments. ${location.href}`)
     setCopied(true); setTimeout(() => setCopied(false), 1600)
   }
