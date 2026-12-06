@@ -37,7 +37,7 @@ One-time setup (workspace admin):
    - `LINEAR_CLIENT_ID`
    - `LINEAR_CLIENT_SECRET`
 
-`file-issue.mjs` still accepts `LINEAR_API_KEY` for a local run; if both are present the key wins.
+`file-issue.mjs` still accepts `LINEAR_API_KEY` for a local run, but client credentials win when both are present — CI keeps the key secret for compatibility and can drop it once the OAuth path is confirmed.
 
 App-actor tokens cannot always assign an issue to a member, so assignment is fail-soft: the issue is
 filed unassigned and the log says why. Personal keys and user-actor tokens assign normally.
