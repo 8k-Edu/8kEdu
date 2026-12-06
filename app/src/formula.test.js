@@ -1,7 +1,12 @@
+// @ts-check
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { evalFormula } from './formula.js'
 
+/**
+ * @param {(string | number)[][]} rows
+ * @returns {import('./formula.js').Grid}
+ */
 const g = (rows) => rows.map(r => r.map(v => ({ value: v, style: {} })))
 
 test('plain number passes through', () => {

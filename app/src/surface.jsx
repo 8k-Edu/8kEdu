@@ -1,6 +1,6 @@
 // @ts-check
 import React, { useEffect, useRef, useState } from 'react'
-import { useWidget } from './PluginWidget.jsx'
+import { useWidget } from './PluginWidget'
 import { formatTimelineTime } from './timeline.js'
 import { appRoot } from './route.js'
 

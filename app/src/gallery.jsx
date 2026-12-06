@@ -2,9 +2,9 @@
 import React, { useEffect, useRef, useState } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import markUrl from './assets/mark.png'
-import { P, mono, thumb } from './surface.jsx'
+import { P, mono, thumb } from './surface'
 
-/** @typedef {import('./surface.jsx').Theme} Theme */
+/** @typedef {import('./surface').Theme} Theme */
 
 /** @typedef {(id: string) => void} OpenVideo */
 

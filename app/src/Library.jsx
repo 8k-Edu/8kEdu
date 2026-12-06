@@ -1,9 +1,9 @@
 // @ts-check
 import React, { useEffect, useState } from 'react'
-import { P, Pill, go, jsonOr, mono, useNarrow, useTheme } from './surface.jsx'
-import AppShell from './Sidebar.jsx'
+import { P, Pill, go, jsonOr, mono, useNarrow, useTheme } from './surface'
+import AppShell from './Sidebar'
 
-/** @typedef {import('./surface.jsx').Theme} Theme */
+/** @typedef {import('./surface').Theme} Theme */
 /** @typedef {import('./api-types').CatalogCard} CatalogCard */
 /** @typedef {import('./api-types').CatalogVideo} CatalogVideo */
 /** @typedef {import('./api-types').CatalogChannel} CatalogChannel */

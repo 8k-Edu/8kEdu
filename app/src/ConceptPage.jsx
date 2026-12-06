@@ -1,13 +1,13 @@
 // @ts-check
 import React, { useEffect, useMemo, useState } from 'react'
-import { RightRail } from './RightRail.jsx'
+import { RightRail } from './RightRail'
 import { buildConceptIndex, slugify } from './studyguide.js'
 import {
   CATALOG, KIND_COLOR, LiveWidget, P, Pill, Stamp, SurfaceBar, formatTimelineTime, go, jsonOr, mono,
   thumb, useNarrow, useTheme, useYouTube, videoData,
-} from './surface.jsx'
+} from './surface'
 
-/** @typedef {import('./surface.jsx').Theme} Theme */
+/** @typedef {import('./surface').Theme} Theme */
 /** @typedef {import('./api-types').Concept} Concept */
 /** @typedef {ReturnType<typeof buildConceptIndex>[number]} NodeView */
 /** @typedef {NodeView['exemplars'][number]} ExemplarView */
@@ -191,7 +191,7 @@ export default function ConceptPage({ slug, onExit }) {
                         {e.explanation && (
                           <p style={{ fontSize: 14, lineHeight: 1.7, color: T.sub, margin: '6px 0 0' }}>{e.explanation}</p>
                         )}
-                        <LiveWidget T={T} spec={/** @type {import('./surface.jsx').TimedWidgetSpec} */ (e.spec)} onSeek={() => pick(e)} />
+                        <LiveWidget T={T} spec={/** @type {import('./surface').TimedWidgetSpec} */ (e.spec)} onSeek={() => pick(e)} />
                       </div>
                     ))}
                   </section>

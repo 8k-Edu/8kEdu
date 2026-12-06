@@ -1,12 +1,49 @@
+// @ts-check
 import { expect, test } from '@playwright/test'
 import { assertCleanConsole } from './console.js'
 import { launch, newPage, storedSpec, stubApi } from './harness.js'
 
+/** @typedef {import('@playwright/test').BrowserContext} BrowserContext */
+/** @typedef {import('@playwright/test').Locator} Locator */
+/** @typedef {import('@playwright/test').Page} Page */
+/** @typedef {import('@playwright/test').Worker} Worker */
+/** @typedef {import('./harness.js').ReceivedCall} ReceivedCall */
+/** @typedef {import('./harness.js').StubServer} StubServer */
+
+/** @param {unknown} value @returns {string} */
+const text = (value) => {
+  if (typeof value !== 'string') throw new Error(`expected text, got ${typeof value}`)
+  return value
+}
+
+/** @param {unknown} value @returns {number} */
+const number = (value) => {
+  if (typeof value !== 'number') throw new Error(`expected a number, got ${typeof value}`)
+  return value
+}
+
+/** @param {ReceivedCall | undefined} call @returns {ReceivedCall} */
+const request = (call) => {
+  if (!call) throw new Error('expected a request')
+  return call
+}
+
+/** @param {Locator} locator */
+const boxOf = async (locator) => {
+  const box = await locator.boundingBox()
+  if (!box) throw new Error('element has no box')
+  return box
+}
+
 const WATCH = 'https://www.youtube.com/watch?v=kCc8FmEb1nY'
 
+/** @type {StubServer} */
 let api
+/** @type {BrowserContext} */
 let context
+/** @type {Worker} */
 let worker
+/** @type {Page} */
 let page
 
 test.beforeEach(async () => {
@@ -14,7 +51,7 @@ test.beforeEach(async () => {
   ;({ context, worker } = await launch(api.origin))
   page = await newPage(context)
   await page.goto(WATCH)
-  await page.waitForFunction(() => document.querySelector('video')?.videoWidth > 0)
+  await page.waitForFunction(() => (document.querySelector('video')?.videoWidth ?? 0) > 0)
 })
 
 test.afterEach(async ({}, testInfo) => {
@@ -32,18 +69,22 @@ test('the bar mounts under the player', async () => {
 })
 
 test('make a widget sends the captured frame and keeps the spec', async () => {
-  const playing = await page.evaluate(() => document.querySelector('video').currentTime)
+  const playing = await page.evaluate(() => {
+    const video = document.querySelector('video')
+    if (!video) throw new Error('no video')
+    return video.currentTime
+  })
   await page.click('#kedu-make')
   await expect(page.locator('#kedu-status')).toContainText('is ready')
 
-  const call = api.received.find((r) => r.path === '/api/frame-widget')
-  expect(call.body.video).toBe('kCc8FmEb1nY')
-  expect(call.body.time).toBeGreaterThanOrEqual(playing)
-  expect(call.body.image.startsWith('data:image/jpeg;base64,')).toBe(true)
-  expect(call.body.image.length).toBeGreaterThan(2000)
+  const call = request(api.received.find((r) => r.path === '/api/frame-widget'))
+  expect(call.body?.video).toBe('kCc8FmEb1nY')
+  expect(number(call.body?.time)).toBeGreaterThanOrEqual(playing)
+  expect(text(call.body?.image).startsWith('data:image/jpeg;base64,')).toBe(true)
+  expect(text(call.body?.image).length).toBeGreaterThan(2000)
 
   const { spec, video } = await storedSpec(worker)
-  expect(spec.widget).toBe('matrix_mul')
+  expect(spec?.widget).toBe('matrix_mul')
   expect(video).toBe('kCc8FmEb1nY')
 })
 
@@ -51,33 +92,35 @@ test('the panel is shown the exact frame that was attached', async () => {
   await page.click('#kedu-make')
   await expect(page.locator('#kedu-status')).toContainText('is ready')
 
-  const { stage, capture, captureRegion } = await worker.evaluate(
-    () => chrome.storage.local.get(['stage', 'capture', 'captureRegion']))
+  const { stage, capture, captureRegion } = /** @type {Partial<KeduStorage>} */ (
+    await worker.evaluate(() => chrome.storage.local.get(['stage', 'capture', 'captureRegion'])))
   expect(stage).toBe('reading')
-  expect(capture.startsWith('data:image/jpeg;base64,')).toBe(true)
-  expect(capture.length).toBeGreaterThan(500)
+  expect(text(capture).startsWith('data:image/jpeg;base64,')).toBe(true)
+  expect(text(capture).length).toBeGreaterThan(500)
   expect(captureRegion).toBe(false)
 })
 
 test('a drawn region is previewed cropped, not as the whole frame', async () => {
   await page.click('#kedu-point')
-  const box = await page.locator('#kedu-drag').boundingBox()
+  const box = await boxOf(page.locator('#kedu-drag'))
   await page.mouse.move(box.x + box.width * 0.2, box.y + box.height * 0.2)
   await page.mouse.down()
   await page.mouse.move(box.x + box.width * 0.5, box.y + box.height * 0.6, { steps: 6 })
   await page.mouse.up()
   await expect(page.locator('#kedu-status')).toContainText('is ready')
 
-  const { capture, captureRegion } = await worker.evaluate(
-    () => chrome.storage.local.get(['capture', 'captureRegion']))
+  const { capture, captureRegion } = /** @type {Partial<KeduStorage>} */ (
+    await worker.evaluate(() => chrome.storage.local.get(['capture', 'captureRegion'])))
   expect(captureRegion).toBe(true)
-  const size = await page.evaluate((src) => new Promise((resolve) => {
-    const i = new Image()
-    i.onload = () => resolve({ w: i.naturalWidth, h: i.naturalHeight })
-    i.src = src
-  }), capture)
+  const size = /** @type {{ w: number, h: number }} */ (
+    await page.evaluate((src) => new Promise((resolve) => {
+      const i = new Image()
+      i.onload = () => resolve({ w: i.naturalWidth, h: i.naturalHeight })
+      i.src = src
+    }), text(capture)))
   const video = await page.evaluate(() => {
     const v = document.querySelector('video')
+    if (!v) throw new Error('no video')
     return { w: v.videoWidth, h: v.videoHeight }
   })
   expect(size.w).toBeLessThan(video.w)
@@ -88,31 +131,32 @@ test('only the transcript around the captured moment is sent as context', async 
   await expect(page.locator('#kedu-status')).toContainText('is ready')
 
   expect(api.received.some((r) => r.path === '/api/transcript' && r.method === 'GET')).toBe(true)
-  const call = api.received.find((r) => r.path === '/api/frame-widget')
-  expect(call.body.text).toContain('language model head')
-  expect(call.body.text).not.toContain('far away')
+  const call = request(api.received.find((r) => r.path === '/api/frame-widget'))
+  expect(call.body?.text).toContain('language model head')
+  expect(call.body?.text).not.toContain('far away')
 })
 
 test('pointing at the screen sends a normalized region', async () => {
   await page.click('#kedu-point')
   await expect(page.locator('#kedu-drag')).toBeVisible()
 
-  const box = await page.locator('#kedu-drag').boundingBox()
+  const box = await boxOf(page.locator('#kedu-drag'))
   await page.mouse.move(box.x + box.width * 0.2, box.y + box.height * 0.2)
   await page.mouse.down()
   await page.mouse.move(box.x + box.width * 0.6, box.y + box.height * 0.7, { steps: 8 })
   await page.mouse.up()
 
   await expect(page.locator('#kedu-status')).toContainText('is ready')
-  const call = api.received.find((r) => r.path === '/api/frame-widget')
-  expect(call.body.x).toBeCloseTo(0.2, 1)
-  expect(call.body.y).toBeCloseTo(0.2, 1)
-  expect(call.body.w).toBeCloseTo(0.4, 1)
-  expect(call.body.h).toBeCloseTo(0.5, 1)
+  const call = request(api.received.find((r) => r.path === '/api/frame-widget'))
+  expect(number(call.body?.x)).toBeCloseTo(0.2, 1)
+  expect(number(call.body?.y)).toBeCloseTo(0.2, 1)
+  expect(number(call.body?.w)).toBeCloseTo(0.4, 1)
+  expect(number(call.body?.h)).toBeCloseTo(0.5, 1)
 })
 
 test('an ad blocks capture instead of sending the advert as a lecture frame', async () => {
-  await page.evaluate(() => window.__showAd())
+  await page.evaluate(() =>
+    /** @type {Window & { __showAd: () => void }} */ (/** @type {unknown} */ (window)).__showAd())
   await page.click('#kedu-make')
 
   await expect(page.locator('#kedu-status')).toContainText('an ad is playing')
@@ -121,7 +165,7 @@ test('an ad blocks capture instead of sending the advert as a lecture frame', as
 
 test('a tiny drag is rejected rather than sent as a region', async () => {
   await page.click('#kedu-point')
-  const box = await page.locator('#kedu-drag').boundingBox()
+  const box = await boxOf(page.locator('#kedu-drag'))
   await page.mouse.move(box.x + 20, box.y + 20)
   await page.mouse.down()
   await page.mouse.move(box.x + 24, box.y + 24, { steps: 2 })
@@ -131,12 +175,14 @@ test('a tiny drag is rejected rather than sent as a region', async () => {
   expect(api.received.some((r) => r.path === '/api/frame-widget')).toBe(false)
 })
 
+/** @param {BrowserContext} ctx @param {Worker} w */
 const openPopup = async (ctx, w) => {
   const popup = await newPage(ctx)
   await popup.goto(`chrome-extension://${w.url().split('/')[2]}/src/popup.html`)
   return popup
 }
 
+/** @param {BrowserContext} ctx @param {Worker} w */
 const openPanel = async (ctx, w) => {
   const panel = await newPage(ctx)
   await panel.goto(`chrome-extension://${w.url().split('/')[2]}/src/panel.html`)
@@ -144,11 +190,13 @@ const openPanel = async (ctx, w) => {
   return panel
 }
 
+/** @param {Page} popup */
 const openProviders = async (popup) => {
   await popup.click('#providerTrigger')
   await expect(popup.locator('#providerPanel')).toBeVisible()
 }
 
+/** @param {Page} popup @param {string} id */
 const pickProvider = async (popup, id) => {
   await openProviders(popup)
   await popup.click(`#providerList [data-provider="${id}"]`)
@@ -167,8 +215,10 @@ test('the popup reports the backend it can reach', async () => {
 // worker at click time now, and when nothing is serving locally the answer is the hosted site.
 // Whether this machine happens to be running a dev server is not the suite's business, so the
 // expected answer is computed the same way the worker computes it rather than hardcoded.
+/** @param {string} url */
 const serving = (url) =>
   fetch(url + '/', { method: 'HEAD' }).then((r) => r.ok, () => false)
+/** @param {string} stub */
 const liveDashboard = async (stub) => {
   for (const port of ['http://localhost:5173', 'http://localhost:5174']) {
     if (await serving(port)) return port
@@ -225,7 +275,8 @@ test('each source shows only its own pane', async () => {
 test('the engine list is filtered to the chosen source', async () => {
   const popup = await openPopup(context, worker)
 
-  const ids = async () => popup.locator('#engine option').evaluateAll((o) => o.map((x) => x.value))
+  const ids = async () => popup.locator('#engine option')
+    .evaluateAll((o) => o.map((x) => (x instanceof HTMLOptionElement ? x.value : '')))
   // Ollama is listed but disabled when it is not running, so the learner can see it exists.
   await expect.poll(ids).toEqual(['default', 'lmstudio', 'ollama'])
   await expect(popup.locator('#engine option[value="ollama"]')).toBeDisabled()
@@ -327,15 +378,17 @@ test('the selected provider replaces the static model list with discovered model
     await pickProvider(popup, 'opencode')
 
     const models = () => popup.locator('#byoModel option')
-      .evaluateAll((options) => options.map((option) => option.value))
+      .evaluateAll((options) => options.map((option) => (
+        option instanceof HTMLOptionElement ? option.value : '')))
     await expect.poll(models).toEqual([
       'deepseek-v4.1-flash', 'qwen3.8-flash', 'claude-haiku-4-5',
     ])
     await expect(popup.locator('#byoModel')).toHaveValue('deepseek-v4.1-flash')
 
     const calls = live.received.filter((r) => r.path === '/api/keys/models')
-    expect(calls.at(-1).search).toBe('?provider=opencode')
-    expect(calls.at(-1).search).not.toContain('key')
+    const last = request(calls.at(-1))
+    expect(last.search).toBe('?provider=opencode')
+    expect(last.search).not.toContain('key')
 
     await popup.fill('#byoKey', 'sk-test-not-real')
     await popup.click('#byoSave')
@@ -459,6 +512,7 @@ test('a saved key is never echoed back into the field', async () => {
 // The dashboard and the extension must tell one story about who you are. app/src/supa.js has two
 // identities — a real Supabase session, and a local guest used when anonymous sign-in is off —
 // and reading only the first is what makes the popup say "not signed in" next to a signed-in tab.
+/** @param {BrowserContext} ctx @param {() => void} seed */
 const onDashboard = async (ctx, seed) => {
   await ctx.route('http://localhost:5174/**', (route) =>
     route.fulfill({ contentType: 'text/html', body: '<!doctype html><title>8kEdu</title><p>dash' }))
@@ -468,7 +522,9 @@ const onDashboard = async (ctx, seed) => {
   return page
 }
 
-const stored = async (w) => w.evaluate(() => chrome.storage.local.get(['token', 'handle', 'mode']))
+/** @param {Worker} w @returns {Promise<Partial<KeduStorage>>} */
+const stored = async (w) => /** @type {Partial<KeduStorage>} */ (
+  await w.evaluate(() => chrome.storage.local.get(['token', 'handle', 'mode'])))
 
 test('a real dashboard session reaches the extension', async () => {
   await onDashboard(context, () => {
@@ -507,9 +563,9 @@ test('the popup shows a guest as a guest rather than as nobody', async () => {
 // The player's ancestors are absolutely positioned, so a bar inserted beside the player is laid
 // out inside that box and lands on top of the video title rather than below the player.
 test('the bar sits below the player without covering the title', async () => {
-  const bar = await page.locator('#kedu-bar').boundingBox()
-  const player = await page.locator('#movie_player').boundingBox()
-  const title = await page.locator('#fixture-title').boundingBox()
+  const bar = await boxOf(page.locator('#kedu-bar'))
+  const player = await boxOf(page.locator('#movie_player'))
+  const title = await boxOf(page.locator('#fixture-title'))
 
   expect(bar.y).toBeGreaterThanOrEqual(player.y + player.height - 2)
   expect(bar.y + bar.height).toBeLessThanOrEqual(title.y + 2)
@@ -678,7 +734,8 @@ test('the panel offers the same three sources, filtered the same way', async () 
   const panel = await openPanel(context, worker)
   await panel.click('#gear')
 
-  const ids = async () => panel.locator('#engine option').evaluateAll(o => o.map(x => x.value))
+  const ids = async () => panel.locator('#engine option')
+    .evaluateAll(o => o.map(x => (x instanceof HTMLOptionElement ? x.value : '')))
   await expect.poll(ids).toEqual(['default', 'lmstudio', 'ollama'])
 
   await panel.click('#sources button[data-source="cloud"]')
@@ -696,9 +753,9 @@ test('a choice made in the panel is written to the shared prefs', async () => {
 
   await expect.poll(() => api.received.filter(
     r => r.path === '/api/prefs' && r.method === 'POST').length).toBeGreaterThan(0)
-  const sent = api.received.filter(r => r.path === '/api/prefs' && r.method === 'POST').pop()
-  expect(sent.body.engine).toBe('lmstudio')
-  expect(sent.body.source).toBe('local')
+  const sent = request(api.received.filter(r => r.path === '/api/prefs' && r.method === 'POST').pop())
+  expect(sent.body?.engine).toBe('lmstudio')
+  expect(sent.body?.source).toBe('local')
 })
 
 test('toggle closes a panel through its own channel', async () => {

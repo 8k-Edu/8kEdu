@@ -1,3 +1,4 @@
+// @ts-check
 // What this guards: "Continue with ChatGPT" starts a sign-in that hands a server the tokens
 // for the learner's own ChatGPT plan, and serve.py only accepts that from a loopback origin.
 // Getting this test wrong in the permissive direction shows a button that cannot work; getting

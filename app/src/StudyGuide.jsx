@@ -1,17 +1,17 @@
 // @ts-check
 import React, { useEffect, useMemo, useState } from 'react'
-import { RightRail, openAssistant, useRailOpen } from './RightRail.jsx'
-import AppShell from './Sidebar.jsx'
+import { RightRail, openAssistant, useRailOpen } from './RightRail'
+import AppShell from './Sidebar'
 import { restore } from './supa.js'
-import { Transcript } from './lab.jsx'
+import { Transcript } from './lab'
 import { buildSections, guideSummary, slugify } from './studyguide.js'
 import {
   CATALOG, KIND_COLOR, LiveWidget, P, Pill, Stamp, SurfaceBar, formatTimelineTime, go, jsonOr, mono,
   thumb, useNarrow, useTheme, useYouTube, videoData,
-} from './surface.jsx'
+} from './surface'
 
-/** @typedef {import('./surface.jsx').Theme} Theme */
-/** @typedef {import('./surface.jsx').VideoData} VideoData */
+/** @typedef {import('./surface').Theme} Theme */
+/** @typedef {import('./surface').VideoData} VideoData */
 /** @typedef {import('./api-types').CatalogCard} CatalogCard */
 /** @typedef {import('./api-types').Concept} Concept */
 /** @typedef {import('./api-types').TranscriptCue} TranscriptCue */
@@ -102,7 +102,7 @@ function Section({ T, section, onSeek, playing }) {
               <Stamp T={T} t={entry.concept.time} onSeek={onSeek} />
             </p>
           )}
-          <LiveWidget T={T} spec={/** @type {import('./surface.jsx').TimedWidgetSpec} */ (entry.concept)} onSeek={onSeek} />
+          <LiveWidget T={T} spec={/** @type {import('./surface').TimedWidgetSpec} */ (entry.concept)} onSeek={onSeek} />
           {entry.passage && (
             <p style={{ fontSize: 12.5, lineHeight: 1.6, color: T.faint, margin: '2px 0 0', fontStyle: 'italic' }}>
               “{entry.passage}”

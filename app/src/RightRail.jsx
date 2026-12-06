@@ -1,10 +1,10 @@
 // @ts-check
 import React, { useEffect, useMemo, useRef, useState } from 'react'
-import { CATALOG, LiveWidget, P, Stamp, go, mono, thumb, useNarrow, videoData } from './surface.jsx'
+import { CATALOG, LiveWidget, P, Stamp, go, mono, thumb, useNarrow, videoData } from './surface'
 import { buildConceptIndex, searchTranscript, significantTokens } from './studyguide.js'
-import { SignInDialog } from './SignInDialog.jsx'
+import { SignInDialog } from './SignInDialog'
 
-/** @typedef {import('./surface.jsx').Theme} Theme */
+/** @typedef {import('./surface').Theme} Theme */
 /** @typedef {import('./refinement.js').WidgetSpec & { time: number }} RailConcept */
 /** @typedef {import('./api-types').Identity} Identity */
 /** @typedef {import('./api-types').WidgetResponse} WidgetResponse */

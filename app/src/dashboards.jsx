@@ -2,10 +2,10 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import { formatTimelineTime as fmt } from './timeline.js'
-import { KitStyles, P, StatTile, SurfaceBar, mono, useNarrow, useTheme } from './surface.jsx'
+import { KitStyles, P, StatTile, SurfaceBar, mono, useNarrow, useTheme } from './surface'
 import { restore } from './supa.js'
 
-/** @typedef {import('./surface.jsx').Theme} Theme */
+/** @typedef {import('./surface').Theme} Theme */
 
 /**
  * @typedef {object} XPost

@@ -1,3 +1,4 @@
+// @ts-check
 import { after, before, describe, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
@@ -13,13 +14,16 @@ const conceptsPath = process.env.KEDU_CONCEPTS
   ?? fileURLToPath(new URL('../../data/kCc8FmEb1nY/concepts.json', import.meta.url))
 
 describe('every widget spec renders', () => {
+  /** @type {import('vite').ViteDevServer | undefined} */
   let vite
+  /** @type {Record<string, import('react').ComponentType<{ params: import('./refinement.js').WidgetParams, onState?: (state: import('./refinement.js').WidgetParams) => void }>>} */
   let WIDGETS
+  /** @type {import('./refinement.js').WidgetSpec[]} */
   let specs
 
   before(async () => {
     // The matrix heatmaps read the page theme during render.
-    globalThis.document ??= { documentElement: { dataset: {} } }
+    globalThis.document ??= /** @type {Document} */ (/** @type {unknown} */ ({ documentElement: { dataset: {} } }))
     specs = JSON.parse(await readFile(conceptsPath, 'utf8'))
     vite = await createServer({
       root: fileURLToPath(new URL('..', import.meta.url)),
@@ -52,7 +56,7 @@ describe('every widget spec renders', () => {
         const markup = renderToStaticMarkup(React.createElement(Kit, { params: spec.params ?? {}, onState: () => {} }))
         if (markup.length < 20) failures.push(`#${i} ${spec.widget}: empty markup`)
       } catch (err) {
-        failures.push(`#${i} ${spec.widget}: ${err.message}`)
+        failures.push(`#${i} ${spec.widget}: ${err instanceof Error ? err.message : String(err)}`)
       }
     }
     assert.deepEqual(failures, [])

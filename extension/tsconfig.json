@@ -9,7 +9,7 @@
     "allowJs": true,
     "checkJs": false,
     "skipLibCheck": true,
-    "types": ["chrome"]
+    "types": ["chrome", "node"]
   },
-  "include": ["src"]
+  "include": ["src", "tests"]
 }

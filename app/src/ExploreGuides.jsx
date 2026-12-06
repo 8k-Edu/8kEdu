@@ -1,14 +1,14 @@
 // @ts-check
 import React, { useEffect, useMemo, useState } from 'react'
-import { RightRail } from './RightRail.jsx'
-import AppShell from './Sidebar.jsx'
+import { RightRail } from './RightRail'
+import AppShell from './Sidebar'
 import { buildConceptIndex, liveConcepts } from './studyguide.js'
 import {
   CATALOG, KIND_COLOR, P, Pill, formatTimelineTime, go, jsonOr, mono, thumb, useNarrow, useTheme, videoData,
-} from './surface.jsx'
+} from './surface'
 
-/** @typedef {import('./surface.jsx').Theme} Theme */
-/** @typedef {import('./surface.jsx').VideoData} VideoData */
+/** @typedef {import('./surface').Theme} Theme */
+/** @typedef {import('./surface').VideoData} VideoData */
 /** @typedef {import('./api-types').Concept} Concept */
 /** @typedef {import('./api-types').PubFeedResponse} PubFeedResponse */
 /** @typedef {import('./api-types').PubVoteResponse} PubVoteResponse */

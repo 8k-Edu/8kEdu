@@ -1,3 +1,4 @@
+// @ts-check
 import { test } from '@playwright/test'
 import { launch, newPage, stubApi } from './harness.js'
 
@@ -6,6 +7,7 @@ import { launch, newPage, stubApi } from './harness.js'
 const OUT = process.env.SHOT_DIR
 test.skip(!OUT, 'set SHOT_DIR to render popup screenshots')
 
+/** @param {string} name @param {import('./harness.js').StubOptions} siwc */
 const shot = async (name, siwc) => {
   const api = await stubApi(siwc)
   const { context, worker } = await launch(api.origin)

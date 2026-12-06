@@ -1,7 +1,32 @@
+// @ts-check
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { test } from '@playwright/test'
+
+/**
+ * @typedef {{ match: string, reason: string }} AllowRule
+ * @typedef {'console.error' | 'pageerror' | 'requestfailed'} EntryKind
+ * @typedef {{
+ *   kind: EntryKind,
+ *   text: string,
+ *   stack: string | null,
+ *   url: string,
+ *   timestamp: string,
+ * }} ConsoleEntry
+ * @typedef {{ entries: ConsoleEntry[] }} Collector
+ * @typedef {ConsoleEntry & { count: number }} CountedEntry
+ * @typedef {{
+ *   test: string,
+ *   file: string,
+ *   url: string,
+ *   kind: EntryKind,
+ *   text: string,
+ *   stack: string | null,
+ *   timestamp: string,
+ *   count: number,
+ * }} ArtifactEntry
+ */
 
 const DIR = path.dirname(fileURLToPath(import.meta.url))
 const ARTIFACT = path.resolve(DIR, '../test-results/console-errors.json')
@@ -9,8 +34,9 @@ const ALLOWLIST_FILE = path.resolve(DIR, 'console-allowlist.json')
 
 const BROAD = new Set(['', '.*', '.+', '^.*$', '^.+$', '^', '$', '^$'])
 
+/** @returns {AllowRule[]} */
 function loadAllowlist() {
-  const entries = JSON.parse(fs.readFileSync(ALLOWLIST_FILE, 'utf8'))
+  const entries = /** @type {AllowRule[]} */ (JSON.parse(fs.readFileSync(ALLOWLIST_FILE, 'utf8')))
   for (const entry of entries) {
     if (!entry.reason?.trim()) throw new Error(`allowlist entry has no reason: ${entry.match}`)
     const match = entry.match?.trim()
@@ -23,21 +49,31 @@ function loadAllowlist() {
 
 const ALLOWLIST = loadAllowlist()
 
+/** @type {Map<string, Collector[]>} */
 const watchers = new Map()
 
+/** @param {import('@playwright/test').TestInfo} testInfo */
 const keyFor = (testInfo) => `${testInfo.file}::${testInfo.titlePath.join(' › ')}`
 
+/** @param {string} value @param {number} max */
 const trim = (value, max) =>
   (value.length > max ? `${value.slice(0, max)}…` : value)
 
+/**
+ * @param {import('@playwright/test').Page} page
+ * @returns {Collector}
+ */
 export function watchConsole(page) {
+  /** @type {import('@playwright/test').TestInfo | null} */
   const testInfo = (() => {
     try { return test.info() } catch { return null }
   })()
+  /** @type {Collector} */
   const collector = { entries: [] }
   const key = testInfo ? keyFor(testInfo) : `unscoped::${Date.now()}`
-  if (!watchers.has(key)) watchers.set(key, [])
-  watchers.get(key).push(collector)
+  const bucket = watchers.get(key) ?? []
+  bucket.push(collector)
+  watchers.set(key, bucket)
 
   page.on('console', (message) => {
     if (message.type() !== 'error') return
@@ -75,12 +111,18 @@ export function watchConsole(page) {
   return collector
 }
 
+/** @param {ConsoleEntry} entry @param {AllowRule} rule */
 const matches = (entry, rule) => {
   if (entry.text.includes(rule.match)) return true
   try { return new RegExp(rule.match).test(entry.text) } catch { return false }
 }
 
+/**
+ * @param {ConsoleEntry[]} entries
+ * @returns {CountedEntry[]}
+ */
 function distinct(entries) {
+  /** @type {Map<string, CountedEntry>} */
   const seen = new Map()
   for (const entry of entries) {
     const id = `${entry.kind}\u0000${entry.text}`
@@ -92,9 +134,13 @@ function distinct(entries) {
 }
 
 // Playwright may run each file in its own worker, so keep what earlier files already recorded.
+/** @param {ArtifactEntry[]} entries */
 function writeArtifact(entries) {
+  /** @type {ArtifactEntry[]} */
   let previous = []
-  try { previous = JSON.parse(fs.readFileSync(ARTIFACT, 'utf8')) } catch { /* first failure */ }
+  try {
+    previous = /** @type {ArtifactEntry[]} */ (JSON.parse(fs.readFileSync(ARTIFACT, 'utf8')))
+  } catch { /* first failure */ }
   const seen = new Set(previous.map((entry) => `${entry.file}\u0000${entry.test}\u0000${entry.kind}\u0000${entry.text}`))
   const merged = previous.concat(
     entries.filter((entry) => !seen.has(`${entry.file}\u0000${entry.test}\u0000${entry.kind}\u0000${entry.text}`)),
@@ -103,12 +149,14 @@ function writeArtifact(entries) {
   fs.writeFileSync(ARTIFACT, `${JSON.stringify(merged, null, 2)}\n`)
 }
 
+/** @param {import('@playwright/test').TestInfo} testInfo */
 export function assertCleanConsole(testInfo) {
   const key = keyFor(testInfo)
   const collectors = watchers.get(key) || []
   const entries = collectors.flatMap((collector) => collector.entries)
   if (!entries.length) return
 
+  /** @type {ConsoleEntry[]} */
   const failures = []
   for (const entry of entries) {
     const rule = ALLOWLIST.find((candidate) => matches(entry, candidate))

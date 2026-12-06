@@ -1,3 +1,4 @@
+// @ts-check
 import { expect, test } from '@playwright/test'
 import { launch, storedSpec } from './harness.js'
 
@@ -5,6 +6,9 @@ import { launch, storedSpec } from './harness.js'
 // chain — content script → service worker → serve.py → the vision model — so it needs a running
 // stack and real inference, and is opt-in for that reason.
 const API = process.env.KEDU_API || 'http://localhost:8756'
+
+/** @param {unknown} value @returns {number} */
+const keyCount = (value) => (value && typeof value === 'object' ? Object.keys(value).length : 0)
 
 test.skip(!process.env.KEDU_LIVE, 'set KEDU_LIVE=1 (and run ./run.sh) to exercise the real stack')
 
@@ -16,7 +20,7 @@ test.describe('against the live stack', () => {
     try {
       const page = await context.newPage()
       await page.goto('https://www.youtube.com/watch?v=kCc8FmEb1nY')
-      await page.waitForFunction(() => document.querySelector('video')?.videoWidth > 0)
+      await page.waitForFunction(() => (document.querySelector('video')?.videoWidth ?? 0) > 0)
 
       await expect(page.locator('#kedu-bar')).toBeVisible()
       await page.click('#kedu-make')
@@ -24,8 +28,9 @@ test.describe('against the live stack', () => {
 
       const { spec } = await storedSpec(worker)
       expect(spec).toBeTruthy()
+      if (!spec) throw new Error('no spec stored')
       expect(typeof spec.title).toBe('string')
-      expect(Object.keys(spec.params || {}).length).toBeGreaterThan(0)
+      expect(keyCount(spec.params)).toBeGreaterThan(0)
       console.log(`  live spec → ${spec.widget}: ${spec.title}`)
     } finally {
       await context.close()

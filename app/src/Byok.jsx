@@ -1,10 +1,10 @@
 // @ts-check
 import React, { useCallback, useEffect, useState } from 'react'
-import { P } from './surface.jsx'
+import { P } from './surface'
 import { fallbackProviders, keyState, modelsFor } from './byok.js'
 
 /** @typedef {import('./byok.js').Provider} Provider */
-/** @typedef {import('./surface.jsx').Theme} Theme */
+/** @typedef {import('./surface').Theme} Theme */
 
 /**
  * @param {string|null|undefined} token

@@ -1,43 +1,41 @@
-// @ts-check
-import React, { useState } from 'react'
+import type { CSSProperties } from 'react'
+import { useState } from 'react'
 import { signInEmail, signInGoogle, signInMagicLink } from './supa.js'
 
-/** @typedef {import('./api-types').Identity} Identity */
-/** @typedef {import('./surface.jsx').Theme} Theme */
+type Identity = import('./api-types').Identity
+type Theme = import('./surface').Theme
 
-/**
- * @param {Theme} T
- * @param {boolean} primary
- */
-const btn = (T, primary) => ({
+const btn = (T: Theme, primary: boolean): CSSProperties => ({
   background: primary ? T.acc : 'transparent', color: primary ? T.accText : T.acc,
   border: primary ? 'none' : `1px solid ${T.line}`, borderRadius: 8, padding: '9px 12px',
   fontSize: 13, fontWeight: primary ? 700 : 600, cursor: 'pointer',
 })
-/** @param {Theme} T */
-const field = (T) => ({
+const field = (T: Theme): CSSProperties => ({
   background: T.panel, color: T.text, border: `1px solid ${T.line}`, borderRadius: 8,
   padding: '9px 11px', fontSize: 13, minWidth: 0,
 })
 
+interface SignInProps {
+  T: Theme
+  onIdentity?: (identity: Identity) => void
+  compact?: boolean
+}
+
+interface Note {
+  error?: string
+  ok?: string
+}
+
 // Google or an emailed link (which also signs a new learner up), with a password fallback for
 // accounts that have one. Google and the link both leave the page and come back to it, so the
 // caller learns about those sign-ins from restore() on return, not from onIdentity.
-/**
- * @param {{
- *   T: Theme,
- *   onIdentity?: (identity: Identity) => void,
- *   compact?: boolean,
- * }} props
- */
-export function SignIn({ T, onIdentity, compact = false }) {
+export function SignIn({ T, onIdentity, compact = false }: SignInProps) {
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [withPassword, setWithPassword] = useState(false)
   const [busy, setBusy] = useState(false)
-  const [note, setNote] = useState(/** @type {{ error?: string, ok?: string }|null} */ (null))
-  /** @param {() => Promise<void>} fn */
-  const run = async (fn) => {
+  const [note, setNote] = useState<Note | null>(null)
+  const run = async (fn: () => Promise<void>) => {
     setBusy(true); setNote(null)
     try { await fn() } finally { setBusy(false) }
   }
