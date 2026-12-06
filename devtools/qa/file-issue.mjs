@@ -73,7 +73,7 @@ let bearer = null
 if (CLIENT_ID && CLIENT_SECRET) {
   const body = new URLSearchParams({
     grant_type: 'client_credentials',
-    scope: 'read,issues:create',
+    scope: 'read,issues:create,comments:create',
     client_id: CLIENT_ID,
     client_secret: CLIENT_SECRET,
   })
@@ -154,7 +154,7 @@ for (const [id, group] of groups) {
   let created
   try {
     created = await gql(
-      `mutation($input: IssueCreateInput!) { issueCreate(input: $input) { issue { identifier url } } }`,
+      `mutation($input: IssueCreateInput!) { issueCreate(input: $input) { issue { id identifier url } } }`,
       { input },
     )
   } catch (error) {
@@ -163,12 +163,26 @@ for (const [id, group] of groups) {
     log(`${id}: assignment failed (${short(error.message, 120)}); filing unassigned`)
     delete input.assigneeId
     created = await gql(
-      `mutation($input: IssueCreateInput!) { issueCreate(input: $input) { issue { identifier url } } }`,
+      `mutation($input: IssueCreateInput!) { issueCreate(input: $input) { issue { id identifier url } } }`,
       { input },
     )
   }
   filed += 1
-  log(`${id}: filed ${created.issueCreate.issue.identifier} ${created.issueCreate.issue.url}`)
+  const issue = created.issueCreate.issue
+  log(`${id}: filed ${issue.identifier} ${issue.url}`)
+
+  // App tokens cannot set an assignee, so the owner is told instead of assigned. Comments are the
+  // only place a mention notifies; the description's owner line is just documentation.
+  const owner = assigneeId
+    ? await gql(`query($id: String!) { user(id: $id) { displayName } }`, { id: assigneeId }).catch(() => null)
+    : null
+  const ownerName = owner?.user?.displayName
+  if (ownerName) {
+    await gql(
+      `mutation($input: CommentCreateInput!) { commentCreate(input: $input) { success } }`,
+      { input: { issueId: issue.id, body: `Owner: @${ownerName} — surfaced by CI${RUN_URL ? ` ([run](${RUN_URL}))` : ''}.` } },
+    ).catch((error) => log(`${id}: owner comment failed (${short(error.message, 120)})`))
+  }
 }
 
 log(`done: ${filed} filed, ${groups.size - filed} already tracked`)
