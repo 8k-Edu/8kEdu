@@ -1,25 +1,44 @@
+// @ts-check
 import React, { useCallback, useEffect, useState } from 'react'
 import { P } from './surface.jsx'
 import { fallbackProviders, keyState, modelsFor } from './byok.js'
 
+/** @typedef {import('./byok.js').Provider} Provider */
+/** @typedef {import('./surface.jsx').Theme} Theme */
+
+/**
+ * @param {string|null|undefined} token
+ * @returns {Record<string, string>}
+ */
 const authHeaders = (token) => (token ? { Authorization: `Bearer ${token}` } : {})
 
+/**
+ * @param {string|null|undefined} token
+ * @returns {Promise<{ providers: Provider[], held: string[] }>}
+ */
 async function readKeys(token) {
   const r = await fetch(P + '/api/keys', { headers: authHeaders(token) })
   if (!r.ok) throw new Error(`HTTP ${r.status}`)
   return keyState(await r.json())
 }
 
+/**
+ * @param {{
+ *   T: Theme,
+ *   token?: string|null,
+ *   onChange?: (providerId: string) => void,
+ * }} props
+ */
 export function ProviderPicker({ T, token, onChange }) {
   const [providers, setProviders] = useState(fallbackProviders)
-  const [held, setHeld] = useState([])
+  const [held, setHeld] = useState(/** @type {string[]} */ ([]))
   const [offline, setOffline] = useState(false)
   const [editing, setEditing] = useState('')
   const [keyValue, setKeyValue] = useState('')
   const [modelValue, setModelValue] = useState('')
   const [saving, setSaving] = useState(false)
   const [note, setNote] = useState('')
-  const [modelsByProvider, setModelsByProvider] = useState({})
+  const [modelsByProvider, setModelsByProvider] = useState(/** @type {Record<string, string[]>} */ ({}))
 
   const load = useCallback(async () => {
     try {
@@ -36,19 +55,25 @@ export function ProviderPicker({ T, token, onChange }) {
 
   useEffect(() => { load() }, [load])
 
+  /**
+   * @param {Provider} p
+   * @returns {Promise<string[]|null>}
+   */
   const loadModels = async (p) => {
     try {
       const r = await fetch(P + '/api/keys/models?provider=' + encodeURIComponent(p.id),
         { headers: authHeaders(token) })
-      const out = await r.json()
-      const list = Array.isArray(out.models) && out.models.length ? out.models : null
-      if (list) setModelsByProvider(prev => ({ ...prev, [p.id]: list }))
-      return list
+      const out = /** @type {unknown} */ (await r.json())
+      const listed = out && typeof out === 'object' && 'models' in out ? out.models : null
+      const list = Array.isArray(listed) ? /** @type {string[]} */ (listed) : []
+      if (list.length) setModelsByProvider(prev => ({ ...prev, [p.id]: list }))
+      return list.length ? list : null
     } catch {
       return null
     }
   }
 
+  /** @param {Provider} p */
   const edit = (p) => {
     setEditing(p.id)
     setKeyValue('')
@@ -65,6 +90,11 @@ export function ProviderPicker({ T, token, onChange }) {
     setModelValue('')
   }
 
+  /**
+   * @param {Provider} p
+   * @param {string} key
+   * @param {string} model
+   */
   const submit = async (p, key, model) => {
     setSaving(true)
     setNote('')
@@ -74,9 +104,13 @@ export function ProviderPicker({ T, token, onChange }) {
         headers: { 'Content-Type': 'application/json', ...authHeaders(token) },
         body: JSON.stringify({ provider: p.id, key, ...(model ? { model } : {}) }),
       })
-      const out = await r.json().catch(() => ({}))
-      if (!out.ok) {
-        setNote(out.error || 'could not save that key')
+      const out = /** @type {unknown} */ (await r.json().catch(() => ({})))
+      const saved = out && typeof out === 'object' && 'ok' in out ? out.ok : false
+      if (!saved) {
+        const message = out && typeof out === 'object' && 'error' in out && typeof out.error === 'string'
+          ? out.error
+          : 'could not save that key'
+        setNote(message)
         return
       }
       setNote(key ? `${p.label} saved for this session` : `${p.label} key cleared`)
@@ -84,20 +118,23 @@ export function ProviderPicker({ T, token, onChange }) {
       await load()
       onChange?.(p.id)
     } catch (error) {
-      setNote(`could not save — ${error.message}`)
+      setNote(`could not save — ${error instanceof Error ? error.message : String(error)}`)
     } finally {
       setSaving(false)
     }
   }
 
+  /** @type {import('react').CSSProperties} */
   const input = {
     background: T.quote, border: `1px solid ${T.line}`, borderRadius: 6, color: T.text,
     padding: '6px 8px', fontSize: 12.5, outline: 'none', width: '100%', boxSizing: 'border-box',
   }
+  /** @type {import('react').CSSProperties} */
   const small = {
     border: `1px solid ${T.line}`, background: 'transparent', color: T.text, borderRadius: 6,
     padding: '3px 7px', fontSize: 11, fontWeight: 600, cursor: 'pointer',
   }
+  /** @type {import('react').CSSProperties} */
   const tag = {
     fontSize: 9.5, letterSpacing: '.05em', textTransform: 'uppercase', color: T.faint,
     border: `1px solid ${T.line}`, borderRadius: 999, padding: '1px 5px', lineHeight: 1.4,
