@@ -113,6 +113,9 @@ interface KeduStorage {
 interface KeduSessionStorage {
   panelBeatAt?: number
   panelTab?: number | null
+  panelVisible?: boolean
+  panelVisibleAt?: number
+  panelOpenTabs?: number[]
   lectureTab?: number | null
 }
 

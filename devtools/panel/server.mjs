@@ -233,17 +233,22 @@ function demoShell(info) {
 <title>${esc(info.title)} — 8kEdu panel</title>
 <style>
   html, body { height: 100%; margin: 0; background: #0f1115; font: 14px system-ui, sans-serif; }
+  [hidden] { display: none !important; }
   .frame { display: flex; height: 100%; }
   .browser { flex: 1; min-width: 0; display: flex; flex-direction: column; background: #fff; }
   .tabs { display: flex; gap: 6px; padding: 8px 10px 0; background: #dee1e6; }
-  .tab { background: #fff; border-radius: 8px 8px 0 0; padding: 8px 14px; font-size: 12px;
+  .tab { display: flex; align-items: center; gap: 6px; border: 0; background: #e8eaed;
+         border-radius: 8px 8px 0 0; padding: 8px 14px; font-size: 12px; cursor: pointer;
          color: #3c4043; max-width: 340px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  .tab.on { background: #fff; color: #0f0f0f; }
+  .dot { width: 7px; height: 7px; margin-left: auto; border-radius: 50%; background: #c4c7c5; }
+  .tab[data-panel="open"] .dot { background: #34a853; }
   .toolbar { display: flex; align-items: center; gap: 10px; padding: 8px 10px; background: #fff;
              border-bottom: 1px solid #e5e7eb; }
   .url { flex: 1; background: #f1f3f4; border-radius: 99px; padding: 6px 12px; font-size: 12px;
          color: #3c4043; overflow: hidden; white-space: nowrap; }
   .toolbar a { font-size: 12px; color: #1a73e8; text-decoration: none; }
-  .yt { flex: 1; overflow: auto; background: #fff; color: #0f0f0f; }
+  .pane { flex: 1; overflow: auto; background: #fff; color: #0f0f0f; }
   .ytbar { display: flex; align-items: center; gap: 10px; padding: 8px 16px; border-bottom: 1px solid #eee;
            font-weight: 700; }
   .ytbar .logo { color: #ff0033; }
@@ -252,21 +257,34 @@ function demoShell(info) {
   .bar { display: flex; gap: 8px; align-items: center; padding: 8px 14px; background: #0f0f0f;
          color: #d7dbd2; font-size: 12px; }
   .bar b { color: #9ccf70; }
-  .bar span { padding: 3px 10px; border: 1px solid #ffffff2e; border-radius: 99px; }
+  .bar span { padding: 3px 10px; border: 1px solid #ffffff2e; border-radius: 99px; cursor: pointer; }
   .meta { padding: 12px 16px; }
   .meta h1 { margin: 0 0 4px; font-size: 16px; }
   .meta p { margin: 0; color: #606060; font-size: 12px; }
-  .side { width: 380px; flex: none; background: #fff; border-left: 1px solid #0003; }
+  .docs { padding: 26px 30px; max-width: 640px; line-height: 1.55; }
+  .docs h1 { margin: 0 0 6px; font-size: 22px; }
+  .docs p { color: #4a4f45; }
+  .side { width: 380px; flex: none; background: #fff; border-left: 1px solid #0003; position: relative; }
   .side iframe { display: block; width: 100%; height: 100%; border: 0; }
+  .side-empty { height: 100%; display: grid; place-content: center; gap: 8px; padding: 24px;
+                text-align: center; color: #4a4f45; background: #f7f8f4; }
+  .side-empty h2 { margin: 0; font-size: 15px; color: #1b1d19; }
+  .side-empty p { margin: 0; font-size: 12px; max-width: 260px; }
+  .side-empty button { justify-self: center; margin-top: 6px; padding: 7px 14px; border: 0;
+                       border-radius: 99px; background: #1b1d19; color: #9ccf70; font: inherit;
+                       font-size: 12px; cursor: pointer; }
 </style>
 <div class="frame">
   <div class="browser">
-    <div class="tabs"><div class="tab">${esc(info.title)} - YouTube</div></div>
+    <div class="tabs">
+      <button class="tab" data-tab="lecture" data-panel="open"><span>${esc(info.title)} - YouTube</span><i class="dot" title="panel open"></i></button>
+      <button class="tab" data-tab="docs"><span>example.com - Docs</span><i class="dot" title="panel closed"></i></button>
+    </div>
     <div class="toolbar">
-      <div class="url">https://www.youtube.com/watch?v=${esc(info.video)}</div>
+      <div class="url" id="url">https://www.youtube.com/watch?v=${esc(info.video)}</div>
       <a href="/?w=380">panel only</a>
     </div>
-    <div class="yt">
+    <div class="pane" id="pane-lecture">
       <div class="ytbar"><span class="logo">▶</span> YouTube</div>
       <div class="player"><iframe src="https://www.youtube.com/embed/${esc(info.video)}"
         title="${esc(info.title)}" allow="accelerometer; autoplay; encrypted-media; picture-in-picture"
@@ -274,16 +292,75 @@ function demoShell(info) {
       <div class="bar"><b>8kEdu</b><span data-act="make">make a widget</span><span data-act="point">point at the screen</span><a href="http://localhost:5174/" target="_blank">dashboard</a></div>
       <div class="meta"><h1>${esc(info.title)}</h1><p>${esc(info.channel)}</p></div>
     </div>
+    <div class="pane" id="pane-docs" hidden>
+      <div class="docs">
+        <h1>example.com</h1>
+        <p>Not a lecture. The panel belongs to the lecture tab and is not shown here.</p>
+        <p>Switch back to the lecture tab: its panel is still open, exactly where you left it.</p>
+      </div>
+    </div>
   </div>
-  <div class="side"><iframe src="/src/panel.html?live=1&v=${esc(info.video)}&t=${esc(info.time)}" title="8kEdu panel"></iframe></div>
+  <div class="side" id="side">
+    <iframe id="panel" src="/src/panel.html?live=1&v=${esc(info.video)}&t=${esc(info.time)}" title="8kEdu panel"></iframe>
+    <div class="side-empty" id="side-empty" hidden>
+      <h2 id="side-title">Panel closed on this tab</h2>
+      <p id="side-copy">The lecture tab remembers whether you closed it.</p>
+      <button id="side-open" type="button">Open the panel</button>
+    </div>
+  </div>
 </div>
 <script>
-  const panel = document.querySelector('.side iframe')
+  const state = {
+    tab: 'lecture',
+    open: { lecture: true, docs: false },
+    urls: { lecture: 'https://www.youtube.com/watch?v=${esc(info.video)}', docs: 'https://example.com/' },
+  }
+  const panel = document.querySelector('#panel')
+  const empty = document.querySelector('#side-empty')
+  const url = document.querySelector('#url')
+  const tabs = [...document.querySelectorAll('.tab')]
+  const panes = { lecture: document.querySelector('#pane-lecture'), docs: document.querySelector('#pane-docs') }
+
+  function paint() {
+    for (const tab of tabs) {
+      tab.classList.toggle('on', tab.dataset.tab === state.tab)
+      tab.dataset.panel = state.open[tab.dataset.tab] ? 'open' : 'closed'
+    }
+    for (const [name, pane] of Object.entries(panes)) pane.hidden = name !== state.tab
+    url.textContent = state.urls[state.tab]
+    const shown = state.open[state.tab] === true
+    panel.hidden = !shown
+    empty.hidden = shown
+    document.querySelector('#side-title').textContent =
+      state.tab === 'lecture' ? 'Panel closed on this tab' : 'No lecture panel here'
+    document.querySelector('#side-copy').textContent = state.tab === 'lecture'
+      ? 'The lecture tab remembers whether you closed it.'
+      : 'The panel belongs to the lecture tab. Switching back restores it there.'
+    document.querySelector('#side-open').hidden = state.tab !== 'lecture'
+  }
+
+  for (const tab of tabs) {
+    tab.addEventListener('click', () => { state.tab = tab.dataset.tab; paint() })
+  }
+  document.querySelector('#side-open').addEventListener('click', () => { state.open[state.tab] = true; paint() })
+
+  // The panel's own close link asks the worker to close it; in the demo the parent is the worker.
+  window.__keduDemoPanel = (message) => {
+    if (message?.toggle) state.open[state.tab] = false
+    paint()
+    return { closed: true }
+  }
+
   document.querySelectorAll('.bar [data-act]').forEach((button) => {
     button.addEventListener('click', () => {
+      if (state.tab !== 'lecture') return
+      state.open.lecture = true
+      paint()
       panel.contentDocument?.querySelector('[data-act="' + button.dataset.act + '"]')?.click()
     })
   })
+
+  paint()
 </script>`
 }
 

@@ -125,21 +125,36 @@ async function applyPanelBehavior() {
   await chrome.sidePanel
     .setPanelBehavior({ openPanelOnActionClick: Boolean(panelOnClick) })
     .catch((e) => console.warn('setPanelBehavior', e))
-  // Native icon clicks run no extension code, and a tab whose panel was disabled by a close
-  // overrides the global entry — so nothing happens when the icon is clicked on that tab.
-  // Re-arm those tabs whenever icon mode flips on.
-  if (panelOnClick) await rearmTabs()
+  // No global panel: a global instance follows the learner across every tab, which is the
+  // bug this extension used to have. Panels are enabled per tab by armPanel() instead.
+  await chrome.sidePanel.setOptions({ enabled: false }).catch(() => {})
 }
 
-async function rearmTabs() {
-  const tabs = await chrome.tabs.query({}).catch(() => [])
-  for (const tab of tabs) {
-    if (tab.id === undefined) continue
-    const opts = await chrome.sidePanel.getOptions?.({ tabId: tab.id }).catch(() => null)
-    if (opts?.enabled === false) {
-      await chrome.sidePanel.setOptions({ tabId: tab.id, path: 'src/panel.html', enabled: true }).catch(() => {})
-    }
-  }
+/** @param {number} tabId */
+async function armPanel(tabId) {
+  await chrome.sidePanel.setOptions({ tabId, path: 'src/panel.html', enabled: true }).catch(() => {})
+}
+
+/** @returns {Promise<number[]>} */
+async function panelTabsOpen() {
+  const { panelOpenTabs } = await chrome.storage.session.get(['panelOpenTabs'])
+  return Array.isArray(panelOpenTabs) ? panelOpenTabs : []
+}
+
+/** @param {number} tabId */
+async function markPanelOpen(tabId) {
+  const open = await panelTabsOpen()
+  if (!open.includes(tabId)) await chrome.storage.session.set({ panelOpenTabs: [...open, tabId] }).catch(() => {})
+}
+
+/**
+ * @param {number} tabId
+ * @returns {Promise<number[]>} the tabs still holding an open panel
+ */
+async function markPanelClosed(tabId) {
+  const next = (await panelTabsOpen()).filter((id) => id !== tabId)
+  await chrome.storage.session.set({ panelOpenTabs: next }).catch(() => {})
+  return next
 }
 
 void applyPanelBehavior()
@@ -166,22 +181,17 @@ async function panelState() {
 // The broadcast goes first, while the panel is still alive: it hands the layout back within
 // milliseconds, and zeroes its own beat. The destructive forms then just remove the shell —
 // closing first would destroy the panel before it could un-theater, leaving the restore to the
-// slower pagehide and sweep paths. Tab-scoped forms need a real tab id; a close requested from
-// the panel itself may not have one, and disabling the default panel would unarm the icon.
+// slower pagehide and sweep paths. The message carries the tab, so only the panel instance
+// serving it closes itself (see the cmd:'close' handler in panel.js). The tab stays armed:
+// Chrome remembers the closed state per tab, and disabling it here would also unarm the icon.
 /** @param {number | null | undefined} tabId */
 async function closePanel(tabId) {
-  await chrome.runtime.sendMessage({ cmd: 'close' }).catch(() => {})
-  let windowId
-  if (typeof tabId === 'number') {
-    try { windowId = (await chrome.tabs.get(tabId)).windowId } catch { /* tab gone */ }
-  }
-  await chrome.storage.session.set({ panelBeatAt: 0 }).catch(() => {})
-  if (typeof tabId === 'number') await chrome.sidePanel.close?.({ tabId }).catch(() => {})
-  // Detaching beats every other primitive: a disabled panel goes away without relying on
-  // close() honoring anything, and without the panel having to window.close() itself — which
-  // real side panels have been observed to ignore.
-  if (typeof tabId === 'number') await chrome.sidePanel.setOptions({ tabId, enabled: false }).catch(() => {})
-  if (typeof windowId === 'number') await chrome.sidePanel.close?.({ windowId }).catch(() => {})
+  await chrome.runtime.sendMessage({ cmd: 'close', tabId: typeof tabId === 'number' ? tabId : null }).catch(() => {})
+  if (typeof tabId !== 'number') return
+  const still = await markPanelClosed(tabId)
+  if (!still.length) await chrome.storage.session.set({ panelBeatAt: 0 }).catch(() => {})
+  await chrome.sidePanel.close?.({ tabId }).catch(() => {})
+  chrome.tabs.sendMessage(tabId, { kind: 'theater', mode: 'out' }).catch(() => {})
 }
 
 // The beat has gone stale — the panel is gone and nobody downstairs handled its own teardown
@@ -202,21 +212,29 @@ chrome.alarms.onAlarm.addListener((alarm) => {
 
 // A native icon click toggles the panel without running any extension code, and a real side
 // panel does not reliably deliver its own teardown messages — so the closed side is learned
-// here. onClosed fires for every close, including icon and ✕, immediately.
-/**
- * @param {number | null} fallbackTab
- * @returns {Promise<void>}
- */
+// here. onClosed fires for every close, including icon and ✕, immediately. Switching tabs does
+// not close a tab-specific panel, so the tab stays in panelOpenTabs and returns with the panel.
+/** @param {number | null} fallbackTab */
 async function panelClosed(fallbackTab) {
-  await chrome.storage.session.set({ panelBeatAt: 0 }).catch(() => {})
-  /** @type {KeduSessionStorage} */
-  const stored = await chrome.storage.session.get(['panelTab'])
-  const { panelTab } = stored
-  const at = panelTab ?? fallbackTab
+  const { panelTab } = await chrome.storage.session.get(['panelTab'])
+  const at = fallbackTab ?? panelTab
+  const still = fallbackTab === null ? await panelTabsOpen() : await markPanelClosed(fallbackTab)
+  if (!still.length) await chrome.storage.session.set({ panelBeatAt: 0 }).catch(() => {})
   if (typeof at === 'number') chrome.tabs.sendMessage(at, { kind: 'theater', mode: 'out' }).catch(() => {})
 }
+chrome.sidePanel.onOpened?.addListener((info) => {
+  const tabId = info?.tabId
+  if (typeof tabId !== 'number') return
+  void chrome.storage.session.set({ panelTab: tabId, panelBeatAt: Date.now() }).catch(() => {})
+  void markPanelOpen(tabId)
+})
 chrome.sidePanel.onClosed?.addListener((info) => {
-  void panelClosed(info?.tabId ?? null)
+  void panelClosed(typeof info?.tabId === 'number' ? info.tabId : null)
+})
+chrome.tabs.onRemoved.addListener((tabId) => {
+  markPanelClosed(tabId).then((still) => {
+    if (!still.length) void chrome.storage.session.set({ panelBeatAt: 0 }).catch(() => {})
+  }).catch(() => {})
 })
 
 /** @type {KeduWorkerHandlers} */
@@ -261,7 +279,10 @@ const HANDLERS = {
   async lecture(msg, sender) {
     // The worker also remembers which tab announced the lecture, so the panel — which has no
     // reliable tab of its own — can find the content script even when focus moved.
-    if (sender.tab?.id !== undefined) await chrome.storage.session.set({ lectureTab: sender.tab.id }).catch(() => {})
+    if (sender.tab?.id !== undefined) {
+      await chrome.storage.session.set({ lectureTab: sender.tab.id }).catch(() => {})
+      await armPanel(sender.tab.id)
+    }
     await chrome.storage.local.set({ video: msg.video })
     // Opening a lecture is the moment to get its transcript: the assistant has nothing to
     // ground an answer in without one, so asking now means the first question already has
@@ -297,23 +318,34 @@ const HANDLERS = {
     return { onYouTube, alive: Boolean(alive), tabId: tab.id }
   },
   async panel(msg, sender) {
-    const tabId = msg.tabId ?? sender.tab?.id
-    const { up, tabId: served } = await panelState()
-    // Closing needs no tab: the worker owns the close and knows which tab the panel served.
-    // Opening does — sidePanel.open must be handed a tab and a live gesture.
-    if (up && msg.toggle) {
-      await closePanel(served ?? tabId)
-      // No open-state query exists to confirm the close, but the dying panel zeroes its own
-      // beat before it goes; the sweep turns that into the layout handback.
+    const explicit = typeof msg.tabId === 'number' ? msg.tabId : null
+    const asked = explicit ?? sender.tab?.id
+    if (msg.toggle && explicit === null && typeof sender.tab?.id === 'number') {
+      // A panel document opened as an ordinary tab (the preview harness and tests) has a tab of
+      // its own and is not in the open set; closing it is the only sensible answer.
+      await closePanel(sender.tab.id)
+      return { closed: true }
+    }
+    // The panel's own close link names no tab. It is clicked in the visible panel, so the active
+    // tab in the last-focused window is the tab that panel belongs to.
+    if (msg.toggle && explicit === null) {
+      const [active] = await chrome.tabs.query({ active: true, lastFocusedWindow: true }).catch(() => [])
+      await closePanel(active?.id ?? null)
+      return { closed: true }
+    }
+    // The popup names its tab, so the open set answers the toggle for that tab only. A panel
+    // open on another tab is irrelevant here — each tab now owns its own instance.
+    if (msg.toggle && explicit !== null && (await panelTabsOpen()).includes(explicit)) {
+      await closePanel(explicit)
       setTimeout(sweepPanelGone, 1500)
       return { closed: true }
     }
-    if (tabId === undefined) return false
-    // Content-script relays often lose the user gesture (Brave rejects outright), while popup
-    // relays keep it. The popup opens itself when it hears gestureless.
+    if (typeof asked !== 'number') return false
+    // Do not await setOptions: Chrome inspects the user gesture at open(), and an await before
+    // it has been observed to lose the gesture on real builds.
+    chrome.sidePanel.setOptions({ tabId: asked, path: 'src/panel.html', enabled: true }).catch(() => {})
     try {
-      await chrome.sidePanel.setOptions({ tabId, path: 'src/panel.html', enabled: true })
-      await chrome.sidePanel.open({ tabId })
+      await chrome.sidePanel.open({ tabId: asked })
       return { opened: true }
     } catch {
       return { gestureless: true }
@@ -379,6 +411,9 @@ async function reviveOpenTabs() {
   } catch { return }
   for (const tab of tabs) {
     if (tab.id === undefined) continue
+    // A panel is enabled per tab, so a tab that was already open before the install or update
+    // has no tab-specific options and the toolbar icon would do nothing there.
+    await armPanel(tab.id)
     try {
       // Already alive? Then this is a fresh install next to a working tab; leave it be.
       const alive = await chrome.tabs.sendMessage(tab.id, { kind: 'state' }).catch(() => null)

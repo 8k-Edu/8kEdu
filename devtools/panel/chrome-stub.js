@@ -162,6 +162,12 @@
         return { url: panel.live ? panel.app : location.origin }
       case 'panel-state':
         return { open: true }
+      case 'panel':
+        // The /demo frame hosts two tabs and owns their per-tab decisions; the panel only knows
+        // how to ask the worker. Stand the parent in for the worker.
+        return window.parent !== window && window.parent.__keduDemoPanel
+          ? window.parent.__keduDemoPanel(message)
+          : { closed: true }
       default:
         return { ok: true, result: {} }
     }

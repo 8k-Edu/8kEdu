@@ -799,6 +799,15 @@ PANEL_$('#panelOnClick').addEventListener('change', () => {
 const beat = () => chrome.runtime.sendMessage({ kind: 'panel-present' }).catch(() => {})
 void beat()
 setInterval(() => { void beat() }, 15000)
+
+// Probe/telemetry: the worker cannot ask Chrome whether this panel is the one on screen.
+const reportVisibility = () => {
+  void chrome.storage.session
+    .set({ panelVisible: document.visibilityState === 'visible', panelVisibleAt: Date.now() })
+    .catch(() => {})
+}
+addEventListener('visibilitychange', reportVisibility)
+reportVisibility()
 // Handing the layout back is the one option both close paths funnel through: a popup-initiated
 // close broadcasts the close command and arrives while this page is fully alive, and a native
 // ✕ or icon close has only pagehide. Both end in tab({kind:'theater', mode:'out'}) — the same
@@ -820,15 +829,24 @@ function leaveTheater() {
 }
 
 chrome.runtime.onMessage.addListener((message) => {
-  const msg = /** @type {{ cmd?: string } | null} */ (message)
+  const msg = /** @type {{ cmd?: string, tabId?: number } | null} */ (message)
   if (msg?.cmd !== 'close') return false
-  // Zero the heartbeat while this page is still fully alive — a teardown message may be
-  // dropped, but a storage write made now is not.
-  chrome.storage.session.set({ panelBeatAt: 0 }).catch(() => {})
-  leaveTheater()
-  window.close()
-  // window.close() is the documented self-close; also try the API in case a build refuses.
-  if (typeof lastTabId === 'number') chrome.sidePanel.close?.({ tabId: lastTabId }).catch(() => {})
+  const close = () => {
+    // Zero the heartbeat while this page is still fully alive — a teardown message may be
+    // dropped, but a storage write made now is not.
+    chrome.storage.session.set({ panelBeatAt: 0 }).catch(() => {})
+    leaveTheater()
+    window.close()
+    // window.close() is the documented self-close; also try the API in case a build refuses.
+    if (typeof lastTabId === 'number') chrome.sidePanel.close?.({ tabId: lastTabId }).catch(() => {})
+  }
+  // The close is broadcast to every panel instance. A panel opened as an ordinary tab (the
+  // preview harness and tests) is the one being closed; a real side panel is not a tab, and
+  // only the instance serving the tab named in the message should go.
+  Promise.resolve(chrome.tabs.getCurrent?.()).then((current) => {
+    if (!current && typeof msg.tabId === 'number' && typeof lastTabId === 'number' && msg.tabId !== lastTabId) return
+    close()
+  }).catch(close)
   return false
 })
 addEventListener('pagehide', () => {

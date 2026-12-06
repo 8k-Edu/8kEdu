@@ -788,9 +788,10 @@
       $('#panelState').textContent = 'panel: closed ✓'
     } else {
       // The worker cannot carry this popup's user gesture, so an absent panel is opened right
-      // here — the click is the gesture.
+      // here — the click is the gesture. setOptions is not awaited: open() inspects the gesture,
+      // and awaiting first has been observed to lose it.
       if (!reply?.opened && tab?.id !== undefined) {
-        await chrome.sidePanel.setOptions({ tabId: tab.id, path: 'src/panel.html', enabled: true }).catch(() => {})
+        chrome.sidePanel.setOptions({ tabId: tab.id, path: 'src/panel.html', enabled: true }).catch(() => {})
         await chrome.sidePanel.open({ tabId: tab.id }).catch(() => {})
       }
       $('#panelState').textContent = reply?.opened ? 'panel: opened by the worker' : 'panel: opened here'
