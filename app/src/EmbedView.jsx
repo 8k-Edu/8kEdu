@@ -1,6 +1,6 @@
 // @ts-check
 import { useEffect, useState } from 'react'
-import { useWidget } from './PluginWidget.jsx'
+import { useWidget } from './PluginWidget'
 
 /** @typedef {import('./refinement.js').WidgetParams} WidgetParams */
 /**

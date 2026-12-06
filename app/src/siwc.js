@@ -10,7 +10,7 @@
 //
 // So every surface asks the same two questions — "is this page local?" and "does the local
 // server already hold a session?" — rather than each inventing its own answer.
-import { P } from './surface.jsx'
+import { P } from './surface'
 // Re-exported so callers have one import for "can this page do ChatGPT sign-in"; it lives in
 // its own module because that question is testable without a browser and this one is not.
 export { isLocalOrigin } from './origin.js'

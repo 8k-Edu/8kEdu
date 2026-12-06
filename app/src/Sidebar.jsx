@@ -5,13 +5,13 @@ import {
   COLLAPSE_BELOW, MORE_ITEMS, NARROW_PX, NAV_ITEMS, RAIL_WIDTH, activeItem, clampWidth, labQuery, readCollapsed,
   readHidden, readWidth, writeCollapsed, writeHidden, writeWidth,
 } from './nav.js'
-import { go, useNarrow } from './surface.jsx'
-import { IDENTITY_EVENT, SignInDialog } from './SignInDialog.jsx'
+import { go, useNarrow } from './surface'
+import { IDENTITY_EVENT, SignInDialog } from './SignInDialog'
 import { adoptChatGPTSession, isLocalOrigin, signOutChatGPT } from './siwc.js'
 import { restore, signOut } from './supa.js'
 
-/** @typedef {import('./surface.jsx').Theme} Theme */
-/** @typedef {import('./surface.jsx').ThemeName} ThemeName */
+/** @typedef {import('./surface').Theme} Theme */
+/** @typedef {import('./surface').ThemeName} ThemeName */
 /** @typedef {import('./nav.js').NavItem} NavItem */
 /** @typedef {import('./api-types').Identity} Identity */
 /**

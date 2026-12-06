@@ -1,10 +1,10 @@
 // @ts-check
 import React, { useCallback, useEffect, useState } from 'react'
-import { P, Pill, go, jsonOr, mono, useNarrow, useTheme } from './surface.jsx'
-import AppShell from './Sidebar.jsx'
+import { P, Pill, go, jsonOr, mono, useNarrow, useTheme } from './surface'
+import AppShell from './Sidebar'
 
-/** @typedef {import('./surface.jsx').Theme} Theme */
-/** @typedef {import('./surface.jsx').ThemeName} ThemeName */
+/** @typedef {import('./surface').Theme} Theme */
+/** @typedef {import('./surface').ThemeName} ThemeName */
 /** @typedef {import('./api-types').CatalogCard} CatalogCard */
 /** @typedef {import('./api-types').CatalogArea} CatalogArea */
 /** @typedef {import('./api-types').CatalogOverview} CatalogOverview */

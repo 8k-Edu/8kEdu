@@ -2,27 +2,27 @@
 import React, { useEffect, useMemo, useState } from 'react'
 import { motion } from 'framer-motion'
 import { restore, signInGuest, signOut } from './supa.js'
-import { RightRail } from './RightRail.jsx'
-import { Lecture, specFromHash } from './lab.jsx'
-import { AgentDashboard, PerfDashboard, RecursiveDashboard } from './dashboards.jsx'
+import { RightRail } from './RightRail'
+import { Lecture, specFromHash } from './lab'
+import { AgentDashboard, PerfDashboard, RecursiveDashboard } from './dashboards'
 import {
   ArtifactCarousel, AttentionField, HeroDrop, HowItWorks, MarketBG, TypeTitle, VideoCarousel,
-} from './gallery.jsx'
-import { ConceptPage, ExploreFeed, ExploreGuides, StudyGuide } from './views.jsx'
-import Library from './Library.jsx'
-import EmbedView from './EmbedView.jsx'
+} from './gallery'
+import { ConceptPage, ExploreFeed, ExploreGuides, StudyGuide } from './views'
+import Library from './Library'
+import EmbedView from './EmbedView'
 import About from './About'
-import AppShell from './Sidebar.jsx'
-import { AnalyzeOwn } from './AnalyzeOwn.jsx'
-import { KIND_COLOR, KitStyles, P, SurfaceBar, go, mono, useTheme } from './surface.jsx'
+import AppShell from './Sidebar'
+import { AnalyzeOwn } from './AnalyzeOwn'
+import { KIND_COLOR, KitStyles, P, SurfaceBar, go, mono, useTheme } from './surface'
 import { appRoot, videoFromLocation } from './route.js'
 
-/** @typedef {import('./surface.jsx').Theme} Theme */
+/** @typedef {import('./surface').Theme} Theme */
 /** @typedef {import('./api-types').Identity} Identity */
 /** @typedef {import('./api-types').Artifact} Artifact */
 /** @typedef {import('./api-types').PubFeedResponse} PubFeedResponse */
 /** @typedef {import('./api-types').PubVoteResponse} PubVoteResponse */
-/** @typedef {import('./gallery.jsx').GalleryVideo} GalleryVideo */
+/** @typedef {import('./gallery').GalleryVideo} GalleryVideo */
 /** @typedef {(id: string, role?: string | null) => void} OpenVideo */
 
 /**

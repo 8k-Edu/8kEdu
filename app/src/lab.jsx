@@ -1,24 +1,24 @@
 // @ts-check
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import QRCodeModule from 'qrcode'
-import { useWidget } from './PluginWidget.jsx'
+import { useWidget } from './PluginWidget'
 import { ankiUrl, buildDeckHtml, buildMarkdown, buildNotebook, download } from './exporters.js'
 import { restore, signInGuest, signOut } from './supa.js'
-import { SignIn } from './SignIn.jsx'
+import { SignIn } from './SignIn'
 import { ProviderPicker } from './Byok.jsx'
 import { adoptChatGPTSession } from './siwc.js'
 import { dataUrl, isUpload } from './uploads.js'
 import { Timeline } from './Timeline.jsx'
 import { conceptKey, hasTimelineDuration, latestPlayerDuration, mergeConcepts, resolveTimelineDuration } from './timeline.js'
 import { buildRefinementRequest, nextRefinementRevision, widgetInstanceKey } from './refinement.js'
-import { RightRail, useRailOpen } from './RightRail.jsx'
-import AppShell from './Sidebar.jsx'
+import { RightRail, useRailOpen } from './RightRail'
+import AppShell from './Sidebar'
 import { ALLOW, SOURCES, emptyHint, enginesFor } from './engines.js'
 import {
   CATALOG, KIND_COLOR, P, Pill, Stamp, SurfaceBar, formatTimelineTime, go, mono, useNarrow, useTheme,
-} from './surface.jsx'
+} from './surface'
 
-/** @typedef {import('./surface.jsx').Theme} Theme */
+/** @typedef {import('./surface').Theme} Theme */
 /** @typedef {import('./api-types').Chapter} Chapter */
 /** @typedef {import('./api-types').TranscriptCue} TranscriptCue */
 /** @typedef {import('./api-types').TranscriptResponse} TranscriptResponse */

@@ -10,7 +10,7 @@ import {
 
 /** @typedef {import('./api-types').Chapter} Chapter */
 /** @typedef {import('./refinement.js').WidgetSpec} WidgetSpec */
-/** @typedef {import('./surface.jsx').Theme} Theme */
+/** @typedef {import('./surface').Theme} Theme */
 
 /**
  * @param {{

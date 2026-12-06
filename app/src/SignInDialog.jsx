@@ -7,13 +7,13 @@
 // opens this directly.
 import React, { useEffect, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { SignIn } from './SignIn.jsx'
+import { SignIn } from './SignIn'
 import { ProviderPicker } from './Byok.jsx'
-import { go } from './surface.jsx'
+import { go } from './surface'
 import { LOCAL_APP, isLocalOrigin, startChatGPTSignIn } from './siwc.js'
 
 /** @typedef {import('./api-types').Identity} Identity */
-/** @typedef {import('./surface.jsx').Theme} Theme */
+/** @typedef {import('./surface').Theme} Theme */
 
 // A sign-in can start anywhere now, so the surfaces that cache who you are need to hear about
 // it. Cheaper than threading a callback through every page that might open the dialog.

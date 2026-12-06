@@ -1,11 +1,11 @@
 // @ts-check
 import React, { useEffect, useRef, useState } from 'react'
 import { restore, signOut } from './supa.js'
-import { SignIn } from './SignIn.jsx'
-import { P } from './surface.jsx'
+import { SignIn } from './SignIn'
+import { P } from './surface'
 import { UPLOAD_EXTENSIONS, uploadProblem, uploadVideo } from './uploads.js'
 
-/** @typedef {import('./surface.jsx').Theme} Theme */
+/** @typedef {import('./surface').Theme} Theme */
 /** @typedef {import('./api-types').Identity} Identity */
 /** @typedef {{ phase: 'uploading', pct: number } | { phase: 'analyzing', step?: string } | { phase: 'error', error: string }} Job */
 /** @typedef {{ limit?: number | null, used?: number }} Usage */

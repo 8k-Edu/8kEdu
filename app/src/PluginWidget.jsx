@@ -1,6 +1,6 @@
 // @ts-check
 import React, { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
-import { WIDGETS } from './widgets.jsx'
+import { WIDGETS } from './widgets'
 import { createRegistry, loadPlugins, parseAllowlist, readPluginMessage } from './plugins.js'
 
 /** @typedef {import('./refinement.js').WidgetParams} WidgetParams */

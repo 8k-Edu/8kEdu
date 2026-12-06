@@ -3,7 +3,7 @@ import React, { useState } from 'react'
 import { signInEmail, signInGoogle, signInMagicLink } from './supa.js'
 
 /** @typedef {import('./api-types').Identity} Identity */
-/** @typedef {import('./surface.jsx').Theme} Theme */
+/** @typedef {import('./surface').Theme} Theme */
 
 /**
  * @param {Theme} T
