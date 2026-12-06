@@ -135,7 +135,7 @@ for (const [id, group] of groups) {
   const title = `[qa-${id}] Console error in ${short(first.test || first.spec || 'a test', 80)}: ${short(first.text, 70)}`
 
   const found = await gql(
-    `query($team: String!, $q: String!) { issues(filter: { team: { id: { eq: $team } }, title: { contains: $q } }, first: 1) { nodes { identifier url } } }`,
+    `query($team: ID!, $q: String!) { issues(filter: { team: { id: { eq: $team } }, title: { contains: $q } }, first: 1) { nodes { identifier url } } }`,
     { team: TEAM, q: `[qa-${id}]` },
   )
   if (found.issues.nodes.length) {
