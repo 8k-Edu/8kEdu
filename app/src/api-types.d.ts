@@ -212,7 +212,7 @@ export interface Concept {
   save_error?: string
 }
 
-export interface WidgetSpec extends Concept {
+export interface WidgetPayload extends Concept {
   cloud?: true
   model?: string
   credits?: number
@@ -252,7 +252,7 @@ export interface WidgetError extends ApiError {
   answer?: undefined
 }
 
-export type WidgetResponse = WidgetSpec | WidgetAnswer | WidgetError
+export type WidgetResponse = WidgetPayload | WidgetAnswer | WidgetError
 
 // ── community artifacts ─────────────────────────────────────────────────────────────────
 
@@ -282,5 +282,5 @@ export type PubForkResponse = { ok: boolean; id: number | null } | ApiFailure
 
 // Names component lanes reach for first; the concrete shapes above carry the detail.
 export type Lecture = CatalogCard
-export type Widget = WidgetSpec
+export type Widget = WidgetPayload
 export type Session = AuthSession
