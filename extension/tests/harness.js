@@ -3,6 +3,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { chromium } from '@playwright/test'
 import { hideChromiumFromDock } from '../scripts/dockless-chromium.mjs'
+import { watchConsole } from './console.js'
 
 export const EXTENSION = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 
@@ -125,6 +126,12 @@ export async function stubApi(siwc = {}) {
         if (reply) { res.end(JSON.stringify(reply)) } else { res.statusCode = 404; res.end('{}') }
       } else if (url.pathname === '/api/info') {
         res.end(JSON.stringify({ backend: 'stub', model: 'stub-model', mode: 'local', cloud: false }))
+      } else if (url.pathname === '/api/me') {
+        // A real server answers this; the popup probes it for the account role.
+        res.end(JSON.stringify(siwc.me ?? { signed_in: false }))
+      } else if (url.pathname === '/api/prefs') {
+        // Shared source/engine prefs. Both surfaces GET this and POST their choice back.
+        res.end(JSON.stringify(siwc.prefs ?? {}))
       } else if (url.pathname === '/api/engines') {
         res.end(JSON.stringify({ engines: [
           { id: 'default', label: 'server default · stub', model: 'stub-model', models: ['stub-model'], metered: false, auth: false, available: true },
@@ -168,6 +175,12 @@ export async function launch(api) {
   await context.route('https://www.youtube.com/watch*', (route) =>
     route.fulfill({ contentType: 'text/html', body: FIXTURE }))
   return { context, worker }
+}
+
+export async function newPage(context) {
+  const page = await context.newPage()
+  watchConsole(page)
+  return page
 }
 
 export const storedSpec = (worker) =>
