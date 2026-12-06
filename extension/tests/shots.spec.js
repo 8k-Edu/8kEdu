@@ -1,5 +1,5 @@
 import { test } from '@playwright/test'
-import { launch, stubApi } from './harness.js'
+import { launch, newPage, stubApi } from './harness.js'
 
 // A design tool, not an assertion: run it with SHOT_DIR=/some/dir to re-render the popup's
 // states when the layout changes. Skipped otherwise so a plain test run stays about behaviour.
@@ -9,7 +9,7 @@ test.skip(!OUT, 'set SHOT_DIR to render popup screenshots')
 const shot = async (name, siwc) => {
   const api = await stubApi(siwc)
   const { context, worker } = await launch(api.origin)
-  const popup = await context.newPage()
+  const popup = await newPage(context)
   await popup.setViewportSize({ width: 312, height: 980 })
   await popup.goto(`chrome-extension://${worker.url().split('/')[2]}/src/popup.html`)
   if (siwc.__tab) await popup.click(`#sources button[data-source="${siwc.__tab}"]`)
@@ -66,7 +66,7 @@ test('lab moments tab', async () => {
 test('panel settings', async () => {
   const api = await stubApi({ status: { enabled: false, signed_in: false } })
   const { context, worker } = await launch(api.origin)
-  const panel = await context.newPage()
+  const panel = await newPage(context)
   await panel.setViewportSize({ width: 400, height: 760 })
   await panel.goto(`chrome-extension://${worker.url().split('/')[2]}/src/panel.html`)
   await panel.waitForTimeout(900)

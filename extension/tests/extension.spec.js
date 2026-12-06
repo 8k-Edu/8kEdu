@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test'
-import { launch, storedSpec, stubApi } from './harness.js'
+import { assertCleanConsole } from './console.js'
+import { launch, newPage, storedSpec, stubApi } from './harness.js'
 
 const WATCH = 'https://www.youtube.com/watch?v=kCc8FmEb1nY'
 
@@ -11,12 +12,13 @@ let page
 test.beforeEach(async () => {
   api = await stubApi({ status: { enabled: false, signed_in: false } })
   ;({ context, worker } = await launch(api.origin))
-  page = await context.newPage()
+  page = await newPage(context)
   await page.goto(WATCH)
   await page.waitForFunction(() => document.querySelector('video')?.videoWidth > 0)
 })
 
-test.afterEach(async () => {
+test.afterEach(async ({}, testInfo) => {
+  assertCleanConsole(testInfo)
   await context?.close()
   api?.close()
 })
@@ -130,13 +132,13 @@ test('a tiny drag is rejected rather than sent as a region', async () => {
 })
 
 const openPopup = async (ctx, w) => {
-  const popup = await ctx.newPage()
+  const popup = await newPage(ctx)
   await popup.goto(`chrome-extension://${w.url().split('/')[2]}/src/popup.html`)
   return popup
 }
 
 const openPanel = async (ctx, w) => {
-  const panel = await ctx.newPage()
+  const panel = await newPage(ctx)
   await panel.goto(`chrome-extension://${w.url().split('/')[2]}/src/panel.html`)
   await panel.waitForTimeout(600)
   return panel
@@ -460,7 +462,7 @@ test('a saved key is never echoed back into the field', async () => {
 const onDashboard = async (ctx, seed) => {
   await ctx.route('http://localhost:5174/**', (route) =>
     route.fulfill({ contentType: 'text/html', body: '<!doctype html><title>8kEdu</title><p>dash' }))
-  const page = await ctx.newPage()
+  const page = await newPage(ctx)
   await page.addInitScript(seed)
   await page.goto('http://localhost:5174/?view=explore')
   return page
@@ -569,7 +571,7 @@ test('the sign-in tab closes itself and hands back the session', async () => {
 test('a callback this extension did not start is left alone', async () => {
   await context.route('http://127.0.0.1:1455/**', (route) =>
     route.fulfill({ contentType: 'text/html', body: '<h3>someone else</h3>' }))
-  const stray = await context.newPage()
+  const stray = await newPage(context)
   await stray.goto('http://127.0.0.1:1455/auth/callback?code=other')
   await stray.waitForTimeout(1200)
 
@@ -701,7 +703,7 @@ test('a choice made in the panel is written to the shared prefs', async () => {
 
 test('toggle closes a panel through its own channel', async () => {
   const id = worker.url().split('/')[2]
-  const panel = await context.newPage()
+  const panel = await newPage(context)
   await panel.goto(`chrome-extension://${id}/src/panel.html`)
   await panel.waitForFunction(() => new Promise((r) => setTimeout(r, 300)))
   await expect(panel.locator('header .brand')).toContainText('8kEdu')
@@ -714,7 +716,7 @@ test('toggle closes a panel through its own channel', async () => {
 
 test('the panel carries the toolbar settings', async () => {
   const id = worker.url().split('/')[2]
-  const panel = await context.newPage()
+  const panel = await newPage(context)
   await panel.goto(`chrome-extension://${id}/src/panel.html`)
   await panel.click('#tabs button[data-tab="settings"]')
 
