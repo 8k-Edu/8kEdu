@@ -1,9 +1,36 @@
+// @ts-check
 import http from 'node:http'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { chromium } from '@playwright/test'
 import { hideChromiumFromDock } from '../scripts/dockless-chromium.mjs'
 import { watchConsole } from './console.js'
+
+/**
+ * @typedef {Record<string, unknown>} StubBody
+ * @typedef {{
+ *   path: string,
+ *   search: string,
+ *   method: string | undefined,
+ *   body: StubBody | null,
+ * }} ReceivedCall
+ * @typedef {{
+ *   engines?: unknown,
+ *   keys?: unknown,
+ *   models?: Record<string, unknown>,
+ *   status?: unknown,
+ *   statusAfter?: unknown,
+ *   start?: unknown,
+ *   me?: unknown,
+ *   prefs?: unknown,
+ *   [key: string]: unknown,
+ * }} StubOptions
+ * @typedef {{ origin: string, received: ReceivedCall[], close: () => void }} StubServer
+ * @typedef {{
+ *   context: import('@playwright/test').BrowserContext,
+ *   worker: import('@playwright/test').Worker,
+ * }} Launched
+ */
 
 export const EXTENSION = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 
@@ -69,14 +96,16 @@ const FIXTURE = `<!doctype html><meta charset="utf-8"><title>Fixture — YouTube
 </script>
 </body>`
 
+/** @param {StubOptions} [siwc] @returns {Promise<StubServer>} */
 export async function stubApi(siwc = {}) {
+  /** @type {ReceivedCall[]} */
   const received = []
   let started = false
   const server = http.createServer((req, res) => {
     let body = ''
     req.on('data', (c) => { body += c })
     req.on('end', () => {
-      const url = new URL(req.url, 'http://localhost')
+      const url = new URL(req.url ?? '/', 'http://localhost')
       received.push({
         path: url.pathname, search: url.search, method: req.method,
         body: body ? JSON.parse(body) : null,
@@ -111,11 +140,11 @@ export async function stubApi(siwc = {}) {
         })))
       } else if (url.pathname === '/api/keys/models') {
         const provider = url.searchParams.get('provider')
-        res.end(JSON.stringify(siwc.models?.[provider]
-          ?? { ok: true, provider, models: [], discovered: false }))
+        const discovered = provider === null ? undefined : siwc.models?.[provider]
+        res.end(JSON.stringify(discovered ?? { ok: true, provider, models: [], discovered: false }))
       } else if (url.pathname.startsWith('/api/siwc/')) {
         // No entry means a server built before BYOS existed, which 404s these.
-        const leaf = url.pathname.split('/').pop()
+        const leaf = url.pathname.split('/').pop() ?? ''
         if (leaf === 'signout') { res.end('{"ok":true}'); return }
         if (leaf === 'start') started = true
         // A real sign-in is not signed in until it finishes, and the popup hides its own
@@ -151,12 +180,15 @@ export async function stubApi(siwc = {}) {
       }
     })
   })
-  await new Promise((r) => server.listen(0, '127.0.0.1', r))
-  return { origin: `http://127.0.0.1:${server.address().port}`, received, close: () => server.close() }
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', () => resolve(undefined)))
+  const address = server.address()
+  if (address === null || typeof address === 'string') throw new Error('stub server did not bind a port')
+  return { origin: `http://127.0.0.1:${address.port}`, received, close: () => server.close() }
 }
 
 // Stable Chrome dropped --load-extension, and the headless shell cannot run extensions at all.
 // Full Chromium under the new headless mode is the one combination that loads one.
+/** @param {string} api @returns {Promise<Launched>} */
 export async function launch(api) {
   hideChromiumFromDock(chromium.executablePath())
   const context = await chromium.launchPersistentContext('', {
@@ -164,7 +196,7 @@ export async function launch(api) {
     headless: !process.env.KEDU_HEADED,
     args: [`--disable-extensions-except=${EXTENSION}`, `--load-extension=${EXTENSION}`],
   })
-  let [worker] = context.serviceWorkers()
+  let worker = context.serviceWorkers()[0]
   if (!worker) worker = await context.waitForEvent('serviceworker')
   // ownApi is where the account, keys and prefs live — seeded too, or those calls escape the
   // stub and hit a real server on localhost:8756.
@@ -177,11 +209,20 @@ export async function launch(api) {
   return { context, worker }
 }
 
+/**
+ * @param {import('@playwright/test').BrowserContext} context
+ * @returns {Promise<import('@playwright/test').Page>}
+ */
 export async function newPage(context) {
   const page = await context.newPage()
   watchConsole(page)
   return page
 }
 
+/**
+ * @param {import('@playwright/test').Worker} worker
+ * @returns {Promise<{ spec?: KeduWidgetSpec | null, video?: string }>}
+ */
 export const storedSpec = (worker) =>
-  worker.evaluate(() => chrome.storage.local.get(['spec', 'video']))
+  /** @type {Promise<{ spec?: KeduWidgetSpec | null, video?: string }>} */ (
+    worker.evaluate(() => chrome.storage.local.get(['spec', 'video'])))
