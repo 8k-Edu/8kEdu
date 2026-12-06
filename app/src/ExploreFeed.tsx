@@ -275,8 +275,8 @@ function Feeds({ T, me, narrow, onClose, onChange }: FeedsProps) {
     const qs = new URLSearchParams({ follower: me, q, mine: tab === 'yours' ? 'true' : 'false', limit: '120' })
     setList(await jsonOr<Feed[]>(`${API}/feeds?${qs}`, []))
   }, [me, q, tab])
-  useEffect(() => { const t = setTimeout(() => { void load() }, 200); return () => clearTimeout(t) }, [load])
-  useEffect(() => { void jsonOr<CatalogOverview | null>(`${API}/overview`, null).then(o => setAreas(o?.areas || [])) }, [])
+  useEffect(() => { const t = setTimeout(load, 200); return () => clearTimeout(t) }, [load])
+  useEffect(() => { jsonOr<CatalogOverview | null>(`${API}/overview`, null).then(o => setAreas(o?.areas || [])) }, [])
 
   const follow = async (f: Feed) => {
     const res = await fetch(`${API}/follow`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -350,7 +350,7 @@ export default function ExploreFeed() {
   const [saved, setSaved] = useState(readSaved)
 
   const loadMine = useCallback(() => {
-    void jsonOr<Feed[]>(`${API}/feeds?${new URLSearchParams({ follower: me, mine: 'true', limit: '50' })}`, []).then(setMine)
+    jsonOr<Feed[]>(`${API}/feeds?${new URLSearchParams({ follower: me, mine: 'true', limit: '50' })}`, []).then(setMine)
   }, [me])
   useEffect(loadMine, [loadMine])
 
@@ -365,7 +365,7 @@ export default function ExploreFeed() {
   useEffect(() => {
     let alive = true
     setLoading(true)
-    void page(0).then(rows => { if (alive) { setItems(rows); setDone(rows.length < PAGE); setLoading(false) } })
+    page(0).then(rows => { if (alive) { setItems(rows); setDone(rows.length < PAGE); setLoading(false) } })
     return () => { alive = false }
   }, [page])
 

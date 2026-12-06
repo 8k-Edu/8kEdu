@@ -1,14 +1,14 @@
-// @ts-check
+import type { CSSProperties, ComponentType, Dispatch, MouseEvent as ReactMouseEvent, ReactNode, SetStateAction } from 'react'
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import QRCodeModule from 'qrcode'
+import QRCode from 'qrcode'
 import { useWidget } from './PluginWidget'
 import { ankiUrl, buildDeckHtml, buildMarkdown, buildNotebook, download } from './exporters.js'
 import { restore, signInGuest, signOut } from './supa.js'
 import { SignIn } from './SignIn'
-import { ProviderPicker } from './Byok.jsx'
+import { ProviderPicker } from './ByokPanel'
 import { adoptChatGPTSession } from './siwc.js'
 import { dataUrl, isUpload } from './uploads.js'
-import { Timeline } from './Timeline.jsx'
+import { Timeline } from './TimelineView'
 import { conceptKey, hasTimelineDuration, latestPlayerDuration, mergeConcepts, resolveTimelineDuration } from './timeline.js'
 import { buildRefinementRequest, nextRefinementRevision, widgetInstanceKey } from './refinement.js'
 import { RightRail, useRailOpen } from './RightRail'
@@ -18,276 +18,209 @@ import {
   CATALOG, KIND_COLOR, P, Pill, Stamp, SurfaceBar, formatTimelineTime, go, mono, useNarrow, useTheme,
 } from './surface'
 
-/** @typedef {import('./surface').Theme} Theme */
-/** @typedef {import('./api-types').Chapter} Chapter */
-/** @typedef {import('./api-types').TranscriptCue} TranscriptCue */
-/** @typedef {import('./api-types').TranscriptResponse} TranscriptResponse */
-/** @typedef {import('./api-types').WidgetResponse} WidgetResponse */
-/** @typedef {import('./api-types').Identity} Identity */
-/** @typedef {import('./api-types').Me} Me */
-/** @typedef {import('./api-types').UserRole} UserRole */
-/** @typedef {import('./refinement.js').WidgetSpec} WidgetSpec */
-/** @typedef {import('./refinement.js').WidgetParams} WidgetParams */
-/** @typedef {import('./exporters.js').ExportedConcept} ExportedConcept */
-/** @typedef {import('./siwc.js').ChatGPTAuth} ChatGPTSession */
-/** @typedef {Identity | ChatGPTSession} LabIdentity */
-/** @typedef {WidgetSpec & { time: number }} TimedWidgetSpec */
+type Theme = import('./surface').Theme
+type Chapter = import('./api-types').Chapter
+type TranscriptCue = import('./api-types').TranscriptCue
+type TranscriptResponse = import('./api-types').TranscriptResponse
+type WidgetResponse = import('./api-types').WidgetResponse
+type WidgetPayload = import('./api-types').WidgetPayload
+type Identity = import('./api-types').Identity
+type Me = import('./api-types').Me
+type UserRole = import('./api-types').UserRole
+type WidgetSpec = import('./refinement.js').WidgetSpec
+type WidgetParams = import('./refinement.js').WidgetParams
+type ExportedConcept = import('./exporters.js').ExportedConcept
+type ChatGPTSession = import('./siwc.js').ChatGPTAuth
+type LabIdentity = Identity | ChatGPTSession
+type TimedWidgetSpec = WidgetSpec & { time: number }
 
-/**
- * @typedef {object} Engine
- * @property {string} id
- * @property {string} [label]
- * @property {string} [model]
- * @property {string[]} [models]
- * @property {Record<string, string>} [model_labels]
- * @property {boolean} [available]
- */
+interface Engine {
+  id: string
+  label?: string
+  model?: string
+  models?: string[]
+  model_labels?: Record<string, string>
+  available?: boolean
+}
 
-/** @typedef {{ engines?: Engine[] }} EngineCatalogue */
+interface EngineCatalogue { engines?: Engine[] }
 
-/**
- * @typedef {object} CloudEndpoint
- * @property {boolean} [configured]
- * @property {string} [model]
- * @property {string} [base_url]
- */
+interface CloudEndpoint {
+  configured?: boolean
+  model?: string
+  base_url?: string
+}
 
-/**
- * @typedef {object} Billing
- * @property {number} [credits]
- * @property {boolean} [has_own_key]
- * @property {boolean} [is_admin]
- * @property {CloudEndpoint} [cloud_endpoint]
- */
+interface Billing {
+  credits?: number
+  has_own_key?: boolean
+  is_admin?: boolean
+  cloud_endpoint?: CloudEndpoint
+}
 
-/** @typedef {{ guest_saves?: boolean }} FeatureFlags */
-/** @typedef {{ source?: string, engine?: string, model?: string }} Prefs */
-/** @typedef {{ duration?: number, filename?: string }} VideoMetadata */
-/** @typedef {{ mode?: string }} EngineInfo */
+interface FeatureFlags { guest_saves?: boolean }
+interface Prefs { source?: string; engine?: string; model?: string }
+interface VideoMetadata { duration?: number; filename?: string }
+interface EngineInfo { mode?: string }
 
-/**
- * @typedef {object} IngestProc
- * @property {string} [state]
- * @property {string} [step]
- * @property {string} [error]
- * @property {number} [widgets]
- * @property {boolean} [signin]
- * @property {boolean} [limit_reached]
- */
+interface IngestProc {
+  state?: string
+  step?: string
+  error?: string
+  widgets?: number
+  signin?: boolean
+  limit_reached?: boolean
+}
 
-/**
- * @typedef {object} AskTarget
- * @property {string} text
- * @property {number} time
- * @property {number} x
- * @property {number} y
- */
+interface AskTarget {
+  text: string
+  time: number
+  x: number
+  y: number
+}
 
-/** @typedef {{ x: number, y: number, w: number, h: number }} RegionRect */
-/** @typedef {{ x0: number, y0: number, x1: number, y1: number }} DragBox */
+interface RegionRect { x: number; y: number; w: number; h: number }
+interface DragBox { x0: number; y0: number; x1: number; y1: number }
 
-/**
- * @typedef {object} PlayerApi
- * @property {() => number} [getCurrentTime]
- * @property {() => number} [getDuration]
- * @property {(t: number, allowSeekAhead?: boolean) => void} [seekTo]
- * @property {() => void} [destroy]
- */
+interface PlayerApi {
+  getCurrentTime?: () => number
+  getDuration?: () => number
+  seekTo?: (t: number, allowSeekAhead?: boolean) => void
+  destroy?: () => void
+}
 
-/** @typedef {{ target: PlayerApi }} PlayerEvent */
+interface PlayerEvent { target: PlayerApi }
 
-/**
- * @typedef {object} YouTubeApi
- * @property {new (element: HTMLElement, options: {
- *   videoId: string,
- *   playerVars?: Record<string, number>,
- *   events?: { onReady?: (event: PlayerEvent) => void },
- * }) => PlayerApi} Player
- */
+interface YouTubeApi {
+  Player: new (element: HTMLElement, options: {
+    videoId: string
+    playerVars?: Record<string, number>
+    events?: { onReady?: (event: PlayerEvent) => void }
+  }) => PlayerApi
+}
 
-/** @typedef {{ icon: string, label: string, tab: string, primary: string }} RoleConfig */
-
-// The whole qrcode surface used here, typed because the package ships none.
-/** @type {{ toDataURL: (text: string, options?: { width?: number, margin?: number, color?: { dark?: string, light?: string } }) => Promise<string> }} */
-const QRCode = QRCodeModule
+interface RoleConfig { icon: string; label: string; tab: string; primary: string }
 
 // fetch resolves on 404/500, so a rolled-back backend answering {"detail":"Not Found"} would
 // otherwise flow straight into the timeline.
-/**
- * @template T
- * @param {string} url
- * @param {T} fallback
- * @param {RequestInit} [init]
- * @returns {Promise<T>}
- */
-const jsonOr = async (url, fallback, init) => {
+const jsonOr = async <T,>(url: string, fallback: T, init?: RequestInit): Promise<T> => {
   try {
     const r = await fetch(url, init)
-    return r.ok ? /** @type {T} */ (await r.json()) : fallback
+    if (!r.ok) return fallback
+    const body: unknown = await r.json()
+    return body as T
   } catch { return fallback }
 }
-/**
- * @param {string} url
- * @param {RequestInit} [init]
- * @returns {Promise<unknown[]>}
- */
-const jsonArray = async (url, init) => {
-  const body = await jsonOr(url, /** @type {unknown} */ ([]), init)
+
+const jsonArray = async (url: string, init?: RequestInit): Promise<unknown[]> => {
+  const body = await jsonOr<unknown>(url, [], init)
   return Array.isArray(body) ? body : []
 }
-/**
- * @template T
- * @param {Promise<T>} promise
- * @param {number} ms
- * @param {T} fallback
- * @returns {Promise<T>}
- */
-const settledWithin = (promise, ms, fallback) => {
-  /** @type {Promise<T>} */
-  const timer = new Promise(resolve => { setTimeout(() => resolve(fallback), ms) })
+
+const settledWithin = <T,>(promise: Promise<T>, ms: number, fallback: T): Promise<T> => {
+  const timer = new Promise<T>(resolve => { setTimeout(() => resolve(fallback), ms) })
   return Promise.race([promise, timer])
 }
 
-/**
- * @param {string} url
- * @param {RequestInit} [init]
- * @returns {Promise<WidgetSpec[]>}
- */
-const fetchSpecs = async (url, init) => /** @type {WidgetSpec[]} */ (await jsonArray(url, init))
-/**
- * @param {string} videoId
- * @param {AbortSignal} [signal]
- * @returns {Promise<WidgetSpec[]>}
- */
-const fetchBaseConcepts = (videoId, signal) => fetchSpecs(dataUrl(P, videoId, 'concepts.json'), { signal })
+const fetchSpecs = async (url: string, init?: RequestInit): Promise<WidgetSpec[]> =>
+  (await jsonArray(url, init)) as WidgetSpec[]
+const fetchBaseConcepts = (videoId: string, signal?: AbortSignal): Promise<WidgetSpec[]> =>
+  fetchSpecs(dataUrl(P, videoId, 'concepts.json'), { signal })
 // The static file only exists for a lecture ingest.py has processed. /api/transcript also
 // collects one on demand, and without cues the assistant has nothing to ground an answer in —
 // `grounded` is simply whether this array has anything in it.
-/**
- * @param {string} videoId
- * @param {AbortSignal} [signal]
- * @returns {Promise<TranscriptCue[]>}
- */
-async function fetchCues(videoId, signal) {
-  const onDisk = /** @type {TranscriptCue[]} */ (await jsonArray(dataUrl(P, videoId, 'transcript.json'), { signal }))
+async function fetchCues(videoId: string, signal?: AbortSignal): Promise<TranscriptCue[]> {
+  const onDisk = (await jsonArray(dataUrl(P, videoId, 'transcript.json'), { signal })) as TranscriptCue[]
   if (onDisk.length) return onDisk
-  const collected = await jsonOr(
-    P + `/api/transcript?video=${encodeURIComponent(videoId)}`,
-    /** @type {TranscriptResponse|null} */ (null), { signal })
+  const collected = await jsonOr<TranscriptResponse | null>(
+    P + `/api/transcript?video=${encodeURIComponent(videoId)}`, null, { signal })
   return collected && Array.isArray(collected.cues) ? collected.cues : []
 }
 // Bounded: a backend that accepts the connection and never answers must not strand the
 // caller waiting on both fetches before it can decide whether to auto-process.
 // The token decides which rows come back marked as yours; without it everything reads as
 // somebody else's, so the Moments filter would always be empty.
-/**
- * @param {string} videoId
- * @param {AbortSignal} [signal]
- * @param {string} [token]
- * @returns {Promise<WidgetSpec[]>}
- */
-const fetchSavedWidgets = (videoId, signal, token) => settledWithin(
+const fetchSavedWidgets = (videoId: string, signal?: AbortSignal, token?: string): Promise<WidgetSpec[]> => settledWithin(
   fetchSpecs(P + `/api/saved-widgets?video=${encodeURIComponent(videoId)}`, {
     signal, headers: token ? { Authorization: `Bearer ${token}` } : {},
   }), 8000, [])
-/**
- * @param {TimedWidgetSpec[]} concepts
- * @returns {TimedWidgetSpec[]}
- */
-const generatedHere = (concepts) => concepts.filter(c => c.user_made)
+
+const generatedHere = (concepts: TimedWidgetSpec[]): TimedWidgetSpec[] => concepts.filter(c => c.user_made)
 
 // Pipeline specs always carry the second they were extracted from, but WidgetSpec keeps it
 // optional; the cast records that assumption for everything downstream.
-/**
- * @param {WidgetSpec[]} base
- * @param {WidgetSpec[]} saved
- * @returns {TimedWidgetSpec[]}
- */
-const mergeTimed = (base, saved) => /** @type {TimedWidgetSpec[]} */ (mergeConcepts(base, saved))
+const mergeTimed = (base: WidgetSpec[], saved: WidgetSpec[]): TimedWidgetSpec[] =>
+  mergeConcepts(base, saved) as TimedWidgetSpec[]
 
 // exporters.js types the pipeline shape (params required, explanation required); a lab concept
 // is the same data with those fields optional, so the assertion runs one way only.
-/**
- * @param {TimedWidgetSpec[]} specs
- * @returns {ExportedConcept[]}
- */
-const asExported = (specs) => specs
+const asExported = (specs: TimedWidgetSpec[]): ExportedConcept[] => specs as unknown as ExportedConcept[]
 
-// Timeline.jsx is still unchecked, so its defaulted props infer as never[]; this is the
-// surface lab.jsx hands it.
-/**
- * @typedef {object} TimelineProps
- * @property {Theme} theme
- * @property {Chapter[]} chapters
- * @property {TimedWidgetSpec[]} concepts
- * @property {number|null} duration
- * @property {number} time
- * @property {TimedWidgetSpec|null} active
- * @property {Record<string, string>} typeIcons
- * @property {Record<string, string>} typeColors
- * @property {(concept: TimedWidgetSpec) => void} onPick
- */
+// WidgetPayload is what /api/widget returns; the lab renders it as a spec.
+const toTimedSpec = (spec: WidgetPayload): TimedWidgetSpec => ({
+  ...spec,
+  time: spec.time,
+  params: spec.params as WidgetParams,
+})
 
-/** @type {React.ComponentType<TimelineProps>} */
-const TimelineView = /** @type {React.ComponentType<TimelineProps>} */ (/** @type {unknown} */ (Timeline))
+// Timeline's onPick accepts any WidgetSpec; the lab only ever hands it timed specs, which is
+// what this narrower surface records.
+interface TimelineProps {
+  theme: Theme
+  chapters: Chapter[]
+  concepts: TimedWidgetSpec[]
+  duration: number | null
+  time: number
+  active: TimedWidgetSpec | null
+  typeIcons: Record<string, string>
+  typeColors: Record<string, string>
+  onPick: (concept: TimedWidgetSpec) => void
+}
+
+const TimelineView = Timeline as unknown as ComponentType<TimelineProps>
 
 // Array.prototype.findLastIndex needs lib ES2023; the app compiles against ES2022.
-/**
- * @template T
- * @param {T[]} items
- * @param {(item: T) => boolean} match
- * @returns {number}
- */
-const lastIndexWhere = (items, match) => {
+const lastIndexWhere = <T,>(items: T[], match: (item: T) => boolean): number => {
   for (let i = items.length - 1; i >= 0; i--) if (match(items[i])) return i
   return -1
 }
 
-/** @type {Record<string, string>} */
-const TYPE_ICON = {
+const TYPE_ICON: Record<string, string> = {
   matrix_mul: '✕', attention: '◧', softmax: '▮', function_plot: '∿', composite: '⧉', notebook: '🐍',
 }
 
-/** @type {Record<string, RoleConfig>} */
-const ROLES = {
+const ROLES: Record<string, RoleConfig> = {
   student: { icon: '🎓', label: 'student', tab: 'transcript', primary: '📓 notebook' },
   teacher: { icon: '👩‍🏫', label: 'teacher', tab: 'moments', primary: '🖥 deck / pdf' },
   creator: { icon: '✍️', label: 'creator', tab: 'moments', primary: '📝 markdown' },
   researcher: { icon: '🔬', label: 'researcher', tab: 'transcript', primary: '📓 notebook' },
 }
 
-/** @type {Array<{ id: string, label: string, hint: string }>} */
 const SOURCE_LIST = SOURCES
 
 const INGESTED = CATALOG.map(v => v.id)
 
-/** @param {unknown} obj @returns {string} */
-const b64enc = (obj) => btoa(unescape(encodeURIComponent(JSON.stringify(obj))))
-/** @param {string} s @returns {unknown} */
-const b64dec = (s) => JSON.parse(decodeURIComponent(escape(atob(s))))
+const b64enc = (obj: unknown): string => btoa(unescape(encodeURIComponent(JSON.stringify(obj))))
+const b64dec = (s: string): unknown => JSON.parse(decodeURIComponent(escape(atob(s))))
 
-/** @returns {TimedWidgetSpec|null} */
-export function specFromHash() {
+export function specFromHash(): TimedWidgetSpec | null {
   const m = location.hash.match(/#s=(.+)/)
   if (!m) return null
-  try { return /** @type {TimedWidgetSpec} */ (b64dec(m[1])) } catch { return null }
+  try { return b64dec(m[1]) as TimedWidgetSpec } catch { return null }
 }
 
 // An uploaded file has no YouTube player, so a plain <video> stands in behind the slice of the
 // YT.Player interface useYouTube relies on.
-/**
- * @param {HTMLDivElement|null|undefined} holder
- * @param {string} src
- * @param {number} startAt
- * @param {(api: PlayerApi) => void} onDuration
- * @returns {PlayerApi}
- */
-function fileVideoPlayer(holder, src, startAt, onDuration) {
+function fileVideoPlayer(
+  holder: HTMLDivElement | null | undefined,
+  src: string,
+  startAt: number,
+  onDuration: (api: PlayerApi) => void,
+): PlayerApi {
   const video = document.createElement('video')
   Object.assign(video, { src, controls: true, preload: 'metadata', playsInline: true })
   Object.assign(video.style, { width: '100%', aspectRatio: '16 / 9', display: 'block', background: '#000' })
-  /** @type {PlayerApi} */
-  const api = {
+  const api: PlayerApi = {
     getCurrentTime: () => video.currentTime,
     getDuration: () => video.duration,
     seekTo: (t) => { video.currentTime = t },
@@ -301,32 +234,25 @@ function fileVideoPlayer(holder, src, startAt, onDuration) {
   return api
 }
 
-/**
- * @param {string} videoId
- * @param {number} startAt
- * @returns {{
- *   holder: import('react').RefObject<HTMLDivElement|null>,
- *   time: number,
- *   seek: (t: number) => void,
- *   playerDuration: number|null,
- * }}
- */
-function useYouTube(videoId, startAt) {
+function useYouTube(videoId: string, startAt: number): {
+  holder: import('react').RefObject<HTMLDivElement | null>
+  time: number
+  seek: (t: number) => void
+  playerDuration: number | null
+} {
   // The iframe API mounts itself on window, which the DOM lib does not declare.
-  const yt = /** @type {Window & { YT?: YouTubeApi, onYouTubeIframeAPIReady?: () => void }} */ (
-    /** @type {unknown} */ (window))
-  const holder = useRef(/** @type {HTMLDivElement|null} */ (null))
-  const player = useRef(/** @type {PlayerApi|null} */ (null))
+  const yt = window as Window & { YT?: YouTubeApi; onYouTubeIframeAPIReady?: () => void }
+  const holder = useRef<HTMLDivElement | null>(null)
+  const player = useRef<PlayerApi | null>(null)
   const [time, setTime] = useState(0)
-  const [playerDuration, setPlayerDuration] = useState(/** @type {number|null} */ (null))
-  const playerDurationRef = useRef(/** @type {number|null} */ (null))
+  const [playerDuration, setPlayerDuration] = useState<number | null>(null)
+  const playerDurationRef = useRef<number | null>(null)
   useEffect(() => {
     let disposed = false
     let durationPolls = 0
     playerDurationRef.current = null
     setPlayerDuration(null)
-    /** @param {PlayerApi|null|undefined} [target] */
-    const readDuration = (target = player.current) => {
+    const readDuration = (target: PlayerApi | null | undefined = player.current) => {
       const nextDuration = target?.getDuration?.()
       const currentDuration = playerDurationRef.current
       const acceptedDuration = latestPlayerDuration(currentDuration, nextDuration)
@@ -336,7 +262,7 @@ function useYouTube(videoId, startAt) {
     }
     const boot = () => {
       if (disposed || !holder.current) return
-      const api = /** @type {YouTubeApi} */ (yt.YT)
+      const api = yt.YT as YouTubeApi
       player.current = new api.Player(holder.current, {
         videoId,
         // `start` alone only takes effect once playback begins, so a paused player would sit on
@@ -374,22 +300,21 @@ function useYouTube(videoId, startAt) {
       player.current = null
     }
   }, [videoId])
-  /** @param {number} t */
-  const seek = (t) => player.current?.seekTo?.(t, true)
+  const seek = (t: number) => { player.current?.seekTo?.(t, true) }
   return { holder, time, seek, playerDuration }
 }
 
-/**
- * @param {object} props
- * @param {Theme} props.T
- * @param {string} props.url
- * @param {() => void} props.onClose
- */
-function ShareModal({ T, url, onClose }) {
-  const [qr, setQr] = useState(/** @type {string|null} */ (null))
+interface ShareModalProps {
+  T: Theme
+  url: string
+  onClose: () => void
+}
+
+function ShareModal({ T, url, onClose }: ShareModalProps) {
+  const [qr, setQr] = useState<string | null>(null)
   const [copied, setCopied] = useState(false)
   useEffect(() => {
-    void QRCode.toDataURL(url, { width: 380, margin: 1, color: { dark: '#0d1117', light: '#e6edf3' } })
+    QRCode.toDataURL(url, { width: 380, margin: 1, color: { dark: '#0d1117', light: '#e6edf3' } })
       .then(setQr)
   }, [url])
   return (
@@ -403,7 +328,7 @@ function ShareModal({ T, url, onClose }) {
       }}>
         <div style={{ fontSize: 18, fontWeight: 700 }}>remix this — exact state, your phone</div>
         {qr && <img src={qr} alt="QR" style={{ borderRadius: 12, width: 320, maxWidth: '80vw' }} />}
-        <button onClick={() => { void navigator.clipboard.writeText(url); setCopied(true) }} style={{
+        <button onClick={() => { navigator.clipboard.writeText(url); setCopied(true) }} style={{
           background: T.acc, color: T.accText, border: 'none',
           borderRadius: 8, padding: '10px 18px', fontSize: 14, fontWeight: 600,
         }}>{copied ? 'copied ✓' : 'copy link'}</button>
@@ -417,22 +342,21 @@ function ShareModal({ T, url, onClose }) {
 
 const fmt = formatTimelineTime
 
-/** @param {Theme} T @returns {import('react').CSSProperties} */
-const chipStyle = (T) => ({
+const chipStyle = (T: Theme): CSSProperties => ({
   background: `${T.acc}1f`, color: T.acc, border: `1px solid ${T.acc}44`, borderRadius: 5,
   fontSize: 11.5, fontWeight: 700, padding: '1px 6px', cursor: 'pointer',
   fontFamily: mono, fontVariantNumeric: 'tabular-nums', flexShrink: 0,
 })
 
-/**
- * @param {object} props
- * @param {Theme} props.T
- * @param {Chapter[]} props.chapters
- * @param {number} props.time
- * @param {(t: number) => void} props.seek
- */
-function Chapters({ T, chapters, time, seek }) {
-  const row = useRef(/** @type {HTMLDivElement|null} */ (null))
+interface ChaptersProps {
+  T: Theme
+  chapters: Chapter[]
+  time: number
+  seek: (t: number) => void
+}
+
+function Chapters({ T, chapters, time, seek }: ChaptersProps) {
+  const row = useRef<HTMLDivElement | null>(null)
   const activeIdx = lastIndexWhere(chapters, c => c.start <= time)
   useEffect(() => {
     row.current?.querySelector(`[data-ch="${activeIdx}"]`)
@@ -458,21 +382,20 @@ function Chapters({ T, chapters, time, seek }) {
   )
 }
 
-/**
- * @param {object} props
- * @param {Theme} props.T
- * @param {TimedWidgetSpec[]} props.concepts
- * @param {Chapter[]} props.chapters
- * @param {TimedWidgetSpec|null} props.active
- * @param {(concept: TimedWidgetSpec) => void} props.onPick
- * @param {Set<number|undefined>} props.checked
- * @param {import('react').Dispatch<import('react').SetStateAction<Set<number|undefined>>>} props.setChecked
- */
-function Moments({ T, concepts, chapters, active, onPick, checked, setChecked }) {
+interface MomentsProps {
+  T: Theme
+  concepts: TimedWidgetSpec[]
+  chapters: Chapter[]
+  active: TimedWidgetSpec | null
+  onPick: (concept: TimedWidgetSpec) => void
+  checked: Set<number>
+  setChecked: Dispatch<SetStateAction<Set<number>>>
+}
+
+function Moments({ T, concepts, chapters, active, onPick, checked, setChecked }: MomentsProps) {
   const groups = useMemo(() => {
     const bounds = chapters.map(c => c.start)
-    /** @type {Array<{ gi: number, title: string, items: TimedWidgetSpec[] }>} */
-    const out = []
+    const out: Array<{ gi: number; title: string; items: TimedWidgetSpec[] }> = []
     concepts.forEach(c => {
       let gi = lastIndexWhere(bounds, b => b <= c.time)
       gi = Math.max(0, gi)
@@ -483,8 +406,7 @@ function Moments({ T, concepts, chapters, active, onPick, checked, setChecked })
     })
     return out
   }, [concepts, chapters])
-  /** @param {number|undefined} t */
-  const toggle = (t) => setChecked(s => {
+  const toggle = (t: number) => setChecked(s => {
     const next = new Set(s); next.has(t) ? next.delete(t) : next.add(t); return next
   })
   return (
@@ -516,27 +438,32 @@ function Moments({ T, concepts, chapters, active, onPick, checked, setChecked })
 
 // Shared with the study guide, which shows a fetched transcript the same way; there selecting a
 // passage has nothing to mint into, so onAsk is optional and the hint changes with it.
-/**
- * @param {object} props
- * @param {Theme} props.T
- * @param {TranscriptCue[]} props.cues
- * @param {Chapter[]} [props.chapters]
- * @param {number} props.time
- * @param {(t: number) => void} props.seek
- * @param {(ask: AskTarget) => void} [props.onAsk]
- * @param {number} [props.maxHeight]
- */
-export function Transcript({ T, cues, chapters = [], time, seek, onAsk, maxHeight = 300 }) {
-  const box = useRef(/** @type {HTMLDivElement|null} */ (null))
+interface TranscriptProps {
+  T: Theme
+  cues: TranscriptCue[]
+  chapters?: Chapter[]
+  time: number
+  seek: (t: number) => void
+  onAsk?: (ask: AskTarget) => void
+  maxHeight?: number
+}
+
+interface TranscriptRow {
+  start: number
+  ch: number
+  len: number
+  parts: Array<{ i: number; text: string }>
+}
+
+export function Transcript({ T, cues, chapters = [], time, seek, onAsk, maxHeight = 300 }: TranscriptProps) {
+  const box = useRef<HTMLDivElement | null>(null)
   const [pinned, setPinned] = useState(true) // auto-follow playback
 
   // group cues into YouTube-style rows: [mm:ss chip] text — break at chapter bounds
   const rows = useMemo(() => {
     const bounds = chapters.map(c => c.start)
-    /** @type {Array<{ start: number, ch: number, len: number, parts: Array<{ i: number, text: string }> }>} */
-    const out = []
-    /** @type {{ start: number, ch: number, len: number, parts: Array<{ i: number, text: string }> }|null} */
-    let cur = null
+    const out: TranscriptRow[] = []
+    let cur: TranscriptRow | null = null
     let nextBound = 0
     cues.forEach((c, i) => {
       while (nextBound < bounds.length && c.start >= bounds[nextBound]) nextBound++
@@ -574,7 +501,7 @@ export function Transcript({ T, cues, chapters = [], time, seek, onAsk, maxHeigh
     if (!sel) return
     const text = sel.toString().trim()
     if (!text || text.length < 4) return
-    const node = /** @type {HTMLElement|null|undefined} */ (sel.anchorNode?.parentElement?.closest('[data-i]'))
+    const node = sel.anchorNode?.parentElement?.closest('[data-i]') as HTMLElement | null | undefined
     const i = node ? parseInt(node.dataset.i ?? '', 10) : null
     const rect = sel.getRangeAt(0).getBoundingClientRect()
     setPinned(false)
@@ -624,34 +551,31 @@ export function Transcript({ T, cues, chapters = [], time, seek, onAsk, maxHeigh
 }
 
 // click-the-whiteboard: drag a box on the video, that region comes alive
-/**
- * @param {object} props
- * @param {Theme} props.T
- * @param {(rect: RegionRect, done: () => void) => void} props.onRegion
- * @param {boolean} props.busy
- */
-function TouchOverlay({ T, onRegion, busy }) {
-  const box = useRef(/** @type {HTMLDivElement|null} */ (null))
-  const dragRef = useRef(/** @type {DragBox|null} */ (null)) // {x0,y0,x1,y1} normalized — ref: updates synchronously
+interface TouchOverlayProps {
+  T: Theme
+  onRegion: (rect: RegionRect, done: () => void) => void
+  busy: boolean
+}
+
+function TouchOverlay({ T, onRegion, busy }: TouchOverlayProps) {
+  const box = useRef<HTMLDivElement | null>(null)
+  const dragRef = useRef<DragBox | null>(null) // {x0,y0,x1,y1} normalized — ref: updates synchronously
   const [, force] = useState(0)
   const rerender = () => force(n => n + 1)
 
-  /** @param {import('react').MouseEvent<HTMLDivElement>} e @returns {[number, number]} */
-  const norm = (e) => {
-    const r = /** @type {HTMLDivElement} */ (box.current).getBoundingClientRect()
+  const norm = (e: ReactMouseEvent<HTMLDivElement>): [number, number] => {
+    const r = box.current!.getBoundingClientRect()
     return [
       Math.min(Math.max((e.clientX - r.left) / r.width, 0), 1),
       Math.min(Math.max((e.clientY - r.top) / r.height, 0), 1),
     ]
   }
-  /** @param {import('react').MouseEvent<HTMLDivElement>} e */
-  const down = (e) => {
+  const down = (e: ReactMouseEvent<HTMLDivElement>) => {
     const [x, y] = norm(e)
     dragRef.current = { x0: x, y0: y, x1: x, y1: y }
     rerender()
   }
-  /** @param {import('react').MouseEvent<HTMLDivElement>} e */
-  const move = (e) => {
+  const move = (e: ReactMouseEvent<HTMLDivElement>) => {
     if (!dragRef.current || busy) return
     const [x, y] = norm(e)
     dragRef.current = { ...dragRef.current, x1: x, y1: y }
@@ -670,12 +594,12 @@ function TouchOverlay({ T, onRegion, busy }) {
     onRegion(rect, () => { dragRef.current = null; rerender() })
   }
   const drag = dragRef.current
-  const sel = drag && {
+  const sel: CSSProperties | null = drag ? {
     left: `${Math.min(drag.x0, drag.x1) * 100}%`,
     top: `${Math.min(drag.y0, drag.y1) * 100}%`,
     width: `${Math.abs(drag.x1 - drag.x0) * 100}%`,
     height: `${Math.abs(drag.y1 - drag.y0) * 100}%`,
-  }
+  } : null
   return (
     <div ref={box} onMouseDown={down} onMouseMove={move} onMouseUp={up}
       style={{ position: 'absolute', inset: 0, zIndex: 5, cursor: 'crosshair', background: 'rgba(13,17,23,.25)' }}>
@@ -698,15 +622,15 @@ function TouchOverlay({ T, onRegion, busy }) {
 }
 
 
-/**
- * @param {object} props
- * @param {Theme} props.T
- * @param {AskTarget} props.ask
- * @param {() => void} props.onClose
- * @param {(intent: string) => void} props.onCreate
- * @param {boolean} props.busy
- */
-function AskBox({ T, ask, onClose, onCreate, busy }) {
+interface AskBoxProps {
+  T: Theme
+  ask: AskTarget
+  onClose: () => void
+  onCreate: (intent: string) => void
+  busy: boolean
+}
+
+function AskBox({ T, ask, onClose, onCreate, busy }: AskBoxProps) {
   const [intent, setIntent] = useState('')
   return (
     <div style={{
@@ -737,11 +661,9 @@ function AskBox({ T, ask, onClose, onCreate, busy }) {
   )
 }
 
-/** @param {Theme} T @returns {import('react').CSSProperties} */
-const ccInput = (T) => ({ background: T.quote, border: `1px solid ${T.line}`, borderRadius: 6, color: T.text, padding: '6px 8px', fontSize: 12.5, outline: 'none', width: '100%', boxSizing: 'border-box' })
+const ccInput = (T: Theme): CSSProperties => ({ background: T.quote, border: `1px solid ${T.line}`, borderRadius: 6, color: T.text, padding: '6px 8px', fontSize: 12.5, outline: 'none', width: '100%', boxSizing: 'border-box' })
 
-/** @param {Theme} T @returns {import('react').CSSProperties} */
-const pillStyle = (T) => ({
+const pillStyle = (T: Theme): CSSProperties => ({
   fontSize: 13, fontWeight: 500, border: `1px solid ${T.line}`, borderRadius: 999,
   padding: '7px 13px', cursor: 'pointer', background: 'transparent', whiteSpace: 'nowrap',
   lineHeight: 1.2,
@@ -749,53 +671,47 @@ const pillStyle = (T) => ({
 
 // Which edge a popover hangs from depends on where its control sits: the account control is
 // the leftmost in the header, so a right-anchored panel would run off the left of the screen.
-/**
- * @param {Theme} T
- * @param {'left'|'right'} [align]
- * @returns {import('react').CSSProperties}
- */
-const panelStyle = (T, align = 'right') => ({
+const panelStyle = (T: Theme, align: 'left' | 'right' = 'right'): CSSProperties => ({
   position: 'absolute', [align]: 0, top: '135%', zIndex: 30, background: T.panel,
   width: 'min(268px, calc(100vw - 24px))', maxHeight: 'min(70vh, 520px)', overflowY: 'auto',
   border: `1px solid ${T.line}`, borderRadius: 10, padding: 12, display: 'flex',
   flexDirection: 'column', gap: 9, boxShadow: '0 10px 30px #000a',
 })
 
-/** @param {Theme} T @returns {import('react').CSSProperties} */
-const hint = (T) => ({ fontSize: 11, color: T.faint, lineHeight: 1.45 })
+const hint = (T: Theme): CSSProperties => ({ fontSize: 11, color: T.faint, lineHeight: 1.45 })
 
-/**
- * @param {object} props
- * @param {Theme} props.T
- * @param {LabIdentity|null} props.identity
- * @param {(next: LabIdentity|null) => void} props.onIdentity
- * @param {FeatureFlags|null} props.flags
- * @param {(flags: FeatureFlags) => void} props.onFlags
- * @param {Me|null} props.me
- * @param {() => void} props.refreshMe
- * @param {() => void} props.onKeysChanged
- */
-function AccountControl({ T, identity, onIdentity, flags, onFlags, me, refreshMe, onKeysChanged }) {
+interface AccountControlProps {
+  T: Theme
+  identity: LabIdentity | null
+  onIdentity: (next: LabIdentity | null) => void
+  flags: FeatureFlags | null
+  onFlags: (flags: FeatureFlags) => void
+  me: Me | null
+  refreshMe: () => void
+  onKeysChanged: () => void
+}
+
+function AccountControl({ T, identity, onIdentity, flags, onFlags, me, refreshMe, onKeysChanged }: AccountControlProps) {
   const [open, setOpen] = useState(false)
   const [withEmail, setWithEmail] = useState(false)
   const [note, setNote] = useState('')
   // One ladder — guest, learner, team, admin — derived from the single account on the server.
-  const role = me?.role || 'guest'
+  const role: UserRole = me?.role || 'guest'
   const signedIn = role !== 'guest'
   const privileged = role === 'team' || role === 'admin'
 
-  /** @param {boolean} guest_saves */
-  const setGuestSaves = async (guest_saves) => {
+  const setGuestSaves = async (guest_saves: boolean) => {
     setNote('')
     const next = await fetch(P + '/api/flags', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${identity?.token}` },
       body: JSON.stringify({ guest_saves }),
-    }).then(r => r.json()).catch(() => ({ error: 'flags endpoint offline' }))
+    }).then(r => r.json() as Promise<FeatureFlags & { error?: string }>)
+      .catch((): FeatureFlags & { error?: string } => ({ error: 'flags endpoint offline' }))
     if (next.error) { setNote(next.error); return }
     onFlags(next)
   }
-  const badge = { guest: '🕶 guest', learner: '◕', team: '◕', admin: '★' }[role]
+  const badge = ({ guest: '🕶 guest', learner: '◕', team: '◕', admin: '★' } as Record<UserRole, string>)[role]
   const name = me?.email || identity?.handle || ''
   return (
     <span style={{ position: 'relative', display: 'inline-flex', alignItems: 'center' }}>
@@ -848,7 +764,7 @@ function AccountControl({ T, identity, onIdentity, flags, onFlags, me, refreshMe
             : (
               <>
                 <div style={hint(T)}>Use Google or an emailed link to save widgets under your own name.</div>
-                <SignIn T={T} compact onIdentity={(/** @type {LabIdentity|null} */ next) => { onIdentity(next); refreshMe(); setOpen(false) }} />
+                <SignIn T={T} compact onIdentity={(next: LabIdentity | null) => { onIdentity(next); refreshMe(); setOpen(false) }} />
               </>
             )}
           {note && <div style={{ fontSize: 11, color: '#f85149', lineHeight: 1.4 }}>{note}</div>}
@@ -858,37 +774,35 @@ function AccountControl({ T, identity, onIdentity, flags, onFlags, me, refreshMe
   )
 }
 
-/**
- * @param {object} props
- * @param {Theme} props.T
- * @param {LabIdentity|null} props.identity
- * @param {boolean} props.cloud
- * @param {(cloud: boolean) => void} props.setCloud
- * @param {() => void} props.enableCloud
- * @param {Billing|null} props.billing
- * @param {() => void} props.refreshBilling
- * @param {(next: LabIdentity|null) => void} props.onIdentity
- * @param {string} props.source
- * @param {Engine[]} props.catalogue
- * @param {string} props.engineId
- * @param {string} props.modelId
- * @param {(next: { source: string, engine: string, model: string }) => void} props.onChoose
- * @param {() => void} props.onKeysChanged
- */
+interface CloudControlProps {
+  T: Theme
+  identity: LabIdentity | null
+  cloud: boolean
+  setCloud: (cloud: boolean) => void
+  enableCloud: () => void
+  billing: Billing | null
+  refreshBilling: () => void
+  onIdentity: (next: LabIdentity | null) => void
+  source: string
+  catalogue: Engine[]
+  engineId: string
+  modelId: string
+  onChoose: (next: { source: string; engine: string; model: string }) => void
+  onKeysChanged: () => void
+}
+
 function CloudControl({ T, identity, cloud, setCloud, enableCloud, billing, refreshBilling, onIdentity,
-                       source, catalogue, engineId, modelId, onChoose, onKeysChanged }) {
-  const available = /** @type {Engine[]} */ (useMemo(() => enginesFor(source, catalogue), [source, catalogue]))
+                       source, catalogue, engineId, modelId, onChoose, onKeysChanged }: CloudControlProps) {
+  const available = useMemo(() => enginesFor(source, catalogue) as Engine[], [source, catalogue])
   const chosen = useMemo(() => available.find(e => e.id === engineId) || null, [available, engineId])
   const chosenModels = chosen?.models || []
   // Switching source must not leave the other source's engine selected, or the request would
   // name an engine this source cannot route.
-  /** @param {string} next */
-  const pickSource = (next) => {
-    const first = /** @type {Engine[]} */ (enginesFor(next, catalogue)).find(e => e.available !== false)
+  const pickSource = (next: string) => {
+    const first = (enginesFor(next, catalogue) as Engine[]).find(e => e.available !== false)
     onChoose({ source: next, engine: first?.id || '', model: first?.model || '' })
   }
-  /** @param {string} id */
-  const pickEngine = (id) => {
+  const pickEngine = (id: string) => {
     const e = available.find(x => x.id === id)
     onChoose({ source, engine: id, model: e?.models?.[0] || e?.model || '' })
   }
@@ -902,8 +816,7 @@ function CloudControl({ T, identity, cloud, setCloud, enableCloud, billing, refr
   const credits = billing?.credits
   const broke = cloud && authed && !billing?.has_own_key && !ep?.configured && typeof credits === 'number' && credits <= 0
   useEffect(() => { if (cloud && !authed) setOpen(true) }, [cloud, authed])
-  /** @param {string} value */
-  const saveKey = async (value) => {
+  const saveKey = async (value: string) => {
     setSaving(true)
     try {
       const response = await fetch(P + '/api/openrouter-key', {
@@ -911,18 +824,17 @@ function CloudControl({ T, identity, cloud, setCloud, enableCloud, billing, refr
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${identity?.token}` },
         body: JSON.stringify({ key: value }),
       })
-      const result = await response.json()
+      const result = await response.json() as { ok?: boolean; error?: string }
       if (!result.ok) { setKeyError(result.error || 'could not use that key'); return }
       setKeyError(''); setKey(''); refreshBilling()
     } finally { setSaving(false) }
   }
-  /** @param {boolean} clear */
-  const saveEndpoint = async (clear) => {
+  const saveEndpoint = async (clear: boolean) => {
     setSaving(true); setEpErr('')
     try {
       const body = clear ? { base_url: '' } : { base_url: epUrl.trim(), model: epModel.trim(), api_key: epKey.trim() }
       const r = await fetch(P + '/api/cloud-endpoint', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${identity?.token}` }, body: JSON.stringify(body) })
-      const d = await r.json()
+      const d = await r.json() as { ok?: boolean; error?: string }
       if (!d.ok) { setEpErr(d.error || 'could not set endpoint'); return }
       setEpUrl(''); setEpModel(''); setEpKey(''); refreshBilling()
     } finally { setSaving(false) }
@@ -1043,17 +955,13 @@ function CloudControl({ T, identity, cloud, setCloud, enableCloud, billing, refr
 
 // A malformed VLM spec must never blank the whole app — catch render crashes and
 // show a card the learner can act on (refine box below still works to regenerate).
-/** @typedef {{ T: Theme, resetKey: string, children?: React.ReactNode }} WidgetBoundaryProps */
-/** @typedef {{ err: Error|null }} WidgetBoundaryState */
+interface WidgetBoundaryProps { T: Theme; resetKey: string; children?: ReactNode }
+interface WidgetBoundaryState { err: Error | null }
 
-/** @extends {React.Component<WidgetBoundaryProps, WidgetBoundaryState>} */
-class WidgetBoundary extends React.Component {
-  /** @param {WidgetBoundaryProps} props */
-  constructor(props) { super(props); this.state = /** @type {WidgetBoundaryState} */ ({ err: null }) }
-  /** @param {unknown} err @returns {WidgetBoundaryState} */
-  static getDerivedStateFromError(err) { return { err: /** @type {Error} */ (err) } }
-  /** @param {WidgetBoundaryProps} prev */
-  componentDidUpdate(prev) { if (prev.resetKey !== this.props.resetKey && this.state.err) this.setState({ err: null }) }
+class WidgetBoundary extends React.Component<WidgetBoundaryProps, WidgetBoundaryState> {
+  constructor(props: WidgetBoundaryProps) { super(props); this.state = { err: null } }
+  static getDerivedStateFromError(err: unknown): WidgetBoundaryState { return { err: err as Error } }
+  componentDidUpdate(prev: WidgetBoundaryProps) { if (prev.resetKey !== this.props.resetKey && this.state.err) this.setState({ err: null }) }
   render() {
     if (this.state.err) {
       return (
@@ -1068,13 +976,13 @@ class WidgetBoundary extends React.Component {
 }
 
 // Why a requested analysis did not start (or failed), worded as what to do next.
-/**
- * @param {object} props
- * @param {Theme} props.T
- * @param {IngestProc} props.proc
- * @param {(next: LabIdentity|null) => void} props.onIdentity
- */
-function IngestRefusal({ T, proc, onIdentity }) {
+interface IngestRefusalProps {
+  T: Theme
+  proc: IngestProc
+  onIdentity: (next: LabIdentity | null) => void
+}
+
+function IngestRefusal({ T, proc, onIdentity }: IngestRefusalProps) {
   const title = proc.signin ? 'Sign in to analyze this video'
     : proc.limit_reached ? 'Daily limit reached'
     : 'Analysis failed'
@@ -1092,13 +1000,13 @@ function IngestRefusal({ T, proc, onIdentity }) {
   )
 }
 
-/**
- * @param {object} props
- * @param {Theme} props.T
- * @param {(instruction: string) => void} props.onRefine
- * @param {boolean} props.busy
- */
-function RefineBox({ T, onRefine, busy }) {
+interface RefineBoxProps {
+  T: Theme
+  onRefine: (instruction: string) => void
+  busy: boolean
+}
+
+function RefineBox({ T, onRefine, busy }: RefineBoxProps) {
   const [v, setV] = useState('')
   const send = () => { if (v.trim() && !busy) { onRefine(v.trim()); setV('') } }
   return (
@@ -1114,34 +1022,34 @@ function RefineBox({ T, onRefine, busy }) {
   )
 }
 
-/**
- * @param {object} props
- * @param {string} props.videoId
- * @param {string | null} props.role
- */
-export function Lecture({ videoId, role }) {
+interface LectureProps {
+  videoId: string
+  role: string | null
+}
+
+export function Lecture({ videoId, role }: LectureProps) {
   const roleCfg = role ? ROLES[role] : undefined
   const [T, theme, setTheme] = useTheme()
   const narrow = useNarrow(1080)
   const wide = useNarrow(1100) === false
-  const [concepts, setConcepts] = useState(/** @type {TimedWidgetSpec[]} */ ([]))
-  const [cues, setCues] = useState(/** @type {TranscriptCue[]} */ ([]))
-  const [chapters, setChapters] = useState(/** @type {Chapter[]} */ ([]))
-  const [metadata, setMetadata] = useState(/** @type {VideoMetadata|null} */ (null))
-  const [selected, setSelected] = useState(/** @type {TimedWidgetSpec|null} */ (null))
+  const [concepts, setConcepts] = useState<TimedWidgetSpec[]>([])
+  const [cues, setCues] = useState<TranscriptCue[]>([])
+  const [chapters, setChapters] = useState<Chapter[]>([])
+  const [metadata, setMetadata] = useState<VideoMetadata | null>(null)
+  const [selected, setSelected] = useState<TimedWidgetSpec | null>(null)
   const [refinementRevision, setRefinementRevision] = useState(0)
   const [followVideo, setFollowVideo] = useState(true)
-  const [shareUrl, setShareUrl] = useState(/** @type {string|null} */ (null))
-  const [ask, setAsk] = useState(/** @type {AskTarget|null} */ (null))
+  const [shareUrl, setShareUrl] = useState<string | null>(null)
+  const [ask, setAsk] = useState<AskTarget | null>(null)
   const [busy, setBusy] = useState(false)
-  const [toast, setToast] = useState(/** @type {string|null} */ (null))
-  const [engine, setEngine] = useState(/** @type {EngineInfo|null} */ (null))
-  const [railOpen] = /** @type {[boolean, (next: boolean) => void]} */ (useRailOpen())
+  const [toast, setToast] = useState<string | null>(null)
+  const [engine, setEngine] = useState<EngineInfo | null>(null)
+  const [railOpen] = useRailOpen()
   const [tab, setTab] = useState(roleCfg?.tab ?? 'transcript')
-  const [checked, setChecked] = useState(new Set())
+  const [checked, setChecked] = useState<Set<number>>(new Set())
   const [touchMode, setTouchMode] = useState(false)
-  const liveParams = useRef(/** @type {WidgetParams|null} */ (null))
-  const published = useRef(/** @type {string|null} */ (null))
+  const liveParams = useRef<WidgetParams | null>(null)
+  const published = useRef<string | null>(null)
   // `?t=` is how the extension hands over the moment a widget was minted from.
   const [linkedTime] = useState(() => Number(new URLSearchParams(location.search).get('t')) || 0)
   const { holder, time, seek, playerDuration } = useYouTube(videoId, linkedTime)
@@ -1156,22 +1064,21 @@ export function Lecture({ videoId, role }) {
   )
   const meta = CATALOG.find(v => v.id === videoId)
   const kinds = useMemo(() => {
-    /** @type {Record<string, number>} */
-    const by = {}
+    const by: Record<string, number> = {}
     for (const c of concepts) if (c.widget && c.widget !== 'none') by[c.widget] = (by[c.widget] || 0) + 1
     return Object.entries(by).sort((a, b) => b[1] - a[1])
   }, [concepts])
   // A video counts as analyzed if its concepts.json actually loads — the hardcoded gallery
   // list is only the initial guess, so freshly-analyzed videos aren't stuck as "not analyzed".
   const [analyzed, setAnalyzed] = useState(INGESTED.includes(videoId))
-  const [identity, setIdentity] = useState(/** @type {LabIdentity|null} */ (null))
-  const [me, setMe] = useState(/** @type {Me|null} */ (null))  // the one answer about who you are — see /api/me
-  const [featureFlags, setFeatureFlags] = useState(/** @type {FeatureFlags|null} */ (null))
+  const [identity, setIdentity] = useState<LabIdentity | null>(null)
+  const [me, setMe] = useState<Me | null>(null)  // the one answer about who you are — see /api/me
+  const [featureFlags, setFeatureFlags] = useState<FeatureFlags | null>(null)
   const [cloud, setCloud] = useState(false)
-  const [billing, setBilling] = useState(/** @type {Billing|null} */ (null))
+  const [billing, setBilling] = useState<Billing | null>(null)
   // Shared with the browser extension through /api/prefs — see app/src/engines.js.
   const [source, setSource] = useState('local')
-  const [catalogue, setCatalogue] = useState(/** @type {Engine[]} */ ([]))
+  const [catalogue, setCatalogue] = useState<Engine[]>([])
   const [engineId, setEngineId] = useState('')
   const [modelId, setModelId] = useState('')
   const requestHeaders = useMemo(() => ({
@@ -1180,18 +1087,19 @@ export function Lecture({ videoId, role }) {
   }), [identity?.token])
   const refreshBilling = useCallback(() => {
     if (!identity?.token) { setBilling(null); return }
-    fetch(P + '/api/billing', { headers: { Authorization: `Bearer ${identity.token}` } }).then(r => r.json()).then(setBilling).catch(() => setBilling(null))
+    fetch(P + '/api/billing', { headers: { Authorization: `Bearer ${identity.token}` } })
+      .then(r => r.json() as Promise<Billing | null>).then(setBilling).catch(() => setBilling(null))
   }, [identity?.token])
   const reloadEngines = useCallback(() => {
-    void jsonOr(P + '/api/engines', { engines: [] }).then(cat => setCatalogue(cat.engines || []))
+    jsonOr<EngineCatalogue>(P + '/api/engines', { engines: [] }).then(cat => setCatalogue(cat.engines || []))
   }, [])
   useEffect(() => {
-    void adoptChatGPTSession().then(found => found ? setIdentity(found) : restore().then(setIdentity))
+    adoptChatGPTSession().then(found => found ? setIdentity(found) : restore().then(setIdentity))
   }, [])
   const refreshMe = useCallback(() => {
     fetch(P + '/api/me', {
       headers: identity?.token ? { Authorization: `Bearer ${identity.token}` } : {},
-    }).then(r => r.json()).then(setMe).catch(() => setMe(null))
+    }).then(r => r.json() as Promise<Me | null>).then(setMe).catch(() => setMe(null))
   }, [identity?.token])
   useEffect(() => { refreshMe() }, [refreshMe])
   useEffect(() => { refreshBilling() }, [refreshBilling])
@@ -1202,27 +1110,26 @@ export function Lecture({ videoId, role }) {
     if (nextIdentity?.token) setIdentity(nextIdentity)
     setCloud(true)
   }
-  /** @param {WidgetResponse} spec @returns {boolean} */
-  const applyBilling = (spec) => {
-    if (spec && spec.credits !== undefined) setBilling(b => ({ ...(b || {}), credits: spec.credits }))
-    if (spec && spec.need_credits) { setToast(spec.error || 'out of credits — add your OpenRouter key or switch to local'); return true }
+  const applyBilling = (spec: WidgetResponse): boolean => {
+    const credits = spec.credits
+    if (credits !== undefined) setBilling(b => ({ ...(b || {}), credits }))
+    if (spec.need_credits) { setToast(spec.error || 'out of credits — add your OpenRouter key or switch to local'); return true }
     return false
   }
-  /** @param {{ save_error?: string }|null|undefined} spec */
-  const noteSave = (spec) => { if (spec?.save_error) setToast(`not saved: ${spec.save_error}`) }
+  const noteSave = (spec: { save_error?: string } | null | undefined) => {
+    if (spec?.save_error) setToast(`not saved: ${spec.save_error}`)
+  }
 
   useEffect(() => {
-    fetch(P + '/api/info').then(r => r.json()).then(setEngine).catch(() => setEngine(null))
-    void jsonOr(P + '/api/flags', /** @type {FeatureFlags|null} */ (null)).then(setFeatureFlags)
+    fetch(P + '/api/info').then(r => r.json() as Promise<EngineInfo | null>).then(setEngine).catch(() => setEngine(null))
+    jsonOr<FeatureFlags | null>(P + '/api/flags', null).then(setFeatureFlags)
   }, [])
 
   useEffect(() => {
     let alive = true
-    const enginesFallback = /** @type {EngineCatalogue} */ ({ engines: [] })
-    const prefsFallback = /** @type {Prefs} */ ({})
-    void Promise.all([
-      jsonOr(P + '/api/engines', enginesFallback),
-      jsonOr(P + '/api/prefs', prefsFallback),
+    Promise.all([
+      jsonOr<EngineCatalogue>(P + '/api/engines', { engines: [] }),
+      jsonOr<Prefs>(P + '/api/prefs', {}),
     ])
       .then(([cat, prefs]) => {
         if (!alive) return
@@ -1237,7 +1144,7 @@ export function Lecture({ videoId, role }) {
   // The 8kEdu source is the metered one, so the existing cloud flag follows it.
   useEffect(() => { setCloud(source === 'kedu') }, [source])
 
-  const chooseEngine = useCallback((/** @type {{ source: string, engine: string, model: string }} */ next) => {
+  const chooseEngine = useCallback((next: { source: string; engine: string; model: string }) => {
     setSource(next.source); setEngineId(next.engine); setModelId(next.model)
     fetch(P + '/api/prefs', {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(next),
@@ -1256,7 +1163,7 @@ export function Lecture({ videoId, role }) {
     if (!label) return null
     // A model saved from an earlier session outlives its engine, so naming it when the engine
     // is gone would promise something this request will not use.
-    const picked = /** @type {Engine[]} */ (enginesFor(source, catalogue)).find(x => x.id === engineId)
+    const picked = (enginesFor(source, catalogue) as Engine[]).find(x => x.id === engineId)
     if (!picked) return `${label} · not connected`
     const name = String(modelId || picked.model || '').replace(/^.*\//, '').slice(0, 22)
     return name ? `${label} · ${name}` : label
@@ -1268,7 +1175,7 @@ export function Lecture({ videoId, role }) {
       // set by the landing "drop a video" box — start the agent without another click
       if (sessionStorage.getItem('8kedu-auto-process') === videoId) {
         sessionStorage.removeItem('8kedu-auto-process')
-        void processVideo()
+        processVideo()
       }
     }
     const controller = new AbortController()
@@ -1278,16 +1185,16 @@ export function Lecture({ videoId, role }) {
     const saved = fetchSavedWidgets(videoId, signal, identity?.token)
     // The pipeline's concepts land on their own: a slow or rolled-back /api/saved-widgets
     // must never hold the timeline back.
-    void base.then(cs => { if (!signal.aborted) setConcepts(cur => mergeTimed(cs, generatedHere(cur))) })
-    void Promise.all([base, saved]).then(([cs, ss]) => {
+    base.then(cs => { if (!signal.aborted) setConcepts(cur => mergeTimed(cs, generatedHere(cur))) })
+    Promise.all([base, saved]).then(([cs, ss]) => {
       if (signal.aborted) return
       setConcepts(cur => mergeTimed(cs, [...ss, ...generatedHere(cur)]))
       if (cs.length || ss.length) setAnalyzed(true)
       else autoProcess()
     })
-    void fetchCues(videoId, signal).then(v => { if (!signal.aborted) setCues(v) })
-    void jsonArray(dataUrl(P, videoId, 'chapters.json'), { signal }).then(v => { if (!signal.aborted) setChapters(/** @type {Chapter[]} */ (v)) })
-    void jsonOr(dataUrl(P, videoId, 'metadata.json'), /** @type {VideoMetadata|null} */ (null), { signal }).then(v => { if (!signal.aborted) setMetadata(v) })
+    fetchCues(videoId, signal).then(v => { if (!signal.aborted) setCues(v) })
+    jsonArray(dataUrl(P, videoId, 'chapters.json'), { signal }).then(v => { if (!signal.aborted) setChapters(v as Chapter[]) })
+    jsonOr<VideoMetadata | null>(dataUrl(P, videoId, 'metadata.json'), null, { signal }).then(v => { if (!signal.aborted) setMetadata(v) })
     return () => controller.abort()
   }, [videoId])
 
@@ -1296,7 +1203,7 @@ export function Lecture({ videoId, role }) {
   useEffect(() => {
     if (!videoId) return undefined
     let alive = true
-    void fetchSavedWidgets(videoId, undefined, identity?.token)
+    fetchSavedWidgets(videoId, undefined, identity?.token)
       .then(ss => { if (alive && ss.length) setConcepts(cur => mergeTimed(cur, ss)) })
     return () => { alive = false }
   }, [videoId, identity?.token])
@@ -1308,7 +1215,7 @@ export function Lecture({ videoId, role }) {
     if (live && live !== selected) { setSelected(live); liveParams.current = null }
   }, [time, concepts, followVideo]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  const onState = useCallback((/** @type {WidgetParams} */ p) => { liveParams.current = p }, [])
+  const onState = useCallback((p: WidgetParams) => { liveParams.current = p }, [])
 
   const share = () => {
     if (!selected) return
@@ -1335,11 +1242,7 @@ export function Lecture({ videoId, role }) {
     }).catch(() => {})
   }
 
-  /**
-   * @param {RegionRect} rect
-   * @param {() => void} [done]
-   */
-  const askRegion = async (rect, done) => {
+  const askRegion = async (rect: RegionRect, done?: () => void) => {
     setBusy(true)
     try {
       const iframe = document.querySelector('#player-box iframe')
@@ -1352,14 +1255,15 @@ export function Lecture({ videoId, role }) {
         headers: requestHeaders,
         body: JSON.stringify({ text: around, time, ...rect, video: videoId, cloud, ...engineBody }),
       })
-      const spec = await r.json()
+      const spec = await r.json() as WidgetResponse
       if (applyBilling(spec)) return
-      if (spec.error) { setToast(`couldn't read that region: ${spec.error}`); return }
-      if (spec.answer) {
+      if (spec.error !== undefined) { setToast(`couldn't read that region: ${spec.error}`); return }
+      if (spec.answer !== undefined) {
         setSelected({ widget: 'answer', title: 'about that region', explanation: spec.answer, time: spec.time, user_made: true })
       } else {
-        setConcepts(cs => mergeTimed(cs, [spec]))
-        setSelected(spec)
+        const concept = toTimedSpec(spec)
+        setConcepts(cs => mergeTimed(cs, [concept]))
+        setSelected(concept)
         noteSave(spec)
       }
       setFollowVideo(false)
@@ -1385,14 +1289,13 @@ export function Lecture({ videoId, role }) {
   // one on a miss, so this is the learner asking for that fetch rather than it happening
   // silently — a live fetch costs the grabber service real bandwidth.
   const pullTranscript = useCallback(async () => {
-    const got = await jsonOr(
-      P + `/api/transcript?video=${encodeURIComponent(videoId)}`, /** @type {TranscriptResponse|null} */ (null))
+    const got = await jsonOr<TranscriptResponse | null>(
+      P + `/api/transcript?video=${encodeURIComponent(videoId)}`, null)
     if (got && Array.isArray(got.cues) && got.cues.length) setCues(got.cues)
     else setToast('no transcript available for this lecture')
   }, [videoId])
 
-  /** @param {string} question */
-  const askGlobal = async (question) => {
+  const askGlobal = async (question: string) => {
     setBusy(true)
     try {
       const around = cues.filter(c => Math.abs(c.start - time) < 35).map(c => c.text).join(' ')
@@ -1401,16 +1304,17 @@ export function Lecture({ videoId, role }) {
         headers: requestHeaders,
         body: JSON.stringify({ text: around || question, time, ask: question, video: videoId, cloud, ...engineBody }),
       })
-      const spec = await r.json()
+      const spec = await r.json() as WidgetResponse
       if (applyBilling(spec)) return
-      if (spec.error) { setToast(`no luck: ${spec.error}`); return }
-      if (spec.answer) {
+      if (spec.error !== undefined) { setToast(`no luck: ${spec.error}`); return }
+      if (spec.answer !== undefined) {
         setSelected({ widget: 'answer', title: question, explanation: spec.answer, time: spec.time, user_made: true })
         setFollowVideo(false)
         return
       }
-      setConcepts(cs => mergeTimed(cs, [spec]))
-      setSelected(spec)
+      const concept = toTimedSpec(spec)
+      setConcepts(cs => mergeTimed(cs, [concept]))
+      setSelected(concept)
       noteSave(spec)
       setFollowVideo(false)
     } catch {
@@ -1424,20 +1328,19 @@ export function Lecture({ videoId, role }) {
   // Asking is not minting. The assistant used to answer by grepping the cues for the words the
   // student typed, so "can you summarize this video" matched nothing and the model was never
   // called at all. This sends the question to the engine the header names.
-  /** @param {string} question */
-  const askAssistant = async (question) => {
+  const askAssistant = async (question: string) => {
     const r = await fetch(P + '/api/widget', {
       method: 'POST',
       headers: requestHeaders,
       body: JSON.stringify({ video: videoId, time, ask: question, text: '', answer: true, cloud, ...engineBody }),
     })
-    const spec = await r.json()
-    if (spec.error) {
+    const spec = await r.json() as WidgetResponse
+    if (spec.error !== undefined) {
       // Same wall as the study guide: a guest who has run out of metered credits is being
       // asked for an account, so let the rail open one rather than reporting a dead end.
       const needSignIn = Boolean(spec.need_account) || (Boolean(spec.need_credits) && !identity?.token)
-      const err = /** @type {Error & { needTranscript?: boolean, needSignIn?: boolean }} */ (
-        new Error(needSignIn ? 'Sign in to ask this lecture.' : spec.error))
+      const err = new Error(needSignIn ? 'Sign in to ask this lecture.' : spec.error) as
+        Error & { needTranscript?: boolean; needSignIn?: boolean }
       err.needTranscript = Boolean(spec.need_transcript)
       err.needSignIn = needSignIn
       throw err
@@ -1445,8 +1348,7 @@ export function Lecture({ videoId, role }) {
     return spec.answer || ''
   }
 
-  /** @param {{ text: string, time: number, ask?: string }} passage */
-  const mintFromPassage = async ({ text, time: at, ask: intent }) => {
+  const mintFromPassage = async ({ text, time: at, ask: intent }: { text: string; time: number; ask?: string }) => {
     setBusy(true)
     try {
       const r = await fetch(P + '/api/widget', {
@@ -1454,12 +1356,14 @@ export function Lecture({ videoId, role }) {
         headers: requestHeaders,
         body: JSON.stringify({ text, time: at, ask: intent, video: videoId, cloud, ...engineBody }),
       })
-      const spec = await r.json()
+      const spec = await r.json() as WidgetResponse
       if (applyBilling(spec)) return false
-      if (spec.error) { setToast(`couldn't map that moment: ${spec.error}`); return false }
-      setConcepts(cs => mergeTimed(cs, [spec]))
-      setSelected(spec)
-      noteSave(spec)
+      if (spec.error !== undefined) { setToast(`couldn't map that moment: ${spec.error}`); return false }
+      const payload = spec as WidgetPayload
+      const concept = toTimedSpec(payload)
+      setConcepts(cs => mergeTimed(cs, [concept]))
+      setSelected(concept)
+      noteSave(payload)
       setFollowVideo(false)
       return true
     } catch {
@@ -1471,14 +1375,12 @@ export function Lecture({ videoId, role }) {
     }
   }
 
-  /** @param {string} intent */
-  const createWidget = async (intent) => {
+  const createWidget = async (intent: string) => {
     if (!ask) return
     if (await mintFromPassage({ text: ask.text, time: ask.time, ask: intent })) setAsk(null)
   }
 
-  /** @param {string} instruction */
-  const refineWidget = async (instruction) => {
+  const refineWidget = async (instruction: string) => {
     const cur = selected
     if (!cur) return
     setBusy(true)
@@ -1492,11 +1394,11 @@ export function Lecture({ videoId, role }) {
           replaces: cur.id, replacesKey: conceptKey(cur),
         })),
       })
-      const spec = await r.json()
+      const spec = await r.json() as WidgetResponse
       if (applyBilling(spec)) return
-      if (spec.error) { setToast(`couldn't refine: ${spec.error}`); return }
-      if (spec.answer) { setToast(String(spec.answer).slice(0, 150)); return }
-      const refined = { ...spec, user_made: true }
+      if (spec.error !== undefined) { setToast(`couldn't refine: ${spec.error}`); return }
+      if (spec.answer !== undefined) { setToast(String(spec.answer).slice(0, 150)); return }
+      const refined: TimedWidgetSpec = { ...toTimedSpec(spec), user_made: true }
       setConcepts(cs => mergeTimed(cs.filter(c => c !== cur), [refined]))
       setSelected(refined)
       setRefinementRevision(revision => nextRefinementRevision(revision, 'success'))
@@ -1511,7 +1413,7 @@ export function Lecture({ videoId, role }) {
     }
   }
 
-  const [proc, setProc] = useState(/** @type {IngestProc|null} */ (null))   // live ingest job: {state, step, widgets, error}
+  const [proc, setProc] = useState<IngestProc | null>(null)   // live ingest job: {state, step, widgets, error}
   const processVideo = async () => {
     setProc({ state: 'running', step: 'starting' })
     try {
@@ -1521,40 +1423,51 @@ export function Lecture({ videoId, role }) {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
         body: JSON.stringify({ video: videoId }),
-      }).then(r => r.json())
+      }).then(r => r.json() as Promise<IngestProc>)
       // A refusal never becomes a job, so polling it would spin on "idle" forever.
       if (started.state === 'error') {
         // Signing in leaves the page (Google redirects), so remember to pick this back up.
         if (started.signin) sessionStorage.setItem('8kedu-auto-process', videoId)
         setProc(started)
-        if (analyzed) { setToast(started.error); setTimeout(() => setToast(null), 5000) }
+        if (analyzed) { setToast(started.error ?? null); setTimeout(() => setToast(null), 5000) }
         return
       }
     } catch { setProc({ state: 'error', error: 'ingest endpoint offline — run serve.py' }); return }
     watchIngest()
   }
   const watchIngest = () => {
-    const pollOnce = async () => {
+    const poll = setInterval(async () => {
       try {
-        const s = await fetch(P + `/api/ingest/status?video=${videoId}`).then(r => r.json())
+        const s = await fetch(P + `/api/ingest/status?video=${videoId}`).then(r => r.json() as Promise<IngestProc>)
         setProc(s)
         if (s.state === 'done') {
           clearInterval(poll)
           const [cs, ss] = await Promise.all([fetchBaseConcepts(videoId), fetchSavedWidgets(videoId, undefined, identity?.token)])
           setConcepts(cur => mergeTimed(cs, [...ss, ...generatedHere(cur)]))
           if (cs.length || ss.length) setAnalyzed(true)
-          void jsonArray(dataUrl(P, videoId, 'transcript.json')).then(v => setCues(/** @type {TranscriptCue[]} */ (v)))
-          void jsonArray(dataUrl(P, videoId, 'chapters.json')).then(v => setChapters(/** @type {Chapter[]} */ (v)))
-          void jsonOr(dataUrl(P, videoId, 'metadata.json'), /** @type {VideoMetadata|null} */ (null)).then(setMetadata)
+          jsonArray(dataUrl(P, videoId, 'transcript.json')).then(v => setCues(v as TranscriptCue[]))
+          jsonArray(dataUrl(P, videoId, 'chapters.json')).then(v => setChapters(v as Chapter[]))
+          jsonOr<VideoMetadata | null>(dataUrl(P, videoId, 'metadata.json'), null).then(setMetadata)
         } else if (s.state === 'error') { clearInterval(poll); setToast(`processing failed: ${s.error}`) }
       } catch { /* keep polling */ }
-    }
-    const poll = setInterval(() => { void pollOnce() }, 2500)
+    }, 2500)
   }
 
   const active = selected
-  const Widget = /** @type {React.ComponentType<{ params: WidgetParams, onState: (params: WidgetParams) => void }>|null} */ (
-    /** @type {unknown} */ (useWidget(active?.widget)))
+  const Widget = useWidget(active?.widget)
+
+  const exportActions: Array<[string, () => void]> = [
+    ['📓 notebook', () => download('educlaw-notes.ipynb',
+      buildNotebook(asExported(concepts.filter(c => checked.has(c.time))), videoId, 'Interactive lecture notes'), 'application/json')],
+    ['📝 markdown', () => download('educlaw-notes.md',
+      buildMarkdown(asExported(concepts.filter(c => checked.has(c.time))), videoId, 'Interactive lecture notes', location.origin), 'text/markdown')],
+    ['🖥 deck / pdf', () => {
+      const html = buildDeckHtml(asExported(concepts.filter(c => checked.has(c.time))), videoId, 'Interactive lecture notes')
+      window.open(URL.createObjectURL(new Blob([html], { type: 'text/html' })), '_blank')
+    }],
+    ['🃏 anki', () => Object.assign(document.createElement('a'),
+      { href: ankiUrl(P, videoId, [...checked]), download: '' }).click()],
+  ]
 
   const controls = (
     <span style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap', justifyContent: 'flex-end', minWidth: 0 }}>
@@ -1661,18 +1574,7 @@ export function Lecture({ videoId, role }) {
               background: `${T.acc}14`, border: `1px solid ${T.acc}44`, borderRadius: 10, flexWrap: 'wrap',
             }}>
               <span style={{ fontSize: 12.5, color: T.text }}>{checked.size} selected →</span>
-              {(/** @type {Array<[string, () => void]>} */ ([
-                ['📓 notebook', () => download('educlaw-notes.ipynb',
-                  buildNotebook(asExported(concepts.filter(c => checked.has(c.time))), videoId, 'Interactive lecture notes'), 'application/json')],
-                ['📝 markdown', () => download('educlaw-notes.md',
-                  buildMarkdown(asExported(concepts.filter(c => checked.has(c.time))), videoId, 'Interactive lecture notes', location.origin), 'text/markdown')],
-                ['🖥 deck / pdf', () => {
-                  const html = buildDeckHtml(asExported(concepts.filter(c => checked.has(c.time))), videoId, 'Interactive lecture notes')
-                  window.open(URL.createObjectURL(new Blob([html], { type: 'text/html' })), '_blank')
-                }],
-                ['🃏 anki', () => Object.assign(document.createElement('a'),
-                  { href: ankiUrl(P, videoId, [...checked]), download: '' }).click()],
-              ])).sort(([a], [b]) =>
+              {exportActions.sort(([a], [b]) =>
                 (b === roleCfg?.primary ? 1 : 0) - (a === roleCfg?.primary ? 1 : 0)
               ).map(([label, fn]) => {
                 const isPrimary = !roleCfg || label === roleCfg.primary
@@ -1736,7 +1638,7 @@ export function Lecture({ videoId, role }) {
               </div>
               {Widget ? (
                 <WidgetBoundary T={T} resetKey={widgetInstanceKey(active, refinementRevision)}>
-                  <Widget key={widgetInstanceKey(active, refinementRevision)} params={active.params ?? {}} onState={onState} />
+                  <Widget key={widgetInstanceKey(active, refinementRevision)} params={active.params ?? {}} onState={(state) => onState(state as WidgetParams)} />
                 </WidgetBoundary>
               ) : null}
               {Widget ? <RefineBox T={T} onRefine={refineWidget} busy={busy} /> : null}
@@ -1781,7 +1683,7 @@ export function Lecture({ videoId, role }) {
           ) : (
             <>
               {proc?.state === 'error' && <IngestRefusal T={T} proc={proc}
-                onIdentity={(next) => { setIdentity(next); void processVideo() }} />}
+                onIdentity={(next) => { setIdentity(next); processVideo() }} />}
               <div style={{ color: T.text }}>This video isn't analyzed yet. Let the agent process it — it ingests the transcript + keyframes and mints interactive widgets.</div>
               <div style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
                 <button onClick={processVideo} style={{ background: T.acc, color: T.accText, border: 'none', borderRadius: 8, padding: '9px 16px', fontSize: 13, fontWeight: 700, cursor: 'pointer' }}>⚡ Process this video</button>

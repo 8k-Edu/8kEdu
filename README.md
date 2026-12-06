@@ -65,7 +65,7 @@ flowchart LR
 
 ### Views
 
-The app is one page; `app/src/App.jsx` switches views on the query string. A left navigation
+The app is one page; `app/src/App.tsx` switches views on the query string. A left navigation
 sidebar (collapsible, a hamburger menu on phones) links the main views.
 
 | URL | View |
@@ -92,7 +92,7 @@ sidebar (collapsible, a hamburger menu on phones) links the main views.
 | `siwc.py`, `transcripts.py` | the optional Sign in with ChatGPT flow, and transcript collection |
 | `agent/` | heartbeat, curator, dashboard API, concept graph, persistence, keyframe storage |
 | `catalog/` | curated lecture catalog: import, nightly transcript collection, API, schema |
-| `app/` | React dashboard; the widget kit is `app/src/widgets.jsx` |
+| `app/` | React dashboard; the widget kit is `app/src/widgets.tsx` |
 | `extension/` | browser extension and its Playwright suite; see [extension/README.md](extension/README.md) |
 | `supabase/` | config and migrations |
 | `data/<videoId>/` | derived lecture artifacts (a committed sample; the rest is regenerated) |

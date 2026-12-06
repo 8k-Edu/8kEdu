@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Vendor the pyodide "full" bundle for offline demo fallback.
-# Populates data/pyodide-dist/ so widgets.jsx's Notebook can boot pyodide
+# Populates data/pyodide-dist/ so widgets.tsx's Notebook can boot pyodide
 # without the network (the CDN is the primary path — see pickIndexURL()).
 # Run once: bash scripts/vendor-pyodide.sh
 set -euo pipefail

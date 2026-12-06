@@ -17,7 +17,7 @@ function specFromHash(): EmbedSpec | null {
   if (!m) return null
   try {
     const parsed: unknown = JSON.parse(decodeURIComponent(escape(atob(m[1]))))
-    return parsed && typeof parsed === 'object' ? parsed : null
+    return parsed && typeof parsed === 'object' ? parsed as EmbedSpec : null
   } catch {
     return null
   }

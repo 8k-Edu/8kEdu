@@ -119,7 +119,7 @@ The repository is public and meant to stay small. Never commit:
 
 A built-in widget kind touches three places that must agree:
 
-1. `app/src/widgets.jsx`: write the component and register it in the `WIDGETS` map.
+1. `app/src/widgets.tsx`: write the component and register it in the `WIDGETS` map.
 2. `analyze.py`: add the kind to `ALLOWED` and teach `valid()` what a well-formed spec of that
    kind looks like, so the pipeline accepts it.
 3. The concept/widget spec JSON Schema, `docs/plugin-api/concept.schema.json`: add the kind to

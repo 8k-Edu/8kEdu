@@ -44,7 +44,7 @@ function FileAnalysis({ T, token, onOpen, onUsed }: FileAnalysisProps) {
   }, [])
 
   const watch = (vid: string) => {
-    const pollOnce = async () => {
+    poll.current = setInterval(async () => {
       try {
         const raw: unknown = await fetch(P + `/api/ingest/status?video=${vid}`).then(r => r.json())
         const s = raw as IngestStatus
@@ -52,8 +52,7 @@ function FileAnalysis({ T, token, onOpen, onUsed }: FileAnalysisProps) {
         else if (s.state === 'error') { if (poll.current !== null) clearInterval(poll.current); setJob({ phase: 'error', error: s.error ?? 'analysis failed' }) }
         else setJob({ phase: 'analyzing', step: s.step })
       } catch { /* keep polling */ }
-    }
-    poll.current = setInterval(() => { void pollOnce() }, 2500)
+    }, 2500)
   }
   const pick = async (file: File | undefined) => {
     if (!file) return
@@ -72,7 +71,7 @@ function FileAnalysis({ T, token, onOpen, onUsed }: FileAnalysisProps) {
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
       <input ref={input} type="file" accept={UPLOAD_EXTENSIONS.join(',') + ',video/mp4,video/quicktime,video/webm'}
-        style={{ display: 'none' }} onChange={e => { void pick(e.target.files?.[0]); e.target.value = '' }} />
+        style={{ display: 'none' }} onChange={e => { pick(e.target.files?.[0]); e.target.value = '' }} />
       <button onClick={() => input.current?.click()} disabled={busy}
         style={{ background: 'transparent', color: T.acc, border: `1px dashed ${T.acc}88`, borderRadius: 8, padding: '12px', fontSize: 13.5, fontWeight: 600, cursor: busy ? 'default' : 'pointer', opacity: busy ? .6 : 1 }}>
         or upload a video file (.mp4, .mov, .webm)
