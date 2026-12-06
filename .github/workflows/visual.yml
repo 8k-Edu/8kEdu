@@ -1,0 +1,89 @@
+name: Visual
+
+# The side panel's snapshot baselines are per-platform because fonts differ between macOS and the
+# Linux runner. The darwin set is committed from a developer machine; the linux set is generated
+# here, inside the official Playwright image, so the CI fonts are the ones the baselines captured.
+#
+# One-time linux baseline recipe:
+#   1. Actions -> Visual -> Run workflow, with "Regenerate Linux baselines" checked.
+#   2. Download the `linux-baselines` artifact.
+#   3. Unzip it into extension/tests/__screenshots__/linux and commit.
+# Until then the spec skips with a reason, and this job reports that it compared nothing rather
+# than passing silently.
+
+on:
+  pull_request:
+    paths:
+      - 'extension/**'
+      - 'devtools/panel/**'
+  workflow_dispatch:
+    inputs:
+      update:
+        description: 'Regenerate Linux baselines and upload them as an artifact'
+        type: boolean
+        default: false
+
+concurrency:
+  group: visual-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  visual:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    container:
+      image: mcr.microsoft.com/playwright:v1.65.2-jammy
+    defaults:
+      run:
+        working-directory: extension
+    steps:
+      - uses: actions/checkout@v7
+      - run: npm ci
+
+      - name: Look for linux baselines
+        id: baselines
+        run: |
+          if compgen -G 'tests/__screenshots__/linux/*.png' > /dev/null; then
+            echo "have=true" >> "$GITHUB_OUTPUT"
+            echo "Found $(find tests/__screenshots__/linux -name '*.png' | wc -l) linux baselines"
+          else
+            echo "have=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Compare against the linux baselines
+        if: steps.baselines.outputs.have == 'true' && !(github.event_name == 'workflow_dispatch' && inputs.update)
+        run: |
+          echo "Comparing $(find tests/__screenshots__/linux -name '*.png' | wc -l) linux baselines"
+          npx playwright test tests/visual.spec.js
+
+      - name: Skip because there are no linux baselines
+        if: steps.baselines.outputs.have != 'true' && !(github.event_name == 'workflow_dispatch' && inputs.update)
+        run: |
+          echo "::notice title=Visual snapshots skipped::No tests/__screenshots__/linux baselines are committed. Run the Visual workflow with update=true, download the linux-baselines artifact, and commit it to extension/tests/__screenshots__/linux."
+          echo "Visual comparison SKIPPED: 0 snapshots compared."
+
+      - name: Regenerate linux baselines
+        if: github.event_name == 'workflow_dispatch' && inputs.update
+        env:
+          KEDU_VISUAL_UPDATE: '1'
+        run: |
+          npx playwright test tests/visual.spec.js --update-snapshots
+          find tests/__screenshots__/linux -name '*.png' -print
+
+      - uses: actions/upload-artifact@v7
+        if: github.event_name == 'workflow_dispatch' && inputs.update
+        with:
+          name: linux-baselines
+          path: extension/tests/__screenshots__/linux/
+          if-no-files-found: error
+          retention-days: 7
+
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: visual-test-results
+          path: extension/test-results/
+          retention-days: 7
