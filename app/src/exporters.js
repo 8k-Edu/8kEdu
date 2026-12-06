@@ -1,5 +1,14 @@
+// @ts-check
 // Export selected concepts as .ipynb / .md / printable deck — all client-side.
 
+/** @typedef {import('./studyguide.js').Concept} Concept */
+/** @typedef {import('./studyguide.js').Slider} Slider */
+/** @typedef {Concept & { time: number }} ExportedConcept */
+
+/**
+ * @param {number} t
+ * @returns {string}
+ */
 const fmt = (t) => {
   t = Math.max(0, Math.floor(t))
   const h = Math.floor(t / 3600), m = Math.floor((t % 3600) / 60), s = t % 60
@@ -7,6 +16,10 @@ const fmt = (t) => {
 }
 
 // JS expr (our function_plot dialect) → numpy
+/**
+ * @param {string} expr
+ * @returns {string}
+ */
 const jsToPy = (expr) =>
   expr
     .replaceAll('Math.pow', 'np.power')
@@ -16,12 +29,21 @@ const jsToPy = (expr) =>
     .replaceAll('Math.E', 'np.e')
     .replace(/Math\.(\w+)/g, 'np.$1')
 
+/**
+ * @param {Slider[]} [sliders]
+ * @returns {string}
+ */
 const sliderConsts = (sliders = []) =>
   sliders.map(s => `${s.name} = ${s.value}  # slider ${s.min}..${s.max}`).join('\n')
 
 // python cells for one concept
+/**
+ * @param {Concept} c
+ * @returns {string[]}
+ */
 function conceptToPython(c) {
   const p = c.params ?? {}
+  /** @param {number[][]} m @returns {string} */
   const np = (m) => `np.array(${JSON.stringify(m)})`
   switch (c.widget) {
     case 'notebook':
@@ -78,9 +100,30 @@ function conceptToPython(c) {
   }
 }
 
+/**
+ * @param {string} videoId
+ * @param {number} t
+ * @returns {string}
+ */
 const ytLink = (videoId, t) => `https://youtu.be/${videoId}?t=${Math.floor(t)}`
 
+/**
+ * @typedef {object} NotebookCell
+ * @property {string} cell_type
+ * @property {object} metadata
+ * @property {string} source
+ * @property {null} [execution_count]
+ * @property {unknown[]} [outputs]
+ */
+
+/**
+ * @param {ExportedConcept[]} concepts
+ * @param {string} videoId
+ * @param {string} title
+ * @returns {string}
+ */
 export function buildNotebook(concepts, videoId, title) {
+  /** @type {NotebookCell[]} */
   const cells = [
     md(`# ${title}\n\nInteractive moments extracted from [the lecture](https://youtu.be/${videoId}) with **8kEdu** — each section links back to the exact moment.`),
   ]
@@ -95,10 +138,19 @@ export function buildNotebook(concepts, videoId, title) {
   }
   return JSON.stringify(nb, null, 1)
 
+  /** @param {string} source @returns {NotebookCell} */
   function md(source) { return { cell_type: 'markdown', metadata: {}, source } }
+  /** @param {string} source @returns {NotebookCell} */
   function code(source) { return { cell_type: 'code', metadata: {}, execution_count: null, outputs: [], source } }
 }
 
+/**
+ * @param {ExportedConcept[]} concepts
+ * @param {string} videoId
+ * @param {string} title
+ * @param {string} origin
+ * @returns {string}
+ */
 export function buildMarkdown(concepts, videoId, title, origin) {
   const lines = [
     `# ${title}`, '',
@@ -116,7 +168,14 @@ export function buildMarkdown(concepts, videoId, title, origin) {
   return lines.join('\n')
 }
 
+/**
+ * @param {ExportedConcept[]} concepts
+ * @param {string} videoId
+ * @param {string} title
+ * @returns {string}
+ */
 export function buildDeckHtml(concepts, videoId, title) {
+  /** @param {ExportedConcept} c @returns {string} */
   const slide = (c) => `
   <section class="slide">
     <div class="k">${fmt(c.time)} · ${c.widget}</div>
@@ -143,9 +202,16 @@ export function buildDeckHtml(concepts, videoId, title) {
 <p>${concepts.length} interactive moments from <b>youtu.be/${videoId}</b> — live versions in 8kEdu.</p></section>
 ${concepts.map(slide).join('\n')}
 </body></html>`
+  /** @param {unknown} s @returns {string} */
   function esc(s) { return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;') }
 }
 
+/**
+ * @param {string} filename
+ * @param {string} content
+ * @param {string} [type]
+ * @returns {void}
+ */
 export function download(filename, content, type = 'text/plain') {
   const url = URL.createObjectURL(new Blob([content], { type }))
   const a = Object.assign(document.createElement('a'), { href: url, download: filename })
@@ -155,6 +221,12 @@ export function download(filename, content, type = 'text/plain') {
 
 // The deck is built server-side (serve.py /api/anki): it needs the keyframes, which the
 // browser never has. `base` is the app's path prefix, '/8kedu' in production.
+/**
+ * @param {string} base
+ * @param {string} videoId
+ * @param {Array<number | undefined>} [times]
+ * @returns {string}
+ */
 export function ankiUrl(base, videoId, times = []) {
   const q = new URLSearchParams({ video: videoId })
   for (const t of times) if (Number.isFinite(t)) q.append('t', String(t))
