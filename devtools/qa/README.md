@@ -6,7 +6,8 @@ CI helpers for turning a red test run into something tracked.
 
 Reads `extension/test-results/console-errors.json` (written by `extension/tests/console.js` when the
 console guard fails) and files one Linear issue per distinct error signature. The signature lives in
-the title, `[qa-<hash>]`, so the same failure recurring nightly files one issue, not one a night.
+the title, `[qa-<hash>]`, so a recurrence dedupes while the previous issue is open; once it is Done or
+Canceled a recurrence files again.
 Known owners are assigned; `devtools/qa/owners.json` maps GitHub login → Linear user id, and
 `QA_DEFAULT_ASSIGNEE` sets a fallback.
 
