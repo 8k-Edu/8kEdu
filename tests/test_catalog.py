@@ -219,3 +219,17 @@ def test_feed_ids_become_filters_and_unknown_ones_do_not():
     assert p == {"f0": "pure-mathematics", "f1": "tristantube:UCabc"}
     assert api._feed_clause("nonsense", {}, 0) is None
     assert api._feed_clause("custom:x", {}, 0) is None
+
+
+def test_followed_channels_queue_before_tristan_tiers_with_shorts_last():
+    from catalog import channels
+    def row(source, vid, views, kind=None, tier=None, ch="c"):
+        return {"source": source, "vid": vid, "rank": 0, "channel_id": ch, "shelf_life": None,
+                "content_type": kind, "tier": tier, "views": views}
+    rows = [row("tristantube", "tristanS000", 10**9, tier="S", ch="t"),
+            row("youtube", "short000000", 10**8, kind="short"),
+            row("youtube", "video000000", 10, kind="video")]
+    order = [vid for vid, _ in sorted(importer.priorities(rows).items(), key=lambda kv: kv[1])]
+    assert order == ["video000000", "short000000", "tristanS000"]
+    assert channels.channel_url("Vox") == "https://www.youtube.com/@Vox"
+    assert channels.channel_url("https://www.youtube.com/@Fireship/shorts") == "https://www.youtube.com/@Fireship"

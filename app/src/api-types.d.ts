@@ -100,6 +100,7 @@ export interface CatalogCategoryRef {
 
 export interface CatalogChannel {
   id: string
+  source?: string
   name: string
   url: string | null
   tier: string | null

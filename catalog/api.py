@@ -73,11 +73,13 @@ select v.vid, v.title, v.channel_name, v.duration_s, v.views, v.published,
   ch.id as channel_id, ch.tier,
   coalesce(j.state, 'pending') as transcript,
   array_remove(array[case when ht.vid is not null then 'hackertube' end,
-                     case when tt.vid is not null then 'tristantube' end], null) as sources
+                     case when tt.vid is not null then 'tristantube' end,
+                     case when yt.vid is not null then 'youtube' end], null) as sources
 from catalog_video v
 left join catalog_listing ht on ht.vid = v.vid and ht.source = 'hackertube'
 left join catalog_listing tt on tt.vid = v.vid and tt.source = 'tristantube'
-left join catalog_channel ch on ch.id = tt.channel_id
+left join catalog_listing yt on yt.vid = v.vid and yt.source = 'youtube'
+left join catalog_channel ch on ch.id = coalesce(tt.channel_id, yt.channel_id)
 left join transcript_job j on j.vid = v.vid
 left join catalog_overview ov on ov.vid = v.vid
 """
@@ -85,7 +87,7 @@ left join catalog_overview ov on ov.vid = v.vid
 SORTS = {
     "best": "j.priority",
     "views": "v.views desc nulls last",
-    "recent": "v.published desc nulls last, tt.rank desc",
+    "recent": "v.published desc nulls last, yt.rank nulls last, tt.rank desc",
     "long": "v.duration_s desc nulls last",
     # What HN keeps recommending lately, then the cards worth reading.
     "trending": "(ht.stats->>'last_year')::int desc nulls last, "
@@ -176,7 +178,7 @@ def overview():
 @router.get("/channels")
 def channels():
     return _query("""
-        select ch.id, ch.name, ch.url, ch.tier, ch.tag, ch.blurb, ch.featured,
+        select ch.id, ch.source, ch.name, ch.url, ch.tier, ch.tag, ch.blurb, ch.featured,
           count(l.vid) as videos, count(l.vid) filter (where j.state = 'done') as transcripts
         from catalog_channel ch left join catalog_listing l on l.channel_id = ch.id
         left join transcript_job j on j.vid = l.vid
@@ -194,6 +196,8 @@ def videos(source: str = "", area: str = "", category: str = "", channel: str = 
         where.append("ht.vid is not null")
     elif source == "tristantube":
         where.append("tt.vid is not null")
+    elif source == "youtube":
+        where.append("yt.vid is not null")
     if category:
         where.append(IN_CATEGORY.format(k="category"))
         p["category"] = category
@@ -237,9 +241,11 @@ feeds as (
   union all
   select 'tier:' || ch.tier, 'tier', ch.tier || '-tier channels', 'Tristan Hume',
          'Every channel Tristan ranks ' || ch.tier || '-tier', sum(pch.n)
-  from catalog_channel ch left join per_channel pch on pch.channel_id = ch.id group by ch.tier
+  from catalog_channel ch left join per_channel pch on pch.channel_id = ch.id
+  where ch.tier is not null group by ch.tier
   union all
-  select 'ch:' || ch.id, 'channel', ch.name, 'Tristan Hume',
+  select 'ch:' || ch.id, 'channel', ch.name,
+         case when ch.source = 'youtube' then 'YouTube' else 'Tristan Hume' end,
          coalesce(nullif(ch.blurb, ''), ch.tier || '-tier on Tristan''s list'), pch.n
   from catalog_channel ch left join per_channel pch on pch.channel_id = ch.id
   union all

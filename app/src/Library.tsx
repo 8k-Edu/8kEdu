@@ -61,6 +61,8 @@ function VideoCard({ T, v }: VideoCardProps) {
   )
 }
 
+const SOURCE_LABEL: Record<string, string> = { hackertube: 'HackerTube', tristantube: 'TristanTube', youtube: 'a followed YouTube channel' }
+
 interface CategoryNavProps {
   T: Theme
   overview: Overview | null
@@ -72,6 +74,13 @@ function CategoryNav({ T, overview, channels, p }: CategoryNavProps) {
   const item = (on: boolean): CSSProperties => ({ display: 'flex', width: '100%', gap: 8, background: on ? `${T.acc}22` : 'none', border: 'none',
     borderRadius: 8, padding: '5px 8px', color: on ? T.text : T.muted, fontSize: 12.5, cursor: 'pointer', textAlign: 'left' })
   const n: CSSProperties = { fontFamily: mono, fontSize: 10.5, color: T.faint, marginLeft: 'auto' }
+  if (p.src === 'youtube') {
+    return channels.filter(c => c.source === 'youtube').map(c => (
+      <button key={c.id} onClick={() => navigate({ src: 'youtube', ch: c.id })} style={{ ...item(p.ch === c.id), fontWeight: 700 }}>
+        <span>{c.name}</span><span style={n}>{c.transcripts}/{c.videos}</span>
+      </button>
+    ))
+  }
   if (p.src === 'tristantube') {
     return ['S', 'A', 'B', 'C', 'D'].map(tier => (
       <div key={tier} style={{ marginBottom: 10 }}>
@@ -182,7 +191,7 @@ function Watch({ T, vid, narrow }: WatchProps) {
           ))}
         </div>}
         <div style={{ ...box, fontSize: 11.5, color: T.faint, lineHeight: 1.5 }}>
-          Listed by {v.sources.map(s => s === 'hackertube' ? 'HackerTube' : 'TristanTube').join(' and ')}.
+          Listed by {v.sources.map(s => SOURCE_LABEL[s] || s).join(' and ')}.
           {v.sources.includes('hackertube') && ' HN data: HackerTube (ODC-BY), from the open-index/hacker-news archive.'}
         </div>
       </aside>
@@ -234,7 +243,8 @@ export default function Library() {
   const heading = p.ch ? channels.find(c => c.id === p.ch)?.name
     : p.cat ? overview?.areas?.flatMap(a => a.categories).find(c => c.id === p.cat)?.name
     : p.area ? overview?.areas?.find(a => a.id === p.area)?.name
-    : p.tier ? `${p.tier} tier` : p.q ? `“${p.q}”` : src === 'tristantube' ? "Tristan's tier list" : 'What Hacker News keeps recommending'
+    : p.tier ? `${p.tier} tier` : p.q ? `“${p.q}”` : src === 'tristantube' ? "Tristan's tier list"
+    : src === 'youtube' ? 'Whole YouTube channels' : 'What Hacker News keeps recommending'
   const channel = p.ch ? channels.find(c => c.id === p.ch) : undefined
   const done = overview?.queue?.done || 0
   const total = overview?.queue ? Object.values(overview.queue).reduce((a, b) => a + b, 0) : 0
@@ -248,6 +258,7 @@ export default function Library() {
         <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap', marginTop: 22 }}>
           <button onClick={() => navigate({ src: 'hackertube' })} style={tab(src === 'hackertube')}>HackerTube</button>
           <button onClick={() => navigate({ src: 'tristantube' })} style={tab(src === 'tristantube')}>TristanTube</button>
+          <button onClick={() => navigate({ src: 'youtube' })} style={tab(src === 'youtube')}>Channels</button>
           <form onSubmit={e => { e.preventDefault(); navigate({ src, q }) }} style={{ flex: '1 1 260px', display: 'flex' }}>
             <input value={q} onChange={e => setQ(e.target.value)} placeholder="search titles, channels, topics"
               style={{ flex: 1, background: T.panel, color: T.text, border: `1px solid ${T.line}`, borderRadius: 999, padding: '7px 14px', fontSize: 13 }} />
@@ -262,7 +273,7 @@ export default function Library() {
         </div> : (
           <div style={{ display: 'grid', gridTemplateColumns: narrow ? '1fr' : '260px minmax(0,1fr)', gap: 24, marginTop: 20, alignItems: 'start' }}>
             {narrow && <details style={{ background: T.panel, border: `1px solid ${T.line}`, borderRadius: 12, padding: '8px 10px' }}>
-              <summary style={{ cursor: 'pointer', fontSize: 13, fontWeight: 700 }}>browse {src === 'tristantube' ? 'tiers & channels' : 'categories'}</summary>
+              <summary style={{ cursor: 'pointer', fontSize: 13, fontWeight: 700 }}>browse {src === 'tristantube' ? 'tiers & channels' : src === 'youtube' ? 'channels' : 'categories'}</summary>
               <CategoryNav T={T} overview={overview} channels={channels} p={{ ...p, src }} />
             </details>}
             {!narrow && <aside style={{ position: 'sticky', top: 18, maxHeight: 'calc(100vh - 40px)', overflowY: 'auto' }}>
