@@ -32,6 +32,8 @@ def bucket(listing: sources.Record) -> int:
         if listing.get("shelf_life") == "news" or listing.get("content_type") in LOW_VALUE_TYPES:
             return LAST_BUCKET
         return 0
+    if listing["source"] == "youtube":  # channels followed whole (catalog/channels.py)
+        return 0
     return TIER_BUCKET.get(listing.get("tier") or "", 4)
 
 
@@ -46,7 +48,8 @@ def priorities(listings: list[sources.Record]) -> dict[str, int]:
             per_channel.setdefault(listing.get("channel_id") or "", []).append(listing)
     turn = {}
     for rows in per_channel.values():
-        rows.sort(key=lambda l: (-(l.get("views") or 0), l["rank"]))
+        # Shorts last: a 40-second clip is the least useful transcript a channel has.
+        rows.sort(key=lambda l: (l.get("content_type") == "short", -(l.get("views") or 0), l["rank"]))
         turn.update({l["vid"]: i for i, l in enumerate(rows)})
     ranked: dict[int, list[tuple[tuple[int, ...], str]]] = {}
     for listing in listings:

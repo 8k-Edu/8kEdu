@@ -26,6 +26,15 @@ Job states and retries: a 502/404 counts as "absent" and only gives up as `no_ca
 
 Calibration on 100 videos: p50 11.7s, p90 30.5s, about 37 KB stored per transcript, and about 1,700 videos a night at 2 workers (about a month for 53k; 4 workers is about two weeks). Raise `--workers` only after checking IpRoyal usage with the user.
 
+## Whole YouTube channels
+
+`catalog/channels.py` follows a channel whole (videos, Shorts, streams) as source `youtube`; each channel is a feed (`ch:youtube:<UC id>`) and a **Channels** tab in the Library.
+```bash
+uv run python -m catalog.channels add @Fireship https://www.youtube.com/@Vox   # list with yt-dlp, store, queue
+uv run python -m catalog.channels list                                         # per-channel transcript progress
+```
+The nightly script runs `catalog.channels refresh` first, so new uploads join the queue. Channel videos sit in bucket 0 (ahead of Tristan's tiers), each channel taking turns, most viewed first, Shorts last. Followed so far (2026-12-06): Fireship, Johnny Harris, Vox (~4,000 uploads).
+
 ## The transcript grabber
 
 `https://dev.perspectivity.co/transcriptgrabber/api/v1/transcript?url=<id>` (`transcripts.py`).
