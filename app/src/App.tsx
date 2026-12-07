@@ -139,6 +139,26 @@ function Landing({ onOpen }: LandingProps) {
     }).catch(() => {})
   }, [])
   const gallery = useMemo(() => mergeGallery(live), [live])
+  // An idle visitor moves on to Explore after 10s. Any interaction (typing a link, asking the
+  // assistant, scrolling the gallery) cancels it, and it happens once per tab, so someone who
+  // comes back to Home on purpose is not bounced away again. replaceState keeps Back sane.
+  useEffect(() => {
+    const KEY = '8kedu-home-autojump'
+    try { if (sessionStorage.getItem(KEY)) return } catch { /* storage blocked: still jump */ }
+    const events = ['pointerdown', 'keydown', 'wheel', 'touchstart'] as const
+    const cancel = () => {
+      clearTimeout(timer)
+      events.forEach(e => removeEventListener(e, cancel))
+      try { sessionStorage.setItem(KEY, '1') } catch { /* ignore */ }
+    }
+    const timer = setTimeout(() => {
+      cancel()
+      history.replaceState({}, '', `${appRoot(location.pathname)}?view=explore`)
+      dispatchEvent(new PopStateEvent('popstate'))
+    }, 10_000)
+    events.forEach(e => addEventListener(e, cancel, { passive: true }))
+    return () => { clearTimeout(timer); events.forEach(e => removeEventListener(e, cancel)) }
+  }, [])
   const submit = () => {
     const id = parseVideoId(url.trim())
     if (!id) { setErr('paste a YouTube link (or 11-char video id)'); return }
