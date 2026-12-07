@@ -14,6 +14,7 @@ import argparse
 import json
 import subprocess
 import sys
+from typing import Any
 
 from catalog import importer, store
 
@@ -39,7 +40,7 @@ def channel_url(ref: str) -> str:
     return "https://www.youtube.com/" + (ref if ref.startswith("@") else "@" + ref)
 
 
-def _flat(url: str) -> dict | None:
+def _flat(url: str) -> dict[str, Any] | None:
     proc = subprocess.run([sys.executable, "-m", "yt_dlp", "--flat-playlist", "-J", "--no-warnings",
                            url], capture_output=True, text=True, timeout=900)
     if proc.returncode != 0:
@@ -50,13 +51,13 @@ def _flat(url: str) -> dict | None:
     return json.loads(proc.stdout)
 
 
-def fetch(ref: str) -> tuple[dict, list[dict]]:
+def fetch(ref: str) -> tuple[dict[str, Any], list[dict[str, Any]]]:
     """(channel row, [video dicts with content_type]) for every public upload."""
     base = channel_url(ref)
     channel, videos, seen = None, [], set()
     for tab, kind in TABS:
         data = _flat(f"{base}/{tab}")
-        if not data:
+        if data is None:
             continue
         if channel is None and data.get("channel_id"):
             channel = {"id": f"youtube:{data['channel_id']}", "source": SOURCE["id"],
@@ -76,7 +77,7 @@ def fetch(ref: str) -> tuple[dict, list[dict]]:
     return channel, videos
 
 
-def save(c, channel: dict, videos: list[dict]) -> int:
+def save(c, channel: dict[str, Any], videos: list[dict[str, Any]]) -> int:
     """Store one channel and its uploads; returns how many videos were new to the catalog."""
     with c.cursor() as cur:
         cur.execute(
