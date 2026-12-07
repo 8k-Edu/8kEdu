@@ -32,6 +32,35 @@ const Shell: ComponentType<ShellProps> = AppShell
 
 const API = `${P}/api/catalog`
 const PAGE = 20
+const SHUFFLE_S = 15
+
+interface ShuffleBarProps {
+  T: Theme
+  round: number
+  paused: boolean
+  onTogglePause: () => void
+  onDone: () => void
+}
+
+// A line that fills over SHUFFLE_S seconds; when it reaches the end the list shuffles. It is a
+// CSS animation, so pausing freezes the line where it is, and a new round restarts it via key.
+function ShuffleBar({ T, round, paused, onTogglePause, onDone }: ShuffleBarProps) {
+  return (
+    <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginTop: 16 }}>
+      <div style={{ flex: 1, height: 4, borderRadius: 2, background: `${T.line}88`, overflow: 'hidden' }}>
+        <div key={round} onAnimationEnd={onDone}
+          style={{ height: '100%', width: '100%', background: T.acc, transformOrigin: 'left',
+            animation: `kedu-shuffle ${SHUFFLE_S}s linear forwards`, animationPlayState: paused ? 'paused' : 'running' }} />
+      </div>
+      <button onClick={onTogglePause} title={paused ? 'resume shuffling' : 'pause shuffling'}
+        style={{ background: 'none', border: `1px solid ${T.line}`, borderRadius: 999, color: T.muted,
+          fontSize: 12, padding: '3px 10px', cursor: 'pointer', fontFamily: mono, whiteSpace: 'nowrap' }}>
+        {paused ? '▶ shuffle' : '❚❚ shuffle'}
+      </button>
+      <style>{'@keyframes kedu-shuffle { from { transform: scaleX(0) } to { transform: scaleX(1) } }'}</style>
+    </div>
+  )
+}
 
 // Follows are kept per browser until the catalog knows about accounts.
 const followerId = (): string => {
@@ -348,6 +377,17 @@ export default function ExploreFeed() {
   const openFeeds = () => go('view=explore&feeds=1')
   const closeFeeds = () => go('view=explore')
   const [saved, setSaved] = useState(readSaved)
+  // Every SHUFFLE_S seconds the list reshuffles (a new seed). The Feeds dialog, a hidden tab
+  // or having loaded more pages holds it; the button pauses it until pressed again.
+  const [seed, setSeed] = useState(0)
+  const [round, setRound] = useState(0)
+  const [stopped, setStopped] = useState(false)
+  const [hidden, setHidden] = useState(() => document.hidden)
+  useEffect(() => {
+    const vis = () => setHidden(document.hidden)
+    document.addEventListener('visibilitychange', vis)
+    return () => document.removeEventListener('visibilitychange', vis)
+  }, [])
 
   const loadMine = useCallback(() => {
     void jsonOr<Feed[]>(`${API}/feeds?${new URLSearchParams({ follower: me, mine: 'true', limit: '50' })}`, []).then(setMine)
@@ -357,17 +397,24 @@ export default function ExploreFeed() {
   const page = useCallback(async (offset: number): Promise<CatalogCard[]> => {
     const qs = new URLSearchParams({ tab, follower: me, q: query, offset: String(offset), limit: String(PAGE) })
     if (feedId) qs.set('feed_id', feedId)
+    if (seed) qs.set('shuffle', String(seed))
     const rows = await jsonOr<CatalogCard[] | null>(`${API}/feed?${qs}`, null)
     setOffline(rows === null)
     return rows || []
-  }, [tab, feedId, query, me])
+  }, [tab, feedId, query, me, seed])
 
   useEffect(() => {
     let alive = true
     setLoading(true)
-    void page(0).then(rows => { if (alive) { setItems(rows); setDone(rows.length < PAGE); setLoading(false) } })
+    void page(0).then(rows => {
+      if (!alive) return
+      setItems(rows); setDone(rows.length < PAGE); setLoading(false)
+      setRound(r => r + 1)   // the line starts over once the new videos are on screen
+    })
     return () => { alive = false }
   }, [page])
+  const reshuffle = () => setSeed(1 + Math.floor(Math.random() * 2 ** 31))
+  const paused = stopped || hidden || showFeeds || loading || items.length > PAGE
 
   const more = async () => {
     setLoading(true)
@@ -419,6 +466,9 @@ export default function ExploreFeed() {
         </div>}
         {offline && <div style={{ marginTop: 16, color: T.faint }}>The catalog API is offline (KEDU_CATALOG_DB_URL on the server).</div>}
 
+        {!offline && items.length > 1 && (
+          <ShuffleBar T={T} round={round} paused={paused} onTogglePause={() => setStopped(s => !s)} onDone={reshuffle} />
+        )}
         <div style={{ display: 'flex', flexDirection: 'column', gap: 16, marginTop: 18 }}>
           {items.map(v => <Card key={v.vid} T={T} v={v} narrow={narrow} saved={saved.has(v.vid)} onSave={save} />)}
           {!loading && !items.length && !offline && <div style={{ color: T.faint, padding: '30px 0' }}>Nothing here yet.</div>}
