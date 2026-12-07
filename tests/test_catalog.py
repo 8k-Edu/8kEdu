@@ -233,3 +233,16 @@ def test_followed_channels_queue_before_tristan_tiers_with_shorts_last():
     assert order == ["video000000", "short000000", "tristanS000"]
     assert channels.channel_url("Vox") == "https://www.youtube.com/@Vox"
     assert channels.channel_url("https://www.youtube.com/@Fireship/shorts") == "https://www.youtube.com/@Fireship"
+
+
+def test_feed_shuffle_seeds_the_order_and_keeps_summaries_first(monkeypatch):
+    from catalog import api
+    seen = {}
+    monkeypatch.setattr(api, "_me", lambda follower, authorization: "")
+    monkeypatch.setattr(api, "_query", lambda sql, p=None, one=False:
+                        seen.update(sql=sql, p=dict(p or {})) or [])
+    api.feed(tab="trending", shuffle=42, offset=0, limit=5, authorization=None)
+    assert "md5(v.vid || %(seed)s)" in seen["sql"] and seen["p"]["seed"] == "42"
+    assert seen["sql"].index("ht.summary is null") < seen["sql"].index("md5(")
+    api.feed(tab="trending", shuffle=0, offset=0, limit=5, authorization=None)
+    assert "md5(" not in seen["sql"]

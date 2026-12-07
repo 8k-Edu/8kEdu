@@ -94,6 +94,8 @@ SORTS = {
                 "(ht.stats->>'recommenders')::int desc nulls last, j.priority",
     # A card with a summary and key points reads better than a bare title, so those lead.
     "foryou": "(ov.vid is null and ht.summary is null), (ov.vid is null), j.priority",
+    # Explore's shuffle: still cards with a summary first, then a seeded random order.
+    "shuffle": "(ov.vid is null and ht.summary is null), md5(v.vid || %(seed)s)",
 }
 
 IN_CATEGORY = ("exists (select 1 from catalog_video_category vc"
@@ -359,9 +361,11 @@ def follow(req: Follow, authorization: str | None = Header(default=None)):
 @router.get("/feed")
 def feed(tab: str = "foryou", follower: str = "", feed_id: str = "", q: str = "",
          offset: int = Query(0, ge=0), limit: int = Query(20, ge=1, le=60),
+         shuffle: int = Query(0, ge=0),
          authorization: str | None = Header(default=None)):
     """Explore's cards. foryou: the feeds you follow (everything, before you follow any);
-    trending: what HN keeps recommending; a feed_id: that one feed."""
+    trending: what HN keeps recommending; a feed_id: that one feed. A nonzero `shuffle` is a
+    seed: the same videos in a random order that seed fixes, so paging stays consistent."""
     me = _me(follower, authorization)
     where: list[str] = []
     p: dict[str, object] = {}
@@ -385,6 +389,8 @@ def feed(tab: str = "foryou", follower: str = "", feed_id: str = "", q: str = ""
     if q.strip():
         where.append(MATCHES.format(k="q"))
         p["q"] = f"%{q.strip()}%"
+    if shuffle:
+        sort, p["seed"] = "shuffle", str(shuffle)
     return _cards(where, p, sort, offset, limit, news=False)
 
 
