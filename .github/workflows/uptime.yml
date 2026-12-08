@@ -9,14 +9,13 @@ on:
 
 permissions:
   contents: read
-  issues: write
 
 concurrency:
   group: uptime
   cancel-in-progress: false
 
 env:
-  ISSUE_TITLE: Production health check failing
+  FAILURE_SUMMARY: Production health check failing
   # One "name url" pair per line. These use the /api/ and /agent/ prefixes nginx already
   # proxies (docs/DEPLOY_ON_SERVER.md §7); correct a path here if that routing changes.
   HEALTH_URLS: |
@@ -30,6 +29,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
+      - uses: actions/checkout@v7
+
       - name: Check endpoints
         id: check
         shell: bash
@@ -52,50 +53,33 @@ jobs:
 
           if [ ${#failures[@]} -gt 0 ]; then
             printf '%s\n' "${failures[@]}" > failure.txt
+            jq -Rn --arg summary "$FAILURE_SUMMARY" \
+              --arg run "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" \
+              '{ summary: $summary, runUrl: $run, details: [inputs | select(length > 0)] }' \
+              < failure.txt > uptime-failures.json
             echo "failed=true" >> "$GITHUB_OUTPUT"
           else
             echo "failed=false" >> "$GITHUB_OUTPUT"
           fi
 
-      - name: Open failure issue
+      - name: File failure in Linear
         if: steps.check.outputs.failed == 'true'
         env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          existing=$(gh issue list --repo "$GITHUB_REPOSITORY" --state open --limit 100 \
-            --json number,title --jq '.[] | [.number, .title] | @tsv' \
-            | awk -F '\t' -v t="$ISSUE_TITLE" '$2 == t { print $1; exit }')
-          if [ -n "$existing" ]; then
-            echo "issue #$existing is already open; leaving it as-is"
-            exit 0
-          fi
+          LINEAR_CLIENT_ID: ${{ secrets.LINEAR_CLIENT_ID }}
+          LINEAR_CLIENT_SECRET: ${{ secrets.LINEAR_CLIENT_SECRET }}
+          QA_KIND: uptime
+          QA_ARTIFACT: uptime-failures.json
+          QA_RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: node devtools/qa/file-issue.mjs
 
-          now=$(date -u +%Y-%m-%dT%H:%M:%SZ)
-          {
-            echo "The scheduled production check failed at $now."
-            echo
-            echo '```'
-            cat failure.txt
-            echo '```'
-            echo
-            echo "Run: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
-          } > body.md
-          gh issue create --repo "$GITHUB_REPOSITORY" --title "$ISSUE_TITLE" --body-file body.md
-
-      - name: Close recovered issue
+      # The app token has no `update` scope, so recovery is a comment on the open issue; closing it
+      # is a human's call.
+      - name: Comment recovery on the Linear issue
         if: steps.check.outputs.failed == 'false'
         env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          existing=$(gh issue list --repo "$GITHUB_REPOSITORY" --state open --limit 100 \
-            --json number,title --jq '.[] | [.number, .title] | @tsv' \
-            | awk -F '\t' -v t="$ISSUE_TITLE" '$2 == t { print $1; exit }')
-          if [ -z "$existing" ]; then
-            exit 0
-          fi
-
-          now=$(date -u +%Y-%m-%dT%H:%M:%SZ)
-          gh issue close "$existing" --repo "$GITHUB_REPOSITORY" \
-            --comment "All production health checks passed again at $now."
+          LINEAR_CLIENT_ID: ${{ secrets.LINEAR_CLIENT_ID }}
+          LINEAR_CLIENT_SECRET: ${{ secrets.LINEAR_CLIENT_SECRET }}
+          QA_KIND: uptime
+          QA_MODE: recover
+          QA_RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: node devtools/qa/file-issue.mjs

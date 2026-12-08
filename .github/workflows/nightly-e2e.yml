@@ -38,6 +38,16 @@ jobs:
       - name: Preflight against a hermetic stack (serve.py + built app)
         run: scripts/ci-preflight.sh
 
+      - name: File failure in Linear
+        if: failure()
+        env:
+          LINEAR_CLIENT_ID: ${{ secrets.LINEAR_CLIENT_ID }}
+          LINEAR_CLIENT_SECRET: ${{ secrets.LINEAR_CLIENT_SECRET }}
+          QA_KIND: nightly
+          QA_SUMMARY: Nightly E2E failing (e2e job)
+          QA_RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: node devtools/qa/file-issue.mjs
+
   extension:
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -60,3 +70,15 @@ jobs:
           name: extension-test-results
           path: extension/test-results/
           retention-days: 7
+
+      - name: File failure in Linear
+        if: failure()
+        working-directory: ${{ github.workspace }}
+        env:
+          LINEAR_CLIENT_ID: ${{ secrets.LINEAR_CLIENT_ID }}
+          LINEAR_CLIENT_SECRET: ${{ secrets.LINEAR_CLIENT_SECRET }}
+          QA_KIND: nightly
+          QA_SUMMARY: Nightly E2E failing (extension job)
+          QA_ARTIFACT: extension/test-results/console-errors.json
+          QA_RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: node devtools/qa/file-issue.mjs

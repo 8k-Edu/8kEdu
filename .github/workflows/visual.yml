@@ -87,3 +87,16 @@ jobs:
           name: visual-test-results
           path: extension/test-results/
           retention-days: 7
+
+      - name: File failure in Linear
+        if: failure() && !(github.event_name == 'workflow_dispatch' && inputs.update)
+        working-directory: ${{ github.workspace }}
+        env:
+          LINEAR_CLIENT_ID: ${{ secrets.LINEAR_CLIENT_ID }}
+          LINEAR_CLIENT_SECRET: ${{ secrets.LINEAR_CLIENT_SECRET }}
+          QA_KIND: visual
+          QA_PR_AUTHOR: ${{ github.event.pull_request.user.login }}
+          QA_SUMMARY: Visual comparison failed
+          QA_ARTIFACT: extension/test-results/console-errors.json
+          QA_RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: node devtools/qa/file-issue.mjs
