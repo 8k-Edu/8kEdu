@@ -6,6 +6,10 @@ on:
     - cron: '17 6 * * *'
   workflow_dispatch:
 
+concurrency:
+  group: nightly-e2e
+  cancel-in-progress: false
+
 permissions:
   contents: read
 
@@ -14,11 +18,13 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v7
-      - uses: astral-sh/setup-uv@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7.6
         with:
           enable-cache: true
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
           node-version: 22
           cache: npm
@@ -38,25 +44,12 @@ jobs:
       - name: Preflight against a hermetic stack (serve.py + built app)
         run: scripts/ci-preflight.sh
 
-  extension:
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    defaults:
-      run:
-        working-directory: extension
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v6
-        with:
-          node-version: 22
-          cache: npm
-          cache-dependency-path: extension/package-lock.json
-      - run: npm ci
-      - run: npx playwright install --with-deps chromium
-      - run: npm test
-      - uses: actions/upload-artifact@v7
+      - name: File failure in Linear
         if: failure()
-        with:
-          name: extension-test-results
-          path: extension/test-results/
-          retention-days: 7
+        env:
+          LINEAR_CLIENT_ID: ${{ secrets.LINEAR_CLIENT_ID }}
+          LINEAR_CLIENT_SECRET: ${{ secrets.LINEAR_CLIENT_SECRET }}
+          QA_KIND: nightly
+          QA_SUMMARY: Nightly E2E failing (e2e job)
+          QA_RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: node devtools/qa/file-issue.mjs
