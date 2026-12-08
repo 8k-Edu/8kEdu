@@ -15,7 +15,7 @@ import { RightRail, useRailOpen } from './RightRail'
 import AppShell from './Sidebar'
 import { ALLOW, SOURCES, emptyHint, enginesFor } from './engines.js'
 import {
-  CATALOG, KIND_COLOR, P, Pill, Stamp, SurfaceBar, formatTimelineTime, go, mono, useNarrow, useTheme,
+  CATALOG, KIND_COLOR, P, Pill, Stamp, SurfaceBar, formatTimelineTime, go, mono, useRailMode, useTheme,
 } from './surface'
 
 type Theme = import('./surface').Theme
@@ -1030,8 +1030,9 @@ interface LectureProps {
 export function Lecture({ videoId, role }: LectureProps) {
   const roleCfg = role ? ROLES[role] : undefined
   const [T, theme, setTheme] = useTheme()
-  const narrow = useNarrow(1080)
-  const wide = useNarrow(1100) === false
+  const docked = useRailMode() === 'dock'
+  const [pageWidth, setPageWidth] = useState(() => window.innerWidth)
+  const pageRef = useRef<HTMLDivElement | null>(null)
   const [concepts, setConcepts] = useState<TimedWidgetSpec[]>([])
   const [cues, setCues] = useState<TranscriptCue[]>([])
   const [chapters, setChapters] = useState<Chapter[]>([])
@@ -1053,6 +1054,16 @@ export function Lecture({ videoId, role }: LectureProps) {
   // `?t=` is how the extension hands over the moment a widget was minted from.
   const [linkedTime] = useState(() => Number(new URLSearchParams(location.search).get('t')) || 0)
   const { holder, time, seek, playerDuration } = useYouTube(videoId, linkedTime)
+  // The body splits only while the column can afford it: a docked rail plus a 1.25fr widget
+  // workspace left the player 347px wide at 1440 and 240px at 1200, too small to read or point at.
+  useEffect(() => {
+    const node = pageRef.current
+    if (!node) return undefined
+    const ro = new ResizeObserver(([entry]) => setPageWidth(Math.round(entry.contentRect.width)))
+    ro.observe(node)
+    return () => ro.disconnect()
+  }, [])
+  const splitBody = !touchMode && pageWidth >= 1000
   const duration = useMemo(
     () => resolveTimelineDuration({
       ingestDuration: metadata?.duration,
@@ -1501,9 +1512,9 @@ export function Lecture({ videoId, role }: LectureProps) {
   return (
     <AppShell T={T} theme={theme} setTheme={setTheme}>
     <div style={{ maxWidth: 1860, margin: '0 auto', padding: '18px 24px 96px', display: 'grid',
-      gridTemplateColumns: railOpen && wide && !touchMode ? 'minmax(0, 1fr) minmax(360px, 30%)' : 'minmax(0, 1fr)',
+      gridTemplateColumns: railOpen && docked && !touchMode ? 'minmax(0, 1fr) minmax(340px, 380px)' : 'minmax(0, 1fr)',
       gap: 18, alignItems: 'start', position: 'relative' }}>
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 14, minWidth: 0 }}>
+    <div ref={pageRef} style={{ display: 'flex', flexDirection: 'column', gap: 14, minWidth: 0 }}>
       <SurfaceBar T={T} right={controls} />
 
       <header style={{ marginTop: 10 }}>
@@ -1533,9 +1544,10 @@ export function Lecture({ videoId, role }: LectureProps) {
 
       {/* widget workspace gets the bigger share — it's the product, the video is the source.
           Pointing at the screen inverts that: you cannot drag a box accurately around a figure
-          in a quarter-width player, so touch mode gives the video the whole row. */}
+          in a quarter-width player, so touch mode gives the video the whole row. The split also
+          waits until the column is wide enough to carry it (see pageRef above). */}
       <div style={{ display: 'grid', gap: 18, alignItems: 'start',
-        gridTemplateColumns: narrow || touchMode ? '1fr' : 'minmax(0, 1fr) minmax(0, 1.25fr)' }}>
+        gridTemplateColumns: splitBody ? 'minmax(0, 1fr) minmax(0, 1.25fr)' : '1fr' }}>
         <div style={{ minWidth: 0 }}>
           <div id="player-box" style={{ borderRadius: 14, overflow: 'hidden', border: touchMode ? `1px solid ${T.acc}` : `1px solid ${T.line}` }}>
             <div ref={holder} />

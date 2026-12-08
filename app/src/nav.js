@@ -142,3 +142,16 @@ export function writeHidden(value, storage = globalThis.localStorage) {
 // Dragging the edge past this collapses the sidebar to its icon rail instead of a cramped width.
 export const COLLAPSE_BELOW = 130
 export const NARROW_PX = 760
+// Below this a docked assistant leaves the reader too little page; between the two it floats.
+export const RAIL_DOCK_PX = 1200
+
+/**
+ * The assistant's shape at a viewport width. A 1080-wide portrait monitor is wide enough to
+ * float the panel, so it must not be mistaken for a phone and get a full-width sheet (8KE-82).
+ * @param {number} width
+ * @returns {'sheet' | 'float' | 'dock'}
+ */
+export function railMode(width) {
+  if (!(width >= NARROW_PX)) return 'sheet'
+  return width >= RAIL_DOCK_PX ? 'dock' : 'float'
+}

@@ -7,8 +7,8 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import react from '@vitejs/plugin-react'
 import { createServer } from 'vite'
 import {
-  DEFAULT_LECTURE, MORE_ITEMS, NAV_ITEMS, RAIL_WIDTH, activeItem, clampWidth, labQuery, readCollapsed,
-  readHidden, readWidth, writeCollapsed, writeHidden, writeWidth,
+  DEFAULT_LECTURE, MORE_ITEMS, NAV_ITEMS, RAIL_DOCK_PX, RAIL_WIDTH, activeItem, clampWidth, labQuery,
+  railMode, readCollapsed, readHidden, readWidth, writeCollapsed, writeHidden, writeWidth,
 } from './nav.js'
 
 /** @returns {import('./nav.js').WebStorage} */
@@ -146,4 +146,14 @@ describe('Sidebar rendering', () => {
     const open = render({ active: 'home', narrow: true, open: true })
     assert.match(open, /data-nav="library"/)
   })
+})
+
+test('the assistant floats on a portrait monitor and docks only when there is room', () => {
+  assert.equal(railMode(390), 'sheet')
+  assert.equal(railMode(759), 'sheet')
+  assert.equal(railMode(760), 'float')
+  assert.equal(railMode(1080), 'float')
+  assert.equal(railMode(RAIL_DOCK_PX - 1), 'float')
+  assert.equal(railMode(RAIL_DOCK_PX), 'dock')
+  assert.equal(railMode(1920), 'dock')
 })

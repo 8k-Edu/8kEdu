@@ -3,6 +3,7 @@ import React, { useEffect, useRef, useState } from 'react'
 import { useWidget } from './PluginWidget'
 import { formatTimelineTime } from './timeline.js'
 import { appRoot } from './route.js'
+import { railMode } from './nav.js'
 
 type WidgetSpec = import('./refinement.js').WidgetSpec
 type Concept = import('./api-types').Concept
@@ -79,6 +80,17 @@ export function useNarrow(max = 900): boolean {
     return () => mq.removeEventListener('change', sync)
   }, [max])
   return narrow
+}
+
+export function useRailMode(): 'sheet' | 'float' | 'dock' {
+  const [mode, setMode] = useState(() => railMode(window.innerWidth))
+  useEffect(() => {
+    const sync = () => setMode(railMode(window.innerWidth))
+    sync()
+    addEventListener('resize', sync)
+    return () => removeEventListener('resize', sync)
+  }, [])
+  return mode
 }
 
 export const jsonOr = async <T,>(url: string, fallback: T): Promise<T> => {
