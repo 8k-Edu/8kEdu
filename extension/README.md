@@ -170,6 +170,20 @@ Two browser facts this suite is built around, both learned the hard way:
 
 `KEDU_HEADED=1 npm test` runs it with a visible window when you need to watch.
 
+## Releasing
+
+A release is a `v*` tag whose version equals `manifest.json`'s. The tag workflow validates the
+manifest, runs these tests, packages a reproducible zip, attests it and publishes the zip,
+checksum and SBOM to a GitHub Release. Locally:
+
+```bash
+python3 scripts/package-extension.py --tag v0.1.0 --out-dir dist
+```
+
+The zip holds only `manifest.json`, `icons/` and `src/`. Cutting a release, verifying the
+artifact, and the manual Chrome Web Store / Brave upload are covered in
+[`docs/extension-release.md`](../docs/extension-release.md).
+
 ## Server side
 
 `POST /api/frame-widget` (in `serve.py`) is the extension's endpoint: it takes the captured
