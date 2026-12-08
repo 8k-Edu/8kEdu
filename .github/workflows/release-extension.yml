@@ -1,0 +1,177 @@
+name: Extension release
+
+# Releases are cut by pushing a v* tag, so ordinary PR CI in ci.yml is untouched. The tag is
+# the single source of truth: it must equal extension/manifest.json's version, which is also
+# the version inside the packaged zip. workflow_dispatch rebuilds an existing tag (publish
+# off keeps the artifacts on the run instead of touching the release).
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag to build, e.g. v0.1.0 — must match extension/manifest.json'
+        required: true
+        type: string
+      publish:
+        description: 'Create or update the GitHub Release (off = build and attest only)'
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: extension-release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    env:
+      TAG: ${{ github.event.inputs.tag || github.ref_name }}
+    steps:
+      # Tags, not just the commit, so the previous release can be found and the release notes
+      # can be generated from history.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - name: Check the tag against the manifest
+        id: manifest
+        run: |
+          set -euo pipefail
+          python3 scripts/package-extension.py --tag "$TAG" --validate-only | tee -a "$GITHUB_OUTPUT"
+
+      - name: Require a version newer than the last release
+        run: |
+          set -euo pipefail
+          new="${TAG#v}"
+          previous=$(git tag --list 'v*' --sort=-v:refname | grep -vx "$TAG" | head -n 1 || true)
+          if [ -z "$previous" ]; then
+            echo "No earlier release tag: $TAG is the first."
+            exit 0
+          fi
+          old="${previous#v}"
+          newest=$(printf '%s\n%s\n' "$old" "$new" | sort -V | tail -n 1)
+          if [ "$new" = "$old" ] || [ "$newest" != "$new" ]; then
+            echo "::error::$TAG must be greater than the last release, $previous"
+            exit 1
+          fi
+          echo "Previous release: $previous"
+
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: extension/package-lock.json
+
+      - name: Install
+        working-directory: extension
+        run: npm ci
+
+      - name: Type check
+        working-directory: extension
+        run: npm run typecheck
+
+      - name: Lint
+        working-directory: extension
+        run: npm run lint
+
+      - name: Install Chromium
+        working-directory: extension
+        run: npx playwright install --with-deps chromium
+
+      - name: Test
+        working-directory: extension
+        run: npm test
+
+      - name: Package
+        id: package
+        run: |
+          set -euo pipefail
+          python3 scripts/package-extension.py --tag "$TAG" --out-dir dist | tee -a "$GITHUB_OUTPUT"
+          (cd dist && sha256sum -c "8kedu-extension-${{ steps.manifest.outputs.version }}.zip.sha256")
+
+      - name: SBOM
+        working-directory: extension
+        run: |
+          set -euo pipefail
+          sbom="../dist/8kedu-extension-${{ steps.manifest.outputs.version }}.cdx.json"
+          npm sbom --package-lock-only --sbom-format=cyclonedx > "$sbom"
+          jq -r '"SBOM: \(.bomFormat) \(.specVersion), \(.components | length) components"' "$sbom"
+
+      # Provenance binds the zip's digest to this commit and workflow run, which is what
+      # `gh attestation verify` checks.
+      - name: Attest the zip
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: dist/8kedu-extension-*.zip
+
+      - name: Collect release notes
+        id: notes
+        if: github.event_name == 'push' || github.event.inputs.publish == 'true'
+        run: |
+          set -euo pipefail
+          notes="dist/release-notes.md"
+          if [ -f CHANGELOG.md ] && awk -v version="${{ steps.manifest.outputs.version }}" '
+              index($0, "## [" version "]") == 1 { found = 1; next }
+              found && /^## / { exit }
+              found' CHANGELOG.md > "$notes" && [ -s "$notes" ]; then
+            echo "notes=$notes" >> "$GITHUB_OUTPUT"
+            echo "Release notes taken from CHANGELOG.md"
+          else
+            rm -f "$notes"
+            echo "No CHANGELOG.md section for this version; GitHub will generate the notes"
+          fi
+
+      - name: Publish the release
+        if: github.event_name == 'push' || github.event.inputs.publish == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NOTES: ${{ steps.notes.outputs.notes }}
+        run: |
+          set -euo pipefail
+          version="${{ steps.manifest.outputs.version }}"
+          files=("dist/8kedu-extension-$version.zip" "dist/8kedu-extension-$version.zip.sha256" "dist/8kedu-extension-$version.cdx.json")
+          if gh release view "$TAG" > /dev/null 2>&1; then
+            gh release upload "$TAG" "${files[@]}" --clobber
+            if [ -n "${NOTES:-}" ]; then
+              gh release edit "$TAG" --notes-file "$NOTES"
+            fi
+            echo "Updated the existing release $TAG"
+          else
+            args=(release create "$TAG" "${files[@]}" --verify-tag --title "8kEdu extension $TAG")
+            if [ -n "${NOTES:-}" ]; then
+              args+=(--notes-file "$NOTES")
+            else
+              args+=(--generate-notes)
+            fi
+            gh "${args[@]}"
+          fi
+
+      - name: Keep the artifacts on a build-only run
+        if: github.event_name == 'workflow_dispatch' && github.event.inputs.publish != 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: extension-${{ env.TAG }}
+          path: dist/
+          retention-days: 14
+
+      - name: Summarize
+        run: |
+          {
+            echo "### 8kEdu extension ${{ steps.manifest.outputs.version }}"
+            echo
+            echo '```'
+            cat "dist/8kedu-extension-${{ steps.manifest.outputs.version }}.zip.sha256"
+            echo '```'
+            echo
+            echo "Verify: gh attestation verify <zip> --repo ${{ github.repository }}"
+            echo "Checksum: shasum -a 256 -c <zip>.sha256"
+          } >> "$GITHUB_STEP_SUMMARY"
