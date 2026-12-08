@@ -31,13 +31,14 @@ jobs:
       extension: ${{ steps.filter.outputs.extension }}
     steps:
       # Pull requests diff through the API; a push needs history to diff before..after.
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         if: github.event_name == 'push'
         with:
+          persist-credentials: false
           fetch-depth: 0
       # base: before makes a push compare before..after; on a branch's first push the all-zero
       # SHA falls back to a diff against the default branch. Ignored for pull_request events.
-      - uses: dorny/paths-filter@v4
+      - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
         id: filter
         with:
           base: ${{ github.event.before }}
@@ -64,6 +65,24 @@ jobs:
               - 'devtools/panel/**'
               - '.github/workflows/ci.yml'
 
+  # Pull requests only: the action diffs the dependency manifests of the base and head refs, so
+  # a push has nothing to compare. No checkout is needed; it reads the manifests through the API.
+  dependencies:
+    name: Dependency review
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
+        with:
+          fail-on-severity: high
+          allow-licenses: MIT, Apache-2.0, BSD-2-Clause, BSD-3-Clause, ISC
+          # `pull-requests: read` above only works with no PR comment.
+          comment-summary-in-pr: never
+
   python:
     needs: changes
     # Keeps the required check present; each step fails open if change detection itself broke.
@@ -71,9 +90,11 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         if: needs.changes.result != 'success' || needs.changes.outputs.python == 'true'
-      - uses: astral-sh/setup-uv@v7
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7.6
         if: needs.changes.result != 'success' || needs.changes.outputs.python == 'true'
         with:
           enable-cache: true
@@ -93,9 +114,11 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         if: needs.changes.result != 'success' || needs.changes.outputs.python == 'true'
-      - uses: astral-sh/setup-uv@v7
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7.6
         if: needs.changes.result != 'success' || needs.changes.outputs.python == 'true'
         with:
           enable-cache: true
@@ -117,9 +140,11 @@ jobs:
       run:
         working-directory: app
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         if: needs.changes.result != 'success' || needs.changes.outputs.app == 'true'
-      - uses: actions/setup-node@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         if: needs.changes.result != 'success' || needs.changes.outputs.app == 'true'
         with:
           node-version: 22
@@ -152,9 +177,11 @@ jobs:
       run:
         working-directory: extension
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         if: needs.changes.result != 'success' || needs.changes.outputs.extension == 'true'
-      - uses: actions/setup-node@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         if: needs.changes.result != 'success' || needs.changes.outputs.extension == 'true'
         with:
           node-version: 22
@@ -169,7 +196,7 @@ jobs:
       - name: Cache Playwright browsers
         if: needs.changes.result != 'success' || needs.changes.outputs.extension == 'true'
         id: playwright-cache
-        uses: actions/cache@v6
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/ms-playwright
           key: playwright-${{ runner.os }}-${{ steps.playwright.outputs.version }}-${{ hashFiles('extension/package-lock.json') }}
@@ -187,7 +214,7 @@ jobs:
         run: npx playwright install-deps chromium
       - run: npm test
         if: needs.changes.result != 'success' || needs.changes.outputs.extension == 'true'
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure()
         with:
           name: extension-test-results
@@ -215,8 +242,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          persist-credentials: false
           fetch-depth: 0
       - name: Install gitleaks
         env:
