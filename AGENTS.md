@@ -36,6 +36,7 @@ uv run ty check                   # Python types (strict; CI-enforced)
 ./run.sh --stop                   # stop it; --loop adds the 60s heartbeat
 cd extension && npm test          # extension suite, hermetic, ~8s
 node extension/tests/brave-probe.mjs   # real browser: side panel, gestures, native closes
+supabase start && scripts/verify-migrations.sh   # migrations apply + RLS/grants (CI-enforced)
 ```
 
 `.env` holds backend config; see `.env.example` for every knob. `run.sh` sources `.env` after

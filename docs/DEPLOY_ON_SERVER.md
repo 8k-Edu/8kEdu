@@ -160,16 +160,44 @@ environment, and stays disabled until you set them.
 
 ## 4. Database
 
-The schema lives in `supabase/migrations/`. Apply it once against your Supabase project:
+The schema lives in `supabase/migrations/`. Applying it is a separate, manual step: nothing in
+CI or the deploy writes to the database, so a migration reaches production only when you run
+`supabase db push` yourself. Do that **before** the code that needs it reaches `main`.
 
 ```bash
-# Option A — Supabase CLI (recommended)
 supabase link --project-ref <project-ref>
 supabase db push
+```
 
-# Option B — psql, run each migration in order
+`supabase db push` applies each file in `supabase/migrations/` in lexical order and records the
+version in `supabase_migrations.schema_migrations`. Two gates depend on that table:
+
+- **CI** (`Migrations` job) starts a fresh local Supabase stack, applies every migration from an
+  empty database, then runs `scripts/verify-migrations.sh`. It fails if a migration does not
+  apply, if a file is missing from the history table, or if the resulting schema loses an
+  expected table/column, RLS, a policy, or the grants that keep the publishable key out of
+  private tables. Add the `Migrations` check to the `dev`/`main` rulesets so it blocks merges
+  like the other required contexts.
+- **`scripts/deploy.sh`** runs `scripts/check-migrations.sh` before it builds anything. If any
+  local migration version is absent from the server's history table, the deploy stops with the
+  missing filenames and changes nothing. It never applies migrations itself.
+
+Applying by hand with `psql` works, but it does not write the history table, so the deploy gate
+will refuse until the version is recorded:
+
+```bash
 for f in supabase/migrations/*.sql; do psql "$SUPABASE_DB_URL" -f "$f"; done
 ```
+
+```sql
+-- once per file just applied, so scripts/check-migrations.sh sees it
+insert into supabase_migrations.schema_migrations(version, name)
+values ('<14-digit version>', '<name>') on conflict do nothing;
+```
+
+The only bypass is `KEDU_ALLOW_UNTRACKED_MIGRATIONS=1 scripts/deploy.sh`, which warns and
+continues; it exists to unblock a database whose history table is behind reality, not as a
+routine.
 
 (Optional) seed credits for a demo user — cloud generation costs 1 credit each:
 
@@ -418,15 +446,17 @@ under pm2 (`deploy/ecosystem.config.js`) and serves two builds:
 
 It runs these steps and stops at the first failure:
 
-1. Fast-forwards the checkout to `origin/dev`. It refuses if the checkout is on another branch or has edits to tracked files.
+1. Fast-forwards the checkout to the deploy branch (`origin/main` by default, `origin/dev` when `KEDU_DEPLOY_BRANCH=dev`). It refuses if the checkout is on another branch or has edits to tracked files.
 2. Runs `uv sync --frozen`, and `npm ci` in `app/` when `package-lock.json` has changed.
-3. Builds both sites into `app/dist-new` and `app/dist-root-new`.
-4. Runs `scripts/check-build.sh` over both builds. Any dotfile, `*.log` or `*.lock`, at any depth, aborts the deploy before anything live changes. A build once shipped `data/.cloud_endpoint.json`, which held an API key.
-5. Swaps each new build into place with an atomic `renameat2(RENAME_EXCHANGE)`. The previous build moves to `app/dist.bak-<timestamp>` and `app/dist-root.bak-<timestamp>`.
-6. Runs `pm2 restart kedu-serve kedu-api`.
-7. Smoke-checks `http://127.0.0.1:8756/api/catalog/feed?limit=1` for up to 30 s.
-   - **Pass:** it deletes every older `*.bak-*`, so exactly one dated backup remains. It then records the sha in `data/.deployed-sha`.
-   - **Fail:** it swaps the backups back in and exits 1. Only the builds roll back. The code stays at the new commit and pm2 keeps running it.
+3. Runs `scripts/check-migrations.sh`: every version in `supabase/migrations/` must be present in the server's `supabase_migrations.schema_migrations`. A missing one stops the deploy before it builds, with the filenames and no changes. It never applies a migration; see §4.
+4. Builds both sites into `app/dist-new` and `app/dist-root-new`.
+5. Runs `scripts/check-build.sh` over both builds. Any dotfile, `*.log` or `*.lock`, at any depth, aborts the deploy before anything live changes. A build once shipped `data/.cloud_endpoint.json`, which held an API key.
+6. Runs `scripts/backup-db.sh`, a gzipped `pg_dump` into `KEDU_BACKUP_DIR` (default `/home/projects/8kEdu/backups/db`), keeping the newest `KEDU_BACKUP_KEEP` (default 14). If `SUPABASE_DB_URL` is missing, `pg_dump` is not installed or the dump fails, the deploy stops here — still before anything live changes.
+7. Swaps each new build into place with an atomic `renameat2(RENAME_EXCHANGE)`. The previous build moves to `app/dist.bak-<timestamp>` and `app/dist-root.bak-<timestamp>`.
+8. Runs `pm2 restart kedu-serve kedu-api`.
+9. Smoke-checks `http://127.0.0.1:8756/api/catalog/feed?limit=1` for up to 30 s.
+   - **Pass:** it deletes every older `*.bak-*`, so exactly one dated build backup remains. It then records the sha in `data/.deployed-sha`.
+   - **Fail:** it swaps the build backups back in and exits 1. Only the builds roll back; the database dump stays, and the code stays at the new commit with pm2 running it.
 
 Only one deploy runs at a time, enforced by `flock` on `/tmp/kedu-deploy.lock`; a second run exits 0 without doing anything. Every step can be re-run safely.
 
@@ -560,6 +590,10 @@ service is needed.
 `scripts/backup-db.sh` writes a full logical `pg_dump` of the Supabase Postgres database to a
 timestamped, gzipped SQL file. It is independent of Supabase's own backups and of the build
 backups `scripts/deploy.sh` keeps — the copy you control and can restore yourself.
+
+`scripts/deploy.sh` also runs it as step 6 of every deploy, immediately before the new builds
+go live, so there is always a dump from just before the code changed. It uses the same
+`SUPABASE_DB_URL` and retention as the nightly run below, and a failed dump aborts the deploy.
 
 ### Install the matching client
 
