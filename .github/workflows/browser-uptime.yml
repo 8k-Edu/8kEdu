@@ -1,0 +1,93 @@
+name: Browser uptime
+
+# Production hourly, dev once a day at 05:00 CST (11:00 UTC). A real Chromium load catches a
+# broken build or asset that /api/health cannot see. Scheduled workflows run on the default
+# branch only; one runner per trigger keeps the hourly production check cheap.
+on:
+  schedule:
+    - cron: '17 * * * *'
+    - cron: '0 11 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: browser-uptime
+  cancel-in-progress: false
+
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: extension/package-lock.json
+
+      - name: Read the Playwright version
+        id: playwright
+        working-directory: extension
+        run: |
+          version=$(node -p "require('./package-lock.json').packages['node_modules/playwright-core'].version")
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      - name: Cache Playwright browsers
+        id: playwright-cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ steps.playwright.outputs.version }}
+
+      - run: npm ci
+        working-directory: extension
+
+      - name: Install Chromium
+        if: steps.playwright-cache.outputs.cache-hit != 'true'
+        working-directory: extension
+        run: npx playwright install --with-deps chromium
+
+      - name: Install Chromium system dependencies
+        if: steps.playwright-cache.outputs.cache-hit == 'true'
+        working-directory: extension
+        run: npx playwright install-deps chromium
+
+      - name: Choose targets
+        id: targets
+        env:
+          SCHEDULE: ${{ github.event.schedule }}
+        run: |
+          case "$SCHEDULE" in
+            '17 * * * *')
+              echo 'urls=https://8kedu.com/' >> "$GITHUB_OUTPUT"
+              ;;
+            '0 11 * * *')
+              echo 'urls=https://dev.perspectivity.co/8kedu/' >> "$GITHUB_OUTPUT"
+              ;;
+            *)
+              {
+                echo 'urls<<EOF'
+                echo 'https://8kedu.com/'
+                echo 'https://dev.perspectivity.co/8kedu/'
+                echo 'EOF'
+              } >> "$GITHUB_OUTPUT"
+              ;;
+          esac
+
+      - name: Browser smoke
+        working-directory: extension
+        env:
+          TARGETS: ${{ steps.targets.outputs.urls }}
+        run: |
+          set -euo pipefail
+          while IFS= read -r url; do
+            [ -n "$url" ] || continue
+            echo "::group::browser smoke $url"
+            node ../scripts/browser-smoke.mjs "$url"
+            echo "::endgroup::"
+          done <<< "$TARGETS"

@@ -32,6 +32,62 @@ jobs:
             exit 1
           fi
 
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7.6
+        with:
+          enable-cache: true
+          cache-dependency-glob: uv.lock
+
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            app/package-lock.json
+            extension/package-lock.json
+
+      - name: Install Python dependencies
+        run: uv sync --frozen
+
+      - name: Install app dependencies
+        run: npm ci
+        working-directory: app
+
+      - name: Install extension dependencies
+        run: npm ci
+        working-directory: extension
+
+      - name: Read the Playwright version
+        id: playwright
+        working-directory: extension
+        run: |
+          version=$(node -p "require('./package-lock.json').packages['node_modules/playwright-core'].version")
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      - name: Cache Playwright browsers
+        id: playwright-cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ steps.playwright.outputs.version }}
+
+      - name: Install Chromium
+        if: steps.playwright-cache.outputs.cache-hit != 'true'
+        working-directory: extension
+        run: npx playwright install --with-deps chromium
+
+      - name: Install Chromium system dependencies
+        if: steps.playwright-cache.outputs.cache-hit == 'true'
+        working-directory: extension
+        run: npx playwright install-deps chromium
+
+      # Blocks the SSH deploy below: a broken candidate never touches live.
+      - name: Candidate preflight and browser smoke
+        run: scripts/ci-preflight.sh --browser
+
       - name: deploy
         env:
           HOST: ${{ secrets.DEPLOY_HOST }}
@@ -61,3 +117,7 @@ jobs:
           set -euo pipefail
           ssh -i ~/.ssh/id_deploy -o IdentitiesOnly=yes -o BatchMode=yes "$USER@$HOST" \
             "test \"\$(cat /home/projects/8kEdu/data/.deployed-sha)\" = \"$SHA\""
+
+      - name: Production browser smoke
+        working-directory: extension
+        run: node ../scripts/browser-smoke.mjs https://8kedu.com/
