@@ -38,7 +38,9 @@ jobs:
       run:
         working-directory: extension
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - run: npm ci
 
       - name: Look for linux baselines
@@ -71,7 +73,7 @@ jobs:
           npx playwright test tests/visual.spec.js --update-snapshots
           find tests/__screenshots__/linux -name '*.png' -print
 
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: github.event_name == 'workflow_dispatch' && inputs.update
         with:
           name: linux-baselines
@@ -79,9 +81,22 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure()
         with:
           name: visual-test-results
           path: extension/test-results/
           retention-days: 7
+
+      - name: File failure in Linear
+        if: failure() && !(github.event_name == 'workflow_dispatch' && inputs.update)
+        working-directory: ${{ github.workspace }}
+        env:
+          LINEAR_CLIENT_ID: ${{ secrets.LINEAR_CLIENT_ID }}
+          LINEAR_CLIENT_SECRET: ${{ secrets.LINEAR_CLIENT_SECRET }}
+          QA_KIND: visual
+          QA_PR_AUTHOR: ${{ github.event.pull_request.user.login }}
+          QA_SUMMARY: Visual comparison failed
+          QA_ARTIFACT: extension/test-results/console-errors.json
+          QA_RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: node devtools/qa/file-issue.mjs
