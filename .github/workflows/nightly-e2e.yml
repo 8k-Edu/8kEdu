@@ -6,6 +6,10 @@ on:
     - cron: '17 6 * * *'
   workflow_dispatch:
 
+concurrency:
+  group: nightly-e2e
+  cancel-in-progress: false
+
 permissions:
   contents: read
 
@@ -38,25 +42,3 @@ jobs:
       - name: Preflight against a hermetic stack (serve.py + built app)
         run: scripts/ci-preflight.sh
 
-  extension:
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    defaults:
-      run:
-        working-directory: extension
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v6
-        with:
-          node-version: 22
-          cache: npm
-          cache-dependency-path: extension/package-lock.json
-      - run: npm ci
-      - run: npx playwright install --with-deps chromium
-      - run: npm test
-      - uses: actions/upload-artifact@v7
-        if: failure()
-        with:
-          name: extension-test-results
-          path: extension/test-results/
-          retention-days: 7

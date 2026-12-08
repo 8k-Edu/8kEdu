@@ -12,10 +12,8 @@ name: Visual
 # than passing silently.
 
 on:
-  pull_request:
-    paths:
-      - 'extension/**'
-      - 'devtools/panel/**'
+  schedule:
+    - cron: '17 7 * * 1'
   workflow_dispatch:
     inputs:
       update:

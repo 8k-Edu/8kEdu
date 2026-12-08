@@ -12,8 +12,8 @@ export default defineConfig({
     timeout: 15000,
     toHaveScreenshot: { animations: 'disabled', caret: 'hide', maxDiffPixelRatio: 0.002 },
   },
-  fullyParallel: false,
-  workers: 1,
+  fullyParallel: true,
+  workers: process.env.CI ? 2 : 1,
   retries: 0,
   reporter: [['list'], ['junit', { outputFile: 'test-results/junit.xml' }]],
   use: {
