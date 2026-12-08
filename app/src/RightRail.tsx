@@ -1,6 +1,6 @@
 import type { CSSProperties, ComponentType, ReactNode, RefObject } from 'react'
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { CATALOG, LiveWidget, P, Stamp, go, mono, thumb, useNarrow, videoData } from './surface'
+import { CATALOG, LiveWidget, P, Stamp, go, mono, thumb, useRailMode, videoData } from './surface'
 import { buildConceptIndex, searchTranscript, significantTokens } from './studyguide.js'
 import { SignInDialog } from './SignInDialog'
 
@@ -543,7 +543,7 @@ interface RightRailProps {
 export function RightRail({ T, videoId, cues, concepts, onSeek, onMint, onGenerate, suggestions,
   at, onPullTranscript, onAsk,
   hidden, engine, showMoments = true }: RightRailProps) {
-  const narrow = useNarrow(1100)
+  const mode = useRailMode()
   const [open, setOpen] = useRailOpen()
   const [tab, setTab] = useState('assistant')
   const [q, setQ] = useState('')
@@ -558,7 +558,7 @@ export function RightRail({ T, videoId, cues, concepts, onSeek, onMint, onGenera
 
   const grounded = Boolean(videoId) && (cues || []).length > 0
   // Only a lecture earns a column of its own; elsewhere there is no document to sit beside.
-  const docked = Boolean(videoId) && !narrow
+  const docked = Boolean(videoId) && mode === 'dock'
 
   useEffect(() => {
     const node = slotRef.current
@@ -574,7 +574,7 @@ export function RightRail({ T, videoId, cues, concepts, onSeek, onMint, onGenera
     ro.observe(node)
     addEventListener('resize', measure)
     return () => { ro.disconnect(); removeEventListener('resize', measure) }
-  }, [open, narrow, docked])
+  }, [open, mode, docked])
 
   const index = useConceptIndex(open && (!grounded || tab === 'similar'))
 
@@ -669,12 +669,17 @@ export function RightRail({ T, videoId, cues, concepts, onSeek, onMint, onGenera
     { id: 'similar', label: 'Similar' },
   ]
 
-  const frame: CSSProperties = narrow
-    ? { position: 'fixed', left: 0, right: 0, bottom: 0, height: '72vh', borderTop: `1px solid ${T.line}`, zIndex: 8 }
+  // The sheet is only for phones. Anything wider floats, and a docked column is reserved by the
+  // page grid; a 72vh sheet at 1080×1920 buried the lecture for a panel with 400px of content.
+  const frame: CSSProperties = mode === 'sheet'
+    ? { position: 'fixed', left: 0, right: 0, bottom: 0, maxHeight: '70vh',
+        borderTop: `1px solid ${T.line}`, borderRadius: '16px 16px 0 0', zIndex: 8,
+        boxShadow: '0 -14px 40px rgba(0,0,0,.35)' }
     : docked
       ? { position: 'fixed', top: 12, bottom: 12, width: slot.width, left: slot.left,
           border: `1px solid ${T.line}`, borderRadius: 14, zIndex: 7 }
-      : { position: 'fixed', right: 20, bottom: 20, width: 380, maxHeight: 'min(62vh, 560px)',
+      : { position: 'fixed', right: 20, bottom: 20, width: 'min(400px, calc(100vw - 32px))',
+          maxHeight: 'min(70vh, 620px)',
           border: `1px solid ${T.line}`, borderRadius: 16, zIndex: 8,
           boxShadow: '0 18px 50px rgba(0,0,0,.4)' }
 
