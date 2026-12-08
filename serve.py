@@ -2177,6 +2177,202 @@ def _attribution(owner: str, caller: str) -> dict[str, object]:
     return {"mine": False, "by": "another learner"}
 
 
+# --- client-executed models: the key and the frame stay in the browser ------------------------
+# A learner's own provider key is theirs; holding it here to make the call on their behalf is the
+# one thing that cannot be undone later. So for BYOK (and, next, a local LM Studio/Ollama server)
+# the server hands out the prompt and takes the model's answer back, while the browser makes the
+# request. Nothing in between carries a credential, and no captured frame is uploaded.
+#
+# The prompt is still authored and versioned here: the client relays it, it does not contain it.
+_PREPARED_TTL_S = 600
+_PREPARED_MAX = 512
+
+
+class _Prepared(TypedDict):
+    video: str
+    time: float
+    key: str
+    hash: str
+    model: str
+    handle: str
+    owner: str
+    t_start: float
+    expires_at: float
+
+
+_prepared: dict[str, _Prepared] = {}
+_prepared_lock = threading.Lock()
+CLIENT_ENGINES = ("lmstudio", "ollama")
+_OUTPUT_MAX_CHARS = 200_000
+
+
+class PrepareAsk(BaseModel):
+    video: str
+    time: float = 0
+    text: str = ""
+    ask: str = ""
+    engine: str            # byok:<provider>, lmstudio or ollama — never a url
+    model: str = ""
+    x: float | None = None  # optional region within the caller's own capture, normalized 0..1
+    y: float | None = None
+    w: float | None = None
+    h: float | None = None
+
+
+class FinalizeAsk(BaseModel):
+    request_id: str
+    output: str = ""
+
+
+def _client_endpoint(engine: str) -> dict[str, object] | None:
+    """Where the caller's own key or local server lives. A model endpoint is not a credential;
+    the key that opens it never reaches this function."""
+    if engine.startswith("byok:"):
+        provider = BYOK_PROVIDERS.get(engine.split(":", 1)[1])
+        if provider is None:
+            return None
+        return {"engine": engine, "label": provider["label"], "base_url": provider["base_url"],
+                "auth": provider["auth"], "model": provider["default_model"]}
+    if engine in CLIENT_ENGINES:
+        return {"engine": engine, "label": engine, "auth": "none", "model": "",
+                "base_url": LMSTUDIO_URL if engine == "lmstudio" else OLLAMA_URL}
+    return None
+
+
+def _normalized_box(req: PrepareAsk) -> tuple[float, float, float, float] | None:
+    """The same clamp /api/frame-widget applies before hashing a region, without the image."""
+    if req.x is None or req.y is None or req.w is None or req.h is None:
+        return None
+    if req.w < MIN_REGION or req.h < MIN_REGION:
+        return None
+    x, y = max(0.0, min(1.0, req.x)), max(0.0, min(1.0, req.y))
+    w, h = min(req.w, 1.0 - x), min(req.h, 1.0 - y)
+    if w < MIN_REGION or h < MIN_REGION:
+        return None
+    return x, y, w, h
+
+
+@app.post("/api/frame-widget/prepare")
+def prepare_frame_widget(req: PrepareAsk, authorization: str | None = Header(default=None),
+                         origin: str | None = Header(default=None)):
+    """The prompt for a frame the caller already has, and where to send it themselves."""
+    if not re.fullmatch(r"[A-Za-z0-9_-]{11}", req.video):
+        return JSONResponse(status_code=400, content={"error": "not a YouTube video id"})
+    endpoint = _client_endpoint(req.engine)
+    if endpoint is None:
+        return JSONResponse(status_code=400,
+                            content={"error": f"{req.engine!r} is not a client-executed engine"})
+    try:
+        handle = _byo_handle(authorization, origin)
+    except CloudUnavailable as e:
+        return _refused(e)
+    retry_after = _byok_analysis_limiter.hit(handle)
+    if retry_after is not None:
+        return _too_many(retry_after, "requests with your own key")
+
+    _collect_transcript(req.video)
+    if not req.text.strip():
+        req.text = _window_around(req.video, req.time)
+    genre = _genre_for(req.video, req.text)
+    model = req.model or str(endpoint["model"])
+    key = _moment_key(req.video, req.time)
+    box = _normalized_box(req)
+    h = (_region_hash(req.video, key, *box, genre, model) if box
+         else _prompt_hash(req.video, key, req.text[:1000], genre, model))
+    owner = _owner_for(authorization)
+
+    cached = _cache_get(h)
+    if cached is not None:
+        ev = {"handle": handle, "video_id": req.video, "t_s": req.time, "frame_file": key,
+              "kind": "capture", "model": model, "frame_source": "client", "cache_hit": True,
+              "spec_valid": "widget" in cached, "widget_kind": cached.get("widget", "answer"),
+              "t_total_ms": 0}
+        _fire_event(ev)
+        return {"cached": True, "result": _persisted(cached, req.video, owner, ev),
+                "prompt_version": PROMPT_VERSION, "model": model}
+
+    context = (
+        f'Teacher is saying: "{req.text[:1000]}"\n\n'
+        + ("The image is the EXACT region of the screen the student just circled — they want "
+           "THIS drawing/figure/equation to come alive as a widget."
+           if box else
+           "The image is the frame the student is looking at right now.")
+        + (f' They added: "{req.ask[:200]}"' if req.ask else "")
+        + "\nEmit the concept spec JSON for what is on screen."
+    )
+    request_id = secrets.token_urlsafe(18)
+    now = time.time()
+    with _prepared_lock:
+        for stale in [sid for sid, held in _prepared.items() if held["expires_at"] <= now]:
+            _prepared.pop(stale, None)
+        while len(_prepared) >= _PREPARED_MAX:
+            _prepared.pop(next(iter(_prepared)), None)
+        _prepared[request_id] = {
+            "video": req.video, "time": req.time, "key": key, "hash": h, "model": model,
+            "handle": handle, "owner": owner, "t_start": time.perf_counter(),
+            "expires_at": now + _PREPARED_TTL_S,
+        }
+    return {
+        "request_id": request_id,
+        "prompt_version": PROMPT_VERSION,
+        "system": compose_system(genre),
+        "user": context,
+        "model": model,
+        "endpoint": endpoint,
+        # OpenAI-compatible providers can be held to JSON; the prompt already asks for only that.
+        "response_format": {"type": "json_object"},
+        "expires_at": now + _PREPARED_TTL_S,
+    }
+
+
+@app.post("/api/frame-widget/finalize")
+def finalize_frame_widget(req: FinalizeAsk, authorization: str | None = Header(default=None),
+                          origin: str | None = Header(default=None)):
+    """The model's answer, brought back for the validation, caching and rendering it is not
+    allowed to skip — the client that made the call is not trusted with the spec."""
+    with _prepared_lock:
+        held = _prepared.pop(req.request_id, None)
+    if held is None:
+        return JSONResponse(status_code=410, content={"error": "this request expired — ask again"})
+    if held["expires_at"] <= time.time():
+        return JSONResponse(status_code=410, content={"error": "this request expired — ask again"})
+    if len(req.output) > _OUTPUT_MAX_CHARS:
+        return JSONResponse(status_code=413, content={"error": "that answer is too large"})
+    try:
+        handle = _byo_handle(authorization, origin)
+    except CloudUnavailable as e:
+        return _refused(e)
+    if handle != held["handle"]:
+        return JSONResponse(status_code=403, content={"error": "that request belongs to someone else"})
+
+    video, at = held["video"], held["time"]
+    ev: dict[str, object] = {"handle": handle, "video_id": video, "t_s": at,
+                             "frame_file": held["key"], "kind": "capture",
+                             "model": held["model"], "frame_source": "client",
+                             "cache_hit": False, "t_total_ms": _ms(held["t_start"])}
+    spec = extract_json(req.output)
+    if spec is None or not valid(spec):
+        answer = (spec or {}).get("explanation") or ""
+        if answer:
+            out = {"answer": answer, "time": at}
+            _cache_put(held["hash"], video, out)
+            ev.update(spec_valid=False, widget_kind="answer")
+            _fire_event(ev)
+            return out
+        ev.update(spec_valid=False, widget_kind="none", error="couldn't read that frame")
+        _fire_event(ev)
+        return {"error": "couldn't read that frame", "raw": req.output[:300]}
+
+    spec = _clamp_spreadsheet(spec)
+    spec["time"] = at
+    spec["user_made"] = True
+    spec["source"] = "extension"
+    _cache_put(held["hash"], video, spec)
+    ev.update(spec_valid=True, widget_kind=spec.get("widget"))
+    _fire_event(ev)
+    return _persisted(spec, video, held["owner"], ev)
+
+
 @app.get("/api/saved-widgets")
 def saved_widgets(video: str = DEFAULT_VIDEO,
                   authorization: str | None = Header(default=None)):
