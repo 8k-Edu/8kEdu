@@ -607,6 +607,25 @@ async function PANEL_loadEngines() {
   }
   engine.value = PANEL_catalogue.some(x => x.id === saved.engine) ? saved.engine || '' : PANEL_catalogue[0].id
   PANEL_fillModels(saved.model)
+  void PANEL_publishIfUnset()
+}
+
+// The shared store is what the dashboard reads, and it forgets on a server restart while this
+// surface still remembers. Publishing only when it is empty restores the choice after a restart
+// and can never replace one somebody just made.
+async function PANEL_publishIfUnset() {
+  try {
+    const shared = /** @type {{ source?: string }} */ (
+      await (await fetch(PANEL_ownBase() + '/api/prefs')).json())
+    if (shared.source) return
+  } catch { return /* an older server has no shared prefs */ }
+  const engine = PANEL_select('#engine').value
+  if (!engine) return
+  fetch(PANEL_ownBase() + '/api/prefs', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ source: PANEL_source, engine, model: PANEL_select('#model').value }),
+  }).catch(() => {})
 }
 
 // `persist` is false while painting what was already chosen: boot echoing the stored choice

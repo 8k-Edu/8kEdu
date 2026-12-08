@@ -794,11 +794,14 @@ interface CloudControlProps {
 function CloudControl({ T, identity, cloud, setCloud, enableCloud, billing, refreshBilling, onIdentity,
                        source, catalogue, engineId, modelId, onChoose, onKeysChanged }: CloudControlProps) {
   const available = useMemo(() => enginesFor(source, catalogue) as Engine[], [source, catalogue])
-  const chosen = useMemo(() => available.find(e => e.id === engineId) || null, [available, engineId])
+  const chosen = useMemo(() => available.find(e => e.id === (engineId || 'default')) || null, [available, engineId])
   const chosenModels = chosen?.models || []
   // Switching source must not leave the other source's engine selected, or the request would
-  // name an engine this source cannot route.
+  // name an engine this source cannot route. Re-picking the one you are on keeps its engine:
+  // that click used to replace a BYOK choice with local/default.
+  const current = available.some(e => e.id === engineId)
   const pickSource = (next: string) => {
+    if (next === source && current) return
     const first = (enginesFor(next, catalogue) as Engine[]).find(e => e.available !== false)
     onChoose({ source: next, engine: first?.id || '', model: first?.model || '' })
   }
@@ -1136,6 +1139,14 @@ export function Lecture({ videoId, role }: LectureProps) {
     void jsonOr<FeatureFlags | null>(P + '/api/flags', null).then(setFeatureFlags)
   }, [])
 
+  const applyPrefs = useCallback((prefs: Prefs) => {
+    // An empty answer is "nothing chosen yet", not "choose local": keep the server default.
+    if (!prefs.source) return
+    setSource(prefs.source)
+    setEngineId(prefs.engine || '')
+    setModelId(prefs.model || '')
+  }, [])
+
   useEffect(() => {
     let alive = true
     void Promise.all([
@@ -1145,12 +1156,22 @@ export function Lecture({ videoId, role }: LectureProps) {
       .then(([cat, prefs]) => {
         if (!alive) return
         setCatalogue(cat.engines || [])
-        if (prefs.source) setSource(prefs.source)
-        if (prefs.engine) setEngineId(prefs.engine)
-        if (prefs.model) setModelId(prefs.model)
+        applyPrefs(prefs)
       })
     return () => { alive = false }
-  }, [])
+  }, [applyPrefs])
+
+  // The extension is the other face of this one choice, so a switch made there has to land in a
+  // dashboard that is already open — otherwise the chip keeps naming the engine it booted with.
+  useEffect(() => {
+    const sync = () => {
+      if (document.visibilityState === 'hidden') return
+      void jsonOr<Prefs>(P + '/api/prefs', {}).then(applyPrefs)
+    }
+    addEventListener('focus', sync)
+    document.addEventListener('visibilitychange', sync)
+    return () => { removeEventListener('focus', sync); document.removeEventListener('visibilitychange', sync) }
+  }, [applyPrefs])
 
   // The 8kEdu source is the metered one, so the existing cloud flag follows it.
   useEffect(() => { setCloud(source === 'kedu') }, [source])
@@ -1173,8 +1194,9 @@ export function Lecture({ videoId, role }: LectureProps) {
     const label = (SOURCE_LIST.find(x => x.id === source)?.label || '').replace(/^\S+\s/, '')
     if (!label) return null
     // A model saved from an earlier session outlives its engine, so naming it when the engine
-    // is gone would promise something this request will not use.
-    const picked = (enginesFor(source, catalogue) as Engine[]).find(x => x.id === engineId)
+    // is gone would promise something this request will not use. No pick means the server
+    // default, which is an engine with a name of its own.
+    const picked = (enginesFor(source, catalogue) as Engine[]).find(x => x.id === (engineId || 'default'))
     if (!picked) return `${label} · not connected`
     const name = String(modelId || picked.model || '').replace(/^.*\//, '').slice(0, 22)
     return name ? `${label} · ${name}` : label

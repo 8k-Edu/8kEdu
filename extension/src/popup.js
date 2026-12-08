@@ -116,6 +116,8 @@
     paint()
     await check()
     await loadEngines()
+    // Switching source is a choice, so it reaches the dashboard; loading alone does not.
+    if (engineEl.value) remember(true)
     void keysRefresh()
     if (name === 'kedu') void billing()
   }
@@ -262,6 +264,18 @@
     const usable = catalogue.find((e) => e.id === want && e.available !== false)
     engine.value = (usable || catalogue.find((e) => e.available !== false) || catalogue[0]).id
     fillModels(picks[source]?.model || '')
+    void publishIfUnset()
+  }
+
+  // The shared store is what the dashboard reads, and it forgets on a server restart while this
+  // surface still remembers. Publishing only when it is empty restores the choice after a restart
+  // and can never replace one somebody just made.
+  async function publishIfUnset() {
+    try {
+      const shared = /** @type {KeduPrefs} */ (await (await fetch(ownBase() + '/api/prefs')).json())
+      if (shared.source) return
+    } catch { return /* an older server has no shared prefs */ }
+    if (engineEl.value) remember(true)
   }
 
   function emptyLabel() {
@@ -310,9 +324,15 @@
 
   // background.js reads the flat engine/model, so the active pick is mirrored there while the
   // per-source map keeps the others from leaking across a tab switch.
-  function remember() {
+  // Painting what was already chosen must not write it back: a boot-time echo would replace a
+  // choice just made in the panel or on the dashboard with this surface's default.
+  /**
+   * @param {boolean} [persist]
+   */
+  function remember(persist = false) {
     picks[source] = { engine: engineEl.value, model: modelEl.value }
     void chrome.storage.local.set({ picks, engine: engineEl.value, model: modelEl.value })
+    if (!persist) return
     // The dashboard is the same server's other face, so the choice is stored there rather than in
     // either surface's own storage — otherwise the two disagree about which engine is in use.
     {
@@ -874,8 +894,8 @@
     const target = /** @type {HTMLInputElement} */ (e.target)
     void chrome.storage.local.set({ panelOnClick: target.checked })
   })
-  engineEl.addEventListener('change', () => fillModels(''))
-  modelEl.addEventListener('change', remember)
+  engineEl.addEventListener('change', () => { fillModels(''); remember(true) })
+  modelEl.addEventListener('change', () => remember(true))
   for (const el of [api, app]) {
     // oxlint-disable-next-line typescript/no-misused-promises -- async DOM listener; the browser ignores the returned promise.
     el.addEventListener('change', async () => {
