@@ -29,10 +29,7 @@ jobs:
         with:
           version: 1.7.12
           pyflakes: false
-      # Not gating yet: nightly-e2e.yml and visual.yml still use floating tags and belong to
-      # another change. Drop continue-on-error once those are pinned so this blocks.
       - uses: zizmorcore/zizmor-action@1b4550e929643b8b26a62303c6bd64814271a4f1 # v0.9.2
-        continue-on-error: true
         with:
           version: '1.33.1'
           advanced-security: false
