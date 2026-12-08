@@ -633,6 +633,46 @@ test('a callback this extension did not start is left alone', async () => {
   expect(stray.isClosed()).toBe(false)
 })
 
+// The popup painted its own boot state back into the shared prefs, so opening it replaced the
+// engine chosen on the dashboard or in the panel with this surface's default (local/default).
+test('opening the popup does not overwrite the shared choice', async () => {
+  const own = await stubApi({
+    status: { enabled: true, signed_in: false },
+    prefs: { source: 'local', engine: 'default', model: 'stub-model' },
+  })
+  const { context: ctx, worker: w } = await launch(own.origin)
+  try {
+    const popup = await openPopup(ctx, w)
+    await expect.poll(() => popup.locator('#engine option').count()).toBeGreaterThan(0)
+    // Give a boot-time POST a chance to land; the point is that there is none.
+    await popup.waitForTimeout(800)
+
+    expect(own.received.filter(r => r.path === '/api/prefs' && r.method === 'POST')).toHaveLength(0)
+  } finally {
+    await ctx.close()
+    own.close()
+  }
+})
+
+// A restart empties the server's choice while the extension still remembers it. Saying nothing
+// leaves the dashboard on the server default (local) until somebody picks again.
+test('the panel restores an empty shared choice from its own', async () => {
+  const own = await stubApi({ status: { enabled: true, signed_in: false } })
+  const { context: ctx, worker: w } = await launch(own.origin)
+  try {
+    await openPanel(ctx, w)
+
+    await expect.poll(() => own.received.filter(
+      r => r.path === '/api/prefs' && r.method === 'POST').length).toBeGreaterThan(0)
+    const sent = request(own.received.filter(r => r.path === '/api/prefs' && r.method === 'POST').pop())
+    expect(sent.body?.source).toBe('local')
+    expect(sent.body?.engine).toBeTruthy()
+  } finally {
+    await ctx.close()
+    own.close()
+  }
+})
+
 // Where widgets are made is a separate question from where the keys live. API keys and prefs
 // live on the local server, so selecting the 8kEdu source must not make the popup ask a remote
 // server for them — that is what reported "start your local server" while it was running.
@@ -750,9 +790,10 @@ test('a choice made in the panel is written to the shared prefs', async () => {
 
   await panel.selectOption('#engine', 'lmstudio')
 
-  await expect.poll(() => api.received.filter(
-    r => r.path === '/api/prefs' && r.method === 'POST').length).toBeGreaterThan(0)
-  const sent = request(api.received.filter(r => r.path === '/api/prefs' && r.method === 'POST').pop())
+  const chosen = () => api.received.filter(
+    r => r.path === '/api/prefs' && r.method === 'POST' && request(r).body?.engine === 'lmstudio')
+  await expect.poll(() => chosen().length).toBeGreaterThan(0)
+  const sent = request(chosen().pop())
   expect(sent.body?.engine).toBe('lmstudio')
   expect(sent.body?.source).toBe('local')
 })
