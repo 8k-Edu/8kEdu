@@ -39,23 +39,7 @@ PIDS+=($!)
 # The page asks /pub/config for optional Supabase identity; the hermetic stack has no agent
 # API, so answer with the "not configured" shape instead of a proxy 502 the browser logs.
 if [ -n "$BROWSER" ] && ! curl -sf -m 1 http://127.0.0.1:8787/pub/config >/dev/null; then
-  .venv/bin/python - <<'PY' >"$OUT/agent-stub.log" 2>&1 &
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-
-class Handler(BaseHTTPRequestHandler):
-    def do_GET(self):
-        body = b"{}"
-        self.send_response(200)
-        self.send_header("Content-Type", "application/json")
-        self.send_header("Content-Length", str(len(body)))
-        self.end_headers()
-        self.wfile.write(body)
-
-    def log_message(self, *args):
-        pass
-
-ThreadingHTTPServer(("127.0.0.1", 8787), Handler).serve_forever()
-PY
+  .venv/bin/python scripts/agent-stub.py >"$OUT/agent-stub.log" 2>&1 &
   PIDS+=($!)
   for _ in $(seq 20); do
     curl -sf -m 1 http://127.0.0.1:8787/pub/config >/dev/null && break
