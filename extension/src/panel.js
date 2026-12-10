@@ -5,7 +5,8 @@ const { MODES, OWN: PANEL_OWN, SOURCES: PANEL_SOURCES, CREDIT_FULL: PANEL_CREDIT
         trim: PANEL_trim, read, write, info,
         engines: enginesCall, billing: billingCall, addressFor: PANEL_addressFor,
         enginesFor: PANEL_enginesFor, EMPTY_HINT,
-        ownBase: PANEL_ownBaseOf, apiFor: PANEL_apiFor } = window.KeduConfig
+        ownBase: PANEL_ownBaseOf, apiFor: PANEL_apiFor, siwcStatus: PANEL_siwcStatus,
+        modeOf: PANEL_modeOf } = window.KeduConfig
 /**
  * @typedef {KeduAddress & { ownApi?: string, ownApp?: string }} PanelConfig
  * @typedef {KeduWidgetSpec & { user_made?: boolean }} PanelMoment
@@ -580,9 +581,10 @@ async function PANEL_loadEngines() {
   engine.innerHTML = '<option value="">loading…</option>'
   const { data } = await enginesCall(PANEL_apiFor(PANEL_source, ownAddress()))
   PANEL_catalogue = PANEL_enginesFor(PANEL_source, data?.engines || [])
+  const selectable = PANEL_catalogue.filter(x => !x.needs_sign_in)
   // An older server has no /api/engines, so it can only answer with whatever it was started
   // on. Say that plainly rather than leaving an empty box that reads as broken.
-  if (!PANEL_catalogue.length) {
+  if (!selectable.length) {
     engine.innerHTML = `<option value="">${PANEL_source === 'local' ? 'server default (no picker)' : 'nothing connected'}</option>`
     engine.disabled = true
     // serverModel belongs to the local backend; showing it under "your own" or 8kEdu reads as
@@ -591,12 +593,13 @@ async function PANEL_loadEngines() {
     model.disabled = true
     PANEL_$('#engineNote').textContent = EMPTY_HINT[PANEL_source] || 'This server answers on one fixed model.'
     PANEL_$('#useLocal').hidden = PANEL_source !== 'kedu'
+    void PANEL_paintSignIn()
     return
   }
   PANEL_$('#useLocal').hidden = true
   engine.disabled = false
   engine.innerHTML = ''
-  for (const e of PANEL_catalogue) {
+  for (const e of selectable) {
     const o = document.createElement('option')
     o.value = e.id
     // A gate the learner only discovers after a failed generation is a gate in the wrong place.
@@ -605,10 +608,75 @@ async function PANEL_loadEngines() {
     o.disabled = !e.available
     engine.appendChild(o)
   }
-  engine.value = PANEL_catalogue.some(x => x.id === saved.engine) ? saved.engine || '' : PANEL_catalogue[0].id
+  engine.value = selectable.some(x => x.id === saved.engine) ? saved.engine || '' : selectable[0].id
   PANEL_fillModels(saved.model)
   void PANEL_publishIfUnset()
+  void PANEL_paintSignIn()
 }
+
+// The ChatGPT plan is discoverable before it exists: the server marks its engine entry
+// needs_sign_in, and the explanation replaces the button when this server cannot offer it.
+// Sign-in runs in the worker because opening the auth tab must not outlive this surface.
+async function PANEL_paintSignIn() {
+  const btn = PANEL_button('#siwcBtn')
+  const note = PANEL_$('#siwcNote')
+  const { ok, data } = await PANEL_siwcStatus(PANEL_ownBase())
+  const local = PANEL_modeOf(PANEL_ownBase()) === 'local'
+  note.className = 'faint'
+  if (!ok) {
+    btn.hidden = true
+    note.textContent = local ? 'Could not reach your local 8kEdu server.' : 'Could not reach the 8kEdu server.'
+    return
+  }
+  if (data?.enabled === false) {
+    btn.hidden = true
+    // The loopback redirect and the plan's tokens only ever live on the learner's machine; the
+    // hosted server needs OpenAI's approval before it can offer this at all.
+    note.textContent = local
+      ? 'ChatGPT plan needs KEDU_SIWC=1 on your local server.'
+      : 'ChatGPT sign-in only works with the local 8kEdu server.'
+    return
+  }
+  const on = Boolean(data?.signed_in)
+  btn.hidden = false
+  btn.textContent = on ? 'ChatGPT connected — sign out' : 'Sign in with ChatGPT'
+  btn.classList.toggle('on', on)
+  note.textContent = on
+    ? (data?.email || 'billed to your own account')
+    : (data?.pending ? 'waiting for the ChatGPT tab…' : 'Billed to your ChatGPT plan.')
+}
+
+// oxlint-disable-next-line typescript/no-misused-promises -- async DOM listener; the browser ignores the returned promise.
+PANEL_button('#siwcBtn').addEventListener('click', async () => {
+  const btn = PANEL_button('#siwcBtn')
+  const note = PANEL_$('#siwcNote')
+  if (btn.classList.contains('on')) {
+    await fetch(PANEL_ownBase() + '/api/siwc/signout', { method: 'POST' }).catch(() => {})
+    await PANEL_paintSignIn()
+    void PANEL_loadEngines()
+    return
+  }
+  const [tab] = await chrome.tabs.query({ active: true, currentWindow: true })
+  const reply = await chrome.runtime
+    .sendMessage({ kind: 'siwcSignIn', returnTabId: tab?.id }).catch(() => null)
+  const started = reply?.ok ? reply.result : null
+  if (!started?.ok) {
+    note.textContent = started?.error || reply?.error || 'could not start the sign-in'
+    note.className = 'warnText'
+    return
+  }
+  note.textContent = 'continue in the ChatGPT tab…'
+  note.className = 'faint'
+})
+
+// The worker adopts the session when the loopback tab arrives, which is the only signal this
+// surface gets that the picker now has a ChatGPT engine to offer.
+// oxlint-disable-next-line typescript/no-misused-promises -- async DOM listener; the browser ignores the returned promise.
+chrome.storage.onChanged.addListener(async (changes, area) => {
+  if (area !== 'local' || !changes.token?.newValue) return
+  await PANEL_paintSignIn()
+  void PANEL_loadEngines()
+})
 
 // The shared store is what the dashboard reads, and it forgets on a server restart while this
 // surface still remembers. Publishing only when it is empty restores the choice after a restart

@@ -45,7 +45,7 @@
   const messageOf = (error) => String(/** @type {{ message?: unknown }} */ (error)?.message || error)
 
   const { OWN, SOURCES, ALLOW, CREDIT_FULL, trim, modeOf, addressFor: addressIn,
-          enginesFor, ownBase: ownBaseOf, apiFor } = window.KeduConfig
+          enginesFor, ownBase: ownBaseOf, apiFor, siwcStatus } = window.KeduConfig
   /** @type {Record<KeduSource, string>} */
   const CHIP = { local: 'local', cloud: 'your own', kedu: '8kEdu' }
 
@@ -229,7 +229,8 @@
       catalogue = enginesFor(source, data.engines || [])
     } catch { catalogue = [] }
 
-    if (!catalogue.length) {
+    const selectable = catalogue.filter((e) => !e.needs_sign_in)
+    if (!selectable.length) {
       engine.innerHTML = `<option value="">${emptyLabel()}</option>`
       engine.disabled = true
       model.innerHTML = '<option value=""></option>'
@@ -240,11 +241,12 @@
       // engine stays staged and the next request carries it to a server that has never heard of it.
       picks[source] = { engine: '', model: '' }
       void chrome.storage.local.set({ picks, engine: '', model: '' })
+      void paintSignIn()
       return
     }
     engine.disabled = false
     engine.innerHTML = ''
-    for (const e of catalogue) {
+    for (const e of selectable) {
       const o = document.createElement('option')
       o.value = e.id
       o.textContent = e.available === false ? `${e.label} (not running)` : `${e.label}`
@@ -261,11 +263,70 @@
         }
       } catch { /* an older server has no shared prefs */ }
     }
-    const usable = catalogue.find((e) => e.id === want && e.available !== false)
-    engine.value = (usable || catalogue.find((e) => e.available !== false) || catalogue[0]).id
+    const usable = selectable.find((e) => e.id === want && e.available !== false)
+    engine.value = (usable || selectable.find((e) => e.available !== false) || selectable[0]).id
     fillModels(picks[source]?.model || '')
     void publishIfUnset()
+    void paintSignIn()
   }
+
+  // The ChatGPT plan is discoverable before it exists: the server marks its engine entry
+  // needs_sign_in, and the explanation replaces the button when this server cannot offer it.
+  // Sign-in runs in the worker because opening the auth tab closes the popup.
+  async function paintSignIn() {
+    const btn = /** @type {HTMLButtonElement} */ ($('#siwcBtn'))
+    const note = $('#siwcNote')
+    const { ok, data } = await siwcStatus(ownBase())
+    const local = modeOf(ownBase()) === 'local'
+    note.className = 'faint'
+    if (!ok) {
+      btn.hidden = true
+      note.textContent = local ? 'Could not reach your local 8kEdu server.' : 'Could not reach the 8kEdu server.'
+      return
+    }
+    if (data?.enabled === false) {
+      btn.hidden = true
+      // The loopback redirect and the plan's tokens only ever live on the learner's machine; the
+      // hosted server needs OpenAI's approval before it can offer this at all.
+      note.textContent = local
+        ? 'ChatGPT plan needs KEDU_SIWC=1 on your local server.'
+        : 'ChatGPT sign-in only works with the local 8kEdu server.'
+      return
+    }
+    const on = Boolean(data?.signed_in)
+    btn.hidden = false
+    btn.textContent = on ? 'ChatGPT connected — sign out' : 'Sign in with ChatGPT'
+    btn.classList.toggle('on', on)
+    note.textContent = on
+      ? (data?.email || 'billed to your own account')
+      : (data?.pending ? 'waiting for the ChatGPT tab…' : 'Billed to your ChatGPT plan.')
+  }
+
+  // oxlint-disable-next-line typescript/no-misused-promises -- async DOM listener; the browser ignores the returned promise.
+  $('#siwcBtn').addEventListener('click', async () => {
+    const btn = /** @type {HTMLButtonElement} */ ($('#siwcBtn'))
+    const note = $('#siwcNote')
+    if (btn.classList.contains('on')) {
+      await fetch(ownBase() + '/api/siwc/signout', { method: 'POST' }).catch(() => {})
+      await paintSignIn()
+      void loadEngines()
+      return
+    }
+    const [tab] = await chrome.tabs.query({ active: true, currentWindow: true })
+    const reply = /** @type {KeduWorkerReply | null} */ (
+      await chrome.runtime.sendMessage({ kind: 'siwcSignIn', returnTabId: tab?.id }).catch(() => null))
+    const started = reply?.ok
+      ? /** @type {{ ok?: boolean, error?: string }} */ (reply.result)
+      : null
+    const refused = reply && !reply.ok ? reply.error : ''
+    if (!started?.ok) {
+      note.textContent = started?.error || refused || 'could not start the sign-in'
+      note.className = 'warnText'
+      return
+    }
+    note.textContent = 'continue in the ChatGPT tab…'
+    note.className = 'faint'
+  })
 
   // The shared store is what the dashboard reads, and it forgets on a server restart while this
   // surface still remembers. Publishing only when it is empty restores the choice after a restart
