@@ -19,6 +19,6 @@
     "oxlint": "1.96.0",
     "oxlint-tsgolint": "7.0.2009",
     "typescript": "7.0.2",
-    "web-ext": "^10.8.0"
+    "web-ext": "^10.9.0"
   }
 }
