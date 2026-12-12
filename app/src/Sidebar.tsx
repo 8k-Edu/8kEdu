@@ -162,7 +162,7 @@ function Footer({ T, theme, setTheme, collapsed, onToggle, onHide }: FooterProps
         </button>
       )}
       {onHide && (
-        <button onClick={onHide} title={'hide the sidebar (Ctrl+\\)'} aria-label="hide the sidebar" style={small}>
+        <button onClick={onHide} title={'hide the sidebar (Ctrl+\\)'} aria-label="Hide sidebar" style={small}>
           <span aria-hidden style={{ width: 22, textAlign: 'center' }}>⇤</span>
           {!collapsed && 'Hide sidebar'}
         </button>

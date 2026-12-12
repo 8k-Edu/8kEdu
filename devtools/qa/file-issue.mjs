@@ -8,6 +8,7 @@ const KINDS = {
   test: { token: 'qa', label: 'ci', noun: 'test', artifact: 'extension/test-results/console-errors.json' },
   visual: { token: 'visual', label: 'ci', noun: 'visual', artifact: 'extension/test-results/console-errors.json' },
   nightly: { token: 'nightly', label: 'ci', noun: 'nightly E2E', artifact: '' },
+  quality: { token: 'quality', label: 'ci', noun: 'quality', artifact: '' },
   deploy: { token: 'deploy', label: 'deploy', noun: 'deploy', artifact: '' },
   uptime: { token: 'uptime', label: 'uptime', noun: 'uptime', artifact: '' },
 }

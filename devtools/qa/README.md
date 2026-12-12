@@ -12,6 +12,7 @@ label and default artifact.
 | `test` (default) | `[qa-<sig>]` | `ci` | console-error artifact |
 | `visual` | `[visual-<sig>]` | `ci` | console-error artifact, else summary |
 | `nightly` | `[nightly]` | `ci` | summary |
+| `quality` | `[quality]` | `ci` | summary |
 | `deploy` | `[deploy]` | `deploy` | summary |
 | `uptime` | `[uptime]` | `uptime` | summary + failed lines |
 
