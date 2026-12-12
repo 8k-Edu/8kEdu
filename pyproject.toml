@@ -29,8 +29,6 @@ dev = [
 # Stay off a release for a week after publication, so a bad upload has time to
 # surface before it lands in a lockfile. See CONTRIBUTING "Dependencies".
 exclude-newer = "7 days"
-# ty 1.2.0 is pinned deliberately; drop this once it clears the cooldown (2026-12-12).
-exclude-newer-package = { ty = false }
 
 [tool.ty.environment]
 python-version = "3.12"
