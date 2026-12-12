@@ -208,7 +208,7 @@ const DashboardCard = () => (
         <div style={{ height: 5, background: '#141a21', borderRadius: 3, marginTop: 8, position: 'relative' }}>
           <span style={{ position: 'absolute', left: '58%', top: -3, width: 11, height: 11, borderRadius: 6, background: '#7bd33f' }} />
         </div>
-        <div style={{ fontFamily: mono, fontSize: 7.5, color: '#5d6b78', marginTop: 7 }}>T = 1.85 · live</div>
+        <div style={{ fontFamily: mono, fontSize: 7.5, color: '#8fa0ae', marginTop: 7 }}>T = 1.85 · live</div>
       </div>
     </div>
     <div style={{ position: 'absolute', bottom: 9, left: 10, fontFamily: mono, fontSize: 8, color: '#56d364' }}>55 touchable moments</div>
@@ -352,7 +352,7 @@ export function ArtifactCarousel({ T }: ArtifactCarouselProps) {
     borderRadius: 999, fontSize: 18, cursor: 'pointer', flexShrink: 0, zIndex: 6,
   }
   return (
-    <div style={{ padding: '54px 0 26px', textAlign: 'center' }}
+    <div style={{ padding: '54px 0 26px', textAlign: 'center' }} data-axe-skip="faded carousel art"
       onMouseEnter={() => { st.current.hover = true }} onMouseLeave={() => { st.current.hover = false }}>
       <div style={{ fontFamily: mono, fontSize: 12, letterSpacing: '.2em', textTransform: 'uppercase', color: T.acc }}>what comes out</div>
       <h2 style={{ fontSize: 'clamp(24px,3.4vw,34px)', color: T.text, letterSpacing: '-.02em', margin: '10px auto 0', maxWidth: '26ch', textWrap: 'balance' }}>

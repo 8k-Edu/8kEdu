@@ -6,6 +6,9 @@ data/*/crops/
 data/*/captures/
 extension/test-results/
 extension/playwright-report/
+# weekly quality run output (Lighthouse reports, axe JSON)
+.lighthouseci/
+.quality-results/
 # agent-generated plans and specs — workflow artifacts, not project docs
 docs/superpowers/
 # web-ext dev profile — kept between runs, never used for browsing
