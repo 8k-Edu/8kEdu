@@ -44,8 +44,10 @@ if ! err=$(query -c 'select 1' 2>&1 >/dev/null); then
 fi
 
 if [[ $(query -c "select to_regclass('supabase_migrations.schema_migrations') is not null") != t ]]; then
-  db_die "the server has no supabase_migrations.schema_migrations table, so its schema is untracked.
-       Apply the schema with 'supabase link && supabase db push', then deploy again."
+  printf 'warning: the server has no supabase_migrations.schema_migrations table, so its schema is untracked.\n'
+  printf '         Cannot tell which migrations are applied; continuing without the gate.\n'
+  printf '         Baseline it once with: supabase link --project-ref <project-ref> && supabase migration repair --status applied <versions>\n'
+  exit 0
 fi
 
 mapfile -t server_versions < <(query -c \

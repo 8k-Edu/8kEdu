@@ -180,10 +180,12 @@ version in `supabase_migrations.schema_migrations`. Two gates depend on that tab
   like the other required contexts.
 - **`scripts/deploy.sh`** runs `scripts/check-migrations.sh` before it builds anything. If any
   local migration version is absent from the server's history table, the deploy stops with the
-  missing filenames and changes nothing. It never applies migrations itself.
+  missing filenames and changes nothing. It never applies migrations itself. If the table does
+  not exist at all, the gate cannot know what was applied: it warns loudly and continues, so a
+  database that was built before this history existed is not locked out of deploying.
 
-Applying by hand with `psql` works, but it does not write the history table, so the deploy gate
-will refuse until the version is recorded:
+Applying by hand with `psql` works, but it does not write the history table, so once the table
+exists the deploy gate will refuse until the version is recorded:
 
 ```bash
 for f in supabase/migrations/*.sql; do psql "$SUPABASE_DB_URL" -f "$f"; done
@@ -448,7 +450,7 @@ It runs these steps and stops at the first failure:
 
 1. Fast-forwards the checkout to the deploy branch (`origin/main` by default, `origin/dev` when `KEDU_DEPLOY_BRANCH=dev`). It refuses if the checkout is on another branch or has edits to tracked files.
 2. Runs `uv sync --frozen`, and `npm ci` in `app/` when `package-lock.json` has changed.
-3. Runs `scripts/check-migrations.sh`: every version in `supabase/migrations/` must be present in the server's `supabase_migrations.schema_migrations`. A missing one stops the deploy before it builds, with the filenames and no changes. It never applies a migration; see §4.
+3. Runs `scripts/check-migrations.sh`: every version in `supabase/migrations/` must be present in the server's `supabase_migrations.schema_migrations`. A missing one stops the deploy before it builds, with the filenames and no changes. If the history table itself is missing, it warns and continues. It never applies a migration; see §4.
 4. Builds both sites into `app/dist-new` and `app/dist-root-new`.
 5. Runs `scripts/check-build.sh` over both builds. Any dotfile, `*.log` or `*.lock`, at any depth, aborts the deploy before anything live changes. A build once shipped `data/.cloud_endpoint.json`, which held an API key.
 6. Runs `scripts/backup-db.sh`, a gzipped `pg_dump` into `KEDU_BACKUP_DIR` (default `/home/projects/8kEdu/backups/db`), keeping the newest `KEDU_BACKUP_KEEP` (default 14). If `SUPABASE_DB_URL` is missing, `pg_dump` is not installed or the dump fails, the deploy stops here — still before anything live changes.
