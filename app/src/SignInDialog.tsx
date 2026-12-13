@@ -8,7 +8,6 @@ import type { CSSProperties } from 'react'
 import { useEffect, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { SignIn } from './SignIn'
-import { ProviderPicker } from './ByokPanel'
 import { go } from './surface'
 import { LOCAL_APP, isLocalOrigin, startChatGPTSignIn } from './siwc.js'
 
@@ -132,13 +131,6 @@ export function SignInDialog({ T, onClose, onIdentity, reason }: SignInDialogPro
           <span style={{ flex: 1, height: 1, background: T.line }} />or use your own plan<span style={{ flex: 1, height: 1, background: T.line }} />
         </div>
         <ChatGPT T={T} onClose={onClose} />
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10, margin: '16px 0 8px', color: T.faint, fontSize: 11.5 }}>
-          <span style={{ flex: 1, height: 1, background: T.line }} />or your own provider key<span style={{ flex: 1, height: 1, background: T.line }} />
-        </div>
-        <div style={{ fontSize: 11.5, color: T.faint, lineHeight: 1.5, marginBottom: 8 }}>
-          OpenAI, Anthropic and others, billed to your own provider account.
-        </div>
-        <ProviderPicker T={T} />
       </div>
     </div>,
     document.body,
