@@ -143,15 +143,16 @@ export async function stubApi(siwc = {}) {
         const discovered = provider === null ? undefined : siwc.models?.[provider]
         res.end(JSON.stringify(discovered ?? { ok: true, provider, models: [], discovered: false }))
       } else if (url.pathname.startsWith('/api/siwc/')) {
-        // No entry means a server built before BYOS existed, which 404s these.
+        // No entry means a server built before BYOS existed, which 404s these. Status and start
+        // answer anyway: a failing fetch is a console error, and every current server has them.
         const leaf = url.pathname.split('/').pop() ?? ''
         if (leaf === 'signout') { res.end('{"ok":true}'); return }
         if (leaf === 'start') started = true
-        // A real sign-in is not signed in until it finishes, and the popup hides its own
-        // button once it is — a stub that starts signed in can never be clicked.
-        const reply = leaf === 'status' && started && siwc.statusAfter
-          ? siwc.statusAfter
-          : siwc[leaf]
+        const reply = leaf === 'status'
+          ? (started && siwc.statusAfter ? siwc.statusAfter : (siwc.status ?? { enabled: false, signed_in: false }))
+          : leaf === 'start'
+            ? (siwc.start ?? { ok: false, error: 'ChatGPT sign-in is off on this server' })
+            : siwc[leaf]
         if (reply) { res.end(JSON.stringify(reply)) } else { res.statusCode = 404; res.end('{}') }
       } else if (url.pathname === '/api/info') {
         res.end(JSON.stringify({ backend: 'stub', model: 'stub-model', mode: 'local', cloud: false }))
@@ -162,7 +163,7 @@ export async function stubApi(siwc = {}) {
         // Shared source/engine prefs. Both surfaces GET this and POST their choice back.
         res.end(JSON.stringify(siwc.prefs ?? {}))
       } else if (url.pathname === '/api/engines') {
-        res.end(JSON.stringify({ engines: [
+        res.end(JSON.stringify(siwc.engines ?? { engines: [
           { id: 'default', label: 'server default · stub', model: 'stub-model', models: ['stub-model'], metered: false, auth: false, available: true },
           { id: 'openrouter', label: 'OpenRouter · metered', model: 'stub/vision', models: ['stub/vision-a', 'stub/vision-b'], metered: true, auth: true, available: true },
         ] }))

@@ -442,6 +442,12 @@ async function route(req, res, pathname) {
   }
   if (pathname === '/api/billing') return json(res, { credits: 19, limit: 20, plan: 'uploaded' })
   if (pathname === '/api/prefs') return json(res, method === 'POST' ? { ok: true } : {})
+  // The preview has no ChatGPT plan and no loopback listener; answer the way a server with the
+  // flag off does, so the panel's sign-in row has something honest to show.
+  if (pathname === '/api/siwc/status') return json(res, { enabled: false, signed_in: false })
+  if (pathname === '/api/siwc/start') {
+    return json(res, { ok: false, error: 'ChatGPT sign-in is off in the preview server' })
+  }
   if (pathname === '/api/keys') {
     return json(res, method === 'POST'
       ? { ok: true }

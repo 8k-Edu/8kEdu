@@ -22,6 +22,7 @@ interface KeduEngine {
   available?: boolean
   metered?: boolean
   auth?: boolean
+  needs_sign_in?: boolean
 }
 
 interface KeduPrefs {
@@ -146,7 +147,17 @@ interface KeduConfig {
   write: (patch: Partial<KeduStorage>) => Promise<void>
   info: (api: string) => Promise<KeduFetchResult<KeduInfo>>
   engines: (api: string) => Promise<KeduFetchResult<KeduEnginesReply>>
+  siwcStatus: (api: string) => Promise<KeduFetchResult<KeduSiwcStatus>>
   billing: (api: string, token: string) => Promise<KeduFetchResult<KeduBilling>>
+}
+
+interface KeduSiwcStatus {
+  enabled?: boolean
+  signed_in?: boolean
+  pending?: boolean
+  error?: string
+  email?: string
+  token?: string
 }
 
 interface KeduWidgetPayload {

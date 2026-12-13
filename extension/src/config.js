@@ -85,6 +85,9 @@ window.KeduConfig = /** @returns {KeduConfig} */ (() => {
     write: (patch) => chrome.storage.local.set(patch),
     info: (api) => get(trim(api) + '/api/info'),
     engines: (api) => get(trim(api) + '/api/engines'),
+    // Whether this machine can offer the learner's ChatGPT plan at all, and whether it already
+    // holds a session — never the token, which only the status endpoint returns to an extension.
+    siwcStatus: (api) => get(trim(api) + '/api/siwc/status'),
     billing: (api, token) => get(trim(api) + '/api/billing', { headers: { Authorization: `Bearer ${token}` } }),
   }
 })()

@@ -329,7 +329,8 @@ test('an older server without providers still offers the fixed list', async () =
     await expect(popup.locator('#providerList [data-provider="openrouter"]')).toBeVisible()
     await expect(popup.locator('#providerList [data-provider="opencode"]'))
       .toContainText('OpenCode Console')
-    await expect(popup.locator('body')).not.toContainText('ChatGPT plan')
+    // The gate explanation may name the plan; the engine list must not offer it.
+    await expect(popup.locator('#engine')).not.toContainText('ChatGPT plan')
   } finally {
     await ctx.close()
     old.close()
@@ -831,15 +832,108 @@ test('the panel carries the toolbar settings', async () => {
   await expect(panel.locator('#closePanel')).toBeVisible()
 })
 
-// "your own" means a provider key either way. The panel and the popup must offer the same
-// providers, or the same source means two different things depending on which surface you open.
-test('the panel points at the popup key picker instead of a ChatGPT sign-in', async () => {
+// The ChatGPT flag is off by default and used to be silent: the option simply vanished, with no
+// way to learn it existed. Both surfaces now explain what would turn it on.
+test('a server without the ChatGPT flag explains the gate instead of hiding it', async () => {
+  const popup = await openPopup(context, worker)
+  await popup.click('#sources button[data-source="cloud"]')
+  await expect(popup.locator('#siwcBtn')).toBeHidden()
+  await expect(popup.locator('#siwcNote')).toContainText('KEDU_SIWC=1')
+
   const panel = await openPanel(context, worker)
   await panel.click('#gear')
+  await panel.click('#sources button[data-source="cloud"]')
+  await expect(panel.locator('#siwcBtn')).toBeHidden()
+  await expect(panel.locator('#siwcNote')).toContainText('KEDU_SIWC=1')
+})
 
-  await expect(panel.locator('#siwcBtn')).toHaveCount(0)
-  await expect(panel.locator('body')).not.toContainText('Sign in with ChatGPT')
-  await expect(panel.locator('#pane-settings')).toContainText('toolbar popup under your own')
+// The engine list exists to be discovered before it is usable: the server names the engine but
+// marks it needs_sign_in, so the picker can offer the sign-in without ever selecting it.
+const SIWC_SIGN_IN = {
+  id: 'siwc', label: 'ChatGPT plan · BYOS', model: '', models: [],
+  metered: false, auth: true, available: false, needs_sign_in: true,
+}
+const SIWC_LIVE = {
+  id: 'siwc', label: 'ChatGPT plan · BYOS', model: 'gpt-5.2', models: ['gpt-5.2'],
+  metered: false, auth: false, available: true,
+}
+
+test('an enabled server offers the sign-in before a session exists', async () => {
+  const live = await stubApi({
+    status: { enabled: true, signed_in: false },
+    engines: { engines: [SIWC_SIGN_IN] },
+  })
+  const { context: ctx, worker: w } = await launch(live.origin)
+  try {
+    const popup = await openPopup(ctx, w)
+    await popup.click('#sources button[data-source="cloud"]')
+
+    await expect(popup.locator('#siwcBtn')).toBeVisible()
+    await expect(popup.locator('#siwcBtn')).toHaveText('Sign in with ChatGPT')
+    const options = await popup.locator('#engine option').evaluateAll(
+      o => o.map(x => (x instanceof HTMLOptionElement ? x.value : '')))
+    expect(options).not.toContain('siwc')  // an action, not an engine a request may name
+  } finally {
+    await ctx.close()
+    live.close()
+  }
+})
+
+test('the popup starts the sign-in through the worker', async () => {
+  const live = await stubApi({
+    status: { enabled: true, signed_in: false },
+    start: { ok: true, url: 'https://auth.openai.com/authorize?client_id=x' },
+    engines: { engines: [SIWC_SIGN_IN] },
+  })
+  const { context: ctx, worker: w } = await launch(live.origin)
+  try {
+    await ctx.route('https://auth.openai.com/**', (route) =>
+      route.fulfill({ contentType: 'text/html', body: '<h3>consent</h3>' }))
+    const popup = await openPopup(ctx, w)
+    await popup.click('#sources button[data-source="cloud"]')
+
+    await popup.click('#siwcBtn')
+
+    await expect.poll(() => live.received.filter(r => r.path === '/api/siwc/start').length)
+      .toBeGreaterThan(0)
+  } finally {
+    await ctx.close()
+    live.close()
+  }
+})
+
+test('the side panel refreshes its picker when the session arrives', async () => {
+  /** @type {import('./harness.js').StubOptions} */
+  const cfg = {
+    status: { enabled: true, signed_in: false },
+    statusAfter: { enabled: true, signed_in: true, token: 'kedu-chatgpt-xyz', email: 'me@example.com' },
+    start: { ok: true, url: 'http://127.0.0.1:1455/auth/callback?code=ac_x&state=s' },
+    engines: { engines: [SIWC_SIGN_IN] },
+  }
+  const live = await stubApi(cfg)
+  const { context: ctx, worker: w } = await launch(live.origin)
+  try {
+    await ctx.route('http://127.0.0.1:1455/**', (route) =>
+      route.fulfill({ contentType: 'text/html', body: 'ok' }))
+    await w.evaluate(() => chrome.storage.local.set({ source: 'cloud' }))
+    const panel = await openPanel(ctx, w)
+    await panel.click('#gear')
+    await expect(panel.locator('#siwcBtn')).toBeVisible()
+
+    // The real server only lists it as selectable once it holds the session.
+    cfg.engines = { engines: [SIWC_LIVE] }
+    const opened = ctx.waitForEvent('page')
+    await panel.evaluate(() => chrome.runtime.sendMessage({ kind: 'siwcSignIn' }))
+    await opened
+
+    const options = () => panel.locator('#engine option').evaluateAll(
+      o => o.map(x => (x instanceof HTMLOptionElement ? x.value : '')))
+    await expect.poll(options).toContain('siwc')
+    await expect(panel.locator('#siwcBtn')).toContainText('ChatGPT connected')
+  } finally {
+    await ctx.close()
+    live.close()
+  }
 })
 
 test('both surfaces offer the same things under "your own"', async () => {
@@ -858,7 +952,7 @@ test('both surfaces offer the same things under "your own"', async () => {
     await popup.click('#sources button[data-source="cloud"]')
     await openProviders(popup)
     await expect(popup.locator('#providerList [data-provider="openai"]')).toBeVisible()
-    await expect(popup.locator('#siwcBtn')).toHaveCount(0)
+    await expect(popup.locator('#siwcBtn')).toBeVisible()
   } finally {
     await ctx.close()
     live.close()

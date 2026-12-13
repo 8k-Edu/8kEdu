@@ -1425,6 +1425,11 @@ def engine_catalogue() -> list[dict[str, object]]:
         out.append({"id": "siwc", "label": "ChatGPT plan · BYOS",
                     "model": siwc_chosen or _siwc_default_model(models),
                     "models": models, "metered": False, "auth": False})
+    elif _siwc_enabled():
+        # Visible before the sign-in so the option can be discovered at all. `needs_sign_in` is
+        # what keeps it out of a picker's selectable list: a request would still be refused.
+        out.append({"id": "siwc", "label": "ChatGPT plan · BYOS", "model": "", "models": [],
+                    "metered": False, "auth": True, "available": False, "needs_sign_in": True})
     if os.environ.get("OPENROUTER_API_KEY", ""):
         out.append({"id": "openrouter", "label": "OpenRouter · metered",
                     "model": os.environ.get("OPENROUTER_MODEL", "google/gemini-2.5-flash"),

@@ -358,8 +358,13 @@ class ServeSiwcTests(unittest.TestCase):
         self.assertEqual(model, siwc.VISION_DEFAULT)
         self.assertEqual(use.model_name, siwc.VISION_DEFAULT)
 
-    def test_signed_out_the_engine_is_hidden_and_unusable(self):
-        self.assertNotIn("siwc", [e["id"] for e in self.serve.engine_catalogue()])
+    def test_signed_out_the_engine_is_offered_as_a_sign_in_not_an_engine(self):
+        entry = next((e for e in self.serve.engine_catalogue() if e["id"] == "siwc"), None)
+
+        self.assertIsNotNone(entry)
+        assert entry is not None
+        self.assertTrue(entry["needs_sign_in"])
+        self.assertFalse(entry["available"])
         with self.assertRaises(self.serve.CloudUnavailable):
             self.serve._resolve_engine("siwc", "", None, "chrome-extension://abcdef")
 
@@ -808,6 +813,49 @@ class DashboardEngineTests(unittest.TestCase):
 
         metered.assert_called_once()
         self.assertEqual(_body(out)["error"], "metered path")
+
+
+class SiwcCatalogueTests(unittest.TestCase):
+    """A picker cannot offer a sign-in it cannot see. The entry exists before the session does —
+    marked so no picker sends a request this server must refuse — and disappears with the flag
+    rather than pretending to be usable."""
+
+    @override
+    def setUp(self):
+        import serve
+        self.serve = serve
+        serve._siwc_session = {}
+
+    @override
+    def tearDown(self):
+        self.serve._siwc_session = {}
+
+    def _catalogue(self, **env):
+        with patch.dict(os.environ, env, clear=False):
+            return self.serve.engine_catalogue()
+
+    def test_the_flag_off_removes_the_entry(self):
+        rows = self._catalogue(KEDU_SIWC="0")
+
+        self.assertNotIn("siwc", [r["id"] for r in rows])
+
+    def test_a_live_session_makes_it_selectable(self):
+        self.serve._siwc_session = {"access_token": "at", "model": "gpt-5.2"}
+        with patch.object(self.serve, "_siwc_models", return_value=["gpt-5.2", "other"]):
+            rows = self._catalogue(KEDU_SIWC="1")
+
+        entry = next(r for r in rows if r["id"] == "siwc")
+        self.assertNotIn("needs_sign_in", entry)
+        self.assertEqual(entry["models"], ["gpt-5.2", "other"])
+        self.assertEqual(entry["model"], "gpt-5.2")
+        self.assertNotEqual(entry.get("available", True), False)
+
+    def test_a_request_without_a_session_still_fails_closed(self):
+        with patch.dict(os.environ, {"KEDU_SIWC": "1"}):
+            with self.assertRaises(self.serve.CloudUnavailable) as caught:
+                self.serve._resolve_engine("siwc", "", None, "chrome-extension://abc")
+
+        self.assertIn("not signed in", caught.exception.reason)
 
 
 class RoleTests(unittest.TestCase):
