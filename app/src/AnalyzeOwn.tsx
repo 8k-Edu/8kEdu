@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
-import { restore, signOut } from './supa.js'
 import { SignIn } from './SignIn'
+import { useIdentity } from './identity'
+import { signOut } from './supa.js'
 import { P } from './surface'
 import { UPLOAD_EXTENSIONS, uploadProblem, uploadVideo } from './uploads.js'
 
 type Theme = import('./surface').Theme
-type Identity = import('./api-types').Identity
 
 type Job =
   | { phase: 'uploading'; pct: number }
@@ -110,11 +110,10 @@ interface AnalyzeOwnProps {
 // spends a paid model, so the server takes an account and a daily free tier (serve.py
 // _claim_ingest); saying so up front beats a refusal after the click.
 export function AnalyzeOwn({ T, onOpen }: AnalyzeOwnProps) {
-  const [identity, setIdentity] = useState<Identity | null | undefined>(undefined)
+  const [identity, setIdentity] = useIdentity()
   const [usage, setUsage] = useState<Usage | null>(null)
   const [url, setUrl] = useState('')
   const [err, setErr] = useState<string | null>(null)
-  useEffect(() => { restore().then(setIdentity).catch(() => setIdentity(null)) }, [])
   const signedIn = !!identity?.token && !identity.anonymous
   const refreshUsage = () => {
     if (!signedIn || !identity) { setUsage(null); return }
