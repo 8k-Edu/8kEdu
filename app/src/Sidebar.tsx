@@ -8,26 +8,14 @@ import {
   readHidden, readWidth, writeCollapsed, writeHidden, writeWidth,
 } from './nav.js'
 import { go, useNarrow } from './surface'
-import { IDENTITY_EVENT, SignInDialog } from './SignInDialog'
-import { adoptChatGPTSession, isLocalOrigin, signOutChatGPT } from './siwc.js'
-import { restore, signOut } from './supa.js'
+import { SignInDialog } from './SignInDialog'
+import { useIdentity } from './identity'
+import { isLocalOrigin, signOutChatGPT } from './siwc.js'
+import { signOut } from './supa.js'
 
 type Theme = import('./surface').Theme
 type ThemeName = import('./surface').ThemeName
 type NavItem = import('./nav.js').NavItem
-type Identity = import('./api-types').Identity
-
-// The local server's ChatGPT plan session (siwc.js), which is cloud-shaped but not Supabase.
-interface ChatGPTAuth {
-  token: string
-  handle: string
-  mode: 'cloud'
-  client: null
-  email?: string
-  anonymous?: boolean
-}
-
-type Who = Identity | ChatGPTAuth
 
 const REPO = 'https://github.com/8k-Edu/8kEdu'
 
@@ -87,25 +75,10 @@ interface AccountProps {
 }
 
 function Account({ T, collapsed, small }: AccountProps) {
-  const [who, setWho] = useState<Who | null>(null)
+  const [who, setWho] = useIdentity()
   const [open, setOpen] = useState(false)
   const [menuAt, setMenuAt] = useState<{ left: number, bottom: number } | null>(null)
   const button = useRef<HTMLButtonElement>(null)
-  // Who we are has two sources: the account (Supabase) and, on a local page, a ChatGPT plan
-  // session the local server is already holding — a ChatGPT sign-in completes there and
-  // redirects back, so restore() alone never notices it and this button kept saying "Sign in".
-  const read = async () => {
-    const found = isLocalOrigin() ? await adoptChatGPTSession().catch(() => null) : null
-    setWho(found || await restore().catch(() => null))
-  }
-  useEffect(() => { void read() }, [])
-  // A sign-in can now start anywhere — the rail, a page, this button — so re-read who we are
-  // whenever one lands rather than only on mount.
-  useEffect(() => {
-    const onIdentity = () => { void read() }
-    addEventListener(IDENTITY_EVENT, onIdentity)
-    return () => removeEventListener(IDENTITY_EVENT, onIdentity)
-  }, [])  // eslint-disable-line react-hooks/exhaustive-deps
   const name = who?.email || (who?.token ? who.handle : '')
   const signedIn = who?.mode === 'cloud' && !who.anonymous && name
   const toggleMenu = () => {

@@ -8,17 +8,15 @@ import type { CSSProperties } from 'react'
 import { useEffect, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { SignIn } from './SignIn'
+import { announceIdentity } from './identity'
 import { go } from './surface'
 import { LOCAL_APP, isLocalOrigin, startChatGPTSignIn } from './siwc.js'
 
 type Identity = import('./api-types').Identity
 type Theme = import('./surface').Theme
 
-// A sign-in can start anywhere now, so the surfaces that cache who you are need to hear about
-// it. Cheaper than threading a callback through every page that might open the dialog.
-export const IDENTITY_EVENT = 'kedu:identity'
-export const announceIdentity = (identity: Identity | null | undefined) =>
-  dispatchEvent(new CustomEvent(IDENTITY_EVENT, { detail: identity || null }))
+// A sign-in can start anywhere now, so the surfaces that cache who you are hear about it
+// through identity.ts rather than a callback threaded through every page.
 
 interface ChatGPTProps {
   T: Theme

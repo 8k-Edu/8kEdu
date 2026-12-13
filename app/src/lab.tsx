@@ -6,7 +6,7 @@ import { ankiUrl, buildDeckHtml, buildMarkdown, buildNotebook, download } from '
 import { restore, signInGuest, signOut } from './supa.js'
 import { SignIn } from './SignIn'
 import { ProviderPicker } from './ByokPanel'
-import { adoptChatGPTSession } from './siwc.js'
+import { useIdentity } from './identity'
 import { dataUrl, isUpload } from './uploads.js'
 import { Timeline } from './TimelineView'
 import { conceptKey, hasTimelineDuration, latestPlayerDuration, mergeConcepts, resolveTimelineDuration } from './timeline.js'
@@ -1085,7 +1085,8 @@ export function Lecture({ videoId, role }: LectureProps) {
   // A video counts as analyzed if its concepts.json actually loads — the hardcoded gallery
   // list is only the initial guess, so freshly-analyzed videos aren't stuck as "not analyzed".
   const [analyzed, setAnalyzed] = useState(INGESTED.includes(videoId))
-  const [identity, setIdentity] = useState<LabIdentity | null>(null)
+  const [signed, setIdentity] = useIdentity()
+  const identity: LabIdentity | null = signed ?? null
   const [me, setMe] = useState<Me | null>(null)  // the one answer about who you are — see /api/me
   const [featureFlags, setFeatureFlags] = useState<FeatureFlags | null>(null)
   const [cloud, setCloud] = useState(false)
@@ -1106,9 +1107,6 @@ export function Lecture({ videoId, role }: LectureProps) {
   }, [identity?.token])
   const reloadEngines = useCallback(() => {
     void jsonOr<EngineCatalogue>(P + '/api/engines', { engines: [] }).then(cat => setCatalogue(cat.engines || []))
-  }, [])
-  useEffect(() => {
-    void adoptChatGPTSession().then(found => found ? setIdentity(found) : restore().then(setIdentity))
   }, [])
   const refreshMe = useCallback(() => {
     fetch(P + '/api/me', {
