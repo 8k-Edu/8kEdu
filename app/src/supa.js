@@ -161,6 +161,19 @@ export async function signInGuest() {
   return localGuest()
 }
 
+// Gives a Google or magic-link account a password too, which is the only way to sign in with
+// email inside an embedded side panel, where Google's OAuth window is blocked.
+/**
+ * @param {string} password
+ * @returns {Promise<{ ok: true, error?: undefined } | { error: string }>}
+ */
+export async function updatePassword(password) {
+  const c = await client()
+  if (!c) return { error: 'accounts are not configured on this server' }
+  const { error } = await c.auth.updateUser({ password })
+  return error ? { error: error.message } : { ok: true }
+}
+
 /** @returns {Promise<void>} */
 export async function signOut() {
   const c = await client()

@@ -1,6 +1,8 @@
 import type { CSSProperties, PointerEvent as ReactPointerEvent, ReactNode } from 'react'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import markUrl from './assets/mark.png'
+import { AccountMenu } from './AccountMenu'
+import { menuAnchor } from './account.js'
 import {
   COLLAPSE_BELOW, MORE_ITEMS, NARROW_PX, NAV_ITEMS, RAIL_WIDTH, activeItem, clampWidth, labQuery, readCollapsed,
   readHidden, readWidth, writeCollapsed, writeHidden, writeWidth,
@@ -87,6 +89,8 @@ interface AccountProps {
 function Account({ T, collapsed, small }: AccountProps) {
   const [who, setWho] = useState<Who | null>(null)
   const [open, setOpen] = useState(false)
+  const [menuAt, setMenuAt] = useState<{ left: number, bottom: number } | null>(null)
+  const button = useRef<HTMLButtonElement>(null)
   // Who we are has two sources: the account (Supabase) and, on a local page, a ChatGPT plan
   // session the local server is already holding — a ChatGPT sign-in completes there and
   // redirects back, so restore() alone never notices it and this button kept saying "Sign in".
@@ -104,18 +108,30 @@ function Account({ T, collapsed, small }: AccountProps) {
   }, [])  // eslint-disable-line react-hooks/exhaustive-deps
   const name = who?.email || (who?.token ? who.handle : '')
   const signedIn = who?.mode === 'cloud' && !who.anonymous && name
+  const toggleMenu = () => {
+    if (menuAt) { setMenuAt(null); return }
+    const rect = button.current?.getBoundingClientRect()
+    if (rect) setMenuAt(menuAnchor(rect, { width: innerWidth, height: innerHeight }))
+  }
   if (signedIn) {
+    const signOutNow = async () => {
+      setMenuAt(null)
+      // Sign out of both, or the plan stays connected in the local server with nothing on
+      // screen saying so.
+      if (isLocalOrigin()) await signOutChatGPT()
+      await signOut()
+      setWho(null)
+    }
     return (
-      <button onClick={async () => {
-        // Sign out of both, or the plan stays connected in the local server with nothing on
-        // screen saying so.
-        if (isLocalOrigin()) await signOutChatGPT()
-        await signOut()
-        setWho(null)
-      }} title={`${name} — sign out`} style={small}>
-        <span aria-hidden style={{ width: 22, textAlign: 'center' }}>●</span>
-        {!collapsed && <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{name}</span>}
-      </button>
+      <>
+        <button ref={button} onClick={toggleMenu} aria-haspopup="menu" aria-expanded={!!menuAt}
+          title={`${name} — account`} style={small}>
+          <span aria-hidden style={{ width: 22, textAlign: 'center' }}>●</span>
+          {!collapsed && <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{name}</span>}
+        </button>
+        {menuAt && <AccountMenu T={T} name={name} left={menuAt.left} bottom={menuAt.bottom}
+          canSetPassword={!!who?.client} onClose={() => setMenuAt(null)} onSignOut={() => { void signOutNow() }} />}
+      </>
     )
   }
   return (
