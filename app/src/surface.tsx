@@ -42,10 +42,10 @@ export const mono = 'ui-monospace, SFMono-Regular, Menlo, monospace'
 export const THEMES: Record<ThemeName, Theme> = {
   dark: { bg: 'radial-gradient(1200px 600px at 50% -10%, #10160c 0%, #0a0d08 55%, #080a06 100%)',
     solid: '#0a0d08', panel: '#0f140b', text: '#f2f6ec', sub: '#cbd6c0', muted: '#8b9682',
-    faint: '#66735b', line: '#2b3a1e', acc: '#7bd33f', accText: '#0a0d08', quote: '#0b0f08', field: false },
+    faint: '#839078', line: '#2b3a1e', acc: '#7bd33f', accText: '#0a0d08', quote: '#0b0f08', field: false },
   light: { bg: 'radial-gradient(1200px 600px at 50% -10%, #eef4e6 0%, #f5f8f1 55%, #f7faf3 100%)',
     solid: '#f5f8f1', panel: '#ffffff', text: '#14180f', sub: '#39452f', muted: '#5c6b50',
-    faint: '#8a9880', line: '#dbe4d1', acc: '#3f8f18', accText: '#ffffff', quote: '#fbfdf8', field: true },
+    faint: '#6b7a5e', line: '#dbe4d1', acc: '#3f8f18', accText: '#ffffff', quote: '#fbfdf8', field: true },
 }
 
 export const KIND_COLOR: Record<string, string> = {

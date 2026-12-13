@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
-# Deploy origin/main onto this checkout: fast-forward, sync deps, build the app twice,
-# refuse any build carrying secrets, swap the builds in, restart pm2, smoke-check, and
-# roll the builds back if the smoke check fails. See docs/DEPLOY_ON_SERVER.md §10.
+# Deploy origin/main onto this checkout: fast-forward, sync deps, refuse unapplied
+# migrations, build the app twice, refuse any build carrying secrets, dump the database,
+# swap the builds in, restart pm2, smoke-check, and roll the builds back if the smoke check
+# fails. See docs/DEPLOY_ON_SERVER.md §10.
 #
 #   scripts/deploy.sh [--dry-run]
 #
@@ -13,6 +14,7 @@
 #   KEDU_PM2_APPS       processes to restart               (kedu-serve kedu-api)
 #   KEDU_SMOKE_URL      must answer 2xx after the restart  (http://127.0.0.1:8756/api/catalog/feed?limit=1)
 #   KEDU_DEPLOY_LOCK    lock file, never under a served dir (/tmp/kedu-deploy.lock)
+#   KEDU_ALLOW_UNTRACKED_MIGRATIONS=1  deploy with the schema behind the code (emergency)
 set -euo pipefail
 
 ROOT=${KEDU_DEPLOY_ROOT:-$(cd "$(dirname "$0")/.." && pwd)}
@@ -47,15 +49,21 @@ deploy plan for $ROOT (dry run: nothing is fetched, locked, built or restarted)
                      (refuses unless on $BRANCH with no tracked changes)
                      now at $(git -C "$ROOT" rev-parse --short HEAD), last fetched origin/$BRANCH is $(git -C "$ROOT" rev-parse --short "origin/$BRANCH" 2>/dev/null || echo '?')
   2. deps            uv sync --frozen; npm ci in app/ when package-lock.json is newer than node_modules
-  3. build           (cd app && npx vite build --outDir dist-new)              base /8kedu/ from vite.config.js
+  3. schema gate     scripts/check-migrations.sh
+                     (refuses unless every supabase/migrations version is recorded in the
+                     server's supabase_migrations.schema_migrations; applies nothing)
+  4. build           (cd app && npx vite build --outDir dist-new)              base /8kedu/ from vite.config.js
                      (cd app && npx vite build ${BUILD_FLAGS[dist-root]} --outDir dist-root-new)    base /
-  4. leak check      scripts/check-build.sh app/dist-new app/dist-root-new
+  5. leak check      scripts/check-build.sh app/dist-new app/dist-root-new
                      (any dotfile, *.log or *.lock aborts before anything live changes)
-  5. swap            app/dist      <-> app/dist-new       then dist-new      -> app/dist.bak-$STAMP
+  6. backup          scripts/backup-db.sh
+                     (gzipped pg_dump into ${KEDU_BACKUP_DIR:-/home/projects/8kEdu/backups/db},
+                     keeps the newest ${KEDU_BACKUP_KEEP:-14} dumps)
+  7. swap            app/dist      <-> app/dist-new       then dist-new      -> app/dist.bak-$STAMP
                      app/dist-root <-> app/dist-root-new  then dist-root-new -> app/dist-root.bak-$STAMP
                      (renameat2 RENAME_EXCHANGE: atomic; two renames if the kernel refuses)
-  6. restart         $PM2 restart $PM2_APPS
-  7. smoke           curl $SMOKE_URL, up to $SMOKE_TRIES tries 2s apart
+  8. restart         $PM2 restart $PM2_APPS
+  9. smoke           curl $SMOKE_URL, up to $SMOKE_TRIES tries 2s apart
                      ok   -> prune every older app/dist.bak-* and app/dist-root.bak-*, record the sha in data/.deployed-sha
                      fail -> swap the backups back in, exit 1
 EOF
@@ -79,27 +87,31 @@ PY
 }
 
 cd "$ROOT"
-log "1/7 update $ROOT to origin/$BRANCH"
+log "1/9 update $ROOT to origin/$BRANCH"
 [ "$(git rev-parse --abbrev-ref HEAD)" = "$BRANCH" ] || die "checkout is on $(git rev-parse --abbrev-ref HEAD), not $BRANCH"
 git diff --quiet HEAD -- || die "checkout has uncommitted changes to tracked files"
 OLD=$(git rev-parse HEAD)
 git fetch --quiet origin "$BRANCH"
 git merge --ff-only --quiet "origin/$BRANCH" || die "origin/$BRANCH does not fast-forward from HEAD"
 # Bash keeps running the version it started with; deploy the new code with the new recipe.
-if [ -z "${KEDU_DEPLOY_REEXEC:-}" ] && ! git diff --quiet "$OLD" HEAD -- scripts/deploy.sh scripts/check-build.sh; then
+if [ -z "${KEDU_DEPLOY_REEXEC:-}" ] && ! git diff --quiet "$OLD" HEAD -- scripts/deploy.sh scripts/check-build.sh scripts/check-migrations.sh scripts/backup-db.sh scripts/db-backup-lib.sh; then
   log "the deploy scripts changed; continuing with the new version"
   KEDU_DEPLOY_REEXEC=1 exec "$ROOT/scripts/deploy.sh" "$@"
 fi
 SHA=$(git rev-parse HEAD)
 log "at ${SHA:0:12}"
 
-log "2/7 dependencies"
+log "2/9 dependencies"
 uv sync --frozen --quiet
 if [ ! -f "$APP/node_modules/.package-lock.json" ] || [ "$APP/package-lock.json" -nt "$APP/node_modules/.package-lock.json" ]; then
   (cd "$APP" && npm ci --no-audit --no-fund --loglevel=error)
 fi
 
-log "3/7 build"
+log "3/9 schema gate"
+"$ROOT/scripts/check-migrations.sh" \
+  || die "the server schema is behind supabase/migrations; nothing live changed"
+
+log "4/9 build"
 for t in "${TARGETS[@]}"; do
   rm -rf "$APP/$t-new"
   # shellcheck disable=SC2086  # BUILD_FLAGS holds separate words on purpose
@@ -107,7 +119,7 @@ for t in "${TARGETS[@]}"; do
     || die "vite build for $t"
 done
 
-log "4/7 leak check"
+log "5/9 leak check"
 NEW_DIRS=()
 for t in "${TARGETS[@]}"; do NEW_DIRS+=("$APP/$t-new"); done
 if ! "$ROOT/scripts/check-build.sh" "${NEW_DIRS[@]}" 2>&1; then
@@ -115,7 +127,10 @@ if ! "$ROOT/scripts/check-build.sh" "${NEW_DIRS[@]}" 2>&1; then
   die "a build carries files that must never be served; live dirs untouched"
 fi
 
-log "5/7 swap builds in"
+log "6/9 database backup"
+"$ROOT/scripts/backup-db.sh" || die "pre-deploy backup failed; nothing live changed"
+
+log "7/9 swap builds in"
 SWAPPED=()
 for t in "${TARGETS[@]}"; do
   if [ -e "$APP/$t" ]; then
@@ -135,14 +150,14 @@ rollback() {
   done
 }
 
-log "6/7 restart: $PM2 restart $PM2_APPS"
+log "8/9 restart: $PM2 restart $PM2_APPS"
 # shellcheck disable=SC2086
 if ! $PM2 restart $PM2_APPS; then
   rollback
   die "pm2 restart"
 fi
 
-log "7/7 smoke: $SMOKE_URL"
+log "9/9 smoke: $SMOKE_URL"
 for i in $(seq "$SMOKE_TRIES"); do
   if curl -sf -m 5 -o /dev/null "$SMOKE_URL"; then
     for t in "${TARGETS[@]}"; do
