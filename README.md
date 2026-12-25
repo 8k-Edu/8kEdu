@@ -346,6 +346,8 @@ matrix, residual risks, and allowlist verification commands are in
 
 See [AGENTS.md](AGENTS.md) for the contributor and agent guide.
 
+Inference supported by [bf16.ai](https://bf16.ai) (1M-context uncensored LLM API · Zero Data Retention).
+
 ## License
 
 The code is released under the [MIT License](LICENSE). The license covers the code only. Lecture
