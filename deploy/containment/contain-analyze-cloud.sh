@@ -30,7 +30,7 @@ no(){ printf '  \033[31m⛔ %s\033[0m\n' "$*"; }
 
 # Only the inference key crosses into the sandbox — NOT the full .env (no Supabase/Apify creds).
 KEY="$(grep -E '^OPENROUTER_API_KEY=' .env | cut -d= -f2-)"
-MODEL="$(grep -E '^OPENROUTER_MODEL=' .env | cut -d= -f2- || true)"; MODEL="${MODEL:-google/gemini-2.5-flash}"
+MODEL="$(grep -E '^OPENROUTER_MODEL=' .env | cut -d= -f2- || true)"; MODEL="${MODEL:-nvidia/nemotron-3.5-super-vl:free}"
 [ -n "${KEY:-}" ] || { echo "no OPENROUTER_API_KEY in .env"; exit 1; }
 
 cleanup(){ docker rm -f "$GW" >/dev/null 2>&1 || true; }

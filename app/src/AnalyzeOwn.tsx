@@ -140,7 +140,7 @@ export function AnalyzeOwn({ T, onOpen }: AnalyzeOwnProps) {
           </h2>
           <p style={{ margin: '5px 0 0', color: T.sub, fontSize: 13.5, lineHeight: 1.5 }}>
             Paste a YouTube link or upload a recording, and get it back as touchable widgets. Free with an account
-            {left != null ? ` — ${left} of ${usage?.limit ?? 0} left today` : ', a couple of videos a day'}.
+            {left != null ? ` — ${left} of ${usage?.limit ?? 0} left today` : ' — one video a day'}.
           </p>
         </div>
         {identity === undefined ? null : !identity || !signedIn ? (
@@ -159,7 +159,11 @@ export function AnalyzeOwn({ T, onOpen }: AnalyzeOwnProps) {
             </div>
             {err && <div role="alert" style={{ color: '#e5484d', fontSize: 12.5 }}>{err}</div>}
             {left !== 0 && <FileAnalysis T={T} token={identity.token ?? ''} onOpen={onOpen} onUsed={refreshUsage} />}
-            {left === 0 && <div style={{ color: T.muted, fontSize: 12.5 }}>You've used today's free analyses — they reset at midnight UTC.</div>}
+            {left === 0 && <div style={{ color: T.muted, fontSize: 12.5 }}>
+              {(usage?.limit ?? 1) === 1
+                ? "You've used today's free video analysis — it resets at midnight UTC."
+                : "You've used today's free analyses — they reset at midnight UTC."}
+            </div>}
             <div style={{ color: T.faint, fontSize: 12 }}>
               Signed in as {identity.email || identity.handle} ·{' '}
               <button onClick={async () => { await signOut(); setIdentity(null) }}

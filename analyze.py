@@ -24,6 +24,8 @@ import urllib.error
 import urllib.request
 
 import siwc
+from agent import free_models
+import threading
 import re
 import time
 from dataclasses import dataclass
@@ -516,32 +518,84 @@ class MlxBackend:
 class OpenAIBackend:
     """Any OpenAI-compatible endpoint: vLLM pod, LM Studio, Gemini, OpenRouter…"""
 
-    def __init__(self, base_url: str, api_key: str, model: str):
+    def __init__(self, base_url: str, api_key: str, model: str, *,
+                 free_chain: bool = False, timeout: float | None = None):
         from openai import OpenAI
         self.model = model
         self.model_name = model
+        self.free_chain = free_chain
         self.call_count = 0
-        # Bound every call and disable SDK retries. vllm-mlx keeps generating for a client
-        # that has gone away, so an untimed client is how a slow request cascades into a
-        # 100s+ pileup under load; a timeout closes the socket → the server cancels it.
+        self._local = threading.local()
         self.client = OpenAI(
             base_url=base_url, api_key=api_key,
-            timeout=float(os.environ.get("KEDU_TIMEOUT", "60")),
+            timeout=timeout if timeout is not None else float(os.environ.get("KEDU_TIMEOUT", "60")),
             max_retries=0,
         )
+
+    def _thread_local(self) -> threading.local:
+        local = getattr(self, "_local", None)
+        if not isinstance(local, threading.local):
+            local = threading.local()
+            self._local = local
+        return local
+
+    @property
+    def last_attempts(self) -> list[free_models.AttemptLog]:
+        value = getattr(self._thread_local(), "attempts", None)
+        return cast(list[free_models.AttemptLog], value) if isinstance(value, list) else []
+
+    @property
+    def final_model(self) -> str:
+        value = getattr(self._thread_local(), "final_model", "")
+        return value if isinstance(value, str) else ""
+
+    def _set_attempts(self, attempts: list[free_models.AttemptLog], final_model: str) -> None:
+        local = self._thread_local()
+        local.attempts = attempts
+        local.final_model = final_model
+
+    def _free(self, messages: Any, *, vision: bool,
+              formats: list[dict[str, Any] | None], validate: Any,
+              max_tokens: int, temperature: float) -> str:
+        attempts: list[free_models.AttemptLog] = []
+        self._set_attempts(attempts, "")
+        try:
+            done = free_models.complete(
+                self.client, messages, requested_model=self.model, vision=vision,
+                formats=formats, validate=validate, max_tokens=max_tokens,
+                temperature=temperature, on_attempt=attempts.append)
+        except free_models.FreeModelError as error:
+            known = error.attempts or attempts
+            self._set_attempts(known, known[-1].get("model", "") if known else "")
+            self.call_count += len(known)
+            raise
+        self._set_attempts(done.attempts, done.model)
+        self.call_count += len(done.attempts)
+        return done.text
 
     def ask_text(self, prompt: str, system: str | None = None) -> str:
         """No frame — for a question answered from the transcript alone, on a lecture whose
         keyframes were never extracted."""
+        self._set_attempts([], "")
+        messages: list[ChatCompletionMessageParam] = [
+            {"role": "system", "content": system or ""},
+            {"role": "user", "content": prompt},
+        ]
+        if getattr(self, "free_chain", False):
+            return self._free(messages, vision=False, formats=[None], validate=None,
+                              max_tokens=KEDU_MAX_TOKENS, temperature=0.2)
         self.call_count += 1
         resp = self.client.chat.completions.create(
             model=self.model, temperature=0.2, max_tokens=KEDU_MAX_TOKENS,
-            messages=[{"role": "system", "content": system or ""},
-                      {"role": "user", "content": prompt}],
+            messages=messages,
         )
-        return (resp.choices[0].message.content or "").strip()
+        raw: object = resp.choices[0].message.content
+        if not isinstance(raw, str):
+            return ""
+        return raw.strip()
 
     def ask(self, frame: Path, context: str, max_px: int | None = None, system: str | None = None) -> str:
+        self._set_attempts([], "")
         img = base64.standard_b64encode(_jpeg_bytes(frame, max_px)).decode()
         messages: list[ChatCompletionMessageParam] = [
             {"role": "system", "content": system or SYSTEM},
@@ -550,10 +604,16 @@ class OpenAIBackend:
                 {"type": "text", "text": f'Teacher is saying: "{context}"\n\nEmit the concept spec JSON.'},
             ]},
         ]
-        # strictest → loosest: schema (vLLM guided decoding) → json mode → plain.
-        # Reasoning models (e.g. Nemotron Omni on LM Studio) can return the answer only in
-        # reasoning_content and leave `content` EMPTY under structured-output — so treat an
-        # empty content as a miss and fall through to the next (looser) format.
+        if getattr(self, "free_chain", False):
+            return self._free(
+                messages, vision=True,
+                formats=[
+                    {"type": "json_schema", "json_schema": {"name": "concept", "schema": CONCEPT_SCHEMA}},
+                    {"type": "json_object"},
+                    None,
+                ],
+                validate=lambda text: extract_json(text) is not None,
+                max_tokens=KEDU_MAX_TOKENS, temperature=0.1)
         last = None
         for fmt in (
             {"type": "json_schema", "json_schema": {"name": "concept", "schema": CONCEPT_SCHEMA}},
@@ -565,12 +625,12 @@ class OpenAIBackend:
                 if fmt is None:
                     resp = self.client.chat.completions.create(
                         model=self.model, messages=messages, temperature=0.1,
-                        max_tokens=KEDU_MAX_TOKENS,  # thinking models spend reasoning tokens from this budget
+                        max_tokens=KEDU_MAX_TOKENS,
                     )
                 else:
                     resp = self.client.chat.completions.create(
                         model=self.model, messages=messages, temperature=0.1,
-                        max_tokens=KEDU_MAX_TOKENS,  # thinking models spend reasoning tokens from this budget
+                        max_tokens=KEDU_MAX_TOKENS,
                         response_format=cast(Any, fmt),
                     )
                 content = (resp.choices[0].message.content or "").strip()
@@ -791,7 +851,7 @@ def make_backend(name: str):
         return OpenAIBackend(
             base_url="https://generativelanguage.googleapis.com/v1beta/openai/",
             api_key=key,
-            model=os.environ.get("KEDU_MODEL", "gemini-3-pro-preview"),
+            model=os.environ.get("KEDU_MODEL", "gemini-helium"),
         )
     if name == "openrouter":
         key = os.environ.get("OPENROUTER_API_KEY")
@@ -811,7 +871,9 @@ def openrouter_backend(api_key: str, model: str | None = None):
     return OpenAIBackend(
         base_url="https://openrouter.ai/api/v1",
         api_key=api_key,
-        model=model or os.environ.get("OPENROUTER_MODEL", "google/gemini-2.5-flash"),
+        model=model or free_models.primary_model(),
+        free_chain=True,
+        timeout=free_models.total_timeout_s(),
     )
 
 

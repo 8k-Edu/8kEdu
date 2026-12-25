@@ -52,8 +52,9 @@ def pick_query(genre):
         q = (d.get("query") or "").strip()
         if q:
             return q
-    except Exception:
-        pass
+        print(f"[curator] query llm returned no query for {genre}; using a seed")
+    except Exception as e:
+        print(f"[curator] query llm failed for {genre}, using a seed: {redact(e, 160)}")
     # rotate seeds deterministically by how many videos already cached in this genre
     n = next((g["videos"] for g in db.library_stats() if g["genre"] == genre), 0)
     return seeds[n % len(seeds)]

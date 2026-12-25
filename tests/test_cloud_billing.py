@@ -1,9 +1,10 @@
 import unittest
 from pathlib import Path
-from typing import override
+from typing import cast, override
 from unittest.mock import patch
 
 import serve
+from agent import free_models
 
 
 def _payload(result: object) -> dict[str, object]:
@@ -153,6 +154,83 @@ class FreeCreditGrantTests(unittest.TestCase):
         sql = " ".join(migration.read_text().lower().split())
 
         self.assertEqual(sql, "alter table public.learners alter column credits set default 5;")
+
+
+class MeteredDB:
+    def __init__(self, credits: int = 20):
+        self.credits = credits
+
+    def user_billing(self, handle):
+        return {"handle": handle, "credits": self.credits, "has_own_key": False}
+
+    def spend_credit(self, _handle, _model, _n):
+        self.credits -= 1
+        return self.credits
+
+    def refund_credit(self, _handle, _model, _n):
+        self.credits += 1
+
+
+class FreeChainLoggingTests(unittest.TestCase):
+    def test_widget_event_records_every_model_attempt_and_final_model(self):
+        class AttemptBackend:
+            last_attempts = [
+                {"model": "free/a:free", "attempt": 1, "status": "upstream_429",
+                 "final_model": "free/b:free"},
+                {"model": "free/b:free", "attempt": 2, "status": "ok",
+                 "final_model": "free/b:free"},
+            ]
+            final_model = "free/b:free"
+
+            @staticmethod
+            def ask(*_args, **_kwargs):
+                return '{"has_concept":true,"widget":"softmax","title":"Softmax","explanation":"Normalize logits","params":{"logits":[1,2]}}'
+
+        events: list[dict[str, object]] = []
+        with patch.object(serve, "_db", MeteredDB()), \
+                patch.object(serve, "_authenticated_handle", return_value="auth-guest"), \
+                patch.object(serve, "_cloud_ctx", return_value=(AttemptBackend(), True, "free/a:free")), \
+                patch.object(serve, "nearest_frame", return_value={"file": "frame.jpg", "time": 1.0}), \
+                patch.object(serve, "resolve_frame", return_value=(Path("frame.jpg"), "off", 0)), \
+                patch.object(serve, "_genre_for", return_value="general"), \
+                patch.object(serve, "_cache_get_first", return_value=None), \
+                patch.object(serve, "_cache_put"), \
+                patch.object(serve, "_fire_event", side_effect=events.append), \
+                patch.object(serve, "_collect_transcript"):
+            serve.make_widget(serve.Ask(text="logits", time=1, cloud=True), "Bearer test")
+
+        event = events[-1]
+        attempts = event["model_attempts"]
+        assert isinstance(attempts, list)
+        rows = cast(list[dict[str, object]], attempts)
+        self.assertEqual([item["model"] for item in rows], ["free/a:free", "free/b:free"])
+        self.assertEqual(event["final_model"], "free/b:free")
+
+    def test_all_free_models_failing_refunds_the_credit_and_returns_an_error(self):
+        class FailingBackend:
+            last_attempts = [{"model": "free/a:free", "attempt": 1, "status": "http_500"}]
+
+            @staticmethod
+            def ask(*_args, **_kwargs):
+                raise free_models.AllModelsFailedError(
+                    "all certified free OpenRouter models failed",
+                    attempts=[{"model": "free/a:free", "attempt": 1, "status": "http_500"}])
+
+        db = MeteredDB(5)
+        with patch.object(serve, "_db", db), \
+                patch.object(serve, "_authenticated_handle", return_value="auth-guest"), \
+                patch.object(serve, "_cloud_ctx", return_value=(FailingBackend(), True, "free/a:free")), \
+                patch.object(serve, "nearest_frame", return_value={"file": "frame.jpg", "time": 1.0}), \
+                patch.object(serve, "resolve_frame", return_value=(Path("frame.jpg"), "off", 0)), \
+                patch.object(serve, "_genre_for", return_value="general"), \
+                patch.object(serve, "_cache_get_first", return_value=None), \
+                patch.object(serve, "_cache_put"), patch.object(serve, "_fire_event"), \
+                patch.object(serve, "_collect_transcript"):
+            result = serve.make_widget(serve.Ask(text="logits", time=1, cloud=True), "Bearer test")
+
+        result = _payload(result)
+        self.assertIn("error", result)
+        self.assertEqual(db.credits, 5)
 
 
 if __name__ == "__main__":

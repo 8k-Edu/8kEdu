@@ -4,6 +4,7 @@ Supabase, OpenRouter and YouTube are never reached: _identify is patched to stan
 verified session, and the ingest thread is replaced so no yt-dlp or analyze.py ever starts.
 """
 import json
+import os
 import unittest
 from typing import override
 from unittest.mock import patch
@@ -68,7 +69,7 @@ class IngestGateTests(unittest.TestCase):
         serve._ingest_mem.clear()
         NoThread.started.clear()
         self.patches = [patch.object(serve.threading, "Thread", NoThread),
-                        patch.dict("os.environ", {"KEDU_INGEST_PER_DAY": "2"})]
+                        patch.dict("os.environ", {"KEDU_INGEST_PER_DAY": "1"})]
         for p in self.patches:
             p.start()
 
@@ -102,19 +103,36 @@ class IngestGateTests(unittest.TestCase):
     def test_the_daily_quota_is_enforced_without_a_database(self):
         with _as(LEARNER), patch.object(serve, "_db", None):
             results = [self._ingest(v)[0] for v in ("aaaaaaaaaaa", "bbbbbbbbbbb", "ccccccccccc")]
-        self.assertEqual(results, [200, 200, 429])
-        self.assertEqual(len(NoThread.started), 2)
-        self.assertNotIn("ccccccccccc", serve._jobs)
+        self.assertEqual(results, [200, 429, 429])
+        self.assertEqual(len(NoThread.started), 1)
+        self.assertNotIn("bbbbbbbbbbb", serve._jobs)
+
+    def test_the_default_is_one_analysis_per_day(self):
+        with patch.dict("os.environ", {}, clear=False):
+            os.environ.pop("KEDU_INGEST_PER_DAY", None)
+            self.assertEqual(serve._ingest_per_day(), 1)
 
     def test_the_quota_is_kept_in_the_credit_ledger(self):
         db = LedgerDB()
         with _as(LEARNER), patch.object(serve, "_db", db):
             self._ingest("aaaaaaaaaaa")
-            self._ingest("bbbbbbbbbbb")
-            status, body = self._ingest("ccccccccccc")
+            status, body = self._ingest("bbbbbbbbbbb")
         self.assertEqual(status, 429)
         self.assertTrue(body["limit_reached"])
-        self.assertEqual(db.rows, [("auth-learner", "video ingest")] * 2)
+        self.assertEqual(db.rows, [("auth-learner", "video ingest")])
+
+    def test_ingest_never_spends_learner_credits(self):
+        class NoCreditsDB(LedgerDB):
+            def spend_credit(self, *_args):
+                raise AssertionError("ingest must not spend credits")
+
+            def refund_credit(self, *_args):
+                raise AssertionError("ingest must not refund credits")
+
+        db = NoCreditsDB()
+        with _as(LEARNER), patch.object(serve, "_db", db):
+            self.assertEqual(self._ingest("aaaaaaaaaaa")[0], 200)
+        self.assertEqual(db.rows, [("auth-learner", "video ingest")])
 
     def test_a_failed_job_gives_the_slot_back(self):
         db = LedgerDB()
@@ -123,6 +141,7 @@ class IngestGateTests(unittest.TestCase):
             on_fail = NoThread.started[0].args[0]
             on_fail()
             self.assertEqual(db.daily_use("auth-learner", "video ingest"), 0)
+            self.assertEqual(self._ingest("bbbbbbbbbbb")[0], 200)
 
     def test_an_admin_is_not_counted(self):
         db = LedgerDB()
@@ -139,13 +158,30 @@ class IngestGateTests(unittest.TestCase):
         self.assertEqual((status, body["state"]), (200, "running"))
         self.assertEqual(len(db.rows), 1)
 
-    def test_the_frame_limit_is_clamped(self):
+    def test_the_frame_limit_is_clamped_for_non_admins(self):
         captured = {}
         with _as(LEARNER), patch.object(serve, "_db", None), \
                 patch.object(serve, "_run_ingest", side_effect=lambda *a, **_: captured.update(limit=a[2])):
             serve.ingest(serve.IngestReq(video="aaaaaaaaaaa", limit=5000), "Bearer t")
             NoThread.started[0].target(*NoThread.started[0].args)
+        self.assertEqual(captured["limit"], 8)
+
+    def test_admins_can_use_the_full_frame_cap(self):
+        captured = {}
+        with _as(ADMIN), patch.object(serve, "_db", None), \
+                patch.object(serve, "_run_ingest", side_effect=lambda *a, **_: captured.update(limit=a[2])):
+            serve.ingest(serve.IngestReq(video="aaaaaaaaaaa", limit=5000), "Bearer t")
+            NoThread.started[0].target(*NoThread.started[0].args)
         self.assertEqual(captured["limit"], serve.INGEST_MAX_FRAMES)
+
+    def test_the_free_frame_cap_is_configurable(self):
+        captured = {}
+        with patch.dict("os.environ", {"KEDU_INGEST_FREE_MAX_FRAMES": "4"}):
+            with _as(LEARNER), patch.object(serve, "_db", None), \
+                    patch.object(serve, "_run_ingest", side_effect=lambda *a, **_: captured.update(limit=a[2])):
+                serve.ingest(serve.IngestReq(video="aaaaaaaaaaa", limit=12), "Bearer t")
+                NoThread.started[0].target(*NoThread.started[0].args)
+        self.assertEqual(captured["limit"], 4)
 
     def test_an_analysis_with_no_widgets_is_a_failure(self):
         refunded = []

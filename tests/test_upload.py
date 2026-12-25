@@ -51,7 +51,7 @@ class UploadTests(unittest.TestCase):
             patch.object(serve, "DATA", Path(self.tmp.name)),
             patch.object(serve, "_db", None),
             patch.object(serve.threading, "Thread", Captured),
-            patch.dict("os.environ", {"KEDU_INGEST_PER_DAY": "2", "KEDU_UPLOAD_MAX_MB": "1"}),
+            patch.dict("os.environ", {"KEDU_INGEST_PER_DAY": "1", "KEDU_UPLOAD_MAX_MB": "1"}),
         ]
         for p in self.patches:
             p.start()
@@ -148,7 +148,16 @@ class UploadTests(unittest.TestCase):
 
     def test_uploads_share_the_daily_quota(self):
         codes = [self._post(MP4 + bytes([i])).status_code for i in range(3)]
-        self.assertEqual(codes, [200, 200, 429])
+        self.assertEqual(codes, [200, 429, 429])
+
+    def test_upload_frames_are_clamped_for_non_admins_and_admins(self):
+        for identity, expected in ((LEARNER, 8), ({**LEARNER, "is_admin": True}, serve.INGEST_MAX_FRAMES)):
+            serve._ingest_mem.clear()
+            with patch.object(serve, "_run_ingest") as run:
+                vid = self._post(MP4 + bytes([1 if expected == 8 else 2]), identity=identity).json()["video"]
+                Captured.jobs[-1].target(*Captured.jobs[-1].args)
+                self.assertEqual(run.call_args.args[2], expected)
+                self.assertEqual(vid.startswith("up-"), True)
 
     def test_an_upload_gets_no_public_share_page(self):
         vid = self._post(MP4).json()["video"]

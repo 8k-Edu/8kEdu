@@ -7,4 +7,6 @@ RUN apt-get update && apt-get install -y --no-install-recommends curl ca-certifi
 RUN pip install --no-cache-dir "openai>=1.30" pillow
 WORKDIR /sandbox
 COPY analyze.py siwc.py ./
+RUN mkdir -p agent
+COPY agent/free_models.py agent/free_models.py
 ENTRYPOINT ["python", "analyze.py"]
