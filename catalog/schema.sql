@@ -177,3 +177,20 @@ create table if not exists catalog_follow (
   primary key (feed_id, follower)
 );
 create index if not exists catalog_follow_follower on catalog_follow(follower);
+
+-- In Supabase, `public` is reachable through the REST API: RLS with no policy
+-- keeps these backend-only. `transcripts` is left as the production migrations define it.
+alter table catalog_source enable row level security;
+alter table catalog_area enable row level security;
+alter table catalog_category enable row level security;
+alter table catalog_channel enable row level security;
+alter table catalog_video enable row level security;
+alter table catalog_listing enable row level security;
+alter table catalog_video_category enable row level security;
+alter table catalog_related enable row level security;
+alter table hn_mention enable row level security;
+alter table transcript_job enable row level security;
+alter table transcript_attempt enable row level security;
+alter table catalog_overview enable row level security;
+alter table catalog_feed enable row level security;
+alter table catalog_follow enable row level security;
