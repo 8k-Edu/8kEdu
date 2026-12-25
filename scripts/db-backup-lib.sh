@@ -61,22 +61,23 @@ db_check_dir() {
   fi
 }
 
-prune_backups() {
-  local dir=$1 keep=$2 f path
-  local -a dumps=()
+prune_glob() {
+  local dir=$1 keep=$2 pattern=$3 path
+  local -a files=()
   local i=0 sorted
   if [[ ! $keep =~ ^[1-9][0-9]*$ ]]; then
     printf 'error: retention must be a positive integer, got %s\n' "$keep" >&2
     return 2
   fi
-  for f in "$dir"/kedu-*.sql.gz; do
-    [[ -e $f ]] || continue
-    dumps+=("$f")
+  shopt -s nullglob
+  for path in "$dir"/$pattern; do
+    files+=("$path")
   done
-  if ((${#dumps[@]} <= keep)); then
+  shopt -u nullglob
+  if ((${#files[@]} <= keep)); then
     return 0
   fi
-  sorted=$(printf '%s\n' "${dumps[@]}" | LC_ALL=C sort -r)
+  sorted=$(printf '%s\n' "${files[@]}" | LC_ALL=C sort -r)
   while IFS= read -r path; do
     i=$((i + 1))
     if ((i > keep)); then
@@ -84,4 +85,8 @@ prune_backups() {
       printf 'pruned %s\n' "$path"
     fi
   done <<< "$sorted"
+}
+
+prune_backups() {
+  prune_glob "$1" "$2" 'kedu-*.sql.gz'
 }

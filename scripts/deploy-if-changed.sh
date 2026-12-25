@@ -4,13 +4,12 @@
 # next tick retries it. See docs/DEPLOY_ON_SERVER.md §10.
 set -euo pipefail
 
-# cron starts with PATH=/usr/bin:/bin and no login profile: find uv, node/npx and pm2.
+# cron starts with PATH=/usr/bin:/bin and no login profile: find uv and node/npx.
 export PATH="$HOME/.local/bin:$PATH"
 if ! command -v node >/dev/null && [ -s "$HOME/.nvm/nvm.sh" ]; then
   # shellcheck disable=SC1091
   . "$HOME/.nvm/nvm.sh" >/dev/null
 fi
-export PM2_HOME=${PM2_HOME:-$HOME/.pm2}
 
 ROOT=${KEDU_DEPLOY_ROOT:-$(cd "$(dirname "$0")/.." && pwd)}
 BRANCH=${KEDU_DEPLOY_BRANCH:-main}
