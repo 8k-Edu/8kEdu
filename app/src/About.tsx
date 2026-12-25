@@ -112,7 +112,7 @@ export default function About() {
           <code style={{ fontFamily: mono }}>npm run dev</code>, or self-host it on one server.
           <div style={{ marginTop: 14, display: 'flex', gap: 12, flexWrap: 'wrap' }}>
             <Cta T={T} href={REPO}>Read the code ↗</Cta>
-            <Cta T={T} href={`${REPO}/blob/dev/CONTRIBUTING.md`}>Contribute ↗</Cta>
+            <Cta T={T} href={`${REPO}/blob/dev/AGENTS.md`}>Contribute ↗</Cta>
           </div>
         </Section>
       </div>
