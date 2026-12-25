@@ -40,7 +40,7 @@ def payload_dicts(value: object) -> list[dict[str, object]]:
 class FakeBillingDB:
     @staticmethod
     def user_billing(handle):
-        return {"handle": handle, "credits": 20, "has_own_key": False}
+        return {"handle": handle, "credits": 5, "has_own_key": False}
 
 
 class RegistryTests(unittest.TestCase):

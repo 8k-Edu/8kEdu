@@ -28,7 +28,7 @@ window.KeduConfig = /** @returns {KeduConfig} */ (() => {
     cloud: 'Add a provider key.',
     kedu: 'Could not reach the 8kEdu server.',
   }
-  const CREDIT_FULL = 20
+  const CREDIT_FULL = 5
   /** @type {(keyof KeduStorage)[]} */
   const KEYS = ['api', 'app', 'ownApi', 'ownApp', 'source', 'picks',
                 'token', 'handle', 'mode', 'engine', 'model', 'panelOnClick']

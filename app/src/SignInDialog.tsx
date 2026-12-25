@@ -122,7 +122,7 @@ export function SignInDialog({ T, onClose, onIdentity, reason }: SignInDialogPro
           {/* Why the dialog opened, when something asked for it, so it does not read as an
               interruption the learner has to decode. */}
           {reason || 'Ask any lecture, save moments, and analyze your own videos.'}
-          {' '}New accounts start with 20 free answers.
+          {' '}New accounts start with 5 free answers.
         </div>
         <SignIn T={T} onIdentity={settle} />
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, margin: '16px 0 12px', color: T.faint, fontSize: 11.5 }}>
