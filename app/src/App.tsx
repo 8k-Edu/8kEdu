@@ -280,6 +280,8 @@ function Landing({ onOpen }: LandingProps) {
 
         <div style={{ color: T.faint, fontSize: 12, fontFamily: mono }}>
           yt-dlp → keyframes → Nemotron Omni → spec JSON → live widgets · python in-browser via pyodide · remix = a URL
+          <br />
+          Inference supported by <a href="https://bf16.ai" target="_blank" rel="noopener" style={{ color: T.acc }}>bf16.ai</a>
         </div>
       </div>
       <RightRail T={T} />
