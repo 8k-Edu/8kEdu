@@ -115,6 +115,10 @@ export default function About() {
             <Cta T={T} href={`${REPO}/blob/dev/AGENTS.md`}>Contribute ↗</Cta>
           </div>
         </Section>
+
+        <div style={{ marginTop: 40, color: T.faint, fontSize: 12.5 }}>
+          Inference supported by <a href="https://bf16.ai" target="_blank" rel="noopener" style={{ color: T.acc }}>bf16.ai</a>.
+        </div>
       </div>
     </AppShell>
   )
