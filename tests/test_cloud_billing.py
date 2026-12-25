@@ -14,7 +14,7 @@ def _payload(result: object) -> dict[str, object]:
 class FakeBillingDB:
     @staticmethod
     def user_billing(handle):
-        return {"handle": handle, "credits": 20, "has_own_key": False}
+        return {"handle": handle, "credits": 5, "has_own_key": False}
 
 
 class CloudKeyTests(unittest.TestCase):
@@ -122,7 +122,7 @@ class CreditReservationTests(unittest.TestCase):
             @staticmethod
             def spend_credit(_handle, _model, _n):
                 order.append("spend")
-                return 19
+                return 4
 
         class CloudBackend:
             @staticmethod
@@ -143,7 +143,16 @@ class CreditReservationTests(unittest.TestCase):
 
         result = _payload(result)
         self.assertEqual(order, ["spend", "ask"])
-        self.assertEqual(result["credits"], 19)
+        self.assertEqual(result["credits"], 4)
+
+
+class FreeCreditGrantTests(unittest.TestCase):
+    def test_new_accounts_start_with_five_credits_without_rewriting_balances(self):
+        migration = next(Path(__file__).resolve().parent.parent.glob(
+            "supabase/migrations/*_five_free_credits.sql"))
+        sql = " ".join(migration.read_text().lower().split())
+
+        self.assertEqual(sql, "alter table public.learners alter column credits set default 5;")
 
 
 if __name__ == "__main__":
