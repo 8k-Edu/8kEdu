@@ -220,7 +220,7 @@ export function download(filename, content, type = 'text/plain') {
 }
 
 // The deck is built server-side (serve.py /api/anki): it needs the keyframes, which the
-// browser never has. `base` is the app's path prefix, '/8kedu' in production.
+// browser never has.
 /**
  * @param {string} base
  * @param {string} videoId

@@ -27,8 +27,8 @@ test('only up-<12 hex> ids are uploads, never a YouTube id', () => {
 })
 
 test('uploads read their data through the API, YouTube videos statically', () => {
-  assert.equal(dataUrl('/8kedu', 'up-0123456789ab', 'concepts.json'), '/8kedu/api/upload/up-0123456789ab/concepts.json')
-  assert.equal(dataUrl('/8kedu', 'kCc8FmEb1nY', 'concepts.json'), '/8kedu/kCc8FmEb1nY/concepts.json')
+  assert.equal(dataUrl('', 'up-0123456789ab', 'concepts.json'), '/api/upload/up-0123456789ab/concepts.json')
+  assert.equal(dataUrl('', 'kCc8FmEb1nY', 'concepts.json'), '/kCc8FmEb1nY/concepts.json')
 })
 
 test('a wrong file is caught before it uploads', () => {

@@ -305,8 +305,8 @@ when run as root, because root ignores directory permissions. Run the suite as a
 cd app && npx vite build
 ```
 
-The production build uses the base path `/8kedu/`. The build excludes cached frames, runtime
-state (`user_concepts*.json`, `flags.json`), dotfiles, logs, and locks from `data/`.
+The build excludes cached frames, runtime state (`user_concepts*.json`, `flags.json`),
+dotfiles, logs, and locks from `data/`.
 
 ## Deploying
 

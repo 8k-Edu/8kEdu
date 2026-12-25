@@ -1,13 +1,7 @@
 #!/usr/bin/env bash
-# Deploy origin/main onto this checkout: fast-forward, sync deps, refuse unapplied
-# migrations, build the app twice, refuse any build carrying secrets, dump the database,
-# swap the builds in, restart pm2, smoke-check, and roll the builds back if the smoke check
-# fails. See docs/DEPLOY_ON_SERVER.md §10.
 #
 #   scripts/deploy.sh [--dry-run]
 #
-# Safe from cron: one run at a time (flock), every step re-runnable, and nothing live is
-# touched until both builds pass the leak check. Overridable for rehearsals on a copy:
 #   KEDU_DEPLOY_ROOT    checkout to deploy                 (the one holding this script)
 #   KEDU_DEPLOY_BRANCH  branch to fast-forward to          (main)
 #   KEDU_PM2            pm2 command                        (pm2)
@@ -27,9 +21,7 @@ SMOKE_TRIES=${KEDU_SMOKE_TRIES:-15}
 LOCK=${KEDU_DEPLOY_LOCK:-/tmp/kedu-deploy.lock}
 DEPLOYED_SHA="$ROOT/data/.deployed-sha"
 STAMP=$(date +%Y%m%d-%H%M%S)
-# live dir → build flags. dev.perspectivity.co/8kedu takes vite.config.js's /8kedu/ base.
-TARGETS=(dist dist-root)
-declare -A BUILD_FLAGS=([dist]="" [dist-root]="--base /")
+TARGETS=(dist-root)
 
 DRY_RUN=
 case "${1:-}" in
@@ -52,20 +44,18 @@ deploy plan for $ROOT (dry run: nothing is fetched, locked, built or restarted)
   3. schema gate     scripts/check-migrations.sh
                      (refuses unless every supabase/migrations version is recorded in the
                      server's supabase_migrations.schema_migrations; applies nothing)
-  4. build           (cd app && npx vite build --outDir dist-new)              base /8kedu/ from vite.config.js
-                     (cd app && npx vite build ${BUILD_FLAGS[dist-root]} --outDir dist-root-new)    base /
-  5. leak check      scripts/check-build.sh app/dist-new app/dist-root-new
+  4. build           (cd app && npx vite build --outDir dist-root-new)
+  5. leak check      scripts/check-build.sh app/dist-root-new
                      (any dotfile, *.log or *.lock aborts before anything live changes)
   6. backup          scripts/backup-db.sh
                      (gzipped pg_dump into ${KEDU_BACKUP_DIR:-/home/projects/8kEdu/backups/db},
                      keeps the newest ${KEDU_BACKUP_KEEP:-14} dumps)
-  7. swap            app/dist      <-> app/dist-new       then dist-new      -> app/dist.bak-$STAMP
-                     app/dist-root <-> app/dist-root-new  then dist-root-new -> app/dist-root.bak-$STAMP
+  7. swap            app/dist-root <-> app/dist-root-new  then dist-root-new -> app/dist-root.bak-$STAMP
                      (renameat2 RENAME_EXCHANGE: atomic; two renames if the kernel refuses)
   8. restart         $PM2 restart $PM2_APPS
   9. smoke           curl $SMOKE_URL, up to $SMOKE_TRIES tries 2s apart
-                     ok   -> prune every older app/dist.bak-* and app/dist-root.bak-*, record the sha in data/.deployed-sha
-                     fail -> swap the backups back in, exit 1
+                     ok   -> prune every older app/dist-root.bak-*, record the sha in data/.deployed-sha
+                     fail -> swap the backup back in, exit 1
 EOF
   exit 0
 fi
@@ -114,8 +104,7 @@ log "3/9 schema gate"
 log "4/9 build"
 for t in "${TARGETS[@]}"; do
   rm -rf "$APP/$t-new"
-  # shellcheck disable=SC2086  # BUILD_FLAGS holds separate words on purpose
-  (cd "$APP" && npx vite build ${BUILD_FLAGS[$t]} --outDir "$t-new" --emptyOutDir --logLevel warn) \
+  (cd "$APP" && npx vite build --outDir "$t-new" --emptyOutDir --logLevel warn) \
     || die "vite build for $t"
 done
 

@@ -87,7 +87,7 @@ const hideCachedFrames = () => {
 }
 
 export default defineConfig(({ command }) => ({
-  base: command === 'build' ? '/8kedu/' : '/', // prod: served under dev.perspectivity.co/8kedu
+  base: '/',
   plugins: [react(), banner(), hideCachedFrames()],
   publicDir: '../data', // serves concepts.json + the vendored pyodide straight from the pipeline
   server: {

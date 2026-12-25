@@ -136,7 +136,6 @@ test.describe('panel crawler', () => {
       // Every click must start from the same defaults; the chrome stub keeps all prefs here.
       try { localStorage.clear() } catch { /* opaque about:blank */ }
     })
-    await context.route('https://dev.perspectivity.co/**', stubService)
     await context.route('https://8kedu.com/**', stubService)
     await context.route('http://localhost:8756/**', stubService)
     await context.route('http://localhost:5173/**', stubService)

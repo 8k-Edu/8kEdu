@@ -12,7 +12,6 @@
   "host_permissions": [
     "https://www.youtube.com/*",
     "https://8kedu.com/*",
-    "https://dev.perspectivity.co/*",
     "http://localhost:8756/*",
     "http://localhost:5173/*",
     "http://localhost:5174/*",
@@ -62,7 +61,6 @@
     {
       "matches": [
         "https://8kedu.com/*",
-        "https://dev.perspectivity.co/*",
         "http://localhost:5173/*",
         "http://localhost:5174/*"
       ],
@@ -73,6 +71,6 @@
     }
   ],
   "content_security_policy": {
-    "extension_pages": "script-src 'self'; object-src 'self'; frame-src https://8kedu.com https://dev.perspectivity.co http://localhost:5173 http://localhost:5174"
+    "extension_pages": "script-src 'self'; object-src 'self'; frame-src https://8kedu.com http://localhost:5173 http://localhost:5174"
   }
 }

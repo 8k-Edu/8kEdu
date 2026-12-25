@@ -229,14 +229,10 @@ test('the dashboard link follows whichever server is actually serving', async ()
   expect(await worker.evaluate(() => appAddress('local')))
     .toBe(await liveDashboard(api.origin))
 
-  // 8kEdu is the hosted dashboard by definition — no probe, and not the old /8kedu path.
   expect(await worker.evaluate(() => appAddress('kedu'))).toBe('https://8kedu.com')
 
-  // The regression itself. The previous hosted address still answers, so probing a stored one
-  // would let it win the fallback and send the learner somewhere they never chose; only a
-  // loopback address is a candidate, which makes 8kEdu the one answer left here.
   await worker.evaluate(() => chrome.storage.local.set(
-    { ownApp: 'https://dev.perspectivity.co/8kedu' }))
+    { ownApp: 'https://old.example/app' }))
   expect(await worker.evaluate(() => appAddress('local')))
     .toBe(await liveDashboard('https://8kedu.com'))
 })

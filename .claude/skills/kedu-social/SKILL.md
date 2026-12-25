@@ -7,7 +7,7 @@ description: Run 8kEdu's social growth pipeline - the weekly "analyzed video to 
 
 ## What exists (merged in PR #43)
 
-- **Share pages:** `GET /v/<id>` on serve.py returns the app with that video's `og:` and `twitter:card` tags (`agent/video_page.py`). nginx routes `/v/` on 8kedu.com and `/8kedu/v/` on dev.perspectivity.co. Uploads (`up-…` ids) never get one.
+- **Share pages:** `GET /v/<id>` on serve.py returns the app with that video's `og:` and `twitter:card` tags (`agent/video_page.py`). nginx routes `/v/` on 8kedu.com. Uploads (`up-…` ids) never get one.
 - **Copy:** `agent/xpost.py` writes a hook, 2–3 bullets and hashtags from `concepts.json`, then appends the share link. Length uses X's weighted count (a link counts 23, `•` counts 2). There's a template fallback when the LLM is down.
 - **Quality gate:** a video needs at least `KEDU_XPOST_MIN_WIDGETS` (5) valid specs and a transcript, and no widget timed outside the video or with an empty explanation. A skip is logged and never posts.
 - **Client:** `agent/xclient.py` uses only the standard library (OAuth 1.0a, `POST /2/tweets`, v1.1 media upload). It's **dry-run unless `--live` or `X_POST_LIVE=1`**.

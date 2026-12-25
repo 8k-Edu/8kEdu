@@ -129,7 +129,7 @@ Google or an emailed link; the link also creates the account. Both are switched 
 Supabase dashboard, not in this repo:
 
 1. **Authentication → URL Configuration.** Set the Site URL to the hosted app, e.g.
-   `https://your.domain/8kedu/`, and add it to the Redirect URLs. Each sign-in returns to the
+   `https://your.domain/`, and add it to the Redirect URLs. Each sign-in returns to the
    page that started it, so the URL must match.
 2. **Authentication → Sign In / Providers → Google.** Enable it, then paste the client ID and
    secret of a Google Cloud OAuth client whose authorized redirect URI is
@@ -352,10 +352,6 @@ X, Slack and the rest read link-preview tags without running JavaScript, so `ser
 this page: the built `index.html` with that video's `og:*` and `twitter:card` tags added
 (`agent/video_page.py`). The SPA then opens the video named in the path.
 
-Each build hardcodes its own asset base, so `serve.py` must know which one the visitor's host
-serves. It reads `app/dist-root/index.html` by default, or `app/dist/index.html` when nginx
-sends `X-Forwarded-Prefix: /8kedu`. Add one block per host, **above** the SPA catch-all.
-
 8kedu.com (root build, `app/dist-root/`):
 
 ```nginx
@@ -365,21 +361,6 @@ sends `X-Forwarded-Prefix: /8kedu`. Add one block per host, **above** the SPA ca
         proxy_set_header Host $host;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
         proxy_set_header X-Forwarded-Proto $scheme;
-        # Clear any client-sent prefix, which would otherwise select the /8kedu build.
-        proxy_set_header X-Forwarded-Prefix "";
-    }
-```
-
-dev.perspectivity.co (subpath build, `app/dist/`). This goes before `location /8kedu/`:
-
-```nginx
-    location ^~ /8kedu/v/ {
-        proxy_pass http://127.0.0.1:8756/v/;
-        proxy_http_version 1.1;
-        proxy_set_header Host $host;
-        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-        proxy_set_header X-Forwarded-Proto $scheme;
-        proxy_set_header X-Forwarded-Prefix /8kedu;
     }
 ```
 
@@ -391,9 +372,7 @@ curl -s https://8kedu.com/v/kCc8FmEb1nY | grep -o '<meta property="og:[a-z]*"[^>
 
 The `og:url` must contain `/v/kCc8FmEb1nY`. If the SPA catch-all answers instead, the page
 still returns 200 but carries no tags, and the X post verification (`agent/xpost.py`)
-records `link_resolved: false`. `KEDU_PUBLIC_URL` (default `https://8kedu.com`) and
-`KEDU_DEV_PUBLIC_URL` (default `https://dev.perspectivity.co/8kedu`) set the `og:url` base.
-Rebuild both frontends after changing `index.html`, since `serve.py` reads the built copy.
+records `link_resolved: false`. `KEDU_PUBLIC_URL` (default `https://8kedu.com`) sets the `og:url` base.
 
 ---
 
@@ -439,26 +418,25 @@ OpenRouter (watch `sudo journalctl -u kedu-serve -f`).
 ## 10. Automated deploys from `dev`
 
 `scripts/deploy.sh` is the whole manual recipe in one command, for a checkout that runs
-under pm2 (`deploy/ecosystem.config.js`) and serves two builds:
+under pm2 (`deploy/ecosystem.config.js`):
 
 | Live dir | Site | Build |
 |---|---|---|
-| `app/dist` | dev.perspectivity.co/8kedu | `npx vite build --outDir dist-new` (base `/8kedu/` from `vite.config.js`) |
-| `app/dist-root` | 8kedu.com | `npx vite build --base / --outDir dist-root-new` |
+| `app/dist-root` | 8kedu.com | `npx vite build --outDir dist-root-new` |
 
 It runs these steps and stops at the first failure:
 
 1. Fast-forwards the checkout to the deploy branch (`origin/main` by default, `origin/dev` when `KEDU_DEPLOY_BRANCH=dev`). It refuses if the checkout is on another branch or has edits to tracked files.
 2. Runs `uv sync --frozen`, and `npm ci` in `app/` when `package-lock.json` has changed.
 3. Runs `scripts/check-migrations.sh`: every version in `supabase/migrations/` must be present in the server's `supabase_migrations.schema_migrations`. A missing one stops the deploy before it builds, with the filenames and no changes. If the history table itself is missing, it warns and continues. It never applies a migration; see §4.
-4. Builds both sites into `app/dist-new` and `app/dist-root-new`.
-5. Runs `scripts/check-build.sh` over both builds. Any dotfile, `*.log` or `*.lock`, at any depth, aborts the deploy before anything live changes. A build once shipped `data/.cloud_endpoint.json`, which held an API key.
+4. Builds the site into `app/dist-root-new`.
+5. Runs `scripts/check-build.sh` over the build. Any dotfile, `*.log` or `*.lock`, at any depth, aborts the deploy before anything live changes. A build once shipped `data/.cloud_endpoint.json`, which held an API key.
 6. Runs `scripts/backup-db.sh`, a gzipped `pg_dump` into `KEDU_BACKUP_DIR` (default `/home/projects/8kEdu/backups/db`), keeping the newest `KEDU_BACKUP_KEEP` (default 14). If `SUPABASE_DB_URL` is missing, `pg_dump` is not installed or the dump fails, the deploy stops here — still before anything live changes.
-7. Swaps each new build into place with an atomic `renameat2(RENAME_EXCHANGE)`. The previous build moves to `app/dist.bak-<timestamp>` and `app/dist-root.bak-<timestamp>`.
+7. Swaps the new build into place with an atomic `renameat2(RENAME_EXCHANGE)`. The previous build moves to `app/dist-root.bak-<timestamp>`.
 8. Runs `pm2 restart kedu-serve kedu-api`.
 9. Smoke-checks `http://127.0.0.1:8756/api/catalog/feed?limit=1` for up to 30 s.
    - **Pass:** it deletes every older `*.bak-*`, so exactly one dated build backup remains. It then records the sha in `data/.deployed-sha`.
-   - **Fail:** it swaps the build backups back in and exits 1. Only the builds roll back; the database dump stays, and the code stays at the new commit with pm2 running it.
+   - **Fail:** it swaps the build backup back in and exits 1. Only the build rolls back; the database dump stays, and the code stays at the new commit with pm2 running it.
 
 Only one deploy runs at a time, enforced by `flock` on `/tmp/kedu-deploy.lock`; a second run exits 0 without doing anything. Every step can be re-run safely.
 
@@ -512,7 +490,7 @@ Before you enable it:
 
 - **Check that fetch works unattended.** `git fetch origin dev` must succeed as that user without a prompt. The repo is private, so this needs a deploy key or a credential helper.
 - **The first run always deploys,** because `data/.deployed-sha` does not exist yet.
-- **The first successful run prunes old backups.** It deletes any older `app/dist*.bak-*`, including ones made by hand, so copy aside any you want to keep.
+- **The first successful run prunes old backups.** It deletes any older `app/dist-root.bak-*`, including ones made by hand, so copy aside any you want to keep.
 - **Rehearse on a copy first.** Every live-facing knob can be overridden: `KEDU_DEPLOY_ROOT`, `KEDU_DEPLOY_BRANCH`, `KEDU_PM2`, `KEDU_SMOKE_URL` and `KEDU_DEPLOY_LOCK`. For example, `KEDU_DEPLOY_ROOT=/tmp/copy KEDU_PM2="echo pm2" KEDU_SMOKE_URL=http://127.0.0.1:9/ scripts/deploy.sh` exercises the rollback without touching the live checkout.
 
 ### pm2 log rotation
@@ -568,8 +546,6 @@ proxy rule if you want it on the root host.
 ```text
 prod-site  https://8kedu.com/api/health
 prod-agent https://8kedu.com/agent/health
-dev-site   https://dev.perspectivity.co/8kedu/api/health
-dev-agent  https://dev.perspectivity.co/8kedu/agent/health
 ```
 
 Each URL gets three retries and a 15 s timeout, and the body must parse as JSON with
