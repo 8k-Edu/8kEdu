@@ -1,0 +1,10 @@
+[Unit]
+Description=8kEdu nightly backups (Postgres and data/)
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=ubuntu
+WorkingDirectory=/home/ubuntu/src/8kEdu
+ExecStart=/home/ubuntu/src/8kEdu/scripts/backup-all.sh

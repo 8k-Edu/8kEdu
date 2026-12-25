@@ -19,7 +19,7 @@ usage() {
 usage: backup-db.sh [--dry-run] [--dir DIR] [--keep N]
 
   --dry-run   validate the URL, tools and paths without connecting or writing
-  --dir DIR   dump directory (default: KEDU_BACKUP_DIR or /home/projects/8kEdu/backups/db)
+  --dir DIR   dump directory (default: KEDU_BACKUP_DIR or /home/ubuntu/src/8kEdu/backups/db)
   --keep N    newest dumps to keep (default: KEDU_BACKUP_KEEP or 14)
 
 Source URL: BACKUP_DB_URL, else SUPABASE_DB_URL. `.env` is loaded from the repo root.
@@ -46,7 +46,7 @@ done
 
 db_load_env "${KEDU_ENV_FILE:-$ROOT/.env}"
 
-DIR=${DIR:-${KEDU_BACKUP_DIR:-/home/projects/8kEdu/backups/db}}
+DIR=${DIR:-${KEDU_BACKUP_DIR:-/home/ubuntu/src/8kEdu/backups/db}}
 KEEP=${KEEP:-${KEDU_BACKUP_KEEP:-14}}
 PG_DUMP=${KEDU_PG_DUMP:-pg_dump}
 DB_URL=${BACKUP_DB_URL:-${SUPABASE_DB_URL:-}}
