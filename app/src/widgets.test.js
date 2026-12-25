@@ -16,7 +16,7 @@ const conceptsPath = process.env.KEDU_CONCEPTS
 describe('every widget spec renders', () => {
   /** @type {import('vite').ViteDevServer | undefined} */
   let vite
-  /** @type {Record<string, import('react').ComponentType<{ params: import('./refinement.js').WidgetParams, onState?: (state: import('./refinement.js').WidgetParams) => void }>>} */
+  /** @type {Record<string, { component: import('react').ComponentType<{ params: import('./refinement.js').WidgetParams, onState?: (state: import('./refinement.js').WidgetParams) => void }>, color: string, icon: string, pipelineExposed: boolean }>} */
   let WIDGETS
   /** @type {import('./refinement.js').WidgetSpec[]} */
   let specs
@@ -47,7 +47,7 @@ describe('every widget spec renders', () => {
   test('each spec has a kit and renders non-empty markup', () => {
     const failures = []
     for (const [i, spec] of specs.entries()) {
-      const Kit = WIDGETS[spec.widget]
+      const Kit = WIDGETS[spec.widget]?.component
       if (!Kit) {
         failures.push(`#${i} ${spec.widget}: no widget kit`)
         continue
@@ -61,5 +61,33 @@ describe('every widget spec renders', () => {
     }
     assert.deepEqual(failures, [])
     console.log(`# rendered ${specs.length} widgets from ${conceptsPath}`)
+  })
+
+  test('pipeline widgets match the built-in kinds in the concept schema', async () => {
+    const schema = JSON.parse(await readFile(
+      new URL('../../docs/plugin-api/concept.schema.json', import.meta.url), 'utf8'))
+    const schemaKinds = [...schema.$defs.builtinKind.enum].sort()
+    const pipelineKinds = Object.entries(WIDGETS)
+      .filter(([, widget]) => widget.pipelineExposed)
+      .map(([kind]) => kind)
+      .sort()
+    assert.deepEqual(pipelineKinds, schemaKinds)
+  })
+
+  test('every built-in widget carries complete metadata', () => {
+    for (const [kind, widget] of Object.entries(WIDGETS)) {
+      assert.equal(typeof widget.component, 'function', `${kind}: missing component`)
+      assert.match(widget.color, /^#[0-9a-f]{6}$/i, `${kind}: invalid color`)
+      assert.ok(widget.icon.length > 0, `${kind}: missing icon`)
+      assert.equal(typeof widget.pipelineExposed, 'boolean', `${kind}: missing pipelineExposed`)
+    }
+    assert.equal(WIDGETS.composite.pipelineExposed, false)
+  })
+
+  test('the manifest schema forbids shadowing any built-in widget kind', async () => {
+    const manifest = JSON.parse(await readFile(
+      new URL('../../docs/plugin-api/manifest.schema.json', import.meta.url), 'utf8'))
+    const shadowed = [...manifest.properties.widgets.items.properties.kind.not.enum].sort()
+    assert.deepEqual(shadowed, Object.keys(WIDGETS).sort())
   })
 })

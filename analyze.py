@@ -26,9 +26,10 @@ import urllib.request
 import siwc
 import re
 import time
+from dataclasses import dataclass
 from pathlib import Path
 from types import SimpleNamespace
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any, Callable, cast
 
 if TYPE_CHECKING:
     from openai.types.chat import ChatCompletionMessageParam
@@ -39,13 +40,181 @@ MLX_MODEL = os.environ.get("KEDU_MLX_MODEL", "mlx-community/Qwen2.5-VL-7B-Instru
 # backend isn't truncated; set KEDU_MAX_TOKENS lower (e.g. 1024) for a plain VLM like Qwen-VL.
 KEDU_MAX_TOKENS = int(os.environ.get("KEDU_MAX_TOKENS", "6000"))
 
-CONCEPT_SCHEMA = {
+@dataclass(frozen=True)
+class BuiltinWidget:
+    kind: str
+    prompt: str
+    params_schema: dict[str, Any]
+    validate: Callable[[dict[str, Any]], bool]
+
+
+def _is_number(x: object) -> bool:
+    return isinstance(x, (int, float))
+
+
+def _as_matrix(x: object) -> list[list[Any]] | None:
+    if not (
+        isinstance(x, list) and bool(x)
+        and all(
+            isinstance(row, list) and bool(row)
+            and all(_is_number(v) for v in row)
+            for row in x
+        )
+    ):
+        return None
+    return cast(list[list[Any]], x)
+
+
+def _valid_notebook(params: dict[str, Any]) -> bool:
+    cells = params.get("cells")
+    if not (isinstance(cells, list) and cells and all(isinstance(c, str) and c.strip() for c in cells)):
+        return False
+    try:
+        for cell in cells:
+            ast.parse(cell)
+    except (SyntaxError, TypeError, ValueError):
+        return False
+    return True
+
+
+def _valid_matrix_mul(params: dict[str, Any]) -> bool:
+    a, b = _as_matrix(params.get("a")), _as_matrix(params.get("b"))
+    return a is not None and b is not None and len(a[0]) == len(b)
+
+
+def _valid_attention(params: dict[str, Any]) -> bool:
+    q, k = _as_matrix(params.get("q")), _as_matrix(params.get("k"))
+    return q is not None and k is not None and len(q[0]) == len(k[0])
+
+
+def _valid_softmax(params: dict[str, Any]) -> bool:
+    logits = params.get("logits")
+    return isinstance(logits, list) and len(logits) >= 2 and all(_is_number(v) for v in logits)
+
+
+def _valid_function_plot(params: dict[str, Any]) -> bool:
+    expr = params.get("expr")
+    return isinstance(expr, str) and bool(expr.strip())
+
+
+def _valid_spreadsheet(params: dict[str, Any]) -> bool:
+    cells = params.get("cells")
+    return isinstance(cells, list) and len(cells) > 0 and all(
+        isinstance(row, list) and len(row) > 0 for row in cells)
+
+
+BUILTIN_WIDGETS: dict[str, BuiltinWidget] = {
+    widget.kind: widget for widget in (
+        BuiltinWidget(
+            kind="matrix_mul",
+            prompt="a matrix multiplication is shown/discussed → params {a, b} (2D number arrays)",
+            params_schema={
+                "required": ["a", "b"],
+                "properties": {
+                    "a": {"$ref": "#/$defs/matrix"},
+                    "b": {"$ref": "#/$defs/matrix"},
+                },
+            },
+            validate=_valid_matrix_mul,
+        ),
+        BuiltinWidget(
+            kind="attention",
+            prompt="queries/keys/attention weights → params {q, k} (2D arrays, same col count)",
+            params_schema={
+                "required": ["q", "k"],
+                "properties": {
+                    "q": {"$ref": "#/$defs/matrix"},
+                    "k": {"$ref": "#/$defs/matrix"},
+                },
+            },
+            validate=_valid_attention,
+        ),
+        BuiltinWidget(
+            kind="softmax",
+            prompt="logits→probabilities / sampling / temperature → params {logits} (numbers)",
+            params_schema={
+                "required": ["logits"],
+                "properties": {
+                    "logits": {"type": "array", "minItems": 2, "items": {"type": "number"}},
+                    "temperature": {"type": "number", "exclusiveMinimum": 0},
+                },
+            },
+            validate=_valid_softmax,
+        ),
+        BuiltinWidget(
+            kind="function_plot",
+            prompt=(
+                "a 2D single-variable curve y=f(x) ONLY → params {expr (JS, in x + slider names), sliders}.\n"
+                "  Do NOT use this for a surface, a 3D shape, or a two-variable function — it cannot render those."
+            ),
+            params_schema={
+                "required": ["expr"],
+                "properties": {
+                    "expr": {
+                        "type": "string", "pattern": "\\S",
+                        "description": "A JavaScript expression in x and the slider names.",
+                    },
+                    "sliders": {"$ref": "#/$defs/sliders"},
+                },
+            },
+            validate=_valid_function_plot,
+        ),
+        BuiltinWidget(
+            kind="notebook",
+            prompt=(
+                "CODE is visible in the frame, the concept needs real computation/simulation, OR the\n"
+                "  concept is inherently 3D or multi-variable (a surface z=f(x,y) like a loss landscape θ1²+θ2², a\n"
+                "  3D structure like a DNA double helix, a vector field, a trajectory in space).\n"
+                "  → params {cells: [python source strings], sliders}. Python runs in-browser with numpy and\n"
+                "  matplotlib (call plt.show() to display — figures render as images).\n"
+                "  For anything 3D use a 3D axis: `ax = plt.figure().add_subplot(projection='3d')` then\n"
+                "  ax.plot_surface / ax.plot / ax.scatter (e.g. a helix: x=cos t, y=sin t, z=t). Prefer a 3D\n"
+                "  matplotlib plot over squeezing a spatial concept into a flat widget.\n"
+                "  Translate the frame's code faithfully (torch → numpy). Slider names are injected as global\n"
+                "  variables (floats — wrap int(x) as needed).\n"
+                "  params.cells is REQUIRED for notebook — 1-3 python strings that actually compute and\n"
+                "  print/plot the result. A notebook spec without cells is INVALID and will be discarded."
+            ),
+            params_schema={
+                "required": ["cells"],
+                "properties": {
+                    "cells": {"type": "array", "minItems": 1, "items": {"type": "string", "pattern": "\\S"}},
+                    "sliders": {"$ref": "#/$defs/sliders"},
+                },
+            },
+            validate=_valid_notebook,
+        ),
+        BuiltinWidget(
+            kind="spreadsheet",
+            prompt=(
+                "an Excel/spreadsheet screen (a grid of cells) is shown → params\n"
+                "  {cells: 2D array of the visible values (headers + a few real rows, at most 5 rows by 8 columns), features:\n"
+                "  which of wrap/merge_center/orientation/bold/currency/percent this moment teaches,\n"
+                "  highlight: {row,col} of the focal cell}. Use the ACTUAL text/numbers in the frame."
+            ),
+            params_schema={
+                "required": ["cells"],
+                "properties": {
+                    "cells": {
+                        "type": "array", "minItems": 1,
+                        "items": {"type": "array", "minItems": 1},
+                    },
+                },
+            },
+            validate=_valid_spreadsheet,
+        ),
+    )
+}
+
+ALLOWED = set(BUILTIN_WIDGETS)
+
+CONCEPT_SCHEMA: dict[str, Any] = {
     "type": "object",
     "properties": {
         "has_concept": {"type": "boolean"},
         "widget": {
             "type": "string",
-            "enum": ["matrix_mul", "attention", "softmax", "function_plot", "notebook", "spreadsheet", "none"],
+            "enum": [*BUILTIN_WIDGETS, "none"],
         },
         "title": {"type": "string"},
         "explanation": {"type": "string"},
@@ -84,31 +253,14 @@ CONCEPT_SCHEMA = {
     "required": ["has_concept", "widget", "title", "explanation", "params"],
 }
 
-SYSTEM = """You turn lecture stills into interactive widget specs. You see one frame from a
+WIDGET_PROMPT = "\n".join(f"- {widget.kind}: {widget.prompt}" for widget in BUILTIN_WIDGETS.values())
+WIDGET_KINDS = "|".join([*BUILTIN_WIDGETS, "none"])
+
+SYSTEM = f"""You turn lecture stills into interactive widget specs. You see one frame from a
 technical lecture plus what the teacher said around that moment.
 
 If the frame teaches a concept a student could MANIPULATE, emit a spec:
-- matrix_mul: a matrix multiplication is shown/discussed → params {a, b} (2D number arrays)
-- attention: queries/keys/attention weights → params {q, k} (2D arrays, same col count)
-- softmax: logits→probabilities / sampling / temperature → params {logits} (numbers)
-- function_plot: a 2D single-variable curve y=f(x) ONLY → params {expr (JS, in x + slider names), sliders}.
-  Do NOT use this for a surface, a 3D shape, or a two-variable function — it cannot render those.
-- notebook: CODE is visible in the frame, the concept needs real computation/simulation, OR the
-  concept is inherently 3D or multi-variable (a surface z=f(x,y) like a loss landscape θ1²+θ2², a
-  3D structure like a DNA double helix, a vector field, a trajectory in space).
-  → params {cells: [python source strings], sliders}. Python runs in-browser with numpy and
-  matplotlib (call plt.show() to display — figures render as images).
-  For anything 3D use a 3D axis: `ax = plt.figure().add_subplot(projection='3d')` then
-  ax.plot_surface / ax.plot / ax.scatter (e.g. a helix: x=cos t, y=sin t, z=t). Prefer a 3D
-  matplotlib plot over squeezing a spatial concept into a flat widget.
-  Translate the frame's code faithfully (torch → numpy). Slider names are injected as global
-  variables (floats — wrap int(x) as needed).
-  params.cells is REQUIRED for notebook — 1-3 python strings that actually compute and
-  print/plot the result. A notebook spec without cells is INVALID and will be discarded.
-- spreadsheet: an Excel/spreadsheet screen (a grid of cells) is shown → params
-  {cells: 2D array of the visible values (headers + a few real rows, at most 5 rows by 8 columns), features:
-  which of wrap/merge_center/orientation/bold/currency/percent this moment teaches,
-  highlight: {row,col} of the focal cell}. Use the ACTUAL text/numbers in the frame.
+{WIDGET_PROMPT}
 
 Prefer notebook when the teacher is showing runnable code; prefer the simpler widgets when
 the concept is a single manipulable object.
@@ -127,10 +279,8 @@ widget="none" but put a direct, concrete answer to their question (grounded in t
 and what the teacher said) in the "explanation" field.
 
 Reply with ONLY a JSON object:
-{"has_concept": bool, "widget": "matrix_mul|attention|softmax|function_plot|notebook|spreadsheet|none",
- "title": str, "explanation": str (one sentence, why it matters), "params": {...}}"""
-
-ALLOWED = {"matrix_mul", "attention", "softmax", "function_plot", "notebook", "spreadsheet"}
+{{"has_concept": bool, "widget": "{WIDGET_KINDS}",
+ "title": str, "explanation": str (one sentence, why it matters), "params": {{...}}}}"""
 
 # S_g — genre-conditioned system prompts. The artifact equation:
 #   A_i = M(S_g, m_i ⊕ {f_i..f_n} ⊕ Tr_i), cached on (video, i, g) and reused for every learner.
@@ -234,47 +384,13 @@ def extract_json(text: str) -> dict[str, Any] | None:
 def valid(spec: dict[str, Any] | None) -> bool:
     if spec is None or not spec.get("has_concept"):
         return False
-    if spec.get("widget") not in ALLOWED:
+    widget = BUILTIN_WIDGETS.get(spec.get("widget"))
+    if widget is None:
         return False
     p = spec.get("params")
     if not (isinstance(p, dict) and len(p) > 0):
         return False
-
-    def mat(x: object) -> bool:
-        return (
-            isinstance(x, list) and bool(x)
-            and all(
-                isinstance(r, list) and bool(r)
-                and all(isinstance(v, (int, float)) for v in r)
-                for r in x
-            )
-        )
-
-    w = spec["widget"]
-    if w == "notebook":
-        cells = p.get("cells")
-        if not (isinstance(cells, list) and cells and all(isinstance(c, str) and c.strip() for c in cells)):
-            return False
-        try:
-            for cell in cells:
-                ast.parse(cell)
-        except (SyntaxError, TypeError, ValueError):
-            return False
-        return True
-    if w == "matrix_mul":
-        return mat(p.get("a")) and mat(p.get("b")) and len(p["a"][0]) == len(p["b"])
-    if w == "attention":
-        return mat(p.get("q")) and mat(p.get("k")) and len(p["q"][0]) == len(p["k"][0])
-    if w == "softmax":
-        lg = p.get("logits")
-        return isinstance(lg, list) and len(lg) >= 2 and all(isinstance(v, (int, float)) for v in lg)
-    if w == "function_plot":
-        return isinstance(p.get("expr"), str) and bool(p["expr"].strip())
-    if w == "spreadsheet":
-        cells = p.get("cells")
-        return isinstance(cells, list) and len(cells) > 0 and all(
-            isinstance(row, list) and len(row) > 0 for row in cells)
-    return True
+    return widget.validate(p)
 
 
 # ---------- backends ----------

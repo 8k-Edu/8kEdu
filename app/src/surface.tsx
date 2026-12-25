@@ -1,6 +1,7 @@
 import type { CSSProperties, Dispatch, ReactNode, RefObject, SetStateAction } from 'react'
 import React, { useEffect, useRef, useState } from 'react'
 import { useWidget } from './PluginWidget'
+import { widgetColor } from './widgets'
 import { formatTimelineTime } from './timeline.js'
 import { appRoot } from './route.js'
 import { railMode } from './nav.js'
@@ -46,11 +47,6 @@ export const THEMES: Record<ThemeName, Theme> = {
   light: { bg: 'radial-gradient(1200px 600px at 50% -10%, #eef4e6 0%, #f5f8f1 55%, #f7faf3 100%)',
     solid: '#f5f8f1', panel: '#ffffff', text: '#14180f', sub: '#39452f', muted: '#5c6b50',
     faint: '#6b7a5e', line: '#dbe4d1', acc: '#3f8f18', accText: '#ffffff', quote: '#fbfdf8', field: true },
-}
-
-export const KIND_COLOR: Record<string, string> = {
-  softmax: '#ff9bce', attention: '#ffab70', matrix_mul: '#79c0ff',
-  function_plot: '#56d364', notebook: '#b48eff', composite: '#79c0ff', spreadsheet: '#ffd479',
 }
 
 // App.tsx carries the only offline titles we have; there is no per-video metadata file.
@@ -293,7 +289,7 @@ export function LiveWidget({ T, spec, onSeek }: LiveWidgetProps) {
     return () => io.disconnect()
   }, [heavy, open])
 
-  const color = KIND_COLOR[spec.widget] || T.acc
+  const color = widgetColor(spec.widget) || T.acc
   const shell = (body: ReactNode) => (
     <div ref={box} style={{ background: T.panel, border: `1px solid ${T.line}`, borderLeft: `3px solid ${color}`,
       borderRadius: 12, padding: 14, margin: '14px 0' }}>

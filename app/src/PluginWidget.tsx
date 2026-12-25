@@ -1,17 +1,11 @@
-import type { ComponentType, RefObject } from 'react'
+import type { RefObject } from 'react'
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
-import { WIDGETS } from './widgets'
+import { WIDGETS, widgetFor } from './widgets'
+import type { WidgetComponent } from './widgets'
 import { createRegistry, loadPlugins, parseAllowlist, readPluginMessage } from './plugins.js'
 
 type WidgetParams = import('./refinement.js').WidgetParams
 type PluginRecord = import('./plugins.js').PluginWidget
-
-interface WidgetProps {
-  params?: WidgetParams
-  onState?: (state: Record<string, unknown>) => void
-}
-
-type WidgetComponent = ComponentType<WidgetProps> & { displayName?: string }
 
 const registry = createRegistry()
 
@@ -64,12 +58,11 @@ const componentFor = (plugin: PluginRecord): WidgetComponent => {
   return Plugin
 }
 
-const builtins = WIDGETS as unknown as Record<string, WidgetComponent>
-
 // The one place a spec's `widget` kind becomes a component: built-ins first, then plugins.
 export function useWidget(kind: string | null | undefined): WidgetComponent | null {
   const plugin = useSyncExternalStore(registry.subscribe, () => (kind ? registry.get(kind) : null), () => null)
   if (!kind) return null
-  if (builtins[kind]) return builtins[kind]
+  const builtin = widgetFor(kind)
+  if (builtin) return builtin.component
   return plugin ? componentFor(plugin) : null
 }

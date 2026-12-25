@@ -4,8 +4,9 @@ import { RightRail } from './RightRail'
 import AppShell from './Sidebar'
 import { buildConceptIndex, liveConcepts } from './studyguide.js'
 import {
-  CATALOG, KIND_COLOR, P, Pill, formatTimelineTime, go, jsonOr, mono, thumb, useNarrow, useTheme, videoData,
+  CATALOG, P, Pill, formatTimelineTime, go, jsonOr, mono, thumb, useNarrow, useTheme, videoData,
 } from './surface'
+import { widgetColor } from './widgets'
 
 type Theme = import('./surface').Theme
 type VideoData = import('./surface').VideoData
@@ -98,7 +99,7 @@ function Card({ T, item, votes, onVote, narrow }: CardProps) {
         </p>
         <div style={{ display: 'flex', gap: 7, alignItems: 'center', flexWrap: 'wrap', marginTop: 10 }}>
           <span style={{ fontFamily: mono, fontSize: 11.5, fontWeight: 700, color: T.text }}>{s.count} live widgets</span>
-          {s.kinds.map(([k, n]) => <Pill key={k} T={T} color={KIND_COLOR[k]}>{k} {n}</Pill>)}
+          {s.kinds.map(([k, n]) => <Pill key={k} T={T} color={widgetColor(k)}>{k} {n}</Pill>)}
         </div>
         <div style={{ display: 'flex', gap: 8, marginTop: 12 }}>
           <button onClick={() => go(`view=study&v=${item.id}`)} style={{ background: T.acc, color: T.accText,

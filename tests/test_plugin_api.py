@@ -31,7 +31,30 @@ def test_every_sample_concept_matches_the_schema():
 def test_builtin_kinds_match_what_analyze_accepts():
     schema = CONCEPT.schema
     assert isinstance(schema, dict)
-    assert set(schema["$defs"]["builtinKind"]["enum"]) == analyze.ALLOWED
+    enum = schema["$defs"]["builtinKind"]["enum"]
+    assert list(analyze.BUILTIN_WIDGETS) == enum
+    assert set(enum) == analyze.ALLOWED
+
+
+def test_every_builtin_widget_has_a_matching_schema_rule():
+    schema = CONCEPT.schema
+    assert isinstance(schema, dict)
+    rules = {
+        rule["if"]["properties"]["widget"]["const"]: rule["then"]["properties"]["params"]
+        for rule in schema["allOf"]
+    }
+    assert set(rules) == set(analyze.BUILTIN_WIDGETS)
+    for kind, widget in analyze.BUILTIN_WIDGETS.items():
+        assert widget.kind == kind
+        assert rules[kind] == widget.params_schema
+
+
+def test_registry_drives_the_prompt_and_response_schema():
+    kinds = [*analyze.BUILTIN_WIDGETS, "none"]
+    assert analyze.CONCEPT_SCHEMA["properties"]["widget"]["enum"] == kinds
+    assert f'"widget": "{"|".join(kinds)}",' in analyze.SYSTEM
+    for widget in analyze.BUILTIN_WIDGETS.values():
+        assert f"- {widget.kind}: {widget.prompt}" in analyze.SYSTEM
 
 
 BAD = [
