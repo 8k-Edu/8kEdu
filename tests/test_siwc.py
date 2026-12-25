@@ -1017,7 +1017,7 @@ class ReturnToTests(unittest.TestCase):
 
     def test_the_pages_this_server_serves_are_allowed(self):
         for url in ("http://localhost:5173/?v=abc&t=5", "http://localhost:5174/?v=abc&t=5",
-                    "http://127.0.0.1:8756/x", "https://dev.perspectivity.co/8kedu",
+                    "http://127.0.0.1:8756/x",
                     # the hosted dashboard now has its own domain, and sign-in has to be able
                     # to land back on it
                     "https://8kedu.com/?v=abc"):

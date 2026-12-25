@@ -1,12 +1,8 @@
 name: Browser uptime
 
-# Production hourly, dev once a day at 05:00 CST (11:00 UTC). A real Chromium load catches a
-# broken build or asset that /api/health cannot see. Scheduled workflows run on the default
-# branch only; one runner per trigger keeps the hourly production check cheap.
 on:
   schedule:
     - cron: '17 * * * *'
-    - cron: '0 11 * * *'
   workflow_dispatch:
 
 permissions:
@@ -57,37 +53,6 @@ jobs:
         working-directory: extension
         run: npx playwright install-deps chromium
 
-      - name: Choose targets
-        id: targets
-        env:
-          SCHEDULE: ${{ github.event.schedule }}
-        run: |
-          case "$SCHEDULE" in
-            '17 * * * *')
-              echo 'urls=https://8kedu.com/' >> "$GITHUB_OUTPUT"
-              ;;
-            '0 11 * * *')
-              echo 'urls=https://dev.perspectivity.co/8kedu/' >> "$GITHUB_OUTPUT"
-              ;;
-            *)
-              {
-                echo 'urls<<EOF'
-                echo 'https://8kedu.com/'
-                echo 'https://dev.perspectivity.co/8kedu/'
-                echo 'EOF'
-              } >> "$GITHUB_OUTPUT"
-              ;;
-          esac
-
       - name: Browser smoke
         working-directory: extension
-        env:
-          TARGETS: ${{ steps.targets.outputs.urls }}
-        run: |
-          set -euo pipefail
-          while IFS= read -r url; do
-            [ -n "$url" ] || continue
-            echo "::group::browser smoke $url"
-            node ../scripts/browser-smoke.mjs "$url"
-            echo "::endgroup::"
-          done <<< "$TARGETS"
+        run: node ../scripts/browser-smoke.mjs https://8kedu.com/

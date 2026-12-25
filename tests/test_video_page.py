@@ -21,12 +21,10 @@ def _site(tmp_path, monkeypatch, concepts, meta=None):
     if meta:
         (data / VID / "metadata.json").write_text(json.dumps(meta))
     monkeypatch.setattr(video_page, "DATA", data)
-    root, sub = tmp_path / "dist-root", tmp_path / "dist"
+    root = tmp_path / "dist-root"
     root.mkdir()
-    sub.mkdir()
     (root / "index.html").write_text(INDEX)
-    (sub / "index.html").write_text(INDEX.replace("/assets/", "/8kedu/assets/"))
-    monkeypatch.setattr(serve, "SITE_BUILDS", {"": root, "/8kedu": sub})
+    monkeypatch.setattr(serve, "SITE_BUILD", root)
     monkeypatch.delenv("KEDU_PUBLIC_URL", raising=False)
     return TestClient(serve.app)
 
@@ -69,11 +67,11 @@ def test_values_are_html_escaped(tmp_path, monkeypatch):
     assert "&quot;&gt;&lt;script&gt;" in page
 
 
-def test_subpath_host_gets_its_own_build_and_url(tmp_path, monkeypatch):
+def test_a_forwarded_prefix_does_not_change_the_build(tmp_path, monkeypatch):
     client = _site(tmp_path, monkeypatch, SPECS)
-    page = client.get(f"/v/{VID}", headers={"X-Forwarded-Prefix": "/8kedu"}).text
-    assert 'src="/8kedu/assets/index.js"' in page
-    assert _meta(page, "og:url") == f"https://dev.perspectivity.co/8kedu/v/{VID}"
+    page = client.get(f"/v/{VID}", headers={"X-Forwarded-Prefix": "/other"}).text
+    assert 'src="/assets/index.js"' in page
+    assert _meta(page, "og:url") == f"https://8kedu.com/v/{VID}"
 
 
 def test_unknown_video_still_serves_the_app(tmp_path, monkeypatch):
@@ -91,7 +89,7 @@ def test_malformed_id_is_404(tmp_path, monkeypatch):
 
 def test_missing_build_falls_back_to_a_redirect(tmp_path, monkeypatch):
     client = _site(tmp_path, monkeypatch, SPECS)
-    monkeypatch.setattr(serve, "SITE_BUILDS", {"": tmp_path / "nowhere", "/8kedu": tmp_path / "nowhere"})
+    monkeypatch.setattr(serve, "SITE_BUILD", tmp_path / "nowhere")
     page = client.get(f"/v/{VID}").text
     assert f"/?v={VID}" in page
     assert _meta(page, "og:url") == f"https://8kedu.com/v/{VID}"

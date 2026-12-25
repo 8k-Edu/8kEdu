@@ -21,8 +21,6 @@ env:
   HEALTH_URLS: |
     prod-site  https://8kedu.com/api/health
     prod-agent https://8kedu.com/agent/health
-    dev-site   https://dev.perspectivity.co/8kedu/api/health
-    dev-agent  https://dev.perspectivity.co/8kedu/agent/health
 
 jobs:
   check:

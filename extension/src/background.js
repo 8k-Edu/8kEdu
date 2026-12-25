@@ -8,7 +8,7 @@
 const failureText = (error) => String(/** @type {{ message?: unknown }} */ (error)?.message || error)
 
 const DEFAULTS = {
-  api: 'https://dev.perspectivity.co/8kedu',
+  api: 'https://8kedu.com',
   app: 'https://8kedu.com',
 }
 
