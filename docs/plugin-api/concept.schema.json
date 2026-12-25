@@ -79,7 +79,7 @@
   "$defs": {
     "builtinKind": {
       "enum": ["matrix_mul", "attention", "softmax", "function_plot", "notebook", "spreadsheet"],
-      "description": "Kept equal to analyze.ALLOWED by tests/test_plugin_api.py."
+      "description": "Kept equal to analyze.BUILTIN_WIDGETS by tests/test_plugin_api.py."
     },
     "pluginKind": {
       "type": "string",

@@ -12,9 +12,10 @@ and lets a third party add a widget kind without forking the app.
 | [`example/`](example/) | a working plugin: a bar chart the learner drags |
 
 `tests/test_plugin_api.py` validates every moment of the committed sample lecture
-(`data/kCc8FmEb1nY/concepts.json`) against the schema, checks that its built-in kinds equal
-`analyze.ALLOWED`, and checks that specs `analyze.valid()` rejects fail the schema too.
-`app/src/plugins.test.js` covers the loader.
+(`data/kCc8FmEb1nY/concepts.json`) against the schema, checks that its built-in kinds and
+params rules match `analyze.BUILTIN_WIDGETS`, and checks that specs `analyze.valid()` rejects
+fail the schema too. `app/src/widgets.test.js` checks that the app's pipeline widget registry
+matches the schema, and `app/src/plugins.test.js` covers the loader.
 
 ## The concept spec
 
@@ -34,10 +35,11 @@ and lets a third party add a widget kind without forking the app.
   and `frame` (keyframe under `data/<videoId>/frames/`) are present on everything the
   pipeline emits.
 - Extra properties are allowed: saved widgets also carry `id`, `user_made` and attribution.
-- Built-in kinds and their params: `matrix_mul` (`a`, `b`), `attention` (`q`, `k`),
-  `softmax` (`logits`, `temperature`), `function_plot` (`expr`, `sliders`), `notebook`
-  (`cells`, `sliders`), `spreadsheet` (`cells`). A few rules the schema cannot express,
-  such as matrix shapes and notebook cells that parse as Python, live in `analyze.valid()`.
+- Built-in kinds are owned by `analyze.BUILTIN_WIDGETS` (validation, prompt guidance and
+  params schema), `app/src/widgets.tsx` (component, color, icon, pipeline exposure) and the
+  schemas here. The tests above keep all of them in sync. Rules the schema cannot express,
+  such as matrix shapes and notebook cells that parse as Python, live in each widget's
+  validator in `analyze.py`.
 - Any other `widget` must match `^[a-z][a-z0-9_]{1,39}$` and is rendered by a plugin.
 
 Treat the schema as versioned with the repo: a breaking change to it is a breaking change for

@@ -6,9 +6,10 @@ import { restore } from './supa.js'
 import { Transcript } from './lab'
 import { buildSections, guideSummary, slugify } from './studyguide.js'
 import {
-  CATALOG, KIND_COLOR, LiveWidget, P, Pill, Stamp, SurfaceBar, formatTimelineTime, go, jsonOr, mono,
+  CATALOG, LiveWidget, P, Pill, Stamp, SurfaceBar, formatTimelineTime, go, jsonOr, mono,
   thumb, useNarrow, useTheme, useYouTube, videoData,
 } from './surface'
+import { widgetColor } from './widgets'
 
 type Theme = import('./surface').Theme
 type VideoData = import('./surface').VideoData
@@ -203,7 +204,7 @@ export default function StudyGuide({ videoId }: StudyGuideProps) {
           <div style={{ display: 'flex', gap: 10, alignItems: 'center', marginTop: 10, flexWrap: 'wrap' }}>
             {meta && <Pill T={T} color={T.acc}>{meta.channel}</Pill>}
             {meta && <Pill T={T}>{meta.tag}</Pill>}
-            {(summary?.kinds || []).map(([k, n]) => <Pill key={k} T={T} color={KIND_COLOR[k]}>{k} ×{n}</Pill>)}
+            {(summary?.kinds || []).map(([k, n]) => <Pill key={k} T={T} color={widgetColor(k)}>{k} ×{n}</Pill>)}
           </div>
         </div>
 

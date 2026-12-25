@@ -27,7 +27,7 @@ dev = [
 
 [tool.uv]
 # Stay off a release for a week after publication, so a bad upload has time to
-# surface before it lands in a lockfile. See CONTRIBUTING "Dependencies".
+# surface before it lands in a lockfile. See .github/dependabot.yml.
 exclude-newer = "7 days"
 
 [tool.ty.environment]

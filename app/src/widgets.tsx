@@ -1,4 +1,4 @@
-import type { CSSProperties } from 'react'
+import type { ComponentType, CSSProperties } from 'react'
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { evalFormula } from './formula.js'
 import './widgets.css'
@@ -848,12 +848,59 @@ export function Spreadsheet({ params, onState }: { params: SpreadsheetParams, on
 const ssHead: CSSProperties = { border: '1px solid var(--kw-line)', background: 'var(--kw-surface)', color: 'var(--kw-muted)', fontSize: 11, padding: '2px 6px', textAlign: 'center' }
 const ssAddBtn: CSSProperties = { fontSize: 11, padding: '3px 9px', border: '1px solid var(--kw-line)', background: 'var(--kw-surface)', color: 'var(--kw-muted)', borderRadius: 5, cursor: 'pointer' }
 
-export const WIDGETS = {
-  matrix_mul: MatrixMul,
-  attention: Attention,
-  softmax: Softmax,
-  function_plot: FunctionPlot,
-  composite: Composite,
-  notebook: Notebook,
-  spreadsheet: Spreadsheet,
+export type PipelineWidgetKind =
+  | 'matrix_mul'
+  | 'attention'
+  | 'softmax'
+  | 'function_plot'
+  | 'notebook'
+  | 'spreadsheet'
+
+export type BuiltinWidgetKind = PipelineWidgetKind | 'composite'
+
+export interface WidgetComponentProps {
+  params?: WidgetParams
+  onState?: (state: Record<string, unknown>) => void
 }
+
+export type WidgetComponent = ComponentType<WidgetComponentProps>
+
+export interface WidgetDefinition {
+  component: WidgetComponent
+  color: string
+  icon: string
+  pipelineExposed: boolean
+}
+
+const defineWidget = <P extends WidgetParams>(
+  component: ComponentType<{ params: P; onState?: OnState }>,
+  meta: Omit<WidgetDefinition, 'component'>,
+): WidgetDefinition => ({
+  component: component as unknown as WidgetComponent,
+  ...meta,
+})
+
+export const WIDGETS: Record<BuiltinWidgetKind, WidgetDefinition> = {
+  matrix_mul: defineWidget(MatrixMul, { color: '#79c0ff', icon: '✕', pipelineExposed: true }),
+  attention: defineWidget(Attention, { color: '#ffab70', icon: '◧', pipelineExposed: true }),
+  softmax: defineWidget(Softmax, { color: '#ff9bce', icon: '▮', pipelineExposed: true }),
+  function_plot: defineWidget(FunctionPlot, { color: '#56d364', icon: '∿', pipelineExposed: true }),
+  composite: defineWidget(Composite, { color: '#79c0ff', icon: '⧉', pipelineExposed: false }),
+  notebook: defineWidget(Notebook, { color: '#b48eff', icon: '🐍', pipelineExposed: true }),
+  spreadsheet: defineWidget(Spreadsheet, { color: '#ffd479', icon: '▦', pipelineExposed: true }),
+}
+
+export const widgetFor = (kind: string | null | undefined): WidgetDefinition | undefined => {
+  if (!kind || !Object.hasOwn(WIDGETS, kind)) return undefined
+  return WIDGETS[kind as BuiltinWidgetKind]
+}
+
+export const widgetColor = (kind: string | null | undefined): string | undefined => widgetFor(kind)?.color
+
+export const widgetIcon = (kind: string | null | undefined): string | undefined => widgetFor(kind)?.icon
+
+export const WIDGET_COLORS: Record<string, string> = Object.fromEntries(
+  Object.entries(WIDGETS).map(([kind, widget]) => [kind, widget.color]))
+
+export const WIDGET_ICONS: Record<string, string> = Object.fromEntries(
+  Object.entries(WIDGETS).map(([kind, widget]) => [kind, widget.icon]))

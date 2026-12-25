@@ -3,9 +3,10 @@ import { useEffect, useMemo, useState } from 'react'
 import { RightRail } from './RightRail'
 import { buildConceptIndex, slugify } from './studyguide.js'
 import {
-  CATALOG, KIND_COLOR, LiveWidget, P, Pill, Stamp, SurfaceBar, formatTimelineTime, go, jsonOr, mono,
+  CATALOG, LiveWidget, P, Pill, Stamp, SurfaceBar, formatTimelineTime, go, jsonOr, mono,
   thumb, useNarrow, useTheme, useYouTube, videoData,
 } from './surface'
+import { widgetColor } from './widgets'
 
 type Theme = import('./surface').Theme
 type TimedConcept = import('./studyguide.js').TimedConcept
@@ -146,7 +147,7 @@ export default function ConceptPage({ slug, onExit }: ConceptPageProps) {
                 {node.teachers.length ? ` · ${node.teachers.length} teacher${node.teachers.length === 1 ? '' : 's'}` : ''}
               </div>
               <div style={{ display: 'flex', gap: 8, marginTop: 10, flexWrap: 'wrap' }}>
-                {node.widgets.map(w => <Pill key={w ?? ''} T={T} color={KIND_COLOR[w ?? '']}>{w}</Pill>)}
+                {node.widgets.map(w => <Pill key={w ?? ''} T={T} color={widgetColor(w)}>{w}</Pill>)}
               </div>
               <div style={{ fontFamily: mono, fontSize: 11, color: T.faint, marginTop: 8 }}>{source}</div>
             </div>

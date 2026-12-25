@@ -15,8 +15,9 @@ import { RightRail, useRailOpen } from './RightRail'
 import AppShell from './Sidebar'
 import { ALLOW, SOURCES, emptyHint, enginesFor } from './engines.js'
 import {
-  CATALOG, KIND_COLOR, P, Pill, Stamp, SurfaceBar, formatTimelineTime, go, mono, useRailMode, useTheme,
+  CATALOG, P, Pill, Stamp, SurfaceBar, formatTimelineTime, go, mono, useRailMode, useTheme,
 } from './surface'
+import { WIDGET_COLORS, WIDGET_ICONS, widgetColor, widgetIcon } from './widgets'
 
 type Theme = import('./surface').Theme
 type Chapter = import('./api-types').Chapter
@@ -183,10 +184,6 @@ const TimelineView = Timeline as unknown as ComponentType<TimelineProps>
 const lastIndexWhere = <T,>(items: T[], match: (item: T) => boolean): number => {
   for (let i = items.length - 1; i >= 0; i--) if (match(items[i])) return i
   return -1
-}
-
-const TYPE_ICON: Record<string, string> = {
-  matrix_mul: '✕', attention: '◧', softmax: '▮', function_plot: '∿', composite: '⧉', notebook: '🐍',
 }
 
 const ROLES: Record<string, RoleConfig> = {
@@ -423,7 +420,7 @@ function Moments({ T, concepts, chapters, active, onPick, checked, setChecked }:
                 onClick={e => e.stopPropagation()} style={{ accentColor: T.acc }} />
               <span onClick={() => onPick(c)} style={{ display: 'flex', gap: 8, alignItems: 'center', flex: 1, minWidth: 0 }}>
                 <Stamp T={T} t={c.time} onSeek={() => onPick(c)} />
-                <span style={{ fontSize: 12, width: 16, textAlign: 'center', color: T.muted }}>{TYPE_ICON[c.widget] ?? '·'}</span>
+                <span style={{ fontSize: 12, width: 16, textAlign: 'center', color: T.muted }}>{widgetIcon(c.widget) ?? '·'}</span>
                 <span style={{ fontSize: 13, color: c === active ? T.text : T.sub, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                   {c.title}{c.user_made ? ' ✦' : ''}
                 </span>
@@ -1547,7 +1544,7 @@ export function Lecture({ videoId, role }: LectureProps) {
         <div style={{ display: 'flex', gap: 8, alignItems: 'center', marginTop: 10, flexWrap: 'wrap' }}>
           {meta && <Pill T={T} color={T.acc}>{meta.channel}</Pill>}
           {meta && <Pill T={T}>{meta.tag}</Pill>}
-          {kinds.map(([k, n]) => <Pill key={k} T={T} color={KIND_COLOR[k]}>{k} ×{n}</Pill>)}
+          {kinds.map(([k, n]) => <Pill key={k} T={T} color={widgetColor(k)}>{k} ×{n}</Pill>)}
         </div>
         <div style={{ color: T.sub, fontSize: 14, marginTop: 9, display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
           <span>
@@ -1581,7 +1578,7 @@ export function Lecture({ videoId, role }: LectureProps) {
           </div>
 
           <TimelineView theme={T} chapters={chapters} concepts={concepts} duration={duration} time={time}
-            active={active} typeIcons={TYPE_ICON} typeColors={KIND_COLOR}
+            active={active} typeIcons={WIDGET_ICONS} typeColors={WIDGET_COLORS}
             onPick={(concept) => {
               setSelected(concept)
               liveParams.current = null

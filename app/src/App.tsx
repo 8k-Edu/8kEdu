@@ -15,7 +15,8 @@ import EmbedView from './EmbedView'
 import About from './About'
 import AppShell from './Sidebar'
 import { AnalyzeOwn } from './AnalyzeOwn'
-import { KIND_COLOR, KitStyles, P, SurfaceBar, go, mono, useTheme } from './surface'
+import { KitStyles, P, SurfaceBar, go, mono, useTheme } from './surface'
+import { widgetColor } from './widgets'
 import { appRoot, videoFromLocation } from './route.js'
 
 type Theme = import('./surface').Theme
@@ -103,7 +104,7 @@ function mergeGallery(live: AgentLibraryVideo[] | null | undefined): GalleryCate
     if (!cat) { cat = { name, icon: CAT_ICON[name] || '✨', videos: [] }; byName[name] = cat; cats.push(cat) }
     const kinds = (v.widget_kinds || []).filter(Boolean)
     const mix: [string, number][] = kinds.length
-      ? kinds.map(k => [KIND_COLOR[k] || '#8ee23e', 1] as [string, number])
+      ? kinds.map(k => [widgetColor(k) || '#8ee23e', 1] as [string, number])
       : [['#8ee23e', 1]]
     cat.videos.push({
       id: v.video_id, title: v.title, agent: true,
@@ -389,7 +390,7 @@ function CommunityView({ onExit, onOpen }: CommunityViewProps) {
           {items.map((a, i) => {
             // the avatar and "open" button print near-black on `tint`, so it stays light in
             // both themes — T.muted would go dark-olive under the light palette.
-            const tint = KIND_COLOR[a.widget] || '#8b9682'
+            const tint = widgetColor(a.widget) || '#8b9682'
             return (
               <motion.div key={a.id} initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: Math.min(i * .04, .4) }}
                 className="edu-card" style={{ background: T.panel, border: `1px solid ${T.line}`, borderRadius: 16, overflow: 'hidden', display: 'flex', flexDirection: 'column' }}>

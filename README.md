@@ -344,7 +344,7 @@ matrix, residual risks, and allowlist verification commands are in
 
 ## Contributing
 
-See [CONTRIBUTING.md](CONTRIBUTING.md) and [AGENTS.md](AGENTS.md).
+See [AGENTS.md](AGENTS.md) for the contributor and agent guide.
 
 ## License
 
