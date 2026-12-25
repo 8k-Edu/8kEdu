@@ -59,6 +59,32 @@ specs written by skills), editor or OS junk (`.DS_Store`), demo assets once thei
 passed, or generated data beyond the committed sample. When a demo is over, delete it rather
 than archiving it.
 
+## Written context
+
+Prefer verifiable code and structure over Markdown or comments; written context drifts and
+poisons future work.
+
+- Encode rules in names, types, APIs, object models, file/folder structure, tests, or CI.
+- Python: Pydantic, dataclasses, enums, `TypedDict`, protocols, validators.
+- JS/TS: types, discriminated unions, JSDoc + `@ts-check`, runtime schemas (Zod/Valibot/JSON Schema).
+- Use TLA+ or small state models for concurrency/protocol invariants.
+- Use comments/Markdown only for what code cannot say: why a non-obvious choice exists, external
+  gotchas, pointers, or irreducible docs. Keep them short; you own keeping them true.
+- New Markdown or comment additions trigger a blocking CI acknowledgment.
+
+## Tests and verification
+
+Test behavior, not ceremony. Extra tests that cannot fail or only assert mocks are bloat.
+
+- Add tests for changed or at-risk behavior; docs-only changes and adequately covered refactors need none.
+- Every test must catch a realistic bug; if you cannot name the bug, delete the test.
+- Test observable behavior through the public surface; behavior-preserving refactors must not require test edits.
+- Mock the outside world (network, time, randomness, third parties), not your own code. Assert calls only when the interaction is the contract.
+- For a bug fix, add one regression test and watch it fail for the right reason before fixing.
+- Use the cheapest level that reaches the risk: unit for logic, integration where parts meet, end-to-end only for critical journeys.
+- Don't chase coverage, test impossible states, duplicate checks across levels, or run extra review rounds for nits.
+- Never weaken or skip an assertion to get green; diagnose or report the failure.
+
 ## Code comments
 
 Let the code speak for itself. Do **not** write comments that describe *what* the

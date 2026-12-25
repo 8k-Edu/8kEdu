@@ -6,7 +6,9 @@ on:
   pull_request:
     paths:
       - '.github/workflows/**'
+      - '.github/scripts/**'
       - '.github/dependabot.yml'
+      - '.github/zizmor.yml'
   workflow_dispatch:
 
 concurrency:
