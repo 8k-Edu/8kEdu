@@ -35,10 +35,16 @@ from pydantic import BaseModel
 import urllib.error
 import urllib.parse
 
+try:
+    from agent import db as _db
+    _db.load_env()
+except Exception:
+    _db = None
+
 import anki
 import siwc
 import transcripts
-from agent import flags, health, video_page, widget_store
+from agent import flags, free_models, health, video_page, widget_store
 from agent.redact import redact
 from catalog import api as catalog_api
 
@@ -163,13 +169,13 @@ BYOK_PROVIDERS: dict[str, _ByokProvider] = {
                "docs": "https://platform.openai.com/api-keys", "auth": "bearer", "discover": True},
     "gemini": {"id": "gemini", "label": "Google Gemini", "prefix": "",
                "base_url": "https://generativelanguage.googleapis.com/v1beta/openai/",
-               "default_model": "gemini-3-pro-preview", "models": ["gemini-3-pro-preview"],
+               "default_model": "gemini-helium", "models": ["gemini-helium"],
                "vision": True, "docs": "https://aistudio.google.com/app/apikey",
                "auth": "bearer", "discover": True},
     "openrouter": {"id": "openrouter", "label": "OpenRouter", "prefix": "sk-or-",
                    "base_url": "https://openrouter.ai/api/v1",
-                   "default_model": "google/gemini-2.5-flash",
-                   "models": ["google/gemini-2.5-flash"], "vision": True,
+                   "default_model": free_models.primary_model(),
+                   "models": free_models.configured_chain(), "vision": True,
                    "docs": "https://openrouter.ai/keys", "auth": "bearer", "discover": True},
     "opencode": {"id": "opencode", "label": "OpenCode Console", "prefix": "",
                  "base_url": "https://opencode.ai/inference/openai/v1",
@@ -177,8 +183,7 @@ BYOK_PROVIDERS: dict[str, _ByokProvider] = {
                  # OpenCode's free tier is for its own client; a raw Console key needs a paid
                  # model. DeepSeek V4.1 Flash is open-weight and accepts images.
                  "default_model": "deepseek-v4.1-flash",
-                 "models": ["deepseek-v4.1-flash", "qwen3.8-flash", "glm-5.3-flash",
-                            "nemotron-3.5-super-vl-free"],
+                 "models": ["deepseek-v4.1-flash", "qwen3.8-flash", "glm-5.3-flash"],
                  "vision": True, "docs": "https://opencode.ai/console",
                  "auth": "bearer", "discover": True, "vision_only": True},
     # Native Messages API, not the OpenAI-compatible testing shim — see analyze.AnthropicBackend.
@@ -660,14 +665,6 @@ def siwc_signout(origin: str | None = Header(default=None)):
     return {"ok": True}
 
 
-# R4 — frame-level cache. Identical (video, frame, genre, ask) across users → no VLM call.
-try:
-    from agent import db as _db
-    _db.load_env()  # AGENT_HANDLE must be set before the first request logs an event
-except Exception:
-    _db = None
-
-
 def _handle() -> str:
     return os.environ.get("AGENT_HANDLE", "demo")
 
@@ -746,6 +743,15 @@ def _paying_handle(authorization: str | None, what: str) -> str:
         raise CloudUnavailable(f"{what} needs a signed-in account, not a guest session",
                                account=True)
     return handle
+
+
+def _record_attempts(ev: dict[str, object], use: object) -> None:
+    attempts = getattr(use, "last_attempts", None)
+    if isinstance(attempts, list) and attempts:
+        ev["model_attempts"] = [dict(item) for item in attempts if isinstance(item, dict)]
+        final = getattr(use, "final_model", "")
+        if isinstance(final, str) and final:
+            ev["final_model"] = final
 
 
 def _fire_event(payload: dict[str, object]) -> None:
@@ -1045,10 +1051,11 @@ def _transcript_answer(req: _GenRequest, use: _VisionBackend | _TextBackend, mod
                    "and in plain sentences.")
     except Exception as error:  # noqa: BLE001 - fall back to the no-manifest message
         print(f"! transcript answer failed for {req.video}: {_redacted_error(error, handle, 140)}")
-        # A swap refusal is actionable; "no keyframe manifest" would blame the wrong thing.
         swap = _swap_refused(error, model_name)
         if swap is not None:
             return {"error": swap, "model_locked": True}
+        if isinstance(error, free_models.FreeModelError):
+            return {"error": str(error)}
         return None
     answer = (answer or "").strip()
     return {"answer": answer, "time": req.time, "model": model_name,
@@ -1234,7 +1241,7 @@ def _cloud_ctx(handle: str) -> tuple[_VisionBackend, bool, str]:
         return b, False, cfg.get("model") or "custom"
     if not _db:
         raise CloudUnavailable("billing offline")
-    mdl = os.environ.get("OPENROUTER_MODEL", "google/gemini-2.5-flash")
+    mdl = free_models.primary_model()
     key = _keys_for(handle).get("openrouter")
     if key is not None and key != "":
         return openrouter_backend(key, mdl), False, mdl
@@ -1343,28 +1350,6 @@ def _provider_models(provider: _ByokProvider, api_key: str = "") -> list[str]:
     return list(provider["models"])
 
 
-_or_models_cache: list[str] = []
-
-
-def _openrouter_vision_models() -> list[str]:
-    """OpenRouter publishes each model's input modalities, so the list can be narrowed to the
-    ones that actually accept an image. Everything here reads a keyframe — a text-only model
-    would answer confidently about a picture it never saw."""
-    if _or_models_cache:
-        return _or_models_cache
-    try:
-        with urlopen("https://openrouter.ai/api/v1/models", timeout=8) as r:
-            data = json.loads(r.read()).get("data", [])
-    except Exception:
-        return []
-    for m in data:
-        modes = (m.get("architecture") or {}).get("input_modalities") or []
-        if "image" in modes and m.get("id"):
-            _or_models_cache.append(m["id"])
-    _or_models_cache.sort()
-    return _or_models_cache
-
-
 def _host_of(url: str) -> str:
     """The recognisable part of a host: 'spark-e257' reads as the box it is, where the full
     tailnet FQDN does not."""
@@ -1432,8 +1417,8 @@ def engine_catalogue() -> list[dict[str, object]]:
                     "metered": False, "auth": True, "available": False, "needs_sign_in": True})
     if os.environ.get("OPENROUTER_API_KEY", ""):
         out.append({"id": "openrouter", "label": "OpenRouter · metered",
-                    "model": os.environ.get("OPENROUTER_MODEL", "google/gemini-2.5-flash"),
-                    "models": _openrouter_vision_models(), "metered": True, "auth": True})
+                    "model": free_models.primary_model(),
+                    "models": free_models.configured_chain(), "metered": True, "auth": True})
     for e in out:
         e.setdefault("available", True)
     return out
@@ -1534,7 +1519,7 @@ def _resolve_engine(engine: str, model: str, authorization: str | None,
             raise CloudUnavailable("out of credits")
         if _credits(handle) <= 0:
             raise CloudUnavailable("out of credits")
-        chosen = model or os.environ.get("OPENROUTER_MODEL", "google/gemini-2.5-flash")
+        chosen = model or free_models.primary_model()
         return openrouter_backend(key, chosen), True, chosen
     raise CloudUnavailable(f"unknown engine {engine!r}")
 
@@ -1669,6 +1654,10 @@ def _ask_failure(e: Exception, asked: str = "") -> dict[str, object] | None:
     swap = _swap_refused(e, asked)
     if swap is not None:
         return {"error": swap, "model_locked": True}
+    if isinstance(e, free_models.FreeTierBusyError):
+        return {"error": str(e), "busy": True}
+    if isinstance(e, free_models.FreeModelError):
+        return {"error": str(e)}
     if isinstance(e, CloudUnavailable):
         return {"error": e.reason, "signin": True}
     if isinstance(e, urllib.error.HTTPError) and e.code == 429:
@@ -1799,6 +1788,7 @@ def make_widget(req: Ask, authorization: str | None = Header(default=None),
         # frame jpgs pruned from disk (concepts stay cached) — degrade, don't 500
         if metered and _db is not None and credits_left is not None:
             _db.refund_credit(handle, model_name, 1)
+        _record_attempts(ev, use)
         ev.update(cache_hit=False, spec_valid=False, error="frames missing on disk",
                   t_backend_ask_ms=_ms(t0), t_total_ms=_ms(t_start))
         _fire_event(ev)
@@ -1806,10 +1796,15 @@ def make_widget(req: Ask, authorization: str | None = Header(default=None),
     except Exception as e:
         if metered and _db is not None and credits_left is not None:
             _db.refund_credit(handle, model_name, 1)
+        _record_attempts(ev, use)
         ev.update(cache_hit=False, spec_valid=False, error=_redacted_error(e, handle, 200),
                   t_backend_ask_ms=_ms(t0), t_total_ms=_ms(t_start))
         _fire_event(ev)
+        readable = _ask_failure(e, model_name)
+        if isinstance(e, free_models.FreeModelError) and readable is not None:
+            return readable
         raise
+    _record_attempts(ev, use)
     ev["t_backend_ask_ms"] = _ms(t0)
 
     t0 = time.perf_counter()
@@ -1955,6 +1950,7 @@ def make_region_widget(req: RegionAsk, authorization: str | None = Header(defaul
     except Exception as e:
         if metered and _db is not None and credits_left is not None:
             _db.refund_credit(handle, model_name, 1)
+        _record_attempts(ev, use)
         ev.update(spec_valid=False, error=_redacted_error(e, handle, 200),
                   t_backend_ask_ms=_ms(t0), t_total_ms=_ms(t_start))
         _fire_event(ev)
@@ -1962,6 +1958,7 @@ def make_region_widget(req: RegionAsk, authorization: str | None = Header(defaul
         if readable is not None:
             return readable
         raise
+    _record_attempts(ev, use)
     ev["t_backend_ask_ms"] = _ms(t0)
 
     t0 = time.perf_counter()
@@ -2130,6 +2127,7 @@ def make_frame_widget(req: FrameAsk, authorization: str | None = Header(default=
     except Exception as e:
         if metered and _db is not None and credits_left is not None:
             _db.refund_credit(handle, model_name, 1)
+        _record_attempts(ev, use)
         ev.update(spec_valid=False, error=_redacted_error(e, handle, 200),
                   t_backend_ask_ms=_ms(t0), t_total_ms=_ms(t_start))
         _fire_event(ev)
@@ -2137,6 +2135,7 @@ def make_frame_widget(req: FrameAsk, authorization: str | None = Header(default=
         if readable is not None:
             return readable
         raise
+    _record_attempts(ev, use)
     ev["t_backend_ask_ms"] = _ms(t0)
 
     t0 = time.perf_counter()
@@ -2770,7 +2769,23 @@ _ingest_mem_lock = threading.Lock()
 
 
 def _ingest_per_day() -> int:
-    return int(os.environ.get("KEDU_INGEST_PER_DAY", "2"))
+    return int(os.environ.get("KEDU_INGEST_PER_DAY", "1"))
+
+
+def _ingest_free_max_frames() -> int:
+    return max(1, int(os.environ.get("KEDU_INGEST_FREE_MAX_FRAMES", "8")))
+
+
+def _ingest_frame_limit(requested: int, ident: _Identity) -> int:
+    ceiling = INGEST_MAX_FRAMES if ident.get("is_admin", False) else min(
+        INGEST_MAX_FRAMES, _ingest_free_max_frames())
+    return max(1, min(requested, ceiling))
+
+
+def _ingest_refusal(limit: int) -> str:
+    if limit == 1:
+        return "you've used today's free video analysis — the free tier resets at midnight UTC"
+    return f"you've analyzed {limit} videos today — the free tier resets at midnight UTC"
 
 
 def _today() -> str:
@@ -2803,8 +2818,7 @@ def _claim_ingest(ident: _Identity) -> str | None:
     if ident.get("is_admin", False):
         return None
     limit = _ingest_per_day()
-    refusal = (f"you've analyzed {limit} video{'s' if limit != 1 else ''} today — "
-               "the free tier resets at midnight UTC")
+    refusal = _ingest_refusal(limit)
     if _db:
         try:
             used = _db.claim_daily_use(ident["handle"], INGEST_REASON, limit)
@@ -2874,7 +2888,7 @@ def ingest(req: IngestReq, authorization: str | None = Header(default=None)):
         return JSONResponse(status_code=401, content={
             "video": vid, "state": "error", "error": e.reason, "signin": True})
     url = req.video if req.video.startswith("http") else f"https://www.youtube.com/watch?v={vid}"
-    limit = max(1, min(req.limit, INGEST_MAX_FRAMES))
+    limit = _ingest_frame_limit(req.limit, ident)
     backend = _ingest_backend()
     owner = _owner_uid(ident["handle"])
     return _start_ingest(vid, ident, lambda on_fail: _run_ingest(
@@ -2948,8 +2962,8 @@ async def upload_video(request: IncomingRequest, filename: str = "",
     if declared > cap:
         return _upload_refusal(413, too_big)
     if not await run_in_threadpool(_ingest_quota_left, ident):
-        return _upload_refusal(429, "you've used today's free analyses — the free tier resets "
-                                    "at midnight UTC", limit_reached=True, limit=_ingest_per_day())
+        return _upload_refusal(429, _ingest_refusal(_ingest_per_day()),
+                               limit_reached=True, limit=_ingest_per_day())
 
     staging = DATA / ".uploads"
     staging.mkdir(parents=True, exist_ok=True)
@@ -2981,7 +2995,7 @@ async def upload_video(request: IncomingRequest, filename: str = "",
 
     if (DATA / vid / "concepts.json").exists():
         return {"video": vid, "state": "done", "step": "done", "already": True}
-    limit = INGEST_MAX_FRAMES
+    limit = _ingest_frame_limit(INGEST_MAX_FRAMES, ident)
     backend = _ingest_backend()
     owner = _owner_uid(ident["handle"])
     started = await run_in_threadpool(_start_ingest, vid, ident, lambda on_fail: _run_ingest(
@@ -3044,7 +3058,7 @@ def billing(authorization: str | None = Header(default=None)):
         used = None
     b["ingest"] = {"used": used,
                    "limit": None if ident.get("is_admin", False) else _ingest_per_day()}
-    b["model"] = cfg["model"] or os.environ.get("OPENROUTER_MODEL", "google/gemini-2.5-flash")
+    b["model"] = cfg["model"] or free_models.primary_model()
     return b
 
 

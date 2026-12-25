@@ -157,6 +157,28 @@ def test_template_when_the_llm_is_down(data):
     assert copy == xpost.generate_copy(VID, LINK, None)  # deterministic
 
 
+def test_run_one_logs_model_attempts_in_the_post_log(data, monkeypatch):
+    _video(data)
+
+    def fake_default(attempts):
+        def llm(system, user):
+            if attempts is not None:
+                attempts.append({"model": "free/a:free", "attempt": 1, "status": "ok",
+                                 "final_model": "free/a:free"})
+            return {"hook": "A lecture, as widgets you can play with",
+                    "bullets": ["Drag softmax temperature", "Watch attention weights"],
+                    "hashtags": ["#MachineLearning"]}
+        return llm
+
+    monkeypatch.setattr(xpost, "_default_llm", fake_default)
+    entry = xpost.run_one(VID, use_llm=True, log=lambda _: None)
+
+    assert entry["copy_source"] == "llm"
+    assert entry["model_attempts"][0]["model"] == "free/a:free"
+    assert entry["final_model"] == "free/a:free"
+    assert xpost.recent()[0]["model_attempts"] == entry["model_attempts"]
+
+
 def test_template_fits_even_with_a_huge_title(data):
     d = _video(data)
     (d / "metadata.json").write_text(json.dumps({"title": "W" * 500, "duration": 2000}))

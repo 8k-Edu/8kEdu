@@ -418,8 +418,8 @@
   const FALLBACK_PROVIDERS = [
     { id: 'openai', label: 'OpenAI', prefix: 'sk-', vision: true, docs: 'https://platform.openai.com/api-keys', default_model: 'gpt-5' },
     { id: 'anthropic', label: 'Anthropic', prefix: 'sk-ant-', vision: true, docs: 'https://console.anthropic.com/settings/keys', default_model: 'claude-sonnet-4-5-20250929' },
-    { id: 'gemini', label: 'Gemini', prefix: '', vision: true, docs: 'https://aistudio.google.com/apikey', default_model: 'gemini-3-pro-preview' },
-    { id: 'openrouter', label: 'OpenRouter', prefix: 'sk-or-', vision: true, docs: 'https://openrouter.ai/keys', default_model: 'google/gemini-2.5-flash' },
+    { id: 'gemini', label: 'Gemini', prefix: '', vision: true, docs: 'https://aistudio.google.com/apikey', default_model: 'gemini-helium' },
+    { id: 'openrouter', label: 'OpenRouter', prefix: 'sk-or-', vision: true, docs: 'https://openrouter.ai/keys', default_model: 'nvidia/nemotron-3.5-super-vl:free' },
     { id: 'opencode', label: 'OpenCode Console', prefix: '', vision: true, docs: 'https://opencode.ai/console', default_model: 'deepseek-v4.1-flash' },
   ]
 

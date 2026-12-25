@@ -99,11 +99,10 @@ KEDU_ALLOW_CLOUD=1                         # unlocks cloud backends (cost guard)
 # KEDU_CONTAINED=1                         # run analyze in the Docker egress sandbox (needs Docker)
 KEDU_BACKEND=openrouter
 OPENROUTER_API_KEY=sk-or-v1-xxxxxxxx       # <-- your OpenRouter key
-OPENROUTER_MODEL=google/gemini-2.5-flash   # any OpenRouter vision model
+OPENROUTER_MODEL=nvidia/nemotron-3.5-super-vl:free   # certified free chain primary
 
 # Agent brain (decisions + curator search queries) → same OpenRouter endpoint
 NEMOTRON_BASE_URL=https://openrouter.ai/api/v1
-NEMOTRON_MODEL=google/gemini-2.5-flash
 NEMOTRON_API_KEY=sk-or-v1-xxxxxxxx         # same key as above
 
 # ── Session ───────────────────────────────────────────────────────────────────
@@ -116,7 +115,7 @@ KEDU_TEAM=@example.com                     # accounts allowed to change /api/fla
 # KEDU_SAVE_NOTEBOOKS=1                    # share notebooks too — off by default, see §0
 
 # ── Analyze your own video ────────────────────────────────────────────────────
-# KEDU_INGEST_PER_DAY=2                    # free analyses (link or upload) per account per UTC day
+# KEDU_INGEST_PER_DAY=1                    # free analyses (link or upload) per account per UTC day
 # KEDU_UPLOAD_MAX_MB=500                   # largest accepted upload
 # KEDU_ADMINS=you@example.com              # admins are not counted against the daily limit
 ```

@@ -19,7 +19,7 @@ SB=kedu-analyze-sandbox; GW_IMG=kedu-egress-gw; GW=kedu-gw
 NET_INT=kedu-internal; NET_EXT=kedu-egress
 
 KEY="${OPENROUTER_API_KEY:-$(grep -E '^OPENROUTER_API_KEY=' .env | cut -d= -f2- || true)}"
-MODEL="${OPENROUTER_MODEL:-$(grep -E '^OPENROUTER_MODEL=' .env | cut -d= -f2- || true)}"; MODEL="${MODEL:-google/gemini-2.5-flash}"
+MODEL="${OPENROUTER_MODEL:-$(grep -E '^OPENROUTER_MODEL=' .env | cut -d= -f2- || true)}"; MODEL="${MODEL:-nvidia/nemotron-3.5-super-vl:free}"
 [ -n "${KEY:-}" ] || { echo "analyze-contained: no OPENROUTER_API_KEY" >&2; exit 1; }
 
 # images (built once; fast no-op if present)

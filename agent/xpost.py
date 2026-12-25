@@ -185,7 +185,8 @@ def _llm_prompt(summary: dict[str, Any]) -> str:
 
 def generate_copy(video_id: str, link: str,
                   llm: Callable[[str, str], dict[str, Any]] | None = None,
-                  data: Path | None = None) -> dict[str, Any]:
+                  data: Path | None = None,
+                  diagnostics: dict[str, Any] | None = None) -> dict[str, Any]:
     """{"text", "source": "llm" | "template", ...}. The link is always appended here, never
     written by the model."""
     summary = video_page.summary(video_id, data)
@@ -201,6 +202,8 @@ def generate_copy(video_id: str, link: str,
                     return {"text": text, "source": "llm", "hook": hook, "bullets": bullets,
                             "hashtags": tags}
         except Exception as e:  # an unreachable or garbled model must never block the post
+            if diagnostics is not None:
+                diagnostics["copy_error"] = redact(e, 300)
             print(f"[xpost] llm copy failed, using the template: {str(e)[:120]}")
     return template_copy(summary, link)
 
@@ -263,9 +266,11 @@ def _now() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
 
-def _default_llm():
-    from agent import brain  # reads NEMOTRON_* at import, so only after .env has loaded
-    return brain.decide
+def _default_llm(attempts: list[Any] | None = None) -> Callable[[str, str], dict[str, Any]]:
+    from agent import brain
+    def decide(system: str, user: str) -> dict[str, Any]:
+        return brain.decide(system, user, attempts=attempts)
+    return decide
 
 
 class PostClient(Protocol):
@@ -290,7 +295,18 @@ def run_one(video_id: str, live: bool = False, title: str = "", use_llm: bool = 
         log(f"[xpost] {video_id} skipped by the quality gate: " + "; ".join(reasons))
         return record({**entry, "status": "skipped", "reasons": reasons})
     try:
-        copy = generate_copy(video_id, entry["link"], (llm or _default_llm()) if use_llm else None)
+        attempts: list[Any] = []
+        diagnostics: dict[str, Any] = {}
+        copy = generate_copy(video_id, entry["link"],
+                             (llm or _default_llm(attempts)) if use_llm else None,
+                             diagnostics=diagnostics)
+        if attempts:
+            entry["model_attempts"] = attempts
+            final = attempts[-1].get("final_model") or attempts[-1].get("model")
+            if final:
+                entry["final_model"] = str(final)
+        if "copy_error" in diagnostics:
+            entry["copy_error"] = diagnostics["copy_error"]
         entry.update(text=copy["text"], copy_source=copy["source"], chars=x_length(copy["text"]))
         if client is None:
             client = trypostclient.client(live=live, log=log)

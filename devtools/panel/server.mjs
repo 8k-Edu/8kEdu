@@ -407,7 +407,7 @@ async function route(req, res, pathname) {
   if (pathname === '/favicon.ico') return sendFile(res, path.join(root, 'icons', 'icon48.png'), method)
 
   if (pathname === '/api/info') {
-    return json(res, { backend: 'stub', model: 'google/gemini-2.5-flash', engine: 'default' })
+    return json(res, { backend: 'stub', model: 'nvidia/nemotron-3.5-super-vl:free', engine: 'default' })
   }
   if (pathname === '/api/engines') {
     return json(res, {
@@ -416,8 +416,8 @@ async function route(req, res, pathname) {
           id: 'default',
           label: 'Server default',
           available: true,
-          model: 'google/gemini-2.5-flash',
-          models: ['google/gemini-2.5-flash', 'anthropic/claude-sonnet-4'],
+          model: 'nvidia/nemotron-3.5-super-vl:free',
+          models: ['nvidia/nemotron-3.5-super-vl:free', 'anthropic/claude-sonnet-4'],
           metered: false,
         },
         {

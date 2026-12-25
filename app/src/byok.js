@@ -35,9 +35,9 @@ export const FALLBACK_PROVIDERS = [
   { id: 'anthropic', label: 'Anthropic', prefix: 'sk-ant-', vision: true,
     docs: 'https://console.anthropic.com/settings/keys', defaultModel: 'claude-sonnet-4-5-20250929' },
   { id: 'gemini', label: 'Gemini', prefix: '', vision: true,
-    docs: 'https://aistudio.google.com/apikey', defaultModel: 'gemini-3-pro-preview' },
+    docs: 'https://aistudio.google.com/apikey', defaultModel: 'gemini-helium' },
   { id: 'openrouter', label: 'OpenRouter', prefix: 'sk-or-', vision: true,
-    docs: 'https://openrouter.ai/keys', defaultModel: 'google/gemini-2.5-flash' },
+    docs: 'https://openrouter.ai/keys', defaultModel: 'nvidia/nemotron-3.5-super-vl:free' },
   { id: 'opencode', label: 'OpenCode Console', prefix: '', vision: true,
     docs: 'https://opencode.ai/console', defaultModel: 'deepseek-v4.1-flash' },
 ]
