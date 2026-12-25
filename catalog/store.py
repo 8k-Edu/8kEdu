@@ -1,7 +1,8 @@
 """Connection to the catalog database.
 
 It is deliberately not agent/db.py's connection: that one is production Supabase, and a bulk
-import or a week of nightly collection must never land there by accident.
+import or a week of nightly collection must never land there by accident. A deployment that
+wants production to be the catalog's source of truth says so with KEDU_CATALOG_IN_SUPABASE=1.
 """
 import os
 from pathlib import Path
@@ -23,7 +24,8 @@ def url() -> str:
     target = os.environ.get("KEDU_CATALOG_DB_URL", "").strip()
     if not target:
         raise NotConfigured("KEDU_CATALOG_DB_URL is not set")
-    if target == os.environ.get("SUPABASE_DB_URL", "").strip():
+    if (target == os.environ.get("SUPABASE_DB_URL", "").strip()
+            and os.environ.get("KEDU_CATALOG_IN_SUPABASE", "").strip() != "1"):
         raise NotConfigured("KEDU_CATALOG_DB_URL points at production; refusing")
     return target
 
