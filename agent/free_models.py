@@ -517,7 +517,7 @@ def complete(
             if fmt is not None:
                 kwargs["response_format"] = dict(fmt)
             if fallback:
-                kwargs["extra_body"] = {"models": fallback}
+                kwargs["extra_body"] = {"models": fallback[:3]}
             try:
                 response = client.chat.completions.create(**kwargs)
             except Exception as exc:
@@ -553,11 +553,13 @@ def complete(
                     fail("OpenRouter rejected the API key or request", FreeModelError)
                 if status is not None:
                     record(model, f"http_{status}", summary)
-                    mark_cooldown(model, _failure_cooldown_s())
+                    if status == 404 or status >= 500:
+                        mark_cooldown(model, _failure_cooldown_s())
                     if not _should_retry(headers):
                         fail(f"OpenRouter asked not to retry: {summary}")
-                    if not _wait(_retry_delay(headers, len(attempts)), deadline):
-                        fail(f"OpenRouter retries exhausted: {summary}")
+                    if status == 404 or status >= 500:
+                        if not _wait(_retry_delay(headers, len(attempts)), deadline):
+                            fail(f"OpenRouter retries exhausted: {summary}")
                     break
                 if _is_timeout(exc):
                     record(model, "timeout", summary)
@@ -580,8 +582,10 @@ def complete(
             if validate is not None and not validate(content):
                 record(model, "invalid_json", "response was not valid JSON")
                 break
-            record(model, "ok")
-            finalize(model)
-            return Completion(text=content, model=model, attempts=attempts)
+            served = getattr(response, "model", None)
+            served_model = served if isinstance(served, str) and served else model
+            record(served_model, "ok")
+            finalize(served_model)
+            return Completion(text=content, model=served_model, attempts=attempts)
     fail(f"all certified free OpenRouter models failed after {len(attempts)} attempts")
     raise AssertionError("unreachable")

@@ -349,9 +349,19 @@ def cache_put(prompt_hash, video_id, model, result):
 _WIDGET_EVENT_KEYS = (
     "handle", "video_id", "t_s", "frame_file", "kind",
     "t_cache_lookup_ms", "t_backend_ask_ms", "t_parse_validate_ms", "t_total_ms",
-    "cache_hit", "model", "spec_valid", "widget_kind", "error",
+    "cache_hit", "model", "final_model", "model_attempts", "spec_valid", "widget_kind", "error",
     "t_frame_fetch_ms", "frame_source",
 )
+
+
+def _event_values(payload: dict[str, Any]) -> list[Any]:
+    values: list[Any] = []
+    for key in _WIDGET_EVENT_KEYS:
+        value = payload.get(key)
+        if key == "model_attempts" and value is not None:
+            value = psycopg2.extras.Json(value)
+        values.append(value)
+    return values
 
 
 def log_widget_event(payload: dict[str, Any]) -> None:
@@ -359,7 +369,7 @@ def log_widget_event(payload: dict[str, Any]) -> None:
     The hot path uses enqueue_widget_event instead."""
     cols = ",".join(_WIDGET_EVENT_KEYS)
     placeholders = ",".join(["%s"] * len(_WIDGET_EVENT_KEYS))
-    values = [payload.get(k) for k in _WIDGET_EVENT_KEYS]
+    values = _event_values(payload)
     try:
         with conn() as c, c.cursor() as cur:
             cur.execute(f"insert into widget_events({cols}) values ({placeholders})", values)
@@ -388,7 +398,7 @@ def _widget_event_writer(q: "_queue.Queue[dict[str, Any]]") -> None:
                 batch.append(q.get_nowait())
         except _queue.Empty:
             pass
-        rows = [[e.get(k) for k in _WIDGET_EVENT_KEYS] for e in batch]
+        rows = [_event_values(e) for e in batch]
         for _attempt in (1, 2):  # retry once: the pooler may have dropped an idle connection
             try:
                 if c is None or c.closed:

@@ -111,6 +111,19 @@ def test_request_sends_only_certified_free_fallbacks_without_provider_routing(mo
     assert "provider" not in call
 
 
+def test_models_fallback_array_never_exceeds_openrouter_limit(monkeypatch):
+    monkeypatch.setenv("OPENROUTER_MODEL", "free/a:free")
+    monkeypatch.setenv("OPENROUTER_FALLBACK_MODELS",
+                       "free/b:free,free/c:free,free/d:free,free/e:free")
+    catalog = catalog_for(["free/a:free", "free/b:free", "free/c:free", "free/d:free", "free/e:free"])
+    monkeypatch.setattr(free_models, "fetch_catalog", lambda force=False: catalog)
+    client = FakeClient(lambda _: '{"ok": true}')
+
+    complete(client, validate=lambda _: True)
+
+    assert len(client.chat.completions.calls[0]["extra_body"]["models"]) == 3
+
+
 def test_missing_or_stale_catalog_fails_closed_without_a_request(monkeypatch):
     calls: list[Any] = []
 
@@ -367,6 +380,29 @@ def test_brain_decide_uses_configured_openrouter_endpoint(monkeypatch):
     assert seen["model"] == "free/a:free"
     assert seen["response_format"] == {"type": "json_object"}
     assert attempts[-1]["status"] == "ok"
+
+
+def test_completion_reports_the_model_that_actually_answered(monkeypatch):
+    catalog = catalog_for(["free/a:free", "free/b:free"])
+    monkeypatch.setattr(free_models, "fetch_catalog", lambda force=False: catalog)
+
+    class ServedClient(FakeClient):
+        def __init__(self):
+            super().__init__(lambda _: '{"ok": true}')
+            self.chat.completions.create = self._create
+
+        def _create(self, **kwargs):
+            self.chat.completions.calls.append(kwargs)
+            return SimpleNamespace(
+                model="free/b:free",
+                choices=[SimpleNamespace(message=SimpleNamespace(content='{"ok": true}'))])
+
+    attempts: list[free_models.AttemptLog] = []
+    result = complete(ServedClient(), on_attempt=attempts.append, validate=lambda _: True)
+
+    assert result.model == "free/b:free"
+    assert attempts[-1]["model"] == "free/b:free"
+    assert attempts[-1]["final_model"] == "free/b:free"
 
 
 def test_no_stale_gemini_flash_references_remain():

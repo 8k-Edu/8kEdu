@@ -1350,28 +1350,6 @@ def _provider_models(provider: _ByokProvider, api_key: str = "") -> list[str]:
     return list(provider["models"])
 
 
-_or_models_cache: list[str] = []
-
-
-def _openrouter_vision_models() -> list[str]:
-    """OpenRouter publishes each model's input modalities, so the list can be narrowed to the
-    ones that actually accept an image. Everything here reads a keyframe — a text-only model
-    would answer confidently about a picture it never saw."""
-    if _or_models_cache:
-        return _or_models_cache
-    try:
-        with urlopen("https://openrouter.ai/api/v1/models", timeout=8) as r:
-            data = json.loads(r.read()).get("data", [])
-    except Exception:
-        return []
-    for m in data:
-        modes = (m.get("architecture") or {}).get("input_modalities") or []
-        if "image" in modes and m.get("id"):
-            _or_models_cache.append(m["id"])
-    _or_models_cache.sort()
-    return _or_models_cache
-
-
 def _host_of(url: str) -> str:
     """The recognisable part of a host: 'spark-e257' reads as the box it is, where the full
     tailnet FQDN does not."""
@@ -1440,7 +1418,7 @@ def engine_catalogue() -> list[dict[str, object]]:
     if os.environ.get("OPENROUTER_API_KEY", ""):
         out.append({"id": "openrouter", "label": "OpenRouter · metered",
                     "model": free_models.primary_model(),
-                    "models": _openrouter_vision_models(), "metered": True, "auth": True})
+                    "models": free_models.configured_chain(), "metered": True, "auth": True})
     for e in out:
         e.setdefault("available", True)
     return out
