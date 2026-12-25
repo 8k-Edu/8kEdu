@@ -246,3 +246,16 @@ def test_feed_shuffle_seeds_the_order_and_keeps_summaries_first(monkeypatch):
     assert seen["sql"].index("ht.summary is null") < seen["sql"].index("md5(")
     api.feed(tab="trending", shuffle=0, offset=0, limit=5, authorization=None)
     assert "md5(" not in seen["sql"]
+
+
+def test_catalog_can_point_at_supabase_only_when_explicitly_enabled(monkeypatch):
+    from catalog import store
+    monkeypatch.setattr(store, "load_env", lambda: None)
+    url = "postgresql://postgres:secret@db.example/prod"
+    monkeypatch.setenv("SUPABASE_DB_URL", url)
+    monkeypatch.setenv("KEDU_CATALOG_DB_URL", url)
+    monkeypatch.delenv("KEDU_CATALOG_IN_SUPABASE", raising=False)
+    with pytest.raises(store.NotConfigured):
+        store.url()
+    monkeypatch.setenv("KEDU_CATALOG_IN_SUPABASE", "1")
+    assert store.url() == url
