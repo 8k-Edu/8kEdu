@@ -59,6 +59,10 @@ alter table public.topic_runs enable row level security;
 
 -- Voting is the one browser write. Counts stay readable by signed-out visitors; a vote is
 -- insert-only and must carry the caller's own auth.uid(), so nobody can vote as someone else.
+-- Production still holds three older policy names from before this lockdown.
+drop policy if exists votes_select on public.votes;
+drop policy if exists votes_insert_own on public.votes;
+drop policy if exists votes_delete_own on public.votes;
 create policy votes_public_read on public.votes
   for select to anon, authenticated
   using (true);
