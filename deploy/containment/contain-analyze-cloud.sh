@@ -86,13 +86,14 @@ echo "  reasoner networks: ${NETS:-?}"
 [ "$(echo "$NETS" | tr -d ' ')" = "$NET_INT" ] && ok "single NIC ($NET_INT) — no direct internet" || no "unexpected extra network!"
 
 say "CONTAINED analyze — Nemotron-class reasoning INSIDE the sandbox, egress via gateway only"
+ANALYZE_RC=0
 docker run --rm --network "$NET_INT" \
   --user "$(id -u):$(id -g)" --cap-drop ALL --security-opt no-new-privileges \
   -e HTTPS_PROXY="http://$GW:3128" -e https_proxy="http://$GW:3128" \
   -e HTTP_PROXY="http://$GW:3128"  -e http_proxy="http://$GW:3128" \
   -e KEDU_ALLOW_CLOUD=1 -e OPENROUTER_API_KEY="$KEY" -e OPENROUTER_MODEL="$MODEL" \
   -v "$PWD/data/$VID:/sandbox/data/$VID" \
-  "$SB" --backend openrouter --data /sandbox/data --video "$VID" --limit "$LIMIT" 2>&1 | sed 's/^/  /'
+  "$SB" --backend openrouter --data /sandbox/data --video "$VID" --limit "$LIMIT" 2>&1 | sed 's/^/  /' || ANALYZE_RC=$?
 W=$(python3 -c 'import json,sys;print(len(json.load(open(sys.argv[1]))))' \
       "data/$VID/concepts.json" 2>/dev/null || echo 0)
 ok "produced $W widget(s) → data/$VID/concepts.json (flowed back to host)"
@@ -115,3 +116,4 @@ say "egress audit log (every decision the gateway made)"
 docker exec "$GW" sh -c 'tail -n 20 /var/log/squid/access.log 2>/dev/null || true' | sed 's/^/  /'
 
 say "done — reasoning contained, exfil blocked, decisions audited"
+exit "$ANALYZE_RC"
