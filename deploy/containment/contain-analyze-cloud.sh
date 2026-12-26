@@ -41,8 +41,8 @@ cleanup(){ docker rm -f "$GW" >/dev/null 2>&1 || true; }
 trap cleanup EXIT
 
 say "build images"
-docker build -q -f deploy/containment/Dockerfile.analyze -t "$SB" .     >/dev/null
-docker build -q -f deploy/containment/Dockerfile.egress  -t "$GW_IMG" . >/dev/null
+build_image "$SB" deploy/containment/Dockerfile.analyze
+build_image "$GW_IMG" deploy/containment/Dockerfile.egress
 ok "sandbox + gateway images ready"
 
 # The default demo has no real frames (the video download is host-side by design and

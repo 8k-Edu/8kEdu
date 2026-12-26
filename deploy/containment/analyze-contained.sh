@@ -29,8 +29,8 @@ OPENCODE_MODEL_VAL="${OPENCODE_MODEL:-$(grep -E '^OPENCODE_MODEL=' .env | cut -d
 OPENCODE_FALLBACK_VAL="${OPENCODE_FALLBACK_MODELS:-$(grep -E '^OPENCODE_FALLBACK_MODELS=' .env | cut -d= -f2- || true)}"
 [ -n "${KEY:-}" ] || [ -n "${OPENCODE_KEY:-}" ] || { echo "analyze-contained: no OPENCODE_API_KEY(_SHARED) or OPENROUTER_API_KEY" >&2; exit 1; }
 
-docker image inspect "$SB" >/dev/null 2>&1 || docker build -q -f deploy/containment/Dockerfile.analyze -t "$SB" . >/dev/null
-docker build -q -f deploy/containment/Dockerfile.egress -t "$GW_IMG" . >/dev/null
+build_image "$SB" deploy/containment/Dockerfile.analyze
+build_image "$GW_IMG" deploy/containment/Dockerfile.egress
 
 # networks: internal (no internet) + egress (internet, gateway only)
 docker network create --internal "$NET_INT" >/dev/null 2>&1 || true

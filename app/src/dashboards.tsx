@@ -184,10 +184,41 @@ interface UsageLatencyRow {
   p99_ms?: number | null
 }
 
+interface UsageOpsDeploy {
+  created_at?: string
+  status?: string
+  duration_ms?: number | null
+  sha?: string
+  branch?: string
+  steps_ms?: Record<string, number>
+}
+
+interface UsageOpsImage {
+  image: string
+  builds: number
+  p50_ms?: number | null
+  p90_ms?: number | null
+  p99_ms?: number | null
+  size_bytes?: number | null
+  size_mb?: number | null
+  last_at?: string
+}
+
 interface UsageResponse {
   ok?: boolean
   error?: string
   days?: number
+  ops?: {
+    deploys?: {
+      count?: number
+      failures?: number
+      p50_ms?: number | null
+      p90_ms?: number | null
+      p99_ms?: number | null
+      last?: UsageOpsDeploy | null
+    }
+    image_builds?: UsageOpsImage[]
+  }
   new_accounts_total?: number
   new_accounts_by_method?: Record<string, number>
   new_accounts_by_day?: { day: string, count: number, methods: Record<string, number> }[]
@@ -1047,6 +1078,9 @@ function UsagePanel({ T, token }: { T: Theme, token: string | null }) {
 
   const routing = data?.model_routing || {}
   const cost = data?.cost || {}
+  const ops = data?.ops || {}
+  const lastDeploy = ops.deploys?.last || null
+  const images = ops.image_builds || []
   const latency = data?.latency || {}
   const alerts = data?.alerts || []
   const methodMix = data?.inference_method_totals || []
@@ -1145,6 +1179,30 @@ function UsagePanel({ T, token }: { T: Theme, token: string | null }) {
           ))}
           <div style={{ marginTop: 6, fontFamily: mono, fontSize: 10.5, color: T.faint }}>
             requested: {requested.map(r => `${r.model} (${r.count})`).join(', ') || '—'}
+          </div>
+        </div>
+        <div style={{ background: T.panel, border: `1px solid ${T.line}`, borderRadius: 14, padding: 14 }}>
+          <div style={{ fontSize: 13, fontWeight: 750, marginBottom: 8 }}>deploy &amp; image builds</div>
+          <div style={{ fontFamily: mono, fontSize: 11.5, color: T.muted }}>
+            deploy p50 / p90: <b style={{ color: T.text }}>{fmtMs(ops.deploys?.p50_ms)} / {fmtMs(ops.deploys?.p90_ms)}</b> ({ops.deploys?.count || 0} runs, {ops.deploys?.failures || 0} failed)
+          </div>
+          {lastDeploy ? (
+            <div style={{ marginTop: 6, fontFamily: mono, fontSize: 11, color: lastDeploy.status === 'ok' ? T.text : '#ffab70' }}>
+              last deploy: {lastDeploy.status || '—'} · {fmtMs(lastDeploy.duration_ms)} · {lastDeploy.sha ? lastDeploy.sha.slice(0, 7) : '—'}
+              {lastDeploy.steps_ms && Object.keys(lastDeploy.steps_ms).length > 0 && (
+                <div style={{ marginTop: 4, color: T.faint }}>
+                  {Object.entries(lastDeploy.steps_ms).map(([step, ms]) => <span key={step} style={{ marginRight: 8 }}>{step}: {fmtMs(ms)}</span>)}
+                </div>
+              )}
+            </div>
+          ) : <div style={{ marginTop: 6, fontFamily: mono, fontSize: 11, color: T.faint }}>no deploy metrics yet</div>}
+          <div style={{ marginTop: 10, display: 'flex', flexDirection: 'column', gap: 4 }}>
+            {images.length === 0 && <div style={{ color: T.faint, fontSize: 11 }}>no image build metrics yet</div>}
+            {images.map(img => (
+              <div key={img.image} style={{ fontFamily: mono, fontSize: 11, color: T.muted }}>
+                {img.image} · p50 {fmtMs(img.p50_ms)} · {img.size_mb != null ? `${img.size_mb} MB` : '—'} · {img.builds} builds
+              </div>
+            ))}
           </div>
         </div>
         <div style={{ background: T.panel, border: `1px solid ${T.line}`, borderRadius: 14, padding: 14 }}>

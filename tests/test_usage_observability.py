@@ -445,5 +445,45 @@ def test_operator_gets_aggregates_for_requested_window(monkeypatch):
     assert body["alerts"][0]["code"] == "free_model_nonzero_cost"
 
 
+def test_ops_usage_aggregates_deploys_and_image_builds():
+    rows = {
+        "accounts": [], "widget_events": [], "credit_ledger": [], "balances": [],
+        "usage_events": [
+            {"kind": "deploy", "status": "ok", "duration_ms": 120000,
+             "metadata": {"sha": "abc1234", "branch": "main",
+                          "steps_ms": {"update": 1000, "build": 40000}},
+             "created_at": "2026-12-26T01:00:00+00:00"},
+            {"kind": "deploy", "status": "failed", "duration_ms": 80000,
+             "metadata": {"sha": "bad0000", "branch": "main", "steps_ms": {"build": 10000}},
+             "created_at": "2026-12-26T02:00:00+00:00"},
+            {"kind": "image_build", "status": "ok", "duration_ms": 5000,
+             "metadata": {"image": "kedu-analyze-sandbox", "size_bytes": 314572800},
+             "created_at": "2026-12-26T01:01:00+00:00"},
+            {"kind": "image_build", "status": "ok", "duration_ms": 3000,
+             "metadata": {"image": "kedu-analyze-sandbox", "size_bytes": 314572800},
+             "created_at": "2026-12-26T02:01:00+00:00"},
+            {"kind": "image_build", "status": "ok", "duration_ms": 700,
+             "metadata": {"image": "kedu-egress-gw", "size_bytes": 221249536},
+             "created_at": "2026-12-26T02:02:00+00:00"},
+        ],
+    }
+    ops = usage.aggregate_usage(rows, 7)["ops"]
+    deploys = ops["deploys"]
+    assert deploys["count"] == 2
+    assert deploys["failures"] == 1
+    assert deploys["p50_ms"] == 80000.0
+    assert deploys["p90_ms"] == 120000.0
+    assert deploys["last"]["sha"] == "bad0000"
+    assert deploys["last"]["status"] == "failed"
+    assert deploys["last"]["steps_ms"] == {"build": 10000}
+    images = {row["image"]: row for row in ops["image_builds"]}
+    sandbox = images["kedu-analyze-sandbox"]
+    assert sandbox["builds"] == 2
+    assert sandbox["size_bytes"] == 314572800
+    assert sandbox["size_mb"] == 300.0
+    assert sandbox["p90_ms"] == 5000.0
+    assert images["kedu-egress-gw"]["size_mb"] == 211.0
+
+
 if __name__ == "__main__":
     unittest.main()

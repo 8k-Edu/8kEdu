@@ -37,3 +37,28 @@ wait_gateway_running() {
   docker logs "$gateway" 2>&1 | tail -40 >&2 || true
   exit 1
 }
+
+
+now_ms() {
+  python3 -c 'import time; print(int(time.time() * 1000))'
+}
+
+image_size_bytes() {
+  docker image inspect --format '{{.Size}}' "$1" 2>/dev/null || echo 0
+}
+
+record_image_build() {
+  local image=$1 duration_ms=$2 size=$3 root meta
+  root=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
+  meta=$(printf '{"image":"%s","size_bytes":%s}' "$image" "${size:-0}")
+  bash "$root/scripts/record-ops-event.sh" image_build ok "$duration_ms" "$meta" >/dev/null 2>&1 || true
+}
+
+build_image() {
+  local image=$1 dockerfile=$2 start end size
+  start=$(now_ms)
+  docker build -q -f "$dockerfile" -t "$image" . >/dev/null
+  end=$(now_ms)
+  size=$(image_size_bytes "$image")
+  record_image_build "$image" "$((end - start))" "$size"
+}

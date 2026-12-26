@@ -440,8 +440,13 @@ def _event_writer(q: "_queue.Queue[tuple[str, dict[str, Any]]]") -> None:
             cols = ",".join(keys)
             placeholders = ",".join(["%s"] * len(keys))
             sql = f"insert into {table}({cols}) values ({placeholders})"
-            rows = [_event_values(keys, e) for e in payloads]
-            for _attempt in (1, 2):  # retry once: the pooler may have dropped an idle connection
+            try:
+                rows = [_event_values(keys, e) for e in payloads]
+            except Exception as error:  # noqa: BLE001 - one bad payload must not kill the writer
+                print(f"! event writer dropped {len(payloads)} {table} row(s): "
+                      f"{type(error).__name__}: {str(error)[:160]}", flush=True)
+                continue
+            for attempt in (1, 2):  # retry once: the pooler may have dropped an idle connection
                 try:
                     if c is None or c.closed:
                         c = psycopg2.connect(os.environ["SUPABASE_DB_URL"], connect_timeout=20)
@@ -449,13 +454,16 @@ def _event_writer(q: "_queue.Queue[tuple[str, dict[str, Any]]]") -> None:
                         cur.executemany(sql, rows)
                     c.commit()
                     break
-                except Exception:
+                except Exception as error:  # noqa: BLE001 - telemetry must never crash the app
                     try:
                         if c:
                             c.close()
                     except Exception:
                         pass
                     c = None
+                    if attempt == 2:
+                        print(f"! event writer dropped {len(payloads)} {table} row(s): "
+                              f"{type(error).__name__}: {str(error)[:160]}", flush=True)
 
 
 def _event_queue() -> "_queue.Queue[tuple[str, dict[str, Any]]]":
@@ -536,7 +544,7 @@ def usage_rows(days: int) -> dict[str, list[dict[str, Any]]]:
         balances = [dict(r) for r in cur.fetchall()]
         cur.execute(
             "select kind, handle, video_id, status, frames, duration_ms, inference_method, "
-            "provider, model, country_code, cost_usd, error, created_at "
+            "provider, model, country_code, cost_usd, error, metadata, created_at "
             "from usage_events "
             "where created_at >= now() - make_interval(days => %s) "
             "order by created_at", (days,))
