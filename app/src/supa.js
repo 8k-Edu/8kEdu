@@ -10,6 +10,7 @@
 // endpoint keyed on that stable id. Flipping the toggle upgrades identity to cloud with no
 // code change.
 import { createClient } from '@supabase/supabase-js'
+import { newGuestId } from './guest.js'
 
 /** @typedef {import('./api-types').Identity} Identity */
 /** @typedef {import('./api-types').CloudIdentity} CloudIdentity */
@@ -75,7 +76,7 @@ const cloud = (session, c) => ({
 function localGuest() {
   let id = localStorage.getItem(LS_GUEST)
   if (!id) {
-    id = 'guest-' + Math.random().toString(36).slice(2, 8)
+    id = newGuestId()
     localStorage.setItem(LS_GUEST, id)
   }
   return { uid: id, handle: id, mode: 'local', client: null }
