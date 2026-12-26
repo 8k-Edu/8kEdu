@@ -3731,12 +3731,9 @@ SITE_BUILD = Path(__file__).resolve().parent / "app" / "dist-root"
 
 
 def _bare_index(video_id: str) -> str:
-    target = f"/?v={video_id}"
-    href = html.escape(target, quote=True)
-    script_target = html.escape(json.dumps(target), quote=False)
+    href = html.escape(f"/?v={video_id}", quote=True)
     return ('<!doctype html><html><head><meta charset="utf-8" /><title>8kEdu</title></head>'
-            f'<body><a href="{href}">Open the lecture</a>'
-            f'<script>location.replace({script_target})</script></body></html>')
+            f'<body><a href="{href}">Open the lecture</a></body></html>')
 
 
 @app.get("/v/{video_id}", response_class=HTMLResponse)
