@@ -8,21 +8,24 @@ POST /api/widget {"text": "...", "time": 1234.5, "ask": "let me play with the ma
 import argparse
 import base64
 import hashlib
+import html
 import io
+import ipaddress
 import json
 import os
 import re
 import secrets
 import shutil
+import socket
 import subprocess
 import sys
 import threading
 import time
 from collections import OrderedDict, deque
 from pathlib import Path
-from typing import NotRequired, Protocol, TypedDict, cast, runtime_checkable
+from typing import Any, NotRequired, Protocol, TypedDict, cast, override, runtime_checkable
 from urllib.parse import urlparse
-from urllib.request import Request, urlopen
+from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 import uvicorn
 from fastapi import FastAPI, Header, Query
@@ -154,6 +157,102 @@ app.include_router(catalog_api.router)
 
 DATA = Path("data")
 DEFAULT_VIDEO = "kCc8FmEb1nY"  # the one lecture that ships under data/; the app opens here
+
+
+def _safe_data_path(video: str, *parts: str) -> Path:
+    base = os.path.realpath(DATA)
+    target = os.path.realpath(os.path.join(base, video, *parts))
+    if target.startswith(base + os.sep):
+        return Path(target)
+    raise ValueError("path escapes the data directory")
+
+
+_BLOCKED_NETWORKS = tuple(ipaddress.ip_network(net) for net in (
+    "169.254.0.0/16",
+    "100.100.100.200/32",
+    "192.0.0.192/32",
+    "fd00:ec2::254/128",
+    "::ffff:169.254.0.0/112",
+    "::ffff:100.100.100.200/128",
+))
+_BLOCKED_HOSTNAMES = frozenset({
+    "metadata.google.internal", "metadata.goog", "metadata", "instance-data",
+})
+
+
+def _blocked_address(address: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
+    if address.is_link_local or address.is_unspecified or address.is_multicast:
+        return True
+    if any(address in network for network in _BLOCKED_NETWORKS):
+        return True
+    if isinstance(address, ipaddress.IPv6Address):
+        embedded = [address.ipv4_mapped, address.sixtofour]
+        if address.teredo is not None:
+            embedded.extend(address.teredo)
+        if any(item is not None and _blocked_address(item) for item in embedded):
+            return True
+    return False
+
+
+def _resolve_host_ips(host: str, port: int) -> list[ipaddress.IPv4Address | ipaddress.IPv6Address]:
+    try:
+        infos = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
+        raw = [str(info[4][0]) for info in infos]
+    except OSError:
+        raw = [socket.gethostbyname(host)]
+    addresses: list[ipaddress.IPv4Address | ipaddress.IPv6Address] = []
+    for value in raw:
+        try:
+            addresses.append(ipaddress.ip_address(value.split("%", 1)[0]))
+        except ValueError:
+            continue
+    if not addresses:
+        raise ValueError("host did not resolve to an IP address")
+    return addresses
+
+
+def _validate_remote_url(url: str) -> str:
+    """Refuse non-http and link-local/metadata targets; localhost and LAN endpoints stay allowed."""
+    if not url or "\r" in url or "\n" in url:
+        raise ValueError("invalid URL")
+    parsed = urlparse(url)
+    if parsed.scheme not in ("http", "https") or not parsed.netloc:
+        raise ValueError("URL must use http:// or https://")
+    if parsed.username not in (None, "") or parsed.password not in (None, ""):
+        raise ValueError("URL credentials are not allowed")
+    host = (parsed.hostname or "").strip().lower().rstrip(".")
+    if not host or host in _BLOCKED_HOSTNAMES:
+        raise ValueError("blocked host")
+    try:
+        port = parsed.port or (443 if parsed.scheme == "https" else 80)
+    except ValueError as error:
+        raise ValueError("invalid port") from error
+    try:
+        literal = ipaddress.ip_address(host.split("%", 1)[0])
+        addresses: list[ipaddress.IPv4Address | ipaddress.IPv6Address] = [literal]
+    except ValueError:
+        addresses = _resolve_host_ips(host, port)
+    if any(_blocked_address(address) for address in addresses):
+        raise ValueError("blocked address")
+    return url
+
+
+class _SafeRedirectHandler(HTTPRedirectHandler):
+    @override
+    def redirect_request(self, req: Request, fp: Any, code: int, msg: str,
+                         headers: Any, newurl: str) -> Request | None:
+        _validate_remote_url(newurl)
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+_SAFE_OPENER = build_opener(_SafeRedirectHandler())
+
+
+def urlopen(request: Request, timeout: float | None = None) -> Any:
+    _validate_remote_url(request.full_url)
+    return _SAFE_OPENER.open(request, timeout=timeout)
+
+
 PROMPT_VERSION = "v2"  # bump when SYSTEM/prompt changes → new cache keys, no stale serves
 WIDGET_MAX_PX = int(os.environ.get("KEDU_MAX_PX", "768"))
 _frames_cache: dict[str, list[_Frame]] = {}
@@ -349,20 +448,42 @@ _auth_cache: dict[str, _Identity] = {}
 _auth_lock = threading.Lock()
 _AUTH_TTL_MAX = 300  # recheck with Supabase at least this often, whatever the JWT claims
 
-# Admin-set custom cloud inference endpoint (e.g. an in-house DGX server). Server-wide:
-# both live widget generation and the ingest keyframe sweep use it when set. base_url/model
-# are non-secret; the api_key is a per-deploy operator credential (like .env), so we persist
-# the lot to a gitignored file so it survives a restart.
 _CLOUD_CFG_FILE = DATA / ".cloud_endpoint.json"
 _cloud_cfg_lock = threading.Lock()
 _cloud_cfg: dict[str, str] = {}
 
 
+def _cloud_env_key() -> str:
+    return os.environ.get("KEDU_CLOUD_API_KEY", "").strip()
+
+
+def _persist_cloud_cfg(base_url: str, model: str) -> None:
+    """Persist only the non-secret endpoint fields; the API key stays in memory or the env."""
+    payload = {"base_url": base_url, "model": model} if base_url else {}
+    try:
+        _CLOUD_CFG_FILE.write_text(json.dumps(payload))
+        os.chmod(_CLOUD_CFG_FILE, 0o600)
+    except OSError:
+        pass
+
+
 def _load_cloud_cfg() -> None:
+    """Load the admin endpoint, reading any API key only from KEDU_CLOUD_API_KEY."""
     global _cloud_cfg
     try:
-        _cloud_cfg = cast(dict[str, str], json.loads(_CLOUD_CFG_FILE.read_text()))
-    except Exception:
+        raw_text = _CLOUD_CFG_FILE.read_text()
+        raw: object = json.loads(raw_text)
+    except (OSError, ValueError):
+        raw = None
+    if isinstance(raw, dict):
+        base_raw = raw.get("base_url", "")
+        model_raw = raw.get("model", "")
+        base_url = base_raw if isinstance(base_raw, str) else ""
+        model = model_raw if isinstance(model_raw, str) else ""
+        _cloud_cfg = {"base_url": base_url, "model": model, "api_key": _cloud_env_key()}
+        if "api_key" in raw:
+            _persist_cloud_cfg(base_url, model)
+    else:
         _cloud_cfg = {}
     try:
         os.chmod(_CLOUD_CFG_FILE, 0o600)
@@ -489,7 +610,7 @@ def _siwc_token() -> str:
         except siwc.SiwcError as error:
             with _siwc_lock:
                 _siwc_session = {}
-            raise CloudUnavailable(f"ChatGPT sign-in expired — sign in again ({error})") from None
+            raise CloudUnavailable("ChatGPT sign-in expired — sign in again") from None
         _siwc_remember(fresh, current["client_id"])
         return fresh["access_token"]
 
@@ -905,6 +1026,25 @@ def _team_member(authorization: str | None) -> str | None:
     return identity["handle"] if _on_the_team(identity["email"]) else None
 
 
+def _save_rejection_message(error: Exception) -> str:
+    text = str(error)
+    if "sign in" in text:
+        return "guest widgets aren't being kept — sign in to save this"
+    if "switched off" in text:
+        return "saving generated widgets is switched off"
+    if "notebook" in text:
+        return "notebook widgets aren't shared — they execute on open"
+    if "no owner" in text:
+        return "no owner to save this widget under"
+    if "already holds" in text:
+        return "this video already holds as many saved widgets as it can"
+    if "already saved" in text:
+        return "you already saved as many widgets on this video as you can"
+    if "only widget specs" in text:
+        return "only widget specs are saved, not answers"
+    return "this widget couldn't be saved"
+
+
 def _persisted(spec: dict[str, object], video: str, owner: str | None, ev: dict[str, object],
                replaces: str = "", replaces_key: str = "") -> dict[str, object]:
     """The generated spec plus whether it made it into the store the timeline reloads.
@@ -915,7 +1055,8 @@ def _persisted(spec: dict[str, object], video: str, owner: str | None, ev: dict[
         entry = widget_store.save(video, spec, owner or "", replaces=replaces,
                                   replaces_key=replaces_key)
     except widget_store.SaveRejected as e:
-        return {**spec, "saved": False, "save_error": redact(e)}
+        print(f"! widget save rejected for {video}: {redact(e, 200)}")
+        return {**spec, "saved": False, "save_error": _save_rejection_message(e)}
     except (widget_store.StoreUnavailable, OSError) as e:
         # Losing the save must never cost the learner the generation they just waited for.
         _fire_event({**ev, "kind": "save", "error": redact(e, 200)})
@@ -1034,8 +1175,8 @@ def frames_for(video: str) -> list[_Frame]:
         return _frames_cache[video]
     manifest: list[_Frame]
     try:
-        manifest = cast(list[_Frame], json.loads((DATA / video / "frames.json").read_text()))
-    except OSError:
+        manifest = cast(list[_Frame], json.loads(_safe_data_path(video, "frames.json").read_text()))
+    except (OSError, ValueError):
         manifest = []
         try:
             rows = _db.frames_manifest(video) if _db else []
@@ -1135,7 +1276,7 @@ def _transcript_answer(req: _GenRequest, use: _VisionBackend | _TextBackend, mod
         if swap is not None:
             return {"error": swap, "model_locked": True}
         if isinstance(error, free_models.FreeModelError):
-            return {"error": str(error)}
+            return {"error": _free_model_error_message(error)}
         return None
     answer = (answer or "").strip()
     return {"answer": answer, "time": req.time, "model": model_name,
@@ -1206,7 +1347,8 @@ def _frame_path(ev: dict[str, object], video: str, fr: _Frame) -> Path:
     """Local jpg, else Supabase Storage, else that one frame pulled from YouTube. Only reached
     on a cache miss, so a cached widget never triggers a download. A miss at every tier returns
     the absent path so the caller's own not-on-disk handling fires unchanged."""
-    src, frame_source, t_fetch = resolve_frame(DATA / video / "frames" / fr["file"], video)
+    src, frame_source, t_fetch = resolve_frame(
+        _safe_data_path(video, "frames", fr["file"]), video)
     if frame_source == "miss":
         src, frame_source, t_recover = _recover_frame(video, fr, src)
         t_fetch += t_recover
@@ -1349,10 +1491,11 @@ LOADED_HINT = re.compile(r"loaded", re.I)
 
 def _model_payload(url: str, api_key: str = "") -> dict[str, object]:
     try:
+        safe_url = _validate_remote_url(url)
         headers = {"User-Agent": "8kEdu/0.1 (+https://8kedu.com)"}
         if api_key:
             headers["Authorization"] = f"Bearer {api_key}"
-        with urlopen(Request(url, headers=headers), timeout=6) as r:
+        with urlopen(Request(safe_url, headers=headers), timeout=6) as r:
             return cast(dict[str, object], json.loads(r.read()))
     except Exception:
         return {}
@@ -1755,6 +1898,44 @@ def _swap_refused(error: Exception, asked: str) -> str | None:
             f"{asked or 'the configured model'} — pick the loaded one, or free the server")
 
 
+def _free_model_error_message(error: Exception) -> str:
+    if isinstance(error, free_models.FreeTierBusyError):
+        return "free models busy — try again later"
+    if isinstance(error, free_models.NoCertifiedModelError):
+        return "no certified free model is available right now — try again later"
+    if isinstance(error, free_models.AllModelsFailedError):
+        return "all free models failed — try again later"
+    return "the free model could not answer — try again later"
+
+
+def _cloud_unavailable_message(reason: str) -> str:
+    if "expired" in reason:
+        return "ChatGPT sign-in expired — sign in again"
+    if "not signed in" in reason:
+        return "not signed in — sign in to use this engine"
+    if "out of credits" in reason:
+        return "out of credits — add your own OpenRouter key or use the local model"
+    if "billing offline" in reason:
+        return "billing is offline right now"
+    if "no custom endpoint" in reason:
+        return "no custom endpoint is configured"
+    if "not configured" in reason:
+        return "cloud is not configured on this server"
+    if "unknown provider" in reason or "unknown engine" in reason:
+        return "unknown engine"
+    if "sign-in is off" in reason:
+        return "ChatGPT sign-in is off on this server"
+    if "may not spend your ChatGPT plan" in reason:
+        return "refused: this page may not spend your ChatGPT plan"
+    if "may not use the credentials" in reason:
+        return "this page may not use the credentials held by your local 8kEdu server"
+    if "key is set" in reason:
+        return "add a key for this engine in the extension"
+    if "needs you to sign in" in reason or "requires signing in" in reason or "signed-in account" in reason:
+        return "this engine needs you to sign in"
+    return "this engine is not available — check its settings"
+
+
 def _ask_failure(e: Exception, asked: str = "") -> dict[str, object] | None:
     """A readable answer for the failures a learner can actually act on, instead of a 500.
 
@@ -1765,11 +1946,12 @@ def _ask_failure(e: Exception, asked: str = "") -> dict[str, object] | None:
     if swap is not None:
         return {"error": swap, "model_locked": True}
     if isinstance(e, free_models.FreeTierBusyError):
-        return {"error": str(e), "busy": True}
+        return {"error": _free_model_error_message(e), "busy": True}
     if isinstance(e, free_models.FreeModelError):
-        return {"error": str(e)}
+        return {"error": _free_model_error_message(e)}
     if isinstance(e, CloudUnavailable):
-        return {"error": e.reason, "signin": True}
+        print(f"! engine unavailable: {redact(e.reason, 200)}")
+        return {"error": _cloud_unavailable_message(e.reason), "signin": True}
     if isinstance(e, urllib.error.HTTPError) and e.code == 429:
         return {"error": "your ChatGPT plan hit its usage limit — wait, or pick another engine"}
     if isinstance(e, siwc.SiwcError):
@@ -2053,9 +2235,10 @@ def make_region_widget(req: RegionAsk, authorization: str | None = Header(defaul
     if crop.width < 480:  # upscale tiny selections so the VLM can read them
         s = 480 / crop.width
         crop = crop.resize((480, int(crop.height * s)))
-    crops = DATA / req.video / "crops"
+    crops = _safe_data_path(req.video, "crops")
     crops.mkdir(exist_ok=True)
-    path = crops / f"c_{int(req.time)}_{int(req.x * 100)}_{int(req.y * 100)}.jpg"
+    path = _safe_data_path(req.video, "crops",
+                           f"c_{int(req.time)}_{int(req.x * 100)}_{int(req.y * 100)}.jpg")
     crop.convert("RGB").save(path, quality=88)
 
     context = (
@@ -2232,9 +2415,9 @@ def make_frame_widget(req: FrameAsk, authorization: str | None = Header(default=
         return _with_billing({**out, "cached": True}, req.cloud or metered, model_name, balance)
     ev["cache_hit"] = False
 
-    captures = DATA / req.video / "captures"
+    captures = _safe_data_path(req.video, "captures")
     captures.mkdir(parents=True, exist_ok=True)
-    path = captures / f"c_{int(req.time)}_{h[:12]}.jpg"
+    path = _safe_data_path(req.video, "captures", f"c_{int(req.time)}_{h[:12]}.jpg")
     crop.save(path, quality=88)
 
     context = (
@@ -2529,15 +2712,16 @@ def saved_widgets(video: str = DEFAULT_VIDEO,
         return [{**{k: v for k, v in row.items() if k != "owner"},
                  **_attribution(row.get("owner", ""), caller)}
                 for row in widget_store.load(video)]
-    except widget_store.BadVideoId as e:
-        return JSONResponse(status_code=400, content={"error": redact(e)})
+    except widget_store.BadVideoId:
+        return JSONResponse(status_code=400, content={"error": "unusable video id"})
     except widget_store.StoreUnavailable as e:
-        return JSONResponse(status_code=503, content={"error": redact(e)})
+        print(f"! saved widgets unavailable: {redact(e, 200)}")
+        return JSONResponse(status_code=503, content={"error": "saved widgets are unavailable right now"})
 
 
 def _moments_for(video: str) -> list[dict[str, object]]:
     try:
-        base = json.loads((DATA / video / "concepts.json").read_text())
+        base = json.loads(_safe_data_path(video, "concepts.json").read_text())
     except (OSError, ValueError):
         base = []
     try:
@@ -2555,7 +2739,7 @@ def _local_frame(video: str, concept: dict[str, object]) -> Path | None:
         if near is None:
             return None
         name = near["file"]
-    path, source, _ = resolve_frame(DATA / video / "frames" / name, video)
+    path, source, _ = resolve_frame(_safe_data_path(video, "frames", name), video)
     return path if source in ("local", "remote") else None
 
 
@@ -2568,7 +2752,7 @@ def export_anki(video: str = DEFAULT_VIDEO, t: list[float] = Query(default=[])):
     if not moments:
         return JSONResponse(status_code=404, content={"error": "no moments to export"})
     try:
-        title = json.loads((DATA / video / "metadata.json").read_text()).get("title") or video
+        title = json.loads(_safe_data_path(video, "metadata.json").read_text()).get("title") or video
     except (OSError, ValueError, AttributeError):
         title = video
     deck = anki.build_deck(video, title, moments,
@@ -2589,19 +2773,22 @@ class TranscriptPost(BaseModel):
 
 
 def _transcript_path(video: str) -> Path:
-    return DATA / video / "transcript.json"
+    return _safe_data_path(video, "transcript.json")
 
 
 def _store_transcript(video: str, found: dict[str, object]) -> None:
     """Disk first — every existing reader goes through the file — then Postgres, so another
     machine never has to spend the service's bandwidth on this video again."""
-    path = _transcript_path(video)
+    try:
+        path = _transcript_path(video)
+    except ValueError:
+        return
     if not path.exists():
         try:
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text(json.dumps(found["cues"], indent=1))
         except OSError as error:
-            print(f"! could not write {path}: {error}")
+            print(f"! could not write {path}: {redact(error, 200)}")
     if not _db:
         return
     try:
@@ -2657,7 +2844,12 @@ def _ensure_transcript(video: str) -> list[_Cue]:
         found = cast(dict[str, object], transcripts.fetch(video))
     except transcripts.Unavailable as error:
         print(f"! no transcript for {video}: {redact(error, 160)}")
-        _transcript_miss[video] = redact(error)
+        if error.status in (401, 403):
+            _transcript_miss[video] = "the transcript service refused our key"
+        elif error.status in (None, 502):
+            _transcript_miss[video] = "the transcript service had nothing for it"
+        else:
+            _transcript_miss[video] = "the transcript service could not fetch it right now"
         return []
     finally:
         transcripts.release(video)
@@ -2679,7 +2871,12 @@ def _no_transcript(video: str) -> dict[str, object]:
 def _collect_transcript(video: str) -> None:
     """Fire-and-forget: a learner making a widget should never wait on, or be failed by, a
     transcript they did not ask for."""
-    if _transcript_path(video).exists() or not transcripts.VIDEO_ID.fullmatch(video or ""):
+    if not transcripts.VIDEO_ID.fullmatch(video or ""):
+        return
+    try:
+        if _transcript_path(video).exists():
+            return
+    except ValueError:
         return
     threading.Thread(target=_ensure_transcript, args=(video,), daemon=True).start()
 
@@ -2732,7 +2929,7 @@ def put_transcript(req: TranscriptPost):
     must not be able to replace it."""
     if not re.fullmatch(r"[A-Za-z0-9_-]{11}", req.video):
         return JSONResponse(status_code=400, content={"error": "not a YouTube video id"})
-    dest = DATA / req.video / "transcript.json"
+    dest = _safe_data_path(req.video, "transcript.json")
     if dest.exists():
         return {"video": req.video, "stored": False, "reason": "already have one"}
     cues: list[_Cue] = []
@@ -2752,7 +2949,8 @@ def put_transcript(req: TranscriptPost):
         dest.parent.mkdir(parents=True, exist_ok=True)
         dest.write_text(json.dumps(cues, indent=1))
     except OSError as e:
-        return JSONResponse(status_code=503, content={"error": f"could not store: {e}"})
+        print(f"! could not store transcript for {req.video}: {redact(e, 200)}")
+        return JSONResponse(status_code=503, content={"error": "could not store the transcript"})
     return {"video": req.video, "stored": True, "cues": len(cues)}
 
 
@@ -2777,7 +2975,8 @@ def set_flags(req: FlagUpdate, authorization: str | None = Header(default=None))
     try:
         return flags.update(changes)
     except OSError as e:
-        return JSONResponse(status_code=503, content={"error": f"could not save flags: {redact(e)}"})
+        print(f"! could not save flags: {redact(e, 200)}")
+        return JSONResponse(status_code=503, content={"error": "could not save flags"})
 
 
 @app.get("/api/info")
@@ -2938,7 +3137,8 @@ def _ingest_and_analyze(vid: str, source_args: list[str], limit: int, backend: s
     except subprocess.TimeoutExpired:
         _set_job(vid, state="error", error="timed out")
     except Exception as e:
-        _set_job(vid, state="error", error=redact(e, 200))
+        print(f"! ingest failed for {vid}: {redact(e, 200)}")
+        _set_job(vid, state="error", error="analysis failed")
     return False
 
 
@@ -3156,9 +3356,9 @@ async def upload_video(request: IncomingRequest, filename: str = "",
         return _upload_refusal(429, _ingest_refusal(_ingest_per_day()),
                                limit_reached=True, limit=_ingest_per_day())
 
-    staging = DATA / ".uploads"
+    staging = _safe_data_path(".uploads")
     staging.mkdir(parents=True, exist_ok=True)
-    part = staging / f"{secrets.token_hex(8)}{ext}"
+    part = _safe_data_path(".uploads", f"{secrets.token_hex(8)}{ext}")
     digest = hashlib.sha256(ident["handle"].encode() + b"\0")
     size, head = 0, b""
     try:
@@ -3176,15 +3376,16 @@ async def upload_video(request: IncomingRequest, filename: str = "",
         if not _looks_like(ext, head):
             return _upload_refusal(415, f"that file is not a {ext} video")
         vid = "up-" + digest.hexdigest()[:12]
-        dest = DATA / vid / f"video{ext}"
-        fresh = not dest.parent.exists()
-        dest.parent.mkdir(parents=True, exist_ok=True)
+        folder = _safe_data_path(vid)
+        dest = _safe_data_path(vid, f"video{ext}")
+        fresh = not folder.exists()
+        folder.mkdir(parents=True, exist_ok=True)
         if not dest.exists():
             part.replace(dest)
     finally:
         part.unlink(missing_ok=True)
 
-    if (DATA / vid / "concepts.json").exists():
+    if _safe_data_path(vid, "concepts.json").exists():
         return {"video": vid, "state": "done", "step": "done", "already": True}
     limit = _ingest_frame_limit(INGEST_MAX_FRAMES, ident)
     backend = _ingest_backend()
@@ -3196,7 +3397,7 @@ async def upload_video(request: IncomingRequest, filename: str = "",
         country_code)
     # The quota peek above can lose a race; a file nobody will analyze should not stay behind.
     if fresh and isinstance(started, JSONResponse):
-        shutil.rmtree(dest.parent, ignore_errors=True)
+        shutil.rmtree(_safe_data_path(vid), ignore_errors=True)
     return started
 
 
@@ -3211,15 +3412,18 @@ def upload_file(vid: str, name: str):
     the uploader) is what keeps an upload private."""
     if not UPLOAD_ID.fullmatch(vid):
         return JSONResponse(status_code=404, content={"error": "no such upload"})
-    folder = DATA / vid
+    folder = _safe_data_path(vid)
     if name == "video":
         found = sorted(p for p in folder.glob("video.*") if p.suffix in UPLOAD_TYPES)
         if not found:
             return JSONResponse(status_code=404, content={"error": "no such upload"})
         return FileResponse(found[0], media_type=next(iter(UPLOAD_TYPES[found[0].suffix])))
-    if name not in _UPLOAD_FILES or not (folder / name).exists():
+    if name not in _UPLOAD_FILES:
         return JSONResponse(status_code=404, content={"error": "not there yet"})
-    return FileResponse(folder / name, media_type="application/json")
+    found = _safe_data_path(vid, name)
+    if not found.exists():
+        return JSONResponse(status_code=404, content={"error": "not there yet"})
+    return FileResponse(found, media_type="application/json")
 
 
 class KeyReq(BaseModel):
@@ -3479,22 +3683,21 @@ def set_cloud_endpoint(req: CloudEndpointReq, authorization: str | None = Header
     base_url = req.base_url.strip()
     global _cloud_cfg
     cfg: dict[str, str]
+    model = ""
     if base_url:
         parsed = urlparse(base_url)
         if parsed.scheme not in ("http", "https") or not parsed.netloc:
             return {"ok": False, "error": "endpoint must start with http:// or https://"}
         if parsed.username not in (None, "") or parsed.password not in (None, ""):
             return {"ok": False, "error": "put the credential in the key field, not the URL"}
-        cfg = {"base_url": base_url, "model": req.model.strip() or "default", "api_key": req.api_key.strip()}
+        model = req.model.strip() or "default"
+        cfg = {"base_url": base_url, "model": model,
+               "api_key": req.api_key.strip() or _cloud_env_key()}
     else:
         cfg = {}
     with _cloud_cfg_lock:
         _cloud_cfg = cfg
-        try:
-            _CLOUD_CFG_FILE.write_text(json.dumps(cfg))
-            os.chmod(_CLOUD_CFG_FILE, 0o600)
-        except OSError:
-            pass
+        _persist_cloud_cfg(base_url, model)
     return {"ok": True, **_public_cloud_cfg()}
 
 
@@ -3503,9 +3706,12 @@ SITE_BUILD = Path(__file__).resolve().parent / "app" / "dist-root"
 
 def _bare_index(video_id: str) -> str:
     target = f"/?v={video_id}"
+    href = html.escape(target, quote=True)
+    script_target = (json.dumps(target)
+                     .replace("<", "\\u003c").replace(">", "\\u003e").replace("&", "\\u0026"))
     return ('<!doctype html><html><head><meta charset="utf-8" /><title>8kEdu</title></head>'
-            f'<body><a href="{target}">Open the lecture</a>'
-            f'<script>location.replace({json.dumps(target)})</script></body></html>')
+            f'<body><a href="{href}">Open the lecture</a>'
+            f'<script>location.replace({script_target})</script></body></html>')
 
 
 @app.get("/v/{video_id}", response_class=HTMLResponse)
