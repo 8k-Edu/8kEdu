@@ -46,6 +46,7 @@ import siwc
 import transcripts
 from agent import flags, free_models, health, video_page, widget_store
 from agent.redact import redact
+from agent.usage import auth_method_from_user, country_from_headers, sanitize_country
 from catalog import api as catalog_api
 
 from analyze import (BACKEND_CHOICES, CLOUD_BACKENDS, AnthropicBackend, OpenAIBackend, ResponsesBackend,
@@ -90,6 +91,7 @@ class _Identity(TypedDict, total=False):
     email: str
     is_admin: bool
     is_anonymous: bool
+    auth_method: str
     expires_at: float
 
 
@@ -709,12 +711,15 @@ def _identify(authorization: str | None) -> _Identity:
         raise CloudUnavailable("session expired — sign in again") from error
     email_value = user.get("email")
     email = email_value.lower() if isinstance(email_value, str) else ""
+    method = auth_method_from_user(user)
     identity: _Identity = {"handle": f"auth-{user.get('id')}", "email": email,
                            "is_admin": _on_the_list(email, "KEDU_ADMINS"),
                            "is_anonymous": bool(user.get("is_anonymous")),
+                           "auth_method": method,
                            "expires_at": _token_expiry(token)}
     with _auth_lock:
         _auth_cache[token] = identity
+    _remember_auth_method(identity["handle"], method)
     return identity
 
 
@@ -745,13 +750,75 @@ def _paying_handle(authorization: str | None, what: str) -> str:
     return handle
 
 
+_auth_methods_recorded: set[str] = set()
+
+
+def _remember_auth_method(handle: str, method: str) -> None:
+    if not handle or method not in ("google", "email", "anonymous") or _db is None:
+        return
+    key = f"{handle}:{method}"
+    with _auth_lock:
+        if key in _auth_methods_recorded:
+            return
+        _auth_methods_recorded.add(key)
+    record = getattr(_db, "record_auth_method", None)
+    if callable(record):
+        try:
+            record(handle, method)
+        except Exception:  # noqa: BLE001 - telemetry never blocks sign-in
+            pass
+
+
 def _record_attempts(ev: dict[str, object], use: object) -> None:
     attempts = getattr(use, "last_attempts", None)
     if isinstance(attempts, list) and attempts:
         ev["model_attempts"] = [dict(item) for item in attempts if isinstance(item, dict)]
-        final = getattr(use, "final_model", "")
-        if isinstance(final, str) and final:
-            ev["final_model"] = final
+    final = getattr(use, "final_model", "")
+    if isinstance(final, str) and final:
+        ev["final_model"] = final
+    provider = getattr(use, "last_provider", "")
+    if isinstance(provider, str) and provider:
+        ev["provider"] = provider
+    cost = getattr(use, "last_cost_usd", None)
+    if isinstance(cost, (int, float)) and not isinstance(cost, bool):
+        ev["cost_usd"] = float(cost)
+    usage = getattr(use, "last_usage", None)
+    if isinstance(usage, dict) and usage:
+        ev["usage"] = {str(k): v for k, v in usage.items()}
+    skips = getattr(use, "last_cooldown_skips", None)
+    if isinstance(skips, list) and skips:
+        ev["cooldown_skips"] = len(skips)
+
+
+def _inference_meta(req: object, metered: bool) -> tuple[str, str]:
+    engine = str(getattr(req, "engine", "") or "")
+    if engine in ("lmstudio", "ollama"):
+        return "local", engine
+    if engine == "endpoint":
+        return "custom", "custom"
+    if engine.startswith("byok:"):
+        return "byok", engine.split(":", 1)[1]
+    if engine == "siwc":
+        return "byok", "chatgpt"
+    if engine == "openrouter":
+        return "platform_free", "openrouter"
+    if bool(getattr(req, "cloud", False)):
+        with _cloud_cfg_lock:
+            cfg = dict(_cloud_cfg)
+        if cfg.get("base_url", ""):
+            return "custom", "custom"
+        return ("platform_free", "openrouter") if metered else ("byok", "openrouter")
+    if _default_is_metered():
+        return "platform_free", "openrouter"
+    return "local", str(info.get("backend") or "local")
+
+
+def _apply_meta(ev: dict[str, object], req: object, metered: bool,
+                country: str) -> None:
+    method, provider = _inference_meta(req, metered)
+    ev["inference_method"] = method
+    ev["provider"] = provider
+    ev["country_code"] = sanitize_country(country)
 
 
 def _fire_event(payload: dict[str, object]) -> None:
@@ -760,6 +827,19 @@ def _fire_event(payload: dict[str, object]) -> None:
     if isinstance(payload.get("error"), str):
         payload = {**payload, "error": redact(payload["error"])}
     _db.enqueue_widget_event(payload)
+
+
+def _fire_usage(payload: dict[str, object]) -> None:
+    if not _db:
+        return
+    if isinstance(payload.get("error"), str):
+        payload = {**payload, "error": redact(payload["error"], 200)}
+    enqueue = getattr(_db, "enqueue_usage_event", None)
+    if callable(enqueue):
+        try:
+            enqueue(payload)
+        except Exception:  # noqa: BLE001 - observability never breaks the request
+            pass
 
 
 def _owner_for(authorization: str | None) -> str:
@@ -1062,11 +1142,15 @@ def _transcript_answer(req: _GenRequest, use: _VisionBackend | _TextBackend, mod
             "grounded": "transcript"} if answer else None
 
 
-def _no_manifest(video: str, t: float, kind: str) -> dict[str, object]:
+def _no_manifest(video: str, t: float, kind: str,
+                 meta: dict[str, object] | None = None) -> dict[str, object]:
     """Fire an event so widget_events records these misses too; every other error path in
     the handlers does the same. Otherwise 'no manifest anywhere' is invisible to /agent/perf."""
-    _fire_event({"video_id": video, "t_s": t, "kind": kind, "spec_valid": False,
-                 "error": "no manifest"})
+    event: dict[str, object] = {"video_id": video, "t_s": t, "kind": kind, "spec_valid": False,
+                                "error": "no manifest"}
+    if meta is not None:
+        event.update(meta)
+    _fire_event(event)
     return {"error": "this video hasn't been processed yet — no keyframe manifest on disk or in Supabase"}
 
 
@@ -1612,25 +1696,51 @@ def _out_of_credits(handle: str) -> dict[str, object]:
 
 
 def _metered_answer(req: _GenRequest, use: _VisionBackend, model_name: str,
-                    metered: bool, handle: str) -> dict[str, object] | None:
+                    metered: bool, handle: str, *, inference_method: str = "unknown",
+                    provider: str = "", country_code: str = "unknown") -> dict[str, object] | None:
     """_transcript_answer, charged like a widget when the engine bills per call."""
+    t_start = time.perf_counter()
+    ev: dict[str, object] = {
+        "handle": handle, "video_id": req.video, "t_s": req.time, "kind": "answer",
+        "model": model_name, "inference_method": inference_method,
+        "provider": provider, "country_code": sanitize_country(country_code),
+        "cache_hit": False,
+    }
     credits_left: int | None = None
     if metered and _db is not None:
         credits_left = _db.spend_credit(handle, model_name, 1)
         if credits_left is None:
+            ev.update(spec_valid=False, widget_kind="none", error="out of credits",
+                      t_total_ms=_ms(t_start))
+            _fire_event(ev)
             return _out_of_credits(handle)
     try:
         answered = _transcript_answer(req, use, model_name, handle)
-    except Exception:
+    except Exception as error:
         if credits_left is not None and _db is not None:
             _db.refund_credit(handle, model_name, 1)
+        _record_attempts(ev, use)
+        ev.update(spec_valid=False, widget_kind="none",
+                  error=_redacted_error(error, handle, 200), t_total_ms=_ms(t_start))
+        _fire_event(ev)
         raise
+    _record_attempts(ev, use)
     if credits_left is not None and (answered is None or not answered or "error" in answered):
         if _db is not None:
             _db.refund_credit(handle, model_name, 1)
-        return answered
     if answered is None or not answered:
+        ev.update(spec_valid=False, widget_kind="none", error="no transcript answer",
+                  t_backend_ask_ms=_ms(t_start), t_total_ms=_ms(t_start))
+        _fire_event(ev)
         return None
+    if "error" in answered:
+        ev.update(spec_valid=False, widget_kind="none", error=str(answered["error"]),
+                  t_backend_ask_ms=_ms(t_start), t_total_ms=_ms(t_start))
+        _fire_event(ev)
+        return answered
+    ev.update(spec_valid=True, widget_kind="answer",
+              t_backend_ask_ms=_ms(t_start), t_total_ms=_ms(t_start))
+    _fire_event(ev)
     return _with_billing(answered, metered, model_name, credits_left)
 
 
@@ -1682,8 +1792,11 @@ def _with_billing(obj: dict[str, object], cloud: bool, model: str,
 
 @app.post("/api/widget", response_model=None)
 def make_widget(req: Ask, authorization: str | None = Header(default=None),
-                origin: str | None = Header(default=None)) -> dict[str, object] | JSONResponse:
+                origin: str | None = Header(default=None),
+                country: str | None = Header(default=None, alias="X-Country-Code"),
+                cf_country: str | None = Header(default=None, alias="CF-IPCountry")) -> dict[str, object] | JSONResponse:
     t_start = time.perf_counter()
+    country_code = country_from_headers(country, cf_country)
     _collect_transcript(req.video)
     if not req.text.strip():
         req.text = _window_around(req.video, req.time)
@@ -1700,6 +1813,7 @@ def make_widget(req: Ask, authorization: str | None = Header(default=None),
     limited = _byok_limited(req, handle, authorization, origin)
     if limited:
         return limited
+    method, provider = _inference_meta(req, metered)
 
     if req.answer:
         # A question, not a passage. An ingested lecture has keyframes, so without this the
@@ -1710,7 +1824,9 @@ def make_widget(req: Ask, authorization: str | None = Header(default=None),
                              "pick another engine in settings"}
         if not _ensure_transcript(req.video):
             return _no_transcript(req.video)
-        answered = _metered_answer(req, use, model_name, metered, handle)
+        answered = _metered_answer(req, use, model_name, metered, handle,
+                                  inference_method=method, provider=provider,
+                                  country_code=country_code)
         if answered is None or not answered:
             return {"error": "the model returned nothing — try again"}
         return answered
@@ -1719,12 +1835,16 @@ def make_widget(req: Ask, authorization: str | None = Header(default=None),
     if fr is None:
         # No keyframes, but a question still has a transcript to work from. Keyframes are only
         # needed to draw a widget, so a missing transcript is what to report, not processing.
-        answered = _metered_answer(req, use, model_name, metered, handle)
+        answered = _metered_answer(req, use, model_name, metered, handle,
+                                  inference_method=method, provider=provider,
+                                  country_code=country_code)
         if answered is not None and answered:
             return answered
         if (req.ask or "").strip() and req.video in _transcript_miss:
             return _no_transcript(req.video)
-        return _no_manifest(req.video, req.time, "widget")
+        return _no_manifest(req.video, req.time, "widget",
+                            {"inference_method": method, "provider": provider,
+                             "country_code": country_code})
     source: dict[str, object] | None = None
     if req.current_spec is not None:
         source, source_error = _bounded_refinement_source(req.current_spec)
@@ -1741,6 +1861,7 @@ def make_widget(req: Ask, authorization: str | None = Header(default=None),
         )
     ev = {"handle": handle, "video_id": req.video, "t_s": req.time,
           "frame_file": fr["file"], "kind": "widget", "model": model_name}
+    _apply_meta(ev, req, metered, country_code)
     owner = _owner_for(authorization)
 
     genre = _genre_for(req.video, req.text)
@@ -1872,17 +1993,21 @@ class RegionAsk(BaseModel):
 
 @app.post("/api/region")
 def make_region_widget(req: RegionAsk, authorization: str | None = Header(default=None),
-                       origin: str | None = Header(default=None)):
+                       origin: str | None = Header(default=None),
+                       country: str | None = Header(default=None, alias="X-Country-Code"),
+                       cf_country: str | None = Header(default=None, alias="CF-IPCountry")):
     """Click-the-whiteboard: crop what the student pointed at, make THAT alive."""
     from PIL import Image
 
     t_start = time.perf_counter()
+    country_code = country_from_headers(country, cf_country)
     _collect_transcript(req.video)
     if not req.text.strip():
         req.text = _window_around(req.video, req.time)
     fr = nearest_frame(req.video, req.time)
     if fr is None:
-        return _no_manifest(req.video, req.time, "region")
+        return _no_manifest(req.video, req.time, "region",
+                            {"country_code": country_code})
     try:
         use, metered, model_name, handle = _pick_engine(req, authorization, origin)
     except CloudUnavailable as e:
@@ -1892,6 +2017,7 @@ def make_region_widget(req: RegionAsk, authorization: str | None = Header(defaul
         return limited
     ev = {"handle": handle, "video_id": req.video, "t_s": req.time,
           "frame_file": fr["file"], "kind": "region", "model": model_name}
+    _apply_meta(ev, req, metered, country_code)
     owner = _owner_for(authorization)
 
     genre = _genre_for(req.video, req.text)
@@ -2052,12 +2178,15 @@ def _capture_region(img, req: FrameAsk):
 
 @app.post("/api/frame-widget")
 def make_frame_widget(req: FrameAsk, authorization: str | None = Header(default=None),
-                      origin: str | None = Header(default=None)):
+                      origin: str | None = Header(default=None),
+                      country: str | None = Header(default=None, alias="X-Country-Code"),
+                      cf_country: str | None = Header(default=None, alias="CF-IPCountry")):
     """Widget from a frame the caller captured itself — the browser extension's path, where the
     learner's own player is the only place that frame exists. Unlike /api/region there is no
     server-side keyframe to crop, so the image rides along with the request and the video needs
     no ingest at all."""
     t_start = time.perf_counter()
+    country_code = country_from_headers(country, cf_country)
     if not re.fullmatch(r"[A-Za-z0-9_-]{11}", req.video):
         return JSONResponse(status_code=400, content={"error": "not a YouTube video id"})
     _collect_transcript(req.video)
@@ -2081,6 +2210,7 @@ def make_frame_widget(req: FrameAsk, authorization: str | None = Header(default=
     ev = {"handle": handle, "video_id": req.video, "t_s": req.time, "frame_file": key,
           "kind": "capture", "model": model_name, "frame_source": "client",
           "capture_px": f"{crop.width}x{crop.height}"}
+    _apply_meta(ev, req, metered, country_code)
     owner = _owner_for(authorization)
     genre = _genre_for(req.video, req.text)
 
@@ -2202,6 +2332,9 @@ class _Prepared(TypedDict):
     owner: str
     t_start: float
     expires_at: float
+    inference_method: str
+    provider: str
+    country_code: str
 
 
 _prepared: dict[str, _Prepared] = {}
@@ -2258,8 +2391,11 @@ def _normalized_box(req: PrepareAsk) -> tuple[float, float, float, float] | None
 
 @app.post("/api/frame-widget/prepare")
 def prepare_frame_widget(req: PrepareAsk, authorization: str | None = Header(default=None),
-                         origin: str | None = Header(default=None)):
+                         origin: str | None = Header(default=None),
+                         country: str | None = Header(default=None, alias="X-Country-Code"),
+                         cf_country: str | None = Header(default=None, alias="CF-IPCountry")):
     """The prompt for a frame the caller already has, and where to send it themselves."""
+    country_code = country_from_headers(country, cf_country)
     if not re.fullmatch(r"[A-Za-z0-9_-]{11}", req.video):
         return JSONResponse(status_code=400, content={"error": "not a YouTube video id"})
     endpoint = _client_endpoint(req.engine)
@@ -2285,12 +2421,14 @@ def prepare_frame_widget(req: PrepareAsk, authorization: str | None = Header(def
          else _prompt_hash(req.video, key, req.text[:1000], genre, model))
     owner = _owner_for(authorization)
 
+    method, provider = _inference_meta(req, False)
     cached = _cache_get(h)
     if cached is not None:
         ev = {"handle": handle, "video_id": req.video, "t_s": req.time, "frame_file": key,
               "kind": "capture", "model": model, "frame_source": "client", "cache_hit": True,
               "spec_valid": "widget" in cached, "widget_kind": cached.get("widget", "answer"),
               "t_total_ms": 0}
+        _apply_meta(ev, req, False, country_code)
         _fire_event(ev)
         return {"cached": True, "result": _persisted(cached, req.video, owner, ev),
                 "prompt_version": PROMPT_VERSION, "model": model}
@@ -2314,7 +2452,8 @@ def prepare_frame_widget(req: PrepareAsk, authorization: str | None = Header(def
         _prepared[request_id] = {
             "video": req.video, "time": req.time, "key": key, "hash": h, "model": model,
             "handle": handle, "owner": owner, "t_start": time.perf_counter(),
-            "expires_at": now + _PREPARED_TTL_S,
+            "expires_at": now + _PREPARED_TTL_S, "inference_method": method,
+            "provider": provider, "country_code": country_code,
         }
     return {
         "request_id": request_id,
@@ -2353,7 +2492,10 @@ def finalize_frame_widget(req: FinalizeAsk, authorization: str | None = Header(d
     ev: dict[str, object] = {"handle": handle, "video_id": video, "t_s": at,
                              "frame_file": held["key"], "kind": "capture",
                              "model": held["model"], "frame_source": "client",
-                             "cache_hit": False, "t_total_ms": _ms(held["t_start"])}
+                             "cache_hit": False, "t_total_ms": _ms(held["t_start"]),
+                             "inference_method": held.get("inference_method", "unknown"),
+                             "provider": held.get("provider", ""),
+                             "country_code": held.get("country_code", "unknown")}
     spec = extract_json(req.output)
     if spec is None or not valid(spec):
         answer = (spec or {}).get("explanation") or ""
@@ -2691,15 +2833,58 @@ def _track_video(vid: str, status: str, owner: str | None = None, source: str = 
         print(f"! video row not updated for {vid}: {redact(e, 120)}")
 
 
+_ingest_meta: dict[str, dict[str, str]] = {}
+
+
+def _backend_inference(backend: str) -> tuple[str, str]:
+    if backend == "openrouter":
+        return "platform_free", "openrouter"
+    if backend in ("lmstudio", "ollama", "vllm", "mlx"):
+        return "local", backend
+    with _cloud_cfg_lock:
+        cfg = dict(_cloud_cfg)
+    if cfg.get("base_url", ""):
+        return "custom", "custom"
+    return "custom", backend
+
+
+def _frames_count(vid: str, fallback: int) -> int:
+    try:
+        manifest = json.loads((ROOT / "data" / vid / "frames.json").read_text())
+        if isinstance(manifest, list):
+            return len(manifest)
+    except Exception:  # noqa: BLE001 - a missing manifest is not a telemetry failure
+        pass
+    return fallback
+
+
 def _run_ingest(vid: str, url: str, limit: int, backend: str, on_fail=None,
                 owner: str | None = None, source: str = "pipeline"):
     """on_fail runs when the job ends without widgets, so the learner gets their quota back.
     `owner` is an auth.users id; a pipeline video stays public whoever asked for it."""
+    with _jobs_lock:
+        meta = _ingest_meta.pop(vid, {})
+    handle = meta.get("handle") or (f"auth-{owner}" if owner is not None else None)
+    country_code = sanitize_country(meta.get("country_code"))
+    method, provider = _backend_inference(backend)
+    started = time.perf_counter()
+    base_event: dict[str, object] = {
+        "handle": handle, "video_id": vid, "model": backend,
+        "inference_method": method, "provider": provider, "country_code": country_code,
+        "metadata": {"source": source, "limit": limit},
+    }
+    _fire_usage({**base_event, "kind": "ingest_started", "status": "started"})
     _track_video(vid, "processing", owner, source)
     # An upload is already on disk: ingest.py cuts its keyframes instead of downloading.
     source_args = ["--file", url, "--id", vid] if source == "upload" else [url]
     ok = _ingest_and_analyze(vid, source_args, limit, backend)
     _track_video(vid, "ready" if ok else "failed")
+    with _jobs_lock:
+        job = dict(_jobs.get(vid) or {})
+    _fire_usage({**base_event, "kind": "ingest_done", "status": "ok" if ok else "error",
+                 "frames": _frames_count(vid, limit),
+                 "duration_ms": int((time.perf_counter() - started) * 1000),
+                 "error": job.get("error") if not ok else None})
     if not ok and on_fail:
         try:
             on_fail()
@@ -2854,7 +3039,7 @@ def _ingest_backend() -> str:
                 else (os.environ.get("KEDU_BACKEND", "") or "vllm")))
 
 
-def _start_ingest(vid: str, ident: _Identity, run):
+def _start_ingest(vid: str, ident: _Identity, run, country: str = "unknown"):
     """Claim the job slot and today's quota, then run `run(on_fail)` on a thread. A job that is
     already running is reported, not charged again."""
     with _jobs_lock:
@@ -2872,13 +3057,19 @@ def _start_ingest(vid: str, ident: _Identity, run):
         return JSONResponse(status_code=429, content={
             "video": vid, "state": "error", "error": refusal, "limit_reached": True,
             "limit": _ingest_per_day()})
+    with _jobs_lock:
+        _ingest_meta[vid] = {"handle": ident.get("handle", ""),
+                             "country_code": sanitize_country(country)}
     threading.Thread(target=run, args=(lambda: _release_ingest(ident),), daemon=True).start()
     return {"video": vid, "state": "running", "step": "starting"}
 
 
 @app.post("/api/ingest")
-def ingest(req: IngestReq, authorization: str | None = Header(default=None)):
+def ingest(req: IngestReq, authorization: str | None = Header(default=None),
+           country: str | None = Header(default=None, alias="X-Country-Code"),
+           cf_country: str | None = Header(default=None, alias="CF-IPCountry")):
     """Kick off ingest + analyze for a video in the background; poll /api/ingest/status."""
+    country_code = country_from_headers(country, cf_country)
     vid = _extract_id(req.video)
     if not re.fullmatch(r"[A-Za-z0-9_-]{11}", vid):
         return {"state": "error", "error": "not a YouTube URL or 11-char id"}
@@ -2892,7 +3083,7 @@ def ingest(req: IngestReq, authorization: str | None = Header(default=None)):
     backend = _ingest_backend()
     owner = _owner_uid(ident["handle"])
     return _start_ingest(vid, ident, lambda on_fail: _run_ingest(
-        vid, url, limit, backend, on_fail, owner=owner, source="pipeline"))
+        vid, url, limit, backend, on_fail, owner=owner, source="pipeline"), country_code)
 
 
 @app.get("/api/ingest/status")
@@ -2998,8 +3189,11 @@ async def upload_video(request: IncomingRequest, filename: str = "",
     limit = _ingest_frame_limit(INGEST_MAX_FRAMES, ident)
     backend = _ingest_backend()
     owner = _owner_uid(ident["handle"])
+    country_code = country_from_headers(
+        request.headers.get("x-country-code"), request.headers.get("cf-ipcountry"))
     started = await run_in_threadpool(_start_ingest, vid, ident, lambda on_fail: _run_ingest(
-        vid, str(dest.resolve()), limit, backend, on_fail, owner=owner, source="upload"))
+        vid, str(dest.resolve()), limit, backend, on_fail, owner=owner, source="upload"),
+        country_code)
     # The quota peek above can lose a race; a file nobody will analyze should not stay behind.
     if fresh and isinstance(started, JSONResponse):
         shutil.rmtree(dest.parent, ignore_errors=True)

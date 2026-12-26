@@ -345,51 +345,85 @@ def cache_put(prompt_hash, video_id, model, result):
                 _drop_cache_connection()
 
 
-# ---------- widget_events — per-request observability for the /api/* hot path ----------
+# ---------- widget_events / usage_events — per-request observability ----------
 _WIDGET_EVENT_KEYS = (
     "handle", "video_id", "t_s", "frame_file", "kind",
     "t_cache_lookup_ms", "t_backend_ask_ms", "t_parse_validate_ms", "t_total_ms",
     "cache_hit", "model", "final_model", "model_attempts", "spec_valid", "widget_kind", "error",
-    "t_frame_fetch_ms", "frame_source",
+    "t_frame_fetch_ms", "frame_source", "inference_method", "country_code", "provider",
+    "cost_usd", "usage", "cooldown_skips",
 )
+_USAGE_EVENT_KEYS = (
+    "kind", "handle", "video_id", "status", "frames", "duration_ms",
+    "inference_method", "provider", "model", "country_code", "cost_usd", "error", "metadata",
+)
+_EVENT_TABLES: dict[str, tuple[str, ...]] = {
+    "widget_events": _WIDGET_EVENT_KEYS,
+    "usage_events": _USAGE_EVENT_KEYS,
+}
+_JSON_EVENT_KEYS = {"model_attempts", "usage", "metadata"}
 
 
-def _event_values(payload: dict[str, Any]) -> list[Any]:
+def _event_values(keys: tuple[str, ...], payload: dict[str, Any]) -> list[Any]:
     values: list[Any] = []
-    for key in _WIDGET_EVENT_KEYS:
+    for key in keys:
         value = payload.get(key)
-        if key == "model_attempts" and value is not None:
+        if key in _JSON_EVENT_KEYS and value is not None:
             value = psycopg2.extras.Json(value)
         values.append(value)
     return values
 
 
-def log_widget_event(payload: dict[str, Any]) -> None:
-    """Synchronous single-row insert for tests / one-off callers.
-    The hot path uses enqueue_widget_event instead."""
-    cols = ",".join(_WIDGET_EVENT_KEYS)
-    placeholders = ",".join(["%s"] * len(_WIDGET_EVENT_KEYS))
-    values = _event_values(payload)
+def _log_event(table: str, keys: tuple[str, ...], payload: dict[str, Any]) -> None:
+    cols = ",".join(keys)
+    placeholders = ",".join(["%s"] * len(keys))
+    values = _event_values(keys, payload)
     try:
         with conn() as c, c.cursor() as cur:
-            cur.execute(f"insert into widget_events({cols}) values ({placeholders})", values)
+            cur.execute(f"insert into {table}({cols}) values ({placeholders})", values)
             c.commit()
     except Exception:
         pass  # observability must never break the request
 
 
+def log_widget_event(payload: dict[str, Any]) -> None:
+    """Synchronous single-row insert for tests / one-off callers.
+    The hot path uses enqueue_widget_event instead."""
+    _log_event("widget_events", _WIDGET_EVENT_KEYS, payload)
+
+
+def log_usage_event(payload: dict[str, Any]) -> None:
+    _log_event("usage_events", _USAGE_EVENT_KEYS, payload)
+
+
+def record_auth_method(handle: str, method: str) -> None:
+    """Remember how an auth-* account signed in; never overwrites a known method.
+    Creates the learner row on first verified non-anonymous sign-in so account age has a
+    real timestamp even for an account that has not spent a credit yet."""
+    if not handle or method not in ("google", "email", "anonymous"):
+        return
+    with conn() as c, c.cursor() as cur:
+        cur.execute(
+            "update learners set auth_method=%s where handle=%s "
+            "and (auth_method is null or auth_method='unknown')",
+            (method, handle))
+        if cur.rowcount == 0 and method != "anonymous":
+            cur.execute("select 1 from learners where handle=%s limit 1", (handle,))
+            if cur.fetchone() is None:
+                cur.execute("insert into learners(handle, auth_method) values (%s,%s)",
+                            (handle, method))
+        c.commit()
+
+
 # One writer thread + one reused connection drains the queue, so the hot path pays only a
 # put_nowait instead of a connection handshake per event. See enqueue_widget_event.
-_event_q: "_queue.Queue[dict[str, Any]] | None" = None
+_event_q: "_queue.Queue[tuple[str, dict[str, Any]]] | None" = None
 _writer_lock = _threading.Lock()
 _EVENT_Q_MAX = 1000
 _EVENT_BATCH_MAX = 20
 
 
-def _widget_event_writer(q: "_queue.Queue[dict[str, Any]]") -> None:
-    cols = ",".join(_WIDGET_EVENT_KEYS)
-    placeholders = ",".join(["%s"] * len(_WIDGET_EVENT_KEYS))
-    sql = f"insert into widget_events({cols}) values ({placeholders})"
+def _event_writer(q: "_queue.Queue[tuple[str, dict[str, Any]]]") -> None:
     c = None
     while True:
         batch = [q.get()]
@@ -398,25 +432,33 @@ def _widget_event_writer(q: "_queue.Queue[dict[str, Any]]") -> None:
                 batch.append(q.get_nowait())
         except _queue.Empty:
             pass
-        rows = [_event_values(e) for e in batch]
-        for _attempt in (1, 2):  # retry once: the pooler may have dropped an idle connection
-            try:
-                if c is None or c.closed:
-                    c = psycopg2.connect(os.environ["SUPABASE_DB_URL"], connect_timeout=20)
-                with c.cursor() as cur:
-                    cur.executemany(sql, rows)
-                c.commit()
-                break
-            except Exception:
+        grouped: dict[str, list[dict[str, Any]]] = {}
+        for table, payload in batch:
+            grouped.setdefault(table, []).append(payload)
+        for table, payloads in grouped.items():
+            keys = _EVENT_TABLES[table]
+            cols = ",".join(keys)
+            placeholders = ",".join(["%s"] * len(keys))
+            sql = f"insert into {table}({cols}) values ({placeholders})"
+            rows = [_event_values(keys, e) for e in payloads]
+            for _attempt in (1, 2):  # retry once: the pooler may have dropped an idle connection
                 try:
-                    if c:
-                        c.close()
+                    if c is None or c.closed:
+                        c = psycopg2.connect(os.environ["SUPABASE_DB_URL"], connect_timeout=20)
+                    with c.cursor() as cur:
+                        cur.executemany(sql, rows)
+                    c.commit()
+                    break
                 except Exception:
-                    pass
-                c = None
+                    try:
+                        if c:
+                            c.close()
+                    except Exception:
+                        pass
+                    c = None
 
 
-def _event_queue() -> "_queue.Queue[dict[str, Any]]":
+def _event_queue() -> "_queue.Queue[tuple[str, dict[str, Any]]]":
     global _event_q
     with _writer_lock:
         q = _event_q
@@ -424,21 +466,29 @@ def _event_queue() -> "_queue.Queue[dict[str, Any]]":
             load_env()
             q = _queue.Queue(maxsize=_EVENT_Q_MAX)
             _event_q = q
-            _threading.Thread(target=_widget_event_writer, args=(q,), daemon=True,
+            _threading.Thread(target=_event_writer, args=(q,), daemon=True,
                               name="widget-event-writer").start()
         return q
+
+
+def _enqueue(table: str, payload: dict[str, Any]) -> None:
+    q = _event_q
+    if q is None:
+        q = _event_queue()
+    try:
+        q.put_nowait((table, payload))
+    except _queue.Full:
+        pass
 
 
 def enqueue_widget_event(payload: dict[str, Any]) -> None:
     """Non-blocking hand-off to the writer thread. Drops the event if the queue is full —
     telemetry must never block or OOM the request path."""
-    q = _event_q
-    if q is None:
-        q = _event_queue()
-    try:
-        q.put_nowait(payload)
-    except _queue.Full:
-        pass
+    _enqueue("widget_events", payload)
+
+
+def enqueue_usage_event(payload: dict[str, Any]) -> None:
+    _enqueue("usage_events", payload)
 
 
 def recent_widget_events(handle: str | None = None, limit: int = 50) -> list[dict[str, Any]]:
@@ -451,6 +501,49 @@ def recent_widget_events(handle: str | None = None, limit: int = 50) -> list[dic
         else:
             cur.execute("select * from widget_events order by created_at desc limit %s", (limit,))
         return [dict(r) for r in cur.fetchall()]
+
+
+def usage_rows(days: int) -> dict[str, list[dict[str, Any]]]:
+    """Raw rows for GET /agent/usage; aggregation stays pure in agent/usage.py."""
+    with conn() as c, c.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
+        cur.execute(
+            "select to_char(l.created_at at time zone 'UTC','YYYY-MM-DD') as day, "
+            "coalesce(nullif(l.auth_method,''),'unknown') as method, l.handle "
+            "from learners l "
+            "where l.created_at >= now() - make_interval(days => %s) "
+            "and l.handle like 'auth-%%' "
+            "and coalesce(l.auth_method,'') <> 'anonymous' "
+            "order by l.created_at", (days,))
+        accounts = [dict(r) for r in cur.fetchall()]
+        cur.execute(
+            "select handle, video_id, kind, model, final_model, provider, inference_method, "
+            "country_code, cache_hit, spec_valid, widget_kind, error, t_total_ms, "
+            "t_backend_ask_ms, cost_usd, usage, model_attempts, cooldown_skips, created_at "
+            "from widget_events "
+            "where created_at >= now() - make_interval(days => %s) "
+            "order by created_at", (days,))
+        widget_events = [dict(r) for r in cur.fetchall()]
+        cur.execute(
+            "select l.handle, "
+            "to_char(cl.created_at at time zone 'UTC','YYYY-MM-DD') as day, "
+            "coalesce(sum(-cl.delta), 0) as credits_spent "
+            "from credit_ledger cl join learners l on l.user_id=cl.user_id "
+            "where cl.created_at >= now() - make_interval(days => %s) "
+            "group by l.handle, to_char(cl.created_at at time zone 'UTC','YYYY-MM-DD') "
+            "order by 2", (days,))
+        credit_ledger = [dict(r) for r in cur.fetchall()]
+        cur.execute("select handle, credits from learners where handle is not null")
+        balances = [dict(r) for r in cur.fetchall()]
+        cur.execute(
+            "select kind, handle, video_id, status, frames, duration_ms, inference_method, "
+            "provider, model, country_code, cost_usd, error, created_at "
+            "from usage_events "
+            "where created_at >= now() - make_interval(days => %s) "
+            "order by created_at", (days,))
+        usage_events = [dict(r) for r in cur.fetchall()]
+    return {"accounts": accounts, "widget_events": widget_events,
+            "credit_ledger": credit_ledger, "balances": balances,
+            "usage_events": usage_events}
 
 
 # ---------- curator: grow the shared library per genre ----------

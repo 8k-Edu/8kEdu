@@ -17,7 +17,7 @@ ALL_PRIVILEGES = {"SELECT", "INSERT", "UPDATE", "DELETE", "TRUNCATE",
 PRIVATE_TABLES = [
     "artifacts_pub", "concepts", "curriculum", "credit_ledger", "frames", "goals",
     "inference_cache", "learners", "mastery", "monitored_channels", "paths", "runs",
-    "transcripts", "widget_events", "kg_concept", "kg_frame_link", "kg_edge",
+    "transcripts", "usage_events", "widget_events", "kg_concept", "kg_frame_link", "kg_edge",
     "kg_widget_prior", "topic_runs",
 ]
 

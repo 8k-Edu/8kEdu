@@ -4,7 +4,7 @@ import random
 import re
 import threading
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from email.utils import parsedate_to_datetime
 from typing import Any, Callable, Mapping, Sequence, TypedDict
 from urllib.request import Request, urlopen
@@ -28,9 +28,11 @@ class AttemptLog(TypedDict, total=False):
 
 
 class FreeModelError(RuntimeError):
-    def __init__(self, message: str, attempts: list[AttemptLog] | None = None):
+    def __init__(self, message: str, attempts: list[AttemptLog] | None = None, *,
+                 cooldown_skips: tuple[str, ...] = ()):
         super().__init__(message)
         self.attempts: list[AttemptLog] = attempts or []
+        self.cooldown_skips: tuple[str, ...] = cooldown_skips
 
 
 class NoCertifiedModelError(FreeModelError):
@@ -50,6 +52,10 @@ class Completion:
     text: str
     model: str
     attempts: list[AttemptLog]
+    provider: str = ""
+    usage: dict[str, Any] = field(default_factory=dict)
+    cost_usd: float | None = None
+    cooldown_skips: tuple[str, ...] = ()
 
 
 _catalog_lock = threading.Lock()
@@ -270,6 +276,37 @@ def _healthy_order(models: Sequence[str]) -> list[str]:
     return [*healthy, *cooling]
 
 
+def _cooling(models: Sequence[str]) -> tuple[str, ...]:
+    now = time.monotonic()
+    with _health_lock:
+        return tuple(model for model in models if _cooldowns.get(model, 0.0) > now)
+
+
+def _usage_from_response(response: Any) -> dict[str, Any]:
+    raw = getattr(response, "usage", None)
+    if raw is None and isinstance(response, Mapping):
+        raw = response.get("usage")
+    if raw is None:
+        return {}
+    if isinstance(raw, Mapping):
+        source: Mapping[str, Any] = raw
+    else:
+        dump = getattr(raw, "model_dump", None)
+        dumped = dump() if callable(dump) else None
+        if isinstance(dumped, Mapping):
+            source = dumped
+        else:
+            source = {key: getattr(raw, key) for key in (
+                "prompt_tokens", "completion_tokens", "total_tokens", "cost")
+                if hasattr(raw, key)}
+    out: dict[str, Any] = {}
+    for key in ("prompt_tokens", "completion_tokens", "total_tokens", "cost"):
+        value = source.get(key)
+        if isinstance(value, (int, float)) and not isinstance(value, bool):
+            out[key] = value
+    return out
+
+
 _SECRET_RE = re.compile(r"\b(?:sk-or-v1-|sk-or-|sk-ant-|sk-proj-|sk-)[A-Za-z0-9._-]{4,}")
 
 
@@ -478,6 +515,7 @@ def complete(
 ) -> Completion:
     certified, _rejected = resolve_certified_chain(requested_model, vision=vision, catalog=catalog)
     ordered = _healthy_order(certified)
+    cooldown_skips = _cooling(certified)
     attempts: list[AttemptLog] = []
     deadline = time.monotonic() + total_timeout_s()
     attempt_limit = max_attempts()
@@ -497,7 +535,7 @@ def complete(
 
     def fail(message: str, error_type: type[FreeModelError] = AllModelsFailedError) -> None:
         finalize(attempts[-1].get("model", "") if attempts else "")
-        raise error_type(message, attempts=attempts)
+        raise error_type(message, attempts=attempts, cooldown_skips=cooldown_skips)
 
     for model_index, model in enumerate(ordered):
         fallback = ordered[model_index + 1:]
@@ -584,8 +622,15 @@ def complete(
                 break
             served = getattr(response, "model", None)
             served_model = served if isinstance(served, str) and served else model
+            provider = getattr(response, "provider", None)
+            provider_name = provider if isinstance(provider, str) else ""
+            usage = _usage_from_response(response)
+            cost = usage.get("cost")
+            cost_usd = float(cost) if isinstance(cost, (int, float)) and not isinstance(cost, bool) else None
             record(served_model, "ok")
             finalize(served_model)
-            return Completion(text=content, model=served_model, attempts=attempts)
+            return Completion(text=content, model=served_model, attempts=attempts,
+                              provider=provider_name, usage=usage, cost_usd=cost_usd,
+                              cooldown_skips=cooldown_skips)
     fail(f"all certified free OpenRouter models failed after {len(attempts)} attempts")
     raise AssertionError("unreachable")

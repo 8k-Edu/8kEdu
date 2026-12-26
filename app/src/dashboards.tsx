@@ -159,6 +159,69 @@ interface PerfResponse {
   aggregates?: PerfAggregates
 }
 
+interface UsageAccount {
+  handle: string
+  widget_generations: number
+  transcript_answers: number
+  video_analyses_started: number
+  video_analyses_done: number
+  frames_analyzed: number
+  credits_spent: number
+  credits_remaining?: number | null
+  cache_hits: number
+  platform_429: number
+  upstream_429: number
+  busy: number
+  errors: number
+}
+
+interface UsageLatencyRow {
+  inference_method?: string
+  model?: string
+  count?: number
+  p50_ms?: number | null
+  p90_ms?: number | null
+  p99_ms?: number | null
+}
+
+interface UsageResponse {
+  ok?: boolean
+  error?: string
+  days?: number
+  new_accounts_total?: number
+  new_accounts_by_method?: Record<string, number>
+  new_accounts_by_day?: { day: string, count: number, methods: Record<string, number> }[]
+  inference_method_totals?: { method: string, count: number, share: number }[]
+  countries?: { country_code: string, count: number, share: number }[]
+  per_account?: UsageAccount[]
+  model_routing?: {
+    requested_models?: { model: string, count: number }[]
+    served_models?: { final_model: string, provider: string, count: number }[]
+    providers?: { provider: string, count: number }[]
+    attempts?: number
+    fallback_attempts?: number
+    fallback_events?: number
+    upstream_429?: number
+    platform_429?: number
+    cooldown_skips?: number
+    busy?: number
+    errors?: number
+  }
+  latency?: {
+    overall?: UsageLatencyRow
+    by_method?: UsageLatencyRow[]
+    ingest?: UsageLatencyRow
+  }
+  cost?: {
+    total_usd?: number
+    avg_usd_per_request?: number
+    requests?: number
+    nonzero_cost_requests?: number
+    free_model_nonzero_cost_requests?: number
+  }
+  alerts?: { code: string, severity?: string, count?: number, total_usd?: number, message?: string }[]
+}
+
 interface EngineMetrics {
   model_name?: string
   awake?: boolean
@@ -961,6 +1024,147 @@ function EngineLivePanel({ T }: EngineLivePanelProps) {
   )
 }
 
+function UsagePanel({ T, token }: { T: Theme, token: string | null }) {
+  const [data, setData] = useState<UsageResponse | null>(null)
+  const [err, setErr] = useState<string | null>(null)
+
+  useEffect(() => {
+    let alive = true
+    const load = async () => {
+      try {
+        const r = await fetch(P + '/agent/usage?days=7', { headers: authHeaders(token) })
+        const d = await r.json() as UsageResponse
+        if (!alive) return
+        if (d.ok) { setData(d); setErr(null) } else setErr(d.error || 'operator access required')
+      } catch {
+        if (alive) setErr('usage api offline')
+      }
+    }
+    void load()
+    const id = setInterval(() => { void load() }, 10000)
+    return () => { alive = false; clearInterval(id) }
+  }, [token])
+
+  const routing = data?.model_routing || {}
+  const cost = data?.cost || {}
+  const latency = data?.latency || {}
+  const alerts = data?.alerts || []
+  const methodMix = data?.inference_method_totals || []
+  const countries = (data?.countries || []).slice(0, 8)
+  const accounts = (data?.per_account || []).slice(0, 6)
+  const models = (routing.served_models || []).slice(0, 6)
+  const requested = (routing.requested_models || []).slice(0, 6)
+  const veryBad = (routing.upstream_429 || 0) + (routing.platform_429 || 0)
+
+  return (
+    <div style={{ marginTop: 22 }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 10, flexWrap: 'wrap' }}>
+        <div style={{ fontFamily: mono, fontSize: 11, letterSpacing: '.18em', textTransform: 'uppercase', color: T.acc }}>usage · 7 days · operator</div>
+        <span style={{ fontFamily: mono, fontSize: 11, color: err ? '#e5484d' : T.faint }}>{err || 'Supabase-first'}</span>
+      </div>
+      {alerts.length > 0 && (
+        <div style={{ border: '1px solid #e5484d', background: '#e5484d18', borderRadius: 12, padding: '9px 12px', marginBottom: 12, fontFamily: mono, fontSize: 12, color: '#e5484d' }}>
+          {alerts.map(a => <div key={a.code}>{a.message}</div>)}
+        </div>
+      )}
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(250px, 1fr))', gap: 12 }}>
+        <div style={{ background: T.panel, border: `1px solid ${T.line}`, borderRadius: 14, padding: 14 }}>
+          <div style={{ fontSize: 13, fontWeight: 750, marginBottom: 8 }}>new accounts / day</div>
+          <div style={{ fontFamily: mono, fontSize: 22, fontWeight: 800, color: T.acc }}>{data?.new_accounts_total ?? '—'}</div>
+          <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', marginTop: 6, fontFamily: mono, fontSize: 11, color: T.muted }}>
+            {Object.entries(data?.new_accounts_by_method || {}).map(([k, v]) => <span key={k}>{k}: <b style={{ color: T.text }}>{v}</b></span>)}
+          </div>
+          <div style={{ marginTop: 8, fontFamily: mono, fontSize: 11, color: T.faint }}>
+            {(data?.new_accounts_by_day || []).slice(-7).map(d => <span key={d.day} style={{ marginRight: 8 }}>{d.day.slice(5)}: {d.count}</span>)}
+          </div>
+        </div>
+        <div style={{ background: T.panel, border: `1px solid ${T.line}`, borderRadius: 14, padding: 14 }}>
+          <div style={{ fontSize: 13, fontWeight: 750, marginBottom: 8 }}>cost</div>
+          <div style={{ fontFamily: mono, fontSize: 22, fontWeight: 800, color: (cost.free_model_nonzero_cost_requests || 0) > 0 ? '#e5484d' : T.acc }}>${(cost.total_usd || 0).toFixed(4)}</div>
+          <div style={{ marginTop: 6, fontFamily: mono, fontSize: 11, color: T.muted }}>
+            avg ${(cost.avg_usd_per_request || 0).toFixed(4)} / req · nonzero {(cost.nonzero_cost_requests || 0)} / {cost.requests || 0}
+          </div>
+          <div style={{ marginTop: 4, fontFamily: mono, fontSize: 11, color: (cost.free_model_nonzero_cost_requests || 0) > 0 ? '#e5484d' : T.faint }}>
+            free-model nonzero cost: {cost.free_model_nonzero_cost_requests || 0}
+          </div>
+        </div>
+        <div style={{ background: T.panel, border: `1px solid ${T.line}`, borderRadius: 14, padding: 14 }}>
+          <div style={{ fontSize: 13, fontWeight: 750, marginBottom: 8 }}>routing</div>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: 6, fontFamily: mono, fontSize: 11.5 }}>
+            <span>attempts <b style={{ color: T.text }}>{routing.attempts || 0}</b></span>
+            <span>fallback events <b style={{ color: '#ffab70' }}>{routing.fallback_events || 0}</b></span>
+            <span>upstream 429 <b style={{ color: (routing.upstream_429 || 0) > 0 ? '#ffab70' : T.text }}>{routing.upstream_429 || 0}</b></span>
+            <span>platform 429 <b style={{ color: (routing.platform_429 || 0) > 0 ? '#e5484d' : T.text }}>{routing.platform_429 || 0}</b></span>
+            <span>cooldown skips <b style={{ color: T.text }}>{routing.cooldown_skips || 0}</b></span>
+            <span>busy / errors <b style={{ color: (routing.errors || 0) > 0 ? '#ffab70' : T.text }}>{routing.busy || 0} / {routing.errors || 0}</b></span>
+          </div>
+        </div>
+        <div style={{ background: T.panel, border: `1px solid ${T.line}`, borderRadius: 14, padding: 14 }}>
+          <div style={{ fontSize: 13, fontWeight: 750, marginBottom: 8 }}>latency p50 / p90 / p99</div>
+          <div style={{ fontFamily: mono, fontSize: 11.5, color: T.muted }}>
+            overall: <b style={{ color: T.text }}>{fmtMs(latency.overall?.p50_ms)} / {fmtMs(latency.overall?.p90_ms)} / {fmtMs(latency.overall?.p99_ms)}</b>
+          </div>
+          <div style={{ marginTop: 6, display: 'flex', flexDirection: 'column', gap: 3 }}>
+            {(latency.by_method || []).map(row => (
+              <div key={row.inference_method} style={{ fontFamily: mono, fontSize: 11, color: T.faint }}>
+                {row.inference_method}: {fmtMs(row.p50_ms)} / {fmtMs(row.p90_ms)} / {fmtMs(row.p99_ms)} ({row.count || 0})
+              </div>
+            ))}
+          </div>
+          <div style={{ marginTop: 6, fontFamily: mono, fontSize: 11, color: T.faint }}>
+            ingest/analyze: {fmtMs(latency.ingest?.p50_ms)} / {fmtMs(latency.ingest?.p90_ms)} / {fmtMs(latency.ingest?.p99_ms)} ({latency.ingest?.count || 0})
+          </div>
+        </div>
+        <div style={{ background: T.panel, border: `1px solid ${T.line}`, borderRadius: 14, padding: 14 }}>
+          <div style={{ fontSize: 13, fontWeight: 750, marginBottom: 8 }}>inference method mix</div>
+          {methodMix.length === 0 && <div style={{ color: T.faint, fontSize: 12 }}>no inference events yet</div>}
+          {methodMix.map(row => (
+            <div key={row.method} style={{ display: 'flex', justifyContent: 'space-between', fontFamily: mono, fontSize: 11.5, padding: '2px 0' }}>
+              <span style={{ color: T.text }}>{row.method}</span>
+              <span style={{ color: T.faint }}>{row.count} · {Math.round(row.share * 100)}%</span>
+            </div>
+          ))}
+        </div>
+        <div style={{ background: T.panel, border: `1px solid ${T.line}`, borderRadius: 14, padding: 14 }}>
+          <div style={{ fontSize: 13, fontWeight: 750, marginBottom: 8 }}>countries</div>
+          {countries.length === 0 && <div style={{ color: T.faint, fontSize: 12 }}>no country header yet</div>}
+          {countries.map(row => (
+            <div key={row.country_code} style={{ display: 'flex', justifyContent: 'space-between', fontFamily: mono, fontSize: 11.5, padding: '2px 0' }}>
+              <span style={{ color: T.text }}>{row.country_code}</span>
+              <span style={{ color: T.faint }}>{row.count} · {Math.round(row.share * 100)}%</span>
+            </div>
+          ))}
+        </div>
+        <div style={{ background: T.panel, border: `1px solid ${T.line}`, borderRadius: 14, padding: 14 }}>
+          <div style={{ fontSize: 13, fontWeight: 750, marginBottom: 8 }}>models served</div>
+          {models.length === 0 && <div style={{ color: T.faint, fontSize: 12 }}>no served models yet</div>}
+          {models.map(row => (
+            <div key={`${row.final_model}:${row.provider}`} style={{ fontFamily: mono, fontSize: 11, color: T.muted, padding: '2px 0', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+              {row.final_model} <span style={{ color: T.faint }}>· {row.provider} · {row.count}</span>
+            </div>
+          ))}
+          <div style={{ marginTop: 6, fontFamily: mono, fontSize: 10.5, color: T.faint }}>
+            requested: {requested.map(r => `${r.model} (${r.count})`).join(', ') || '—'}
+          </div>
+        </div>
+        <div style={{ background: T.panel, border: `1px solid ${T.line}`, borderRadius: 14, padding: 14 }}>
+          <div style={{ fontSize: 13, fontWeight: 750, marginBottom: 8 }}>top accounts</div>
+          {accounts.length === 0 && <div style={{ color: T.faint, fontSize: 12 }}>no account activity yet</div>}
+          {accounts.map(a => (
+            <div key={a.handle} style={{ fontFamily: mono, fontSize: 11, color: T.muted, padding: '3px 0', borderBottom: `1px solid ${T.line}` }}>
+              <div style={{ color: T.text, overflow: 'hidden', textOverflow: 'ellipsis' }}>{a.handle}</div>
+              <div>{a.widget_generations} widgets · {a.transcript_answers} answers · {a.video_analyses_started} analyses · {a.cache_hits} cache · {a.errors} err · {a.credits_spent} credits spent</div>
+            </div>
+          ))}
+        </div>
+      </div>
+      <div style={{ marginTop: 8, fontFamily: mono, fontSize: 10.5, color: T.faint }}>
+        base 429 total: {veryBad} · polling /agent/usage?days=7 every 10 s
+      </div>
+    </div>
+  )
+}
+
 export function PerfDashboard({ onExit }: DashboardProps) {
   const [T, theme, setTheme] = useTheme()
   const narrow = useNarrow()
@@ -1021,6 +1225,7 @@ export function PerfDashboard({ onExit }: DashboardProps) {
         </div>
 
         <EngineLivePanel T={T} />
+        <UsagePanel T={T} token={token} />
 
         {/* stat tiles */}
         <div style={{ display: 'flex', gap: 12, marginTop: 20, flexWrap: 'wrap' }}>

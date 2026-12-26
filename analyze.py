@@ -42,6 +42,36 @@ MLX_MODEL = os.environ.get("KEDU_MLX_MODEL", "mlx-community/Qwen2.5-VL-7B-Instru
 # backend isn't truncated; set KEDU_MAX_TOKENS lower (e.g. 1024) for a plain VLM like Qwen-VL.
 KEDU_MAX_TOKENS = int(os.environ.get("KEDU_MAX_TOKENS", "6000"))
 
+
+def _response_usage(response: Any) -> dict[str, Any]:
+    raw = getattr(response, "usage", None)
+    if raw is None:
+        return {}
+    if isinstance(raw, dict):
+        source: dict[str, Any] = raw
+    else:
+        dump = getattr(raw, "model_dump", None)
+        dumped = dump() if callable(dump) else None
+        if isinstance(dumped, dict):
+            source = dumped
+        else:
+            source = {key: getattr(raw, key) for key in (
+                "prompt_tokens", "completion_tokens", "total_tokens", "cost")
+                if hasattr(raw, key)}
+    out: dict[str, Any] = {}
+    for key in ("prompt_tokens", "completion_tokens", "total_tokens", "cost"):
+        value = source.get(key)
+        if isinstance(value, (int, float)) and not isinstance(value, bool):
+            out[key] = value
+    return out
+
+
+def _usage_cost(usage: dict[str, Any]) -> float | None:
+    value = usage.get("cost")
+    if isinstance(value, (int, float)) and not isinstance(value, bool):
+        return float(value)
+    return None
+
 @dataclass(frozen=True)
 class BuiltinWidget:
     kind: str
@@ -554,6 +584,47 @@ class OpenAIBackend:
         local.attempts = attempts
         local.final_model = final_model
 
+    @property
+    def last_provider(self) -> str:
+        value = getattr(self._thread_local(), "provider", "")
+        return value if isinstance(value, str) else ""
+
+    @property
+    def last_cost_usd(self) -> float | None:
+        value = getattr(self._thread_local(), "cost_usd", None)
+        if isinstance(value, (int, float)) and not isinstance(value, bool):
+            return float(value)
+        return None
+
+    @property
+    def last_usage(self) -> dict[str, Any]:
+        value = getattr(self._thread_local(), "usage", None)
+        return cast(dict[str, Any], value) if isinstance(value, dict) else {}
+
+    @property
+    def last_cooldown_skips(self) -> list[str]:
+        value = getattr(self._thread_local(), "cooldown_skips", None)
+        if isinstance(value, list):
+            return [item for item in value if isinstance(item, str)]
+        return []
+
+    def _set_telemetry(self, *, provider: str = "", usage: dict[str, Any] | None = None,
+                       cost_usd: float | None = None,
+                       cooldown_skips: Any = ()) -> None:
+        local = self._thread_local()
+        local.provider = provider
+        local.usage = dict(usage or {})
+        local.cost_usd = cost_usd
+        local.cooldown_skips = [item for item in cooldown_skips if isinstance(item, str)]
+
+    def _capture_response(self, response: Any) -> None:
+        usage = _response_usage(response)
+        served = getattr(response, "model", None)
+        self._set_attempts([], served if isinstance(served, str) and served else self.model)
+        provider = getattr(response, "provider", None)
+        self._set_telemetry(provider=provider if isinstance(provider, str) else "",
+                            usage=usage, cost_usd=_usage_cost(usage))
+
     def _free(self, messages: Any, *, vision: bool,
               formats: list[dict[str, Any] | None], validate: Any,
               max_tokens: int, temperature: float) -> str:
@@ -567,9 +638,12 @@ class OpenAIBackend:
         except free_models.FreeModelError as error:
             known = error.attempts or attempts
             self._set_attempts(known, known[-1].get("model", "") if known else "")
+            self._set_telemetry(cooldown_skips=getattr(error, "cooldown_skips", ()))
             self.call_count += len(known)
             raise
         self._set_attempts(done.attempts, done.model)
+        self._set_telemetry(provider=done.provider, usage=done.usage,
+                            cost_usd=done.cost_usd, cooldown_skips=done.cooldown_skips)
         self.call_count += len(done.attempts)
         return done.text
 
@@ -577,6 +651,7 @@ class OpenAIBackend:
         """No frame — for a question answered from the transcript alone, on a lecture whose
         keyframes were never extracted."""
         self._set_attempts([], "")
+        self._set_telemetry()
         messages: list[ChatCompletionMessageParam] = [
             {"role": "system", "content": system or ""},
             {"role": "user", "content": prompt},
@@ -589,6 +664,7 @@ class OpenAIBackend:
             model=self.model, temperature=0.2, max_tokens=KEDU_MAX_TOKENS,
             messages=messages,
         )
+        self._capture_response(resp)
         raw: object = resp.choices[0].message.content
         if not isinstance(raw, str):
             return ""
@@ -596,6 +672,7 @@ class OpenAIBackend:
 
     def ask(self, frame: Path, context: str, max_px: int | None = None, system: str | None = None) -> str:
         self._set_attempts([], "")
+        self._set_telemetry()
         img = base64.standard_b64encode(_jpeg_bytes(frame, max_px)).decode()
         messages: list[ChatCompletionMessageParam] = [
             {"role": "system", "content": system or SYSTEM},
@@ -633,6 +710,7 @@ class OpenAIBackend:
                         max_tokens=KEDU_MAX_TOKENS,
                         response_format=cast(Any, fmt),
                     )
+                self._capture_response(resp)
                 content = (resp.choices[0].message.content or "").strip()
                 if content:
                     return content

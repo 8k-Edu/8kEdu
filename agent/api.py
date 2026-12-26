@@ -24,7 +24,7 @@ from fastapi import FastAPI, Header, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
-from agent import db, health, identity, kg, tools
+from agent import db, health, identity, kg, tools, usage as usage_obs
 from agent.redact import redact
 
 # Load .env early so AGENT_HANDLE (and everything else) is set before routes fire.
@@ -184,6 +184,17 @@ def perf(limit: int = 50, scope: str = "mine", authorization: str | None = Heade
         }
     except Exception as e:
         return {"ok": False, "error": redact(e, 200), "events": [], "aggregates": {}}
+
+
+@app.get("/agent/usage")
+def usage(days: int = 7, authorization: str | None = Header(default=None)):
+    """Operator-only freemium usage aggregates over Supabase telemetry (8KE-148)."""
+    _require_operator(authorization)
+    window = max(1, min(days, 90))
+    try:
+        return {"ok": True, **usage_obs.aggregate_usage(db.usage_rows(window), window)}
+    except Exception as e:
+        return {"ok": False, "error": redact(e, 200)}
 
 
 # vllm-metal exposes a Prometheus /metrics endpoint per engine (vision :8000, brain :8001).
