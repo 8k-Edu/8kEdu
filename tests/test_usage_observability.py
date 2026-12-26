@@ -485,5 +485,13 @@ def test_ops_usage_aggregates_deploys_and_image_builds():
     assert images["kedu-egress-gw"]["size_mb"] == 211.0
 
 
+def test_event_values_defaults_not_null_cooldown_skips_to_zero():
+    idx = db._WIDGET_EVENT_KEYS.index("cooldown_skips")
+    values = db._event_values(db._WIDGET_EVENT_KEYS, {"video_id": "v"})
+    assert values[idx] == 0
+    values = db._event_values(db._WIDGET_EVENT_KEYS, {"cooldown_skips": 2})
+    assert values[idx] == 2
+
+
 if __name__ == "__main__":
     unittest.main()
