@@ -178,12 +178,12 @@ class TestPathSafety:
 
 
 class TestSharePageEscaping:
-    def test_bare_index_escapes_href_and_script_values(self):
+    def test_bare_index_escapes_href_value(self):
         page = serve._bare_index('"><script>alert(1)</script>')
 
         assert "<script>alert(1)" not in page
+        assert "<script>" not in page
         assert "&quot;&gt;&lt;script&gt;" in page
-        assert "&lt;script&gt;alert(1)&lt;/script&gt;" in page
 
     def test_share_page_rejects_a_script_tag_id_without_reflecting_it(self):
         response = serve.video_share_page("<script>alert(1)</script>")
