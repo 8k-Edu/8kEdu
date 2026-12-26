@@ -10,7 +10,6 @@ test('anki links carry every chosen moment', () => {
 })
 
 test('markdown and deck exports never point at private frame files', () => {
-  /** @type {import('./exporters.js').ExportedConcept[]} */
   const concepts = [{
     time: 58, title: 'Softmax', explanation: 'e', widget: 'none', frame: 'f_000058.jpg', params: {},
   }]
