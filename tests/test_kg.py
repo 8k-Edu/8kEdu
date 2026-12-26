@@ -1,5 +1,10 @@
+import json
+import tempfile
 import unittest
+from pathlib import Path
+from unittest.mock import patch
 
+from agent import kg
 from agent.kg import _match_node, canonicalize_concept, concept_quality, observations_from_specs
 
 
@@ -61,6 +66,32 @@ class SourceMetadataTests(unittest.TestCase):
 
         self.assertEqual(unknown["name"], "self-attention")
         self.assertEqual(unknown["channel"], "Unknown teacher")
+
+
+class DataPathTests(unittest.TestCase):
+    def test_load_observations_refuses_ids_that_escape_data(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            data = root / "data"
+            data.mkdir()
+            secret = root / "secret"
+            secret.mkdir()
+            (secret / "concepts.json").write_text(json.dumps([{
+                "time": 1,
+                "title": "Softmax",
+                "explanation": "x",
+                "widget": "softmax",
+                "params": {"logits": [1, 2]},
+            }]))
+            with patch.object(kg, "DATA", data), self.assertRaises(ValueError):
+                kg.load_observations("../secret", "ai_stem")
+
+    def test_benchmark_manifests_refuse_ids_that_escape_data(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            data = Path(tmp) / "data"
+            data.mkdir()
+            with patch.object(kg, "DATA", data), self.assertRaises(ValueError):
+                kg._data_file("../secret", "frames.json")
 
 
 if __name__ == "__main__":

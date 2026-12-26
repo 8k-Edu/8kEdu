@@ -527,8 +527,17 @@ class LoadedModelTests(unittest.TestCase):
     def _rows(self, payload):
         import contextlib
         import io
-        return patch.object(self.serve, "urlopen",
-                            lambda *a, **k: contextlib.closing(io.BytesIO(json.dumps(payload).encode())))
+        import socket
+
+        def resolve(*_args, **_kwargs):
+            return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("192.0.2.1", 80))]
+
+        stack = contextlib.ExitStack()
+        stack.enter_context(patch.object(
+            self.serve, "urlopen",
+            lambda *a, **k: contextlib.closing(io.BytesIO(json.dumps(payload).encode()))))
+        stack.enter_context(patch.object(socket, "getaddrinfo", resolve))
+        return stack
 
     LISTING = {"data": [
         {"id": "cosmos-reason2-8b", "name": "Small ≤10B · Cosmos"},
@@ -560,8 +569,8 @@ class LoadedModelTests(unittest.TestCase):
 
     def test_a_provider_that_will_not_answer_offers_nothing(self):
         with patch.object(self.serve, "urlopen", side_effect=OSError("refused")):
-            self.assertEqual(self.serve._model_rows("http://router/v1"), [])
-            self.assertIsNone(self.serve._loaded_model("http://router/v1"))
+            self.assertEqual(self.serve._model_rows("http://127.0.0.1/v1"), [])
+            self.assertIsNone(self.serve._loaded_model("http://127.0.0.1/v1"))
 
     def test_discover_models_keeps_its_old_shape(self):
         """engine_catalogue and the byok entries still want plain ids."""

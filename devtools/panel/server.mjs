@@ -486,7 +486,10 @@ const server = http.createServer(async (req, res) => {
   try {
     await route(req, res, pathname)
   } catch (error) {
-    if (!res.headersSent) json(res, { error: String(error?.message || error) }, 500)
+    // The stack is for the terminal this server was started from, never for the page: the
+    // preview panel shows what it is told, and a thrown error can carry a path or a token.
+    console.error(`panel-server: ${pathname} failed`, error)
+    if (!res.headersSent) json(res, { error: 'panel server: request failed (see the terminal)' }, 500)
     else res.end()
   }
 })

@@ -99,6 +99,19 @@ class ResolveFrameTests(unittest.TestCase):
         self.assertEqual((source, ms), ("off", 0))
         self.assertEqual(fake.calls, [])
 
+    def test_traversing_frame_paths_are_refused_without_reading(self):
+        outside = Path(self.tmp.name) / "secret.jpg"
+        outside.write_bytes(b"secret")
+        fake = FakeStorage(boom=True)
+        with patch.object(AGENT_PKG, "storage", fake):
+            path, source, _ms = analyze.resolve_frame(
+                self.frames / ".." / ".." / "secret.jpg", "vid")
+        self.assertEqual(source, "off")
+        self.assertEqual(fake.calls, [])
+        self.assertFalse(path == self.frames / "f_000300.jpg")
+        with self.assertRaises(ValueError):
+            analyze._jpeg_bytes(self.frames / ".." / ".." / "secret.jpg", None)
+
     def test_unusable_storage_module_is_not_an_error(self):
         _path, source, _ms = self._resolve(None)
         self.assertEqual(source, "off")
