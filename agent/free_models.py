@@ -90,7 +90,7 @@ def catalog_ttl_s() -> float:
 
 
 def total_timeout_s() -> float:
-    return max(1.0, _env_float("OPENROUTER_TOTAL_TIMEOUT_S", 30.0))
+    return max(1.0, _env_float("OPENROUTER_TOTAL_TIMEOUT_S", 120.0))
 
 
 def max_attempts() -> int:
