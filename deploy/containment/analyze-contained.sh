@@ -4,7 +4,7 @@
 # data/<id>/frames.  Idempotently ensures the images, networks, and a long-lived
 # gateway exist (the gateway is shared across drops and auto-restarts), then runs the
 # contained analyze. concepts.json flows back to the mounted volume for the host to
-# persist — the reasoner reaches only openrouter.ai:443, everything else is denied+logged.
+# persist — the reasoner reaches only openrouter.ai:443 or opencode.ai:443, everything else is denied+logged.
 #
 # Usage: analyze-contained.sh VIDEO_ID [LIMIT]
 set -euo pipefail
@@ -20,7 +20,14 @@ NET_INT=kedu-internal; NET_EXT=kedu-egress
 
 KEY="${OPENROUTER_API_KEY:-$(grep -E '^OPENROUTER_API_KEY=' .env | cut -d= -f2- || true)}"
 MODEL="${OPENROUTER_MODEL:-$(grep -E '^OPENROUTER_MODEL=' .env | cut -d= -f2- || true)}"; MODEL="${MODEL:-nvidia/nemotron-3.5-super-vl:free}"
-[ -n "${KEY:-}" ] || { echo "analyze-contained: no OPENROUTER_API_KEY" >&2; exit 1; }
+OPENCODE_KEY="${OPENCODE_API_KEY:-${OPENCODE_API_KEY_SHARED:-}}"
+if [ -z "$OPENCODE_KEY" ]; then
+  OPENCODE_KEY="$(grep -E '^OPENCODE_API_KEY=' .env | cut -d= -f2- || true)"
+  [ -n "$OPENCODE_KEY" ] || OPENCODE_KEY="$(grep -E '^OPENCODE_API_KEY_SHARED=' .env | cut -d= -f2- || true)"
+fi
+OPENCODE_MODEL_VAL="${OPENCODE_MODEL:-$(grep -E '^OPENCODE_MODEL=' .env | cut -d= -f2- || true)}"
+OPENCODE_FALLBACK_VAL="${OPENCODE_FALLBACK_MODELS:-$(grep -E '^OPENCODE_FALLBACK_MODELS=' .env | cut -d= -f2- || true)}"
+[ -n "${KEY:-}" ] || [ -n "${OPENCODE_KEY:-}" ] || { echo "analyze-contained: no OPENCODE_API_KEY(_SHARED) or OPENROUTER_API_KEY" >&2; exit 1; }
 
 docker image inspect "$SB" >/dev/null 2>&1 || docker build -q -f deploy/containment/Dockerfile.analyze -t "$SB" . >/dev/null
 docker build -q -f deploy/containment/Dockerfile.egress -t "$GW_IMG" . >/dev/null
@@ -41,11 +48,13 @@ wait_gateway_running "$GW"
 # reattach every run: a recreated egress network or a failed first connect self-heals
 docker network connect "$NET_EXT" "$GW" 2>/dev/null || true
 
-# the contained reasoning run — only OPENROUTER_API_KEY crosses in, egress via gateway only
+# the contained reasoning run — only inference keys cross in, egress via gateway only
 exec docker run --rm --network "$NET_INT" \
   --user "$(id -u):$(id -g)" --cap-drop ALL --security-opt no-new-privileges \
   -e HTTPS_PROXY="http://$GW:3128" -e https_proxy="http://$GW:3128" \
   -e HTTP_PROXY="http://$GW:3128"  -e http_proxy="http://$GW:3128" \
   -e KEDU_ALLOW_CLOUD=1 -e OPENROUTER_API_KEY="$KEY" -e OPENROUTER_MODEL="$MODEL" \
+  -e OPENCODE_API_KEY="$OPENCODE_KEY" -e OPENCODE_MODEL="$OPENCODE_MODEL_VAL" \
+  -e OPENCODE_FALLBACK_MODELS="$OPENCODE_FALLBACK_VAL" \
   -v "$PWD/data/$VID:/sandbox/data/$VID" \
   "$SB" --backend openrouter --data /sandbox/data --video "$VID" --limit "$LIMIT"

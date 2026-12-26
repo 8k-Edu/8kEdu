@@ -16,8 +16,8 @@ runs inside a Docker sandbox that:
 
 1. is attached to a single **`--internal`** network — **no route to the internet**;
 2. reaches the outside world **only** through an egress gateway (squid) that allowlists
-   **exactly one destination: `openrouter.ai:443`** (cloud inference) and denies everything
-   else at L7;
+   **only the inference endpoints: `openrouter.ai:443` and `opencode.ai:443`** (cloud
+   inference) and denies everything else at L7;
 3. holds **only** `OPENROUTER_API_KEY` — not the Supabase/Apify creds (it can't leak
    secrets it never had). Results (`concepts.json`) flow back to a mounted volume; the
    **host** persists to Supabase.
@@ -51,7 +51,7 @@ Sample audit log (`TCP_TUNNEL` = allowed, `TCP_DENIED` = blocked):
 | File | What |
 |---|---|
 | `Dockerfile.analyze` | the contained reasoner — `analyze.py` + `agent/free_models.py` + `siwc.py` + `openai`/`pillow` only |
-| `Dockerfile.egress` + `squid.conf` | the allowlist gateway (openrouter.ai:443 only) |
+| `Dockerfile.egress` + `squid.conf` | the allowlist gateway (openrouter.ai:443, opencode.ai:443) |
 | `common.sh` | shared input/network guards used by both scripts |
 | `analyze-contained.sh` | the `KEDU_CONTAINED=1` entry point used by `serve.py` |
 | `contain-analyze-cloud.sh` | one command: build → isolate → reason → 4-way proof → audit |

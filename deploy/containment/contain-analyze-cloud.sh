@@ -2,8 +2,8 @@
 # 8kEdu — cloud containment of the analyze (reasoning) step.
 #
 # The analyze step on a cloud box: 8kEdu's analyze.py runs INSIDE a Docker sandbox
-# whose only route to the internet is a filtering proxy that allowlists exactly one host —
-# OpenRouter (cloud inference). It reasons over lecture frames, produces a real widget,
+# whose only route to the internet is a filtering proxy that allowlists only the inference
+# hosts (OpenRouter and OpenCode Go). It reasons over lecture frames, produces a real widget,
 # and every egress decision is written to an audit log. An exfil to anything else is
 # blocked (both at the proxy AND by having no other route). Same guarantee as the Mac
 # scoutclaw demo (claw-agent/contained_agent_demo.sh); different mechanism, because this
@@ -31,7 +31,11 @@ no(){ printf '  \033[31m⛔ %s\033[0m\n' "$*"; }
 # Only the inference key crosses into the sandbox — NOT the full .env (no Supabase/Apify creds).
 KEY="$(grep -E '^OPENROUTER_API_KEY=' .env | cut -d= -f2- || true)"
 MODEL="$(grep -E '^OPENROUTER_MODEL=' .env | cut -d= -f2- || true)"; MODEL="${MODEL:-nvidia/nemotron-3.5-super-vl:free}"
-[ -n "${KEY:-}" ] || { echo "no OPENROUTER_API_KEY in .env"; exit 1; }
+OPENCODE_KEY="$(grep -E '^OPENCODE_API_KEY=' .env | cut -d= -f2- || true)"
+[ -n "$OPENCODE_KEY" ] || OPENCODE_KEY="$(grep -E '^OPENCODE_API_KEY_SHARED=' .env | cut -d= -f2- || true)"
+OPENCODE_MODEL_VAL="$(grep -E '^OPENCODE_MODEL=' .env | cut -d= -f2- || true)"
+OPENCODE_FALLBACK_VAL="$(grep -E '^OPENCODE_FALLBACK_MODELS=' .env | cut -d= -f2- || true)"
+[ -n "${KEY:-}" ] || [ -n "${OPENCODE_KEY:-}" ] || { echo "no OPENCODE_API_KEY(_SHARED) or OPENROUTER_API_KEY in .env"; exit 1; }
 
 cleanup(){ docker rm -f "$GW" >/dev/null 2>&1 || true; }
 trap cleanup EXIT
@@ -71,7 +75,7 @@ docker network create --internal "$NET_INT" >/dev/null 2>&1 || true
 docker network create "$NET_EXT"            >/dev/null 2>&1 || true
 require_internal_network "$NET_INT"   # a pre-existing non-internal network would defeat isolation
 
-say "start egress gateway (allowlist: openrouter.ai:443 only), dual-homed"
+say "start egress gateway (allowlist: openrouter.ai:443 + opencode.ai:443), dual-homed"
 docker rm -f "$GW" >/dev/null 2>&1 || true
 docker run -d --name "$GW" --security-opt no-new-privileges --network "$NET_INT" "$GW_IMG" >/dev/null
 wait_gateway_running "$GW"
@@ -92,6 +96,8 @@ docker run --rm --network "$NET_INT" \
   -e HTTPS_PROXY="http://$GW:3128" -e https_proxy="http://$GW:3128" \
   -e HTTP_PROXY="http://$GW:3128"  -e http_proxy="http://$GW:3128" \
   -e KEDU_ALLOW_CLOUD=1 -e OPENROUTER_API_KEY="$KEY" -e OPENROUTER_MODEL="$MODEL" \
+  -e OPENCODE_API_KEY="$OPENCODE_KEY" -e OPENCODE_MODEL="$OPENCODE_MODEL_VAL" \
+  -e OPENCODE_FALLBACK_MODELS="$OPENCODE_FALLBACK_VAL" \
   -v "$PWD/data/$VID:/sandbox/data/$VID" \
   "$SB" --backend openrouter --data /sandbox/data --video "$VID" --limit "$LIMIT" 2>&1 | sed 's/^/  /' || ANALYZE_RC=$?
 W=$(python3 -c 'import json,sys;print(len(json.load(open(sys.argv[1]))))' \
