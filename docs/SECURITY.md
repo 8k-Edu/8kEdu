@@ -57,8 +57,8 @@ publishable key reaches a private table.
 ## Containment and egress
 
 8kEdu's reasoning step reads untrusted lecture frames. Containment puts that step in a
-container that has no direct route to the internet and reaches exactly one destination
-(`openrouter.ai:443`) through an auditing proxy. Two implementations of the same property:
+container that has no direct route to the internet and reaches only the inference endpoints
+(`openrouter.ai:443`, `opencode.ai:443`) through an auditing proxy. Two implementations of the same property:
 
 | Path | Mechanism | Where |
 |---|---|---|
@@ -87,13 +87,13 @@ container that has no direct route to the internet and reaches exactly one desti
   - runs the reasoner as the invoking host uid with `--cap-drop ALL` and
     `no-new-privileges`, and mounts only `data/<videoId>`;
   - mounts results back into `data/<videoId>`; the host persists them.
-- The squid allowlist is the single exact host `openrouter.ai` on port 443, CONNECT only.
+- The squid allowlist is the exact hosts `openrouter.ai` and `opencode.ai` on port 443, CONNECT only.
   Everything else is denied at L7 and logged as `TCP_DENIED`. There is no TLS interception,
   no `--no-check-certificates`, and no wildcard.
 - The audit trail is one JSON line per decision inside the gateway container (`/var/log/squid/access.log`).
 - `KEDU_CONTAINED=1` is ignored when an admin has configured a custom cloud endpoint
   (`/api/cloud-endpoint`, persisted in `data/.cloud_endpoint.json`): that path runs host-side
-  because the gateway only allowlists OpenRouter.
+  because the gateway only allowlists the inference hosts.
 
 ### Enabling it
 

@@ -65,13 +65,24 @@ def test_internal_network_guard_fails_closed(tmp_path):
 
 def test_squid_allowlist_is_exact_and_deny_by_default():
     conf = (CONTAINMENT / "squid.conf").read_text()
-    assert "acl openrouter dstdomain openrouter.ai" in conf
-    assert ".openrouter.ai" not in conf
-    assert conf.index("http_access allow CONNECT openrouter SSL_ports") < \
-        conf.index("http_access deny all")
+    for acl, host in (("openrouter", "openrouter.ai"), ("opencode", "opencode.ai")):
+        assert f"acl {acl} dstdomain {host}" in conf
+        assert f".{host}" not in conf
+        assert conf.index(f"http_access allow CONNECT {acl} SSL_ports") < \
+            conf.index("http_access deny all")
     assert "ssl_bump" not in conf
     assert "/dev/stdout" not in conf
     assert "access_log /var/log/squid/access.log ocsf" in conf
+
+
+def test_contained_reasoner_accepts_opencode_go_key_and_endpoint():
+    for name in ("analyze-contained.sh", "contain-analyze-cloud.sh"):
+        script = (CONTAINMENT / name).read_text()
+        assert "OPENCODE_API_KEY_SHARED" in script
+        assert "OPENCODE_API_KEY=" in script
+        assert "OPENCODE_FALLBACK_MODELS" in script
+    reasoner = (CONTAINMENT / "analyze-contained.sh").read_text()
+    assert 'docker network connect "$NET_EXT" "$GW"' in reasoner
 
 
 def test_reasoner_drops_privileges_and_never_skips_tls_checks():
