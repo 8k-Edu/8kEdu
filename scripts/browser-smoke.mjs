@@ -104,7 +104,7 @@ try {
   await page.waitForFunction(() => (document.querySelector('#root')?.textContent ?? '').trim().length > 20)
   await page.getByText(new RegExp(`live widget\\s*·\\s*${spec.widget}`, 'i')).first().waitFor()
   await page.getByText(spec.title, { exact: true }).first().waitFor()
-  await page.locator('input[type="number"]').first().waitFor()
+  await page.locator('input[type="number"], input[data-number]').first().waitFor()
 
   // Let late effects and the YouTube iframe settle so their errors are counted.
   await page.waitForTimeout(1000)
