@@ -22,9 +22,8 @@ KEY="${OPENROUTER_API_KEY:-$(grep -E '^OPENROUTER_API_KEY=' .env | cut -d= -f2- 
 MODEL="${OPENROUTER_MODEL:-$(grep -E '^OPENROUTER_MODEL=' .env | cut -d= -f2- || true)}"; MODEL="${MODEL:-nvidia/nemotron-3.5-super-vl:free}"
 [ -n "${KEY:-}" ] || { echo "analyze-contained: no OPENROUTER_API_KEY" >&2; exit 1; }
 
-# images (built once; fast no-op if present)
-docker image inspect "$SB"     >/dev/null 2>&1 || docker build -q -f deploy/containment/Dockerfile.analyze -t "$SB" .     >/dev/null
-docker image inspect "$GW_IMG" >/dev/null 2>&1 || docker build -q -f deploy/containment/Dockerfile.egress  -t "$GW_IMG" . >/dev/null
+docker image inspect "$SB" >/dev/null 2>&1 || docker build -q -f deploy/containment/Dockerfile.analyze -t "$SB" . >/dev/null
+docker build -q -f deploy/containment/Dockerfile.egress -t "$GW_IMG" . >/dev/null
 
 # networks: internal (no internet) + egress (internet, gateway only)
 docker network create --internal "$NET_INT" >/dev/null 2>&1 || true
@@ -32,12 +31,13 @@ docker network create "$NET_EXT"            >/dev/null 2>&1 || true
 require_internal_network "$NET_INT"   # a pre-existing non-internal network would defeat isolation
 
 # long-lived, auto-restarting gateway shared across drops
-if ! docker ps --format '{{.Names}}' | grep -qx "$GW"; then
+GW_ID="$(docker image inspect --format '{{.Id}}' "$GW_IMG")"
+if [ "$(docker inspect --format '{{.State.Status}} {{.Image}}' "$GW" 2>/dev/null || true)" != "running $GW_ID" ]; then
   docker rm -f "$GW" >/dev/null 2>&1 || true
   docker run -d --restart unless-stopped --name "$GW" \
     --security-opt no-new-privileges --network "$NET_INT" "$GW_IMG" >/dev/null
-  sleep 2
 fi
+wait_gateway_running "$GW"
 # reattach every run: a recreated egress network or a failed first connect self-heals
 docker network connect "$NET_EXT" "$GW" 2>/dev/null || true
 
