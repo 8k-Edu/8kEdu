@@ -386,6 +386,16 @@ class PathAndSwitchTests(SavedWidgetTestCase):
                     self.assertRaises(widget_store.StoreUnavailable):
                 widget_store.load(bad)
 
+    def test_a_symlinked_video_dir_cannot_escape_the_store(self):
+        with tempfile.TemporaryDirectory() as outside_tmp:
+            outside = Path(outside_tmp)
+            (outside / "user_concepts.json").write_text(
+                json.dumps([{"widget": "softmax", "title": "x", "owner": "a", "id": "1"}]))
+            (self.root / "linked").symlink_to(outside, target_is_directory=True)
+            with patch.object(widget_store, "DATA", self.root), \
+                    self.assertRaises(widget_store.StoreUnavailable):
+                widget_store.load("linked")
+
     def test_the_operator_kill_switch_restores_the_old_behaviour(self):
         with patch.dict(os.environ, {"KEDU_SAVE_WIDGETS": "0"}):
             result = self._region()

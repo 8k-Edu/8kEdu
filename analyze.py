@@ -26,7 +26,6 @@ import urllib.request
 import siwc
 from agent import free_models
 import threading
-import re
 import time
 from dataclasses import dataclass
 from pathlib import Path
@@ -404,11 +403,12 @@ def transcript_window(cues: list[dict[str, Any]], t: float, radius: float = 30.0
 
 
 def extract_json(text: str) -> dict[str, Any] | None:
-    m = re.search(r"\{.*\}", text, re.DOTALL)
-    if not m:
+    start = text.find("{")
+    end = text.rfind("}")
+    if start < 0 or end <= start:
         return None
     try:
-        return json.loads(m.group(0))
+        return json.loads(text[start:end + 1])
     except json.JSONDecodeError:
         return None
 
@@ -427,10 +427,38 @@ def valid(spec: dict[str, Any] | None) -> bool:
 
 # ---------- backends ----------
 
+def _contained(base: Path, target: Path) -> Path:
+    root_real = os.path.realpath(base)
+    target_real = os.path.realpath(target)
+    if not target_real.startswith(root_real + os.sep):
+        raise ValueError(f"path escapes {base}: {target}")
+    root = os.path.abspath(base)
+    path = os.path.abspath(target)
+    if path.startswith(root + os.sep):
+        return Path(path)
+    raise ValueError(f"path escapes {base}: {target}")
+
+
+def _safe_media(path: Path) -> Path:
+    candidate = Path(path)
+    if ".." in candidate.parts or candidate.name in ("", ".", ".."):
+        raise ValueError(f"unsafe path: {path}")
+    return _contained(candidate.parent, candidate)
+
+
+def _safe_frame(frame: Path, video_id: str) -> Path:
+    candidate = Path(frame)
+    if (".." in candidate.parts or candidate.parent.name != "frames"
+            or candidate.parent.parent.name != video_id or candidate.name in ("", ".", "..")):
+        raise ValueError(f"unsafe frame path: {frame}")
+    return _contained(candidate.parent, candidate)
+
+
 def _jpeg_bytes(frame: Path, max_px: int | None) -> bytes:
     """JPEG bytes for the frame, downscaled so the long edge is <= max_px. A 1280x720
     frame carries ~6x the visual tokens of a 512-wide one, and the VLM call scales with
     that — see the perf baseline. max_px=None returns the original bytes untouched."""
+    frame = _safe_media(frame)
     if max_px is None or max_px == 0:
         return frame.read_bytes()
     from PIL import Image
@@ -450,15 +478,17 @@ def _materialize(frame: Path, data: bytes) -> Path:
     their own temp — a reader never sees a partial jpg, which would raise OSError from PIL
     and escape the FileNotFoundError handling that keeps /api/widget off a 500."""
     import tempfile
+    frame = _safe_media(frame)
     for parent in (frame.parent, _fallback_dir(frame)):
         tmp = None
         try:
-            parent.mkdir(parents=True, exist_ok=True)
-            fd, name = tempfile.mkstemp(dir=parent, suffix=".part")
+            safe_parent = _contained(parent.parent, parent)
+            safe_parent.mkdir(parents=True, exist_ok=True)
+            fd, name = tempfile.mkstemp(dir=safe_parent, suffix=".part")
             os.close(fd)
-            tmp = Path(name)
+            tmp = _contained(safe_parent, Path(name))
             tmp.write_bytes(data)
-            dest = parent / frame.name
+            dest = _contained(safe_parent, safe_parent / frame.name)
             os.replace(tmp, dest)
             return dest
         except OSError:
@@ -477,14 +507,19 @@ def _fallback_dir(frame: Path) -> Path:
     """Read-only rootfs (containers, k8s) can't take the canonical path. Mirrors the
     <videoId>/frames/ layout so the cache reads like the tree it stands in for."""
     import tempfile
-    root = os.environ.get("KEDU_FRAME_CACHE_DIR") or str(Path(tempfile.gettempdir()) / "kedu-frames")
-    return Path(root) / frame.parent.parent.name / frame.parent.name
+    root = Path(os.environ.get("KEDU_FRAME_CACHE_DIR")
+                or str(Path(tempfile.gettempdir()) / "kedu-frames"))
+    return _contained(root, root / frame.parent.parent.name / frame.parent.name)
 
 
 def resolve_frame(frame: Path, video_id: str) -> tuple[Path, str, int]:
     """(path, source, elapsed_ms), source in local|remote|miss|off. Never raises: on failure it
     returns `frame` untouched so callers keep their existing not-on-disk paths. The
     agent.storage import is lazy because Dockerfile.analyze copies analyze.py alone."""
+    try:
+        frame = _safe_frame(frame, video_id)
+    except ValueError:
+        return frame, "off", 0
     if frame.exists():
         return frame, "local", 0
     try:

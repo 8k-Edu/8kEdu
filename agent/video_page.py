@@ -10,6 +10,8 @@ import re
 from pathlib import Path
 from typing import Any
 
+from agent._paths import contained
+
 ROOT = Path(__file__).resolve().parent.parent
 DATA = ROOT / "data"
 
@@ -42,25 +44,30 @@ def thumbnail_url(video_id: str) -> str:
     return f"https://i.ytimg.com/vi/{video_id}/hqdefault.jpg"
 
 
-def _json(path: Path, default: Any) -> Any:
+def _video_file(video_id: str, filename: str, data: Path | None = None) -> Path:
+    base = data or DATA
+    return contained(base, base / video_id / filename)
+
+
+def _read_json(video_id: str, filename: str, data: Path | None, default: Any) -> Any:
     try:
-        return json.loads(path.read_text())
+        return json.loads(_video_file(video_id, filename, data).read_text())
     except (OSError, ValueError):
         return default
 
 
 def concepts(video_id: str, data: Path | None = None) -> list[dict[str, Any]]:
-    found = _json((data or DATA) / video_id / "concepts.json", [])
+    found = _read_json(video_id, "concepts.json", data, [])
     return [c for c in found if isinstance(c, dict)] if isinstance(found, list) else []
 
 
 def transcript(video_id: str, data: Path | None = None) -> list[dict[str, Any]]:
-    found = _json((data or DATA) / video_id / "transcript.json", [])
+    found = _read_json(video_id, "transcript.json", data, [])
     return found if isinstance(found, list) else []
 
 
 def metadata(video_id: str, data: Path | None = None) -> dict[str, Any]:
-    found = _json((data or DATA) / video_id / "metadata.json", {})
+    found = _read_json(video_id, "metadata.json", data, {})
     return found if isinstance(found, dict) else {}
 
 
@@ -72,8 +79,8 @@ def duration(video_id: str, data: Path | None = None) -> float | None:
     if isinstance(known, (int, float)) and known > 0:
         return float(known)
     ends = [c.get("end") for c in transcript(video_id, data)]
-    ends += [c.get("end") for c in _json(data / video_id / "chapters.json", []) if isinstance(c, dict)]
-    ends += [f.get("time") for f in _json(data / video_id / "frames.json", []) if isinstance(f, dict)]
+    ends += [c.get("end") for c in _read_json(video_id, "chapters.json", data, []) if isinstance(c, dict)]
+    ends += [f.get("time") for f in _read_json(video_id, "frames.json", data, []) if isinstance(f, dict)]
     ends = [e for e in ends if isinstance(e, (int, float))]
     return float(max(ends)) if ends else None
 
@@ -82,7 +89,7 @@ def remember_title(video_id: str, title: str, data: Path | None = None) -> None:
     """Keep a title beside ingest's metadata.json — the only per-video title on disk."""
     if not title:
         return
-    path = (data or DATA) / video_id / "metadata.json"
+    path = _video_file(video_id, "metadata.json", data)
     meta = metadata(video_id, data)
     meta["title"] = title
     path.write_text(json.dumps(meta, indent=1))
@@ -147,6 +154,10 @@ def meta_tags(p: dict[str, Any]) -> str:
 def inject(index_html: str, p: dict[str, Any]) -> str:
     """Swap the page title and add the preview tags. Crawlers don't run JS, so these must be in
     the HTML the server returns."""
-    page = re.sub(r"<title>.*?</title>", lambda _: f"<title>{_attr(p['title'])}</title>",
-                  index_html, count=1, flags=re.S)
-    return page.replace("</head>", f"    {meta_tags(p)}\n  </head>", 1)
+    start = index_html.find("<title>")
+    if start != -1:
+        end = index_html.find("</title>", start + len("<title>"))
+        if end != -1:
+            index_html = (index_html[:start] + f"<title>{_attr(p['title'])}</title>"
+                          + index_html[end + len("</title>"):])
+    return index_html.replace("</head>", f"    {meta_tags(p)}\n  </head>", 1)

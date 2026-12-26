@@ -1,7 +1,9 @@
 """/v/<id>: the public share page and the link-preview tags crawlers read from it."""
 import json
 import re
+import time
 
+import pytest
 from fastapi.testclient import TestClient
 
 import serve
@@ -107,3 +109,46 @@ def test_duration_falls_back_to_pipeline_outputs(tmp_path):
     assert video_page.duration(VID, tmp_path) == 120.5
     (tmp_path / VID / "metadata.json").write_text(json.dumps({"duration": 400.0}))
     assert video_page.duration(VID, tmp_path) == 400.0
+
+
+def test_traversing_video_ids_cannot_read_outside_data(tmp_path):
+    data = tmp_path / "data"
+    data.mkdir()
+    secret = tmp_path / "secret"
+    secret.mkdir()
+    (secret / "concepts.json").write_text(json.dumps([{"widget": "softmax"}]))
+    (secret / "metadata.json").write_text(json.dumps({"title": "stolen", "duration": 5}))
+    (secret / "transcript.json").write_text(json.dumps([{"start": 0, "end": 5, "text": "x"}]))
+
+    assert video_page.concepts("../secret", data) == []
+    assert video_page.metadata("../secret", data) == {}
+    assert video_page.transcript("../secret", data) == []
+    assert video_page.duration("../secret", data) is None
+    with pytest.raises(ValueError):
+        video_page.remember_title("../secret", "new title", data)
+    assert not (secret / "metadata.json").read_text().count("new title")
+
+
+def test_inject_swaps_only_the_first_title_and_keeps_unclosed_markup(tmp_path):
+    meta = {"title": "New <title>", "description": "d", "image": "i", "url": "u"}
+    page = video_page.inject(
+        "<head><title>old</title><title>second</title></head>", meta)
+    assert page.count("<title>New &lt;title&gt;</title>") == 1
+    assert "<title>second</title>" in page
+    unclosed = video_page.inject("<head><title>old</head>", meta)
+    assert unclosed.startswith("<head><title>old")
+    assert "<title>New" not in unclosed
+    assert "<title>" not in video_page.inject("<head></head>", meta).split("</head>")[0]
+
+
+def test_inject_stays_linear_on_pathological_markup():
+    meta = {"title": "ok", "description": "d", "image": "i", "url": "u"}
+    hostile = "<title>" * 20000
+    started = time.perf_counter()
+    out = video_page.inject(hostile + "</head>", meta)
+    elapsed = time.perf_counter() - started
+    assert out.startswith(hostile)
+    assert elapsed < 1.0
+    long_title = "a" * 200000
+    out = video_page.inject(f"<head><title>{long_title}</title></head>", meta)
+    assert "<title>ok</title>" in out

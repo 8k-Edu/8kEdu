@@ -18,6 +18,7 @@ from typing import Any, Iterable, TypedDict
 import psycopg2.extras
 
 from agent import db
+from agent._paths import contained
 
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -138,8 +139,15 @@ def observations_from_specs(video_id: str, topic: str, specs: list[Any]) -> list
     return observations
 
 
+def _data_file(video_id: str, filename: str) -> Path:
+    try:
+        return contained(DATA, DATA / video_id / filename)
+    except ValueError as e:
+        raise ValueError(f"invalid video id: {video_id!r}") from e
+
+
 def load_observations(video_id: str, topic: str) -> list[Observation]:
-    path = DATA / video_id / "concepts.json"
+    path = _data_file(video_id, "concepts.json")
     if not path.exists():
         raise FileNotFoundError(f"no cached concepts for {video_id}")
     return observations_from_specs(video_id, topic, json.loads(path.read_text()))
@@ -618,8 +626,8 @@ def replay_benchmark(topic: str, target_video_id: str, add_to_graph: bool = True
     correct = sum(1 for observation, node, _score in matched
                   if node is not None and node["name"] == observation["name"])
 
-    frames_path = DATA / target_video_id / "frames.json"
-    cues_path = DATA / target_video_id / "transcript.json"
+    frames_path = _data_file(target_video_id, "frames.json")
+    cues_path = _data_file(target_video_id, "transcript.json")
     frames = json.loads(frames_path.read_text()) if frames_path.exists() else []
     cues = json.loads(cues_path.read_text()) if cues_path.exists() else []
     plans = plan_frames(topic, cues, frames) if frames and cues else []
