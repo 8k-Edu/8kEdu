@@ -1,5 +1,6 @@
 import type { CSSProperties } from 'react'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import { appRoot } from './route.js'
 import { P, Pill, go, jsonOr, mono, useNarrow, useTheme } from './surface'
 import AppShell from './Sidebar'
 
@@ -18,10 +19,13 @@ const TIER_COLOR: Record<string, string> = { S: '#ff7a7a', A: '#ffb46b', B: '#ff
 const STANCE: Record<string, string> = { strong_rec: 'loves it', rec: 'recommends', reference: 'cites', critical: 'critical', joke: 'joke' }
 
 const params = (): Params => Object.fromEntries(new URLSearchParams(location.search))
-const navigate = (next: Params) => {
+const navigate = (next: Params, replace = false) => {
   const q = new URLSearchParams({ view: 'library', ...next })
   for (const [k, v] of [...q]) if (!v) q.delete(k)
-  go(q.toString())
+  const url = `${appRoot(location.pathname)}?${q.toString()}`
+  if (replace) history.replaceState(next.watch ? { keduLibraryWatch: true } : {}, '', url)
+  else history.pushState(next.watch ? { keduLibraryWatch: true } : {}, '', url)
+  dispatchEvent(new PopStateEvent('popstate'))
 }
 const duration = (s: number | null | undefined) => {
   if (!s) return ''
@@ -182,7 +186,7 @@ function Watch({ T, vid, narrow }: WatchProps) {
         {(v.related?.length ?? 0) > 0 && <div style={box}>
           <div style={{ fontSize: 13.5, fontWeight: 750, marginBottom: 10 }}>The same people also recommend</div>
           {v.related.map(r => (
-            <button key={r.vid} onClick={() => navigate({ ...params(), watch: r.vid })}
+            <button key={r.vid} onClick={() => navigate({ ...params(), watch: r.vid }, true)}
               style={{ display: 'grid', gridTemplateColumns: '96px 1fr', gap: 9, width: '100%', background: 'none', border: 'none',
                 padding: '5px 0', cursor: 'pointer', textAlign: 'left', color: T.text }}>
               <img src={frame(r.vid)} alt="" loading="lazy" style={{ width: 96, aspectRatio: '16/9', objectFit: 'cover', borderRadius: 6 }} />
@@ -207,6 +211,7 @@ export default function Library() {
   const [channels, setChannels] = useState<CatalogChannel[]>([])
   const [videos, setVideos] = useState<CatalogCard[]>([])
   const [more, setMore] = useState(false)
+  const [loadingMore, setLoadingMore] = useState(false)
   const [q, setQ] = useState(p.q || '')
   const src = p.src || 'hackertube'
 
@@ -217,9 +222,14 @@ export default function Library() {
     void jsonOr<CatalogChannel[]>(`${P}/api/catalog/channels`, []).then(setChannels)
     return () => removeEventListener('popstate', sync)
   }, [])
+  useEffect(() => { setQ(p.q || '') }, [p.q])
+  useEffect(() => { if (p.watch) window.scrollTo(0, 0) }, [p.watch])
 
   const filters = { source: src, area: p.area, category: p.cat, channel: p.ch, tier: p.tier, q: p.q,
     long: p.long, ready: p.ready, sort: p.sort }
+  const filterKey = JSON.stringify(filters)
+  const filterKeyRef = useRef(filterKey)
+  filterKeyRef.current = filterKey
   const query = (offset: number) => {
     const u = new URLSearchParams({ offset: String(offset), limit: '36' })
     for (const [k, v] of Object.entries(filters)) if (v) u.set(k, v)
@@ -228,12 +238,29 @@ export default function Library() {
   useEffect(() => {
     if (p.watch) return
     let alive = true
+    setLoadingMore(false)
     void jsonOr<CatalogCard[]>(query(0), []).then(rows => { if (alive) { setVideos(rows); setMore(rows.length === 36) } })
     return () => { alive = false }
-  }, [JSON.stringify(filters), p.watch])
+  }, [filterKey, p.watch])
   const loadMore = async () => {
-    const rows = await jsonOr<CatalogCard[]>(query(videos.length), [])
-    setVideos(v => [...v, ...rows]); setMore(rows.length === 36)
+    if (loadingMore) return
+    const key = filterKeyRef.current
+    setLoadingMore(true)
+    try {
+      const rows = await jsonOr<CatalogCard[]>(query(videos.length), [])
+      if (key !== filterKeyRef.current) return
+      setVideos(v => {
+        const seen = new Set(v.map(x => x.vid))
+        return [...v, ...rows.filter(r => !seen.has(r.vid))]
+      })
+      setMore(rows.length === 36)
+    } finally {
+      if (key === filterKeyRef.current) setLoadingMore(false)
+    }
+  }
+  const closeWatch = () => {
+    if (history.state?.keduLibraryWatch) history.back()
+    else navigate({ ...p, watch: '' }, true)
   }
 
   const tab = (on: boolean): CSSProperties => ({ background: on ? T.text : T.panel, color: on ? T.solid : T.text, border: `1px solid ${T.line}`,
@@ -268,7 +295,7 @@ export default function Library() {
         </div>
 
         {p.watch ? <div style={{ marginTop: 20 }}>
-          <button onClick={() => navigate({ ...p, watch: '' })} style={{ ...tab(false), marginBottom: 14 }}>← back to the list</button>
+          <button onClick={closeWatch} style={{ ...tab(false), marginBottom: 14 }}>← back to the list</button>
           <Watch T={T} vid={p.watch} narrow={narrow} />
         </div> : (
           <div style={{ display: 'grid', gridTemplateColumns: narrow ? '1fr' : '260px minmax(0,1fr)', gap: 24, marginTop: 20, alignItems: 'start' }}>
@@ -299,7 +326,11 @@ export default function Library() {
                 {videos.map(v => <VideoCard key={v.vid} T={T} v={v} />)}
               </div>
               {!videos.length && !overview?.offline && <div style={{ color: T.faint, padding: 30 }}>nothing here</div>}
-              {more && <div style={{ textAlign: 'center', marginTop: 24 }}><button onClick={loadMore} style={tab(false)}>more</button></div>}
+              {more && <div style={{ textAlign: 'center', marginTop: 24 }}>
+                <button onClick={() => { void loadMore() }} disabled={loadingMore} style={{ ...tab(false), opacity: loadingMore ? .6 : 1 }}>
+                  {loadingMore ? 'loading…' : 'more'}
+                </button>
+              </div>}
             </main>
           </div>
         )}

@@ -190,7 +190,7 @@ function Landing({ onOpen }: LandingProps) {
           <motion.div variants={rise} style={{ display: 'flex', gap: 10, maxWidth: 540, margin: '18px auto 0', position: 'relative', zIndex: 2 }}>
             <input className="edu-in" value={url} onChange={e => { setUrl(e.target.value); setErr(null) }}
               onKeyDown={e => e.key === 'Enter' && submit()} placeholder="drop a video to learn…"
-              style={{ flex: 1, background: T.panel, color: T.text, border: `1px solid ${T.line}`, borderRadius: 12, padding: '15px 16px', fontSize: 15 }} />
+              style={{ flex: 1, minWidth: 0, background: T.panel, color: T.text, border: `1px solid ${T.line}`, borderRadius: 12, padding: '15px 16px', fontSize: 15 }} />
             <motion.button className="edu-open" onClick={submit} whileTap={{ scale: 0.96 }}
               style={{ background: T.acc, color: T.accText, border: 'none', borderRadius: 12, padding: '15px 28px', fontSize: 15, fontWeight: 800, cursor: 'pointer', whiteSpace: 'nowrap' }}>
               learn →
@@ -548,7 +548,7 @@ function LearnView({ onExit, onOpen }: LearnViewProps) {
             <div style={{ display: 'flex', gap: 10, maxWidth: 560, margin: '16px auto 0' }}>
               <input className="edu-in" value={subject} onChange={e => { setSubject(e.target.value); setErr(null) }} onKeyDown={e => e.key === 'Enter' && propose()}
                 placeholder="e.g. Reinforcement Learning" autoFocus
-                style={{ flex: 1, background: T.panel, color: T.text, border: `1px solid ${T.line}`, borderRadius: 12, padding: '15px 16px', fontSize: 15 }} />
+                style={{ flex: 1, minWidth: 0, background: T.panel, color: T.text, border: `1px solid ${T.line}`, borderRadius: 12, padding: '15px 16px', fontSize: 15 }} />
               <motion.button onClick={() => propose()} whileTap={{ scale: .96 }} disabled={busy}
                 style={{ background: T.acc, color: T.accText, border: 'none', borderRadius: 12, padding: '15px 26px', fontSize: 15, fontWeight: 800, cursor: busy ? 'wait' : 'pointer', whiteSpace: 'nowrap', opacity: busy ? .6 : 1 }}>
                 {busy ? 'finding…' : 'build my course →'}
@@ -662,11 +662,15 @@ export default function App() {
     return specFromHash() ? parseVideoId(DEFAULT_URL) : null // remix links open the default lecture
   })
   const [role, setRole] = useState<string | null>(() => new URLSearchParams(location.search).get('role'))
+  const [conceptSlug, setConceptSlug] = useState<string | undefined>(() => new URLSearchParams(location.search).get('c') ?? undefined)
+  const [pathname, setPathname] = useState(() => location.pathname)
   const open = (id: string, r?: string | null) => {
     history.pushState({}, '', `${appRoot(location.pathname)}?v=${id}${r ? `&role=${r}` : ''}`)
     setView(null)   // leave community/learn so the lesson actually renders
     setVideoId(id)
     setRole(r ?? null)
+    setConceptSlug(undefined)
+    setPathname(location.pathname)
   }
   useEffect(() => {
     const sync = () => {
@@ -674,11 +678,21 @@ export default function App() {
       setVideoId(videoFromLocation(location.pathname, location.search))
       setRole(p.get('role'))
       setView(p.get('view'))
+      setConceptSlug(p.get('c') ?? undefined)
+      setPathname(location.pathname)
     }
     window.addEventListener('popstate', sync)
     return () => window.removeEventListener('popstate', sync)
   }, [])
-  const exitView = () => { history.pushState({}, '', appRoot(location.pathname)); setView(null) }
+  useEffect(() => { window.scrollTo(0, 0) }, [view, videoId, conceptSlug, pathname])
+  const exitView = () => {
+    history.pushState({}, '', appRoot(location.pathname))
+    setView(null)
+    setVideoId(null)
+    setRole(null)
+    setConceptSlug(undefined)
+    setPathname(location.pathname)
+  }
   if (view === 'agent') return <AgentDashboard onExit={exitView} />
   if (view === 'graph') return <RecursiveDashboard onExit={exitView} />
   if (view === 'perf') return <PerfDashboard onExit={exitView} />
@@ -689,7 +703,7 @@ export default function App() {
   if (view === 'guides') return <ExploreGuides />
   if (view === 'library') return <Library />
   if (view === 'about') return <About />
-  if (view === 'concept') return <ConceptPage slug={new URLSearchParams(location.search).get('c') ?? undefined} onExit={exitView} />
+  if (view === 'concept') return <ConceptPage slug={conceptSlug} onExit={exitView} />
   if (view === 'embed') return <EmbedView />
   return videoId ? <LectureView key={`${videoId}-${role}`} videoId={videoId} role={role} /> : <Landing onOpen={open} />
 }

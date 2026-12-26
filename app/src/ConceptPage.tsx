@@ -103,6 +103,7 @@ export default function ConceptPage({ slug, onExit }: ConceptPageProps) {
   const ranked = useMemo(() => nodes || [], [nodes])
   const node = useMemo(() => resolve(ranked, slug), [ranked, slug])
 
+  useEffect(() => { setFocus(null) }, [slug])
   useEffect(() => {
     if (node && !focus) setFocus({ videoId: node.exemplars[0].videoId, time: node.exemplars[0].time })
   }, [node, focus])

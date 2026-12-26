@@ -2,7 +2,7 @@
 // keeps it reachable without making it the only thing that click can do. Portalled to the body
 // and fixed-positioned: the sidebar scrolls (`overflowY: auto`) and is its own stacking context,
 // so a panel anchored inside it was clipped and sat under the page.
-import type { CSSProperties, FormEvent } from 'react'
+import type { CSSProperties, FormEvent, RefObject } from 'react'
 import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { MIN_PASSWORD, checkPassword } from './account.js'
@@ -18,6 +18,7 @@ interface AccountMenuProps {
   canSetPassword: boolean
   onClose: () => void
   onSignOut: () => void
+  returnFocus?: RefObject<HTMLButtonElement | null>
 }
 
 const row = (T: Theme): CSSProperties => ({ display: 'block', width: '100%', boxSizing: 'border-box', textAlign: 'left',
@@ -27,13 +28,14 @@ const row = (T: Theme): CSSProperties => ({ display: 'block', width: '100%', box
 const field = (T: Theme): CSSProperties => ({ width: '100%', boxSizing: 'border-box', background: T.quote,
   border: `1px solid ${T.line}`, borderRadius: 8, padding: '7px 9px', fontSize: 12.5, color: T.text, outline: 'none' })
 
-export function AccountMenu({ T, name, left, bottom, canSetPassword, onClose, onSignOut }: AccountMenuProps) {
+export function AccountMenu({ T, name, left, bottom, canSetPassword, onClose, onSignOut, returnFocus }: AccountMenuProps) {
   const [editing, setEditing] = useState(false)
   const [password, setPassword] = useState('')
   const [confirm, setConfirm] = useState('')
   const [saving, setSaving] = useState(false)
   const [note, setNote] = useState<{ ok: boolean, text: string } | null>(null)
   const box = useRef<HTMLDivElement>(null)
+  const firstInput = useRef<HTMLInputElement>(null)
 
   useEffect(() => {
     const key = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose() }
@@ -41,7 +43,16 @@ export function AccountMenu({ T, name, left, bottom, canSetPassword, onClose, on
     return () => removeEventListener('keydown', key)
   }, [onClose])
 
+  useEffect(() => {
+    const previous = returnFocus?.current
+    return () => { if (previous?.isConnected) previous.focus() }
+  }, [returnFocus])
+
   useEffect(() => { box.current?.querySelector('button')?.focus() }, [])
+  useEffect(() => {
+    if (editing) firstInput.current?.focus()
+    else box.current?.querySelector<HTMLButtonElement>('button')?.focus()
+  }, [editing])
 
   const save = async (e: FormEvent) => {
     e.preventDefault()
@@ -71,7 +82,7 @@ export function AccountMenu({ T, name, left, bottom, canSetPassword, onClose, on
         {canSetPassword && (editing
           ? (
             <form onSubmit={save} style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-              <input type="password" autoComplete="new-password" placeholder="new password" aria-label="new password"
+              <input ref={firstInput} type="password" autoComplete="new-password" placeholder="new password" aria-label="new password"
                 value={password} disabled={saving} onChange={e => setPassword(e.target.value)} style={field(T)} />
               <input type="password" autoComplete="new-password" placeholder="repeat password" aria-label="repeat password"
                 value={confirm} disabled={saving} onChange={e => setConfirm(e.target.value)} style={field(T)} />

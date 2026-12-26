@@ -38,6 +38,7 @@ test('every deep link resolves to the sidebar item that owns it', () => {
     ['?view=embed', null],
   ]
   for (const [search, id] of cases) assert.equal(activeItem(search), id, search)
+  assert.equal(activeItem('', '/v/kCc8FmEb1nY'), 'lab')
 })
 
 test('every item id is unique and every query is a view the app routes', () => {
@@ -56,6 +57,7 @@ test('the lab item reopens the last lecture and falls back to the sample', () =>
   assert.equal(labQuery('?view=library', store), 'v=aircAruvnKk')
   assert.equal(labQuery('?v=not-an-id', store), 'v=aircAruvnKk')
   assert.equal(labQuery('?view=library', broken), `v=${DEFAULT_LECTURE}`)
+  assert.equal(labQuery('', store, '/v/kCc8FmEb1nY'), 'v=kCc8FmEb1nY')
 })
 
 test('collapse state round-trips and survives a storage that throws', () => {
