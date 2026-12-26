@@ -22,7 +22,7 @@ dependencies = [
 dev = [
     "jsonschema>=4.26.0",
     "pytest>=8",
-    "ty==1.4.0",
+    "ty==1.5.0",
 ]  # `uv run pytest` / `uv run ty check` — see AGENTS.md
 
 [tool.uv]
