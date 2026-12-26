@@ -97,7 +97,8 @@ def tick(user_id, goal):
             raise ValueError("model returned no action")
     except Exception as e:
         decision = heuristic_decision(planned, ready, channels)
-        decision["fallback_reason"] = redact(e, 100)
+        decision["fallback_reason"] = "model unavailable — heuristic decision"
+        print("[tick] brain fallback:", redact(e, 100))
     action = decision.get("action", "IDLE")
 
     status, actions = "ok", {}
