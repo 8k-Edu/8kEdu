@@ -112,8 +112,6 @@ export function SignInDialog({ T, onClose, onIdentity, reason }: SignInDialogPro
           color: T.muted, fontSize: 20, cursor: 'pointer', lineHeight: 1 }}>×</button>
       </div>
       <div style={{ fontSize: 13, color: T.muted, lineHeight: 1.6, marginBottom: 16 }}>
-        {/* Why the dialog opened, when something asked for it, so it does not read as an
-            interruption the learner has to decode. */}
         {reason || 'Ask any lecture, save moments, and analyze your own videos.'}
         {' '}New accounts start with 5 free answers.
       </div>

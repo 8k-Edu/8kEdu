@@ -588,7 +588,7 @@ export function RightRail({ T, videoId, cues, concepts, onSeek, onMint, onGenera
     const key = (e: KeyboardEvent) => { if (e.key === 'Escape') setOpen(false) }
     addEventListener('keydown', key)
     return () => removeEventListener('keydown', key)
-  }, [open]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [open])
   useEffect(() => { setTurns([]) }, [videoId])
   useEffect(() => { endRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' }) }, [turns])
 

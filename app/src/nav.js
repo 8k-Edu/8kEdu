@@ -38,7 +38,6 @@ const VIEW_TO_ITEM = {
 
 /**
  * @param {string} search
- * @param {string} [pathname]
  * @returns {string | null}
  */
 export function activeItem(search, pathname = '') {
@@ -61,7 +60,6 @@ export const isVideoId = (v) => typeof v === 'string' && /^[\w-]{11}$/.test(v)
 /**
  * @param {string} search
  * @param {WebStorage} [storage]
- * @param {string} [pathname]
  * @returns {string}
  */
 export function labQuery(search, storage = globalThis.localStorage, pathname = '') {

@@ -140,7 +140,7 @@ export const copyText = async (text: string): Promise<boolean> => {
       await navigator.clipboard.writeText(text)
       return true
     }
-  } catch { /* fall through to the legacy path */ }
+  } catch {}
   try {
     const el = document.createElement('textarea')
     el.value = text
