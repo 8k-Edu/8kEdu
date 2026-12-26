@@ -13,6 +13,8 @@ from typing import Any
 
 import genanki
 
+from agent._paths import file_within
+
 # Anki keys notes to their model and deck ids, so both must stay fixed across exports or a
 # re-import would duplicate every card instead of updating it.
 MODEL_ID = 1_854_903_177
@@ -72,12 +74,20 @@ def build_deck(video: str, title: str, moments: list[dict[str, Any]], quote_for,
             t = float(c["time"])
             image = ""
             src = frame_for(c)
-            if src is not None and Path(src).is_file():
-                # collection.media is one flat folder for every deck, so the name carries the video.
-                name = f"8kedu_{video}_{int(t * 10):07d}.jpg"
-                shutil.copyfile(src, Path(tmp) / name)
-                media.append(str(Path(tmp) / name))
-                image = f'<img src="{name}">'
+            if src is not None:
+                try:
+                    safe_src = file_within(Path(src))
+                except ValueError:
+                    safe_src = None
+                if safe_src is not None and safe_src.is_file():
+                    # collection.media is one flat folder for every deck, so the name carries the video.
+                    name = f"8kedu_{video}_{int(t * 10):07d}.jpg"
+                    if Path(name).name != name:
+                        raise ValueError(f"unsafe media name: {name}")
+                    dest = file_within(Path(tmp) / name)
+                    shutil.copyfile(safe_src, dest)
+                    media.append(str(dest))
+                    image = f'<img src="{name}">'
             deck.add_note(genanki.Note(
                 model=MODEL,
                 fields=[_text(c.get("title")) or f"Moment at {clock(t)}", _text(c.get("explanation")),

@@ -19,6 +19,7 @@ from pathlib import Path
 from typing import Any
 
 from agent import flags
+from agent._paths import contained
 
 DATA = Path("data")
 FILENAME = "user_concepts.json"
@@ -47,14 +48,26 @@ def _switch(name: str, default: str = "1") -> bool:
     return os.environ.get(name, default) != "0"
 
 
+def _within(base: Path, target: Path) -> Path:
+    try:
+        return contained(base, target)
+    except ValueError as e:
+        raise StoreUnavailable(str(e)) from e
+
+
 def _dir(video: str) -> Path:
     if not _VIDEO_RE.match(video or ""):
         raise BadVideoId(f"unusable video id: {video!r}")
-    return DATA / video
+    return _within(DATA, DATA / video)
+
+
+def _file(video: str, name: str) -> Path:
+    directory = _dir(video)
+    return _within(directory, directory / name)
 
 
 def _path(video: str) -> Path:
-    return _dir(video) / FILENAME
+    return _file(video, FILENAME)
 
 
 def load(video: str) -> list[dict[str, Any]]:
@@ -145,7 +158,7 @@ def _read_for_write(video: str) -> list[dict[str, Any]]:
         return _parse(raw, video)
     except StoreUnavailable:
         try:
-            path.replace(_dir(video) / CORRUPT_FILENAME)
+            path.replace(_file(video, CORRUPT_FILENAME))
         except OSError:
             pass  # a failed quarantine still must not overwrite the bad bytes
         raise
@@ -166,11 +179,12 @@ def _check_caps(rows: list[dict[str, Any]], owner: str) -> None:
 
 def _write(video: str, rows: list[dict[str, Any]]) -> None:
     directory = _dir(video)
-    tmp = directory / f"{FILENAME}.tmp"
+    tmp = _file(video, f"{FILENAME}.tmp")
+    target = _path(video)
     try:
         directory.mkdir(parents=True, exist_ok=True)
         tmp.write_text(json.dumps(rows, indent=1))
-        os.replace(tmp, _path(video))
+        os.replace(tmp, target)
     except OSError as e:
         raise StoreUnavailable(f"could not write {video}/{FILENAME}: {e}") from e
     finally:

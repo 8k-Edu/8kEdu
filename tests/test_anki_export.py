@@ -103,3 +103,20 @@ def test_clock_and_tolerance():
     assert anki.clock(3725) == "1:02:05"
     assert anki.pick_moments(CONCEPTS, [59.5]) == [CONCEPTS[0]]
     assert anki.pick_moments(CONCEPTS, [60.0]) == []
+
+
+def test_frame_paths_outside_the_frame_dir_are_skipped(tmp_path):
+    frame = tmp_path / "frame.jpg"
+    frame.write_bytes(b"\xff\xd8jpeg")
+    outside = tmp_path / "sub" / ".." / "frame.jpg"
+    deck = anki.build_deck(VID, "x", CONCEPTS[:1], lambda t: "", lambda c: str(outside))
+    rows, media, _ = notes(deck)
+    assert rows[0][4] == ""
+    assert media == {}
+
+
+def test_video_ids_cannot_traverse_the_media_path(tmp_path):
+    frame = tmp_path / "frame.jpg"
+    frame.write_bytes(b"\xff\xd8jpeg")
+    with pytest.raises(ValueError):
+        anki.build_deck("../evil", "x", CONCEPTS[:1], lambda t: "", lambda c: str(frame))
