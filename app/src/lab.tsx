@@ -1,6 +1,7 @@
-import type { CSSProperties, ComponentType, Dispatch, MouseEvent as ReactMouseEvent, ReactNode, SetStateAction } from 'react'
+import type { CSSProperties, ComponentType, Dispatch, PointerEvent as ReactPointerEvent, ReactNode, SetStateAction } from 'react'
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import QRCode from 'qrcode'
+import { Modal } from './Modal'
 import { useWidget } from './PluginWidget'
 import { ankiUrl, buildDeckHtml, buildMarkdown, buildNotebook, download } from './exporters.js'
 import { restore, signInGuest, signOut } from './supa.js'
@@ -16,7 +17,7 @@ import AppShell from './Sidebar'
 import { ALLOW, SOURCES, emptyHint, enginesFor } from './engines.js'
 import { isVideoId } from './nav.js'
 import {
-  CATALOG, P, Pill, Stamp, SurfaceBar, formatTimelineTime, go, mono, useRailMode, useTheme, watchUrl,
+  CATALOG, P, Pill, Stamp, SurfaceBar, copyText, formatTimelineTime, go, mono, useRailMode, useTheme, watchUrl,
 } from './surface'
 import { WIDGET_COLORS, WIDGET_ICONS, widgetColor, widgetIcon } from './widgets'
 
@@ -310,29 +311,36 @@ interface ShareModalProps {
 
 function ShareModal({ T, url, onClose }: ShareModalProps) {
   const [qr, setQr] = useState<string | null>(null)
-  const [copied, setCopied] = useState(false)
+  const [copied, setCopied] = useState<'idle' | 'ok' | 'error'>('idle')
+  const closeRef = useRef<HTMLButtonElement>(null)
   useEffect(() => {
     void QRCode.toDataURL(url, { width: 380, margin: 1, color: { dark: '#0d1117', light: '#e6edf3' } })
-      .then(setQr)
+      .then(setQr).catch(() => setQr(null))
   }, [url])
+  const copy = async () => {
+    const ok = await copyText(url)
+    setCopied(ok ? 'ok' : 'error')
+    setTimeout(() => setCopied('idle'), 1600)
+  }
   return (
-    <div onClick={onClose} style={{
-      position: 'fixed', inset: 0, background: 'rgba(0,0,0,.7)', display: 'flex',
-      alignItems: 'center', justifyContent: 'center', zIndex: 10,
-    }}>
-      <div onClick={e => e.stopPropagation()} style={{
+    <Modal label="Share remix" onClose={onClose}
+      initialFocusRef={closeRef}
+      overlayStyle={{ background: 'rgba(0,0,0,.7)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}
+      panelStyle={{
         background: T.panel, border: `1px solid ${T.line}`, borderRadius: 16, padding: 24,
         display: 'flex', flexDirection: 'column', gap: 14, alignItems: 'center', maxWidth: 460,
       }}>
+      <div style={{ width: '100%', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
         <div style={{ fontSize: 18, fontWeight: 700 }}>remix this — exact state, your phone</div>
-        {qr && <img src={qr} alt="QR" style={{ borderRadius: 12, width: 320, maxWidth: '80vw' }} />}
-        <button onClick={() => { void navigator.clipboard.writeText(url); setCopied(true) }} style={{
-          background: T.acc, color: T.accText, border: 'none',
-          borderRadius: 8, padding: '10px 18px', fontSize: 14, fontWeight: 600,
-        }}>{copied ? 'copied ✓' : 'copy link'}</button>
-        <div style={{ fontSize: 11, color: T.muted, wordBreak: 'break-all', maxWidth: 400 }}>{url.slice(0, 90)}…</div>
+        <button ref={closeRef} onClick={onClose} aria-label="close" style={{ background: 'none', border: 'none', color: T.muted, fontSize: 22, cursor: 'pointer' }}>×</button>
       </div>
-    </div>
+      {qr && <img src={qr} alt="QR" style={{ borderRadius: 12, width: 320, maxWidth: '80vw' }} />}
+      <button onClick={() => { void copy() }} style={{
+        background: T.acc, color: T.accText, border: 'none',
+        borderRadius: 8, padding: '10px 18px', fontSize: 14, fontWeight: 600,
+      }}>{copied === 'ok' ? 'copied ✓' : copied === 'error' ? 'copy failed' : 'copy link'}</button>
+      <div style={{ fontSize: 11, color: T.muted, wordBreak: 'break-all', maxWidth: 400 }}>{url.slice(0, 90)}…</div>
+    </Modal>
   )
 }
 
@@ -489,8 +497,10 @@ export function Transcript({ T, cues, chapters = [], time, seek, onAsk, maxHeigh
 
   useEffect(() => {
     if (!pinned) return
-    box.current?.querySelector(`[data-r="${activeRow}"]`)
-      ?.scrollIntoView({ block: 'center', behavior: 'smooth' })
+    const el = box.current
+    const row = el?.querySelector<HTMLElement>(`[data-r="${activeRow}"]`)
+    if (!el || !row) return
+    el.scrollTo({ top: row.offsetTop - el.clientHeight / 2 + row.clientHeight / 2, behavior: 'smooth' })
   }, [activeRow, pinned])
 
   const onMouseUp = () => {
@@ -522,8 +532,8 @@ export function Transcript({ T, cues, chapters = [], time, seek, onAsk, maxHeigh
         )}
       </div>
       {chapters.length > 0 && <Chapters T={T} chapters={chapters} time={time} seek={seek} />}
-      <div ref={box} onMouseUp={onMouseUp} onWheel={() => setPinned(false)} style={{
-        maxHeight, overflowY: 'auto', background: T.panel, border: `1px solid ${T.line}`,
+      <div ref={box} onMouseUp={onMouseUp} onWheel={() => setPinned(false)} onTouchMove={() => setPinned(false)} style={{
+        position: 'relative', maxHeight, overflowY: 'auto', background: T.panel, border: `1px solid ${T.line}`,
         borderRadius: 10, padding: '8px 10px',
       }}>
         {rows.slice(from, to).map((r, j) => {
@@ -561,25 +571,28 @@ function TouchOverlay({ T, onRegion, busy }: TouchOverlayProps) {
   const [, force] = useState(0)
   const rerender = () => force(n => n + 1)
 
-  const norm = (e: ReactMouseEvent<HTMLDivElement>): [number, number] => {
+  const norm = (e: ReactPointerEvent<HTMLDivElement>): [number, number] => {
     const r = box.current!.getBoundingClientRect()
     return [
       Math.min(Math.max((e.clientX - r.left) / r.width, 0), 1),
       Math.min(Math.max((e.clientY - r.top) / r.height, 0), 1),
     ]
   }
-  const down = (e: ReactMouseEvent<HTMLDivElement>) => {
+  const down = (e: ReactPointerEvent<HTMLDivElement>) => {
+    if (busy) return
+    e.currentTarget.setPointerCapture(e.pointerId)
     const [x, y] = norm(e)
     dragRef.current = { x0: x, y0: y, x1: x, y1: y }
     rerender()
   }
-  const move = (e: ReactMouseEvent<HTMLDivElement>) => {
+  const move = (e: ReactPointerEvent<HTMLDivElement>) => {
     if (!dragRef.current || busy) return
     const [x, y] = norm(e)
     dragRef.current = { ...dragRef.current, x1: x, y1: y }
     rerender()
   }
-  const up = () => {
+  const up = (e: ReactPointerEvent<HTMLDivElement>) => {
+    if (e.currentTarget.hasPointerCapture(e.pointerId)) e.currentTarget.releasePointerCapture(e.pointerId)
     const d = dragRef.current
     if (!d) return
     const rect = {
@@ -591,6 +604,7 @@ function TouchOverlay({ T, onRegion, busy }: TouchOverlayProps) {
     if (rect.w < 0.03 || rect.h < 0.03) { dragRef.current = null; rerender(); return }
     onRegion(rect, () => { dragRef.current = null; rerender() })
   }
+  const cancel = () => { dragRef.current = null; rerender() }
   const drag = dragRef.current
   const sel: CSSProperties | null = drag ? {
     left: `${Math.min(drag.x0, drag.x1) * 100}%`,
@@ -599,8 +613,8 @@ function TouchOverlay({ T, onRegion, busy }: TouchOverlayProps) {
     height: `${Math.abs(drag.y1 - drag.y0) * 100}%`,
   } : null
   return (
-    <div ref={box} onMouseDown={down} onMouseMove={move} onMouseUp={up}
-      style={{ position: 'absolute', inset: 0, zIndex: 5, cursor: 'crosshair', background: 'rgba(13,17,23,.25)' }}>
+    <div ref={box} onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={cancel}
+      style={{ position: 'absolute', inset: 0, zIndex: 5, cursor: 'crosshair', touchAction: 'none', background: 'rgba(13,17,23,.25)' }}>
       <div style={{
         position: 'absolute', top: 8, left: '50%', transform: 'translateX(-50%)',
         background: `${T.panel}ee`, border: `1px solid ${T.acc}66`, color: T.text,
@@ -630,11 +644,23 @@ interface AskBoxProps {
 
 function AskBox({ T, ask, onClose, onCreate, busy }: AskBoxProps) {
   const [intent, setIntent] = useState('')
+  const box = useRef<HTMLDivElement>(null)
+  const width = Math.min(380, window.innerWidth - 24)
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose() }
+    const down = (e: PointerEvent) => {
+      if (box.current && !box.current.contains(e.target as Node)) onClose()
+    }
+    addEventListener('keydown', key)
+    document.addEventListener('pointerdown', down)
+    return () => { removeEventListener('keydown', key); document.removeEventListener('pointerdown', down) }
+  }, [onClose])
   return (
-    <div style={{
-      position: 'fixed', left: Math.max(12, Math.min(ask.x - 190, window.innerWidth - 400)),
-      top: Math.min(ask.y + 10, window.innerHeight - 220),
-      width: 380, zIndex: 9, background: T.panel, border: `1px solid ${T.acc}66`,
+    <div ref={box} style={{
+      position: 'fixed',
+      left: Math.max(12, Math.min(ask.x - width / 2, window.innerWidth - width - 12)),
+      top: Math.max(12, Math.min(ask.y + 10, window.innerHeight - 220)),
+      width, zIndex: 9, background: T.panel, border: `1px solid ${T.acc}66`,
       borderRadius: 12, padding: 14, display: 'flex', flexDirection: 'column', gap: 10,
       boxShadow: '0 8px 30px rgba(0,0,0,.5)',
     }}>
@@ -643,7 +669,7 @@ function AskBox({ T, ask, onClose, onCreate, busy }: AskBoxProps) {
       </div>
       <input autoFocus value={intent} placeholder="what do you want to play with? (optional)"
         onChange={e => setIntent(e.target.value)}
-        onKeyDown={e => { if (e.key === 'Enter') onCreate(intent); if (e.key === 'Escape') onClose() }}
+        onKeyDown={e => { if (e.key === 'Enter' && !busy) onCreate(intent); if (e.key === 'Escape') onClose() }}
         style={{
           width: '100%', background: T.quote, color: T.text, border: `1px solid ${T.line}`,
           borderRadius: 8, padding: '9px 10px', fontSize: 13, textAlign: 'left',
@@ -678,8 +704,25 @@ const panelStyle = (T: Theme, align: 'left' | 'right' = 'right'): CSSProperties 
 
 const hint = (T: Theme): CSSProperties => ({ fontSize: 11, color: T.faint, lineHeight: 1.45 })
 
+function usePopover(open: boolean, onOpenChange: (open: boolean) => void) {
+  const ref = useRef<HTMLSpanElement>(null)
+  useEffect(() => {
+    if (!open) return
+    const down = (e: PointerEvent) => {
+      if (ref.current && !ref.current.contains(e.target as Node)) onOpenChange(false)
+    }
+    const key = (e: KeyboardEvent) => { if (e.key === 'Escape') onOpenChange(false) }
+    document.addEventListener('pointerdown', down)
+    addEventListener('keydown', key)
+    return () => { document.removeEventListener('pointerdown', down); removeEventListener('keydown', key) }
+  }, [open, onOpenChange])
+  return ref
+}
+
 interface AccountControlProps {
   T: Theme
+  open: boolean
+  onOpenChange: (open: boolean) => void
   identity: LabIdentity | null
   onIdentity: (next: LabIdentity | null) => void
   flags: FeatureFlags | null
@@ -689,8 +732,8 @@ interface AccountControlProps {
   onKeysChanged: () => void
 }
 
-function AccountControl({ T, identity, onIdentity, flags, onFlags, me, refreshMe, onKeysChanged }: AccountControlProps) {
-  const [open, setOpen] = useState(false)
+function AccountControl({ T, open, onOpenChange, identity, onIdentity, flags, onFlags, me, refreshMe, onKeysChanged }: AccountControlProps) {
+  const popover = usePopover(open, onOpenChange)
   const [withEmail, setWithEmail] = useState(false)
   const [note, setNote] = useState('')
   // One ladder — guest, learner, team, admin — derived from the single account on the server.
@@ -712,8 +755,8 @@ function AccountControl({ T, identity, onIdentity, flags, onFlags, me, refreshMe
   const badge = ({ guest: '🕶 guest', learner: '◕', team: '◕', admin: '★' } as Record<UserRole, string>)[role]
   const name = me?.email || identity?.handle || ''
   return (
-    <span style={{ position: 'relative', display: 'inline-flex', alignItems: 'center' }}>
-      <button onClick={() => setOpen(o => !o)} style={{ ...pillStyle(T), color: signedIn ? T.acc : T.muted }}>
+    <span ref={popover} style={{ position: 'relative', display: 'inline-flex', alignItems: 'center' }}>
+      <button onClick={() => onOpenChange(!open)} aria-haspopup="menu" aria-expanded={open} style={{ ...pillStyle(T), color: signedIn ? T.acc : T.muted }}>
         {signedIn ? `${badge} ${String(name).split('@')[0].slice(0, 16)}` : badge} ▾
       </button>
       {open && signedIn && (
@@ -737,7 +780,7 @@ function AccountControl({ T, identity, onIdentity, flags, onFlags, me, refreshMe
             </div>
           )}
           {note && <div style={{ fontSize: 11, color: '#f85149' }}>{note}</div>}
-          <button onClick={async () => { await signOut(); onIdentity(null); refreshMe(); setOpen(false) }}
+          <button onClick={async () => { await signOut(); onIdentity(null); refreshMe(); onOpenChange(false) }}
             style={{ background: 'transparent', color: T.muted, border: `1px solid ${T.line}`, borderRadius: 6, padding: 6, fontSize: 12, cursor: 'pointer' }}>
             sign out
           </button>
@@ -762,7 +805,7 @@ function AccountControl({ T, identity, onIdentity, flags, onFlags, me, refreshMe
             : (
               <>
                 <div style={hint(T)}>Use Google or an emailed link to save widgets under your own name.</div>
-                <SignIn T={T} compact onIdentity={(next: LabIdentity | null) => { onIdentity(next); refreshMe(); setOpen(false) }} />
+                <SignIn T={T} compact onIdentity={(next: LabIdentity | null) => { onIdentity(next); refreshMe(); onOpenChange(false) }} />
               </>
             )}
           {note && <div style={{ fontSize: 11, color: '#f85149', lineHeight: 1.4 }}>{note}</div>}
@@ -774,6 +817,8 @@ function AccountControl({ T, identity, onIdentity, flags, onFlags, me, refreshMe
 
 interface CloudControlProps {
   T: Theme
+  open: boolean
+  onOpenChange: (open: boolean) => void
   identity: LabIdentity | null
   cloud: boolean
   setCloud: (cloud: boolean) => void
@@ -789,7 +834,7 @@ interface CloudControlProps {
   onKeysChanged: () => void
 }
 
-function CloudControl({ T, identity, cloud, setCloud, enableCloud, billing, refreshBilling, onIdentity,
+function CloudControl({ T, open, onOpenChange, identity, cloud, setCloud, enableCloud, billing, refreshBilling, onIdentity,
                        source, catalogue, engineId, modelId, onChoose, onKeysChanged }: CloudControlProps) {
   const available = useMemo(() => enginesFor(source, catalogue) as Engine[], [source, catalogue])
   const chosen = useMemo(() => available.find(e => e.id === (engineId || 'default')) || null, [available, engineId])
@@ -807,7 +852,7 @@ function CloudControl({ T, identity, cloud, setCloud, enableCloud, billing, refr
     const e = available.find(x => x.id === id)
     onChoose({ source, engine: id, model: e?.models?.[0] || e?.model || '' })
   }
-  const [open, setOpen] = useState(false)
+  const popover = usePopover(open, onOpenChange)
   const [key, setKey] = useState('')
   const [saving, setSaving] = useState(false)
   const [keyError, setKeyError] = useState('')
@@ -816,7 +861,7 @@ function CloudControl({ T, identity, cloud, setCloud, enableCloud, billing, refr
   const ep = billing?.cloud_endpoint
   const credits = billing?.credits
   const broke = cloud && authed && !billing?.has_own_key && !ep?.configured && typeof credits === 'number' && credits <= 0
-  useEffect(() => { if (cloud && !authed) setOpen(true) }, [cloud, authed])
+  useEffect(() => { if (cloud && !authed) onOpenChange(true) }, [cloud, authed, onOpenChange])
   const saveKey = async (value: string) => {
     setSaving(true)
     try {
@@ -853,10 +898,10 @@ function CloudControl({ T, identity, cloud, setCloud, enableCloud, billing, refr
   const tone = broke ? '#f85149' : unready ? '#d29922' : null
 
   return (
-    <span style={{ position: 'relative', display: 'inline-flex', alignItems: 'center' }}>
+    <span ref={popover} style={{ position: 'relative', display: 'inline-flex', alignItems: 'center' }}>
       {/* One control for one decision. The source, the engine and the model used to be three
           pills side by side, plus a fourth that only restated them. */}
-      <button onClick={() => setOpen(o => !o)} title="Where widgets are made"
+      <button onClick={() => onOpenChange(!open)} aria-haspopup="dialog" aria-expanded={open} title="Where widgets are made"
         style={{ ...pillStyle(T), color: tone || T.text, borderColor: tone || T.line,
                  display: 'inline-flex', alignItems: 'center', gap: 6 }}>
         {summary} <span style={{ color: T.faint }}>▾</span>
@@ -1088,6 +1133,9 @@ export function Lecture({ videoId, role }: LectureProps) {
   const [me, setMe] = useState<Me | null>(null)  // the one answer about who you are — see /api/me
   const [featureFlags, setFeatureFlags] = useState<FeatureFlags | null>(null)
   const [cloud, setCloud] = useState(false)
+  const [headerPanel, setHeaderPanel] = useState<'account' | 'cloud' | null>(null)
+  const openAccount = useCallback((open: boolean) => setHeaderPanel(open ? 'account' : null), [])
+  const openCloud = useCallback((open: boolean) => setHeaderPanel(open ? 'cloud' : null), [])
   const [billing, setBilling] = useState<Billing | null>(null)
   // Shared with the browser extension through /api/prefs — see app/src/engines.js.
   const [source, setSource] = useState('local')
@@ -1296,10 +1344,10 @@ export function Lecture({ videoId, role }: LectureProps) {
         noteSave(spec)
       }
       setFollowVideo(false)
-      setTouchMode(false)
     } catch {
       setToast('ask endpoint offline — run: uv run serve.py')
     } finally {
+      setTouchMode(false)
       setBusy(false)
       done?.()
       setTimeout(() => setToast(null), 4000)
@@ -1443,6 +1491,8 @@ export function Lecture({ videoId, role }: LectureProps) {
   }
 
   const [proc, setProc] = useState<IngestProc | null>(null)   // live ingest job: {state, step, widgets, error}
+  const pollRef = useRef<ReturnType<typeof setInterval> | null>(null)
+  useEffect(() => () => { if (pollRef.current) clearInterval(pollRef.current) }, [])
   const processVideo = async () => {
     setProc({ state: 'running', step: 'starting' })
     try {
@@ -1465,22 +1515,27 @@ export function Lecture({ videoId, role }: LectureProps) {
     watchIngest()
   }
   const watchIngest = () => {
+    if (pollRef.current) clearInterval(pollRef.current)
+    const stop = () => {
+      if (pollRef.current) clearInterval(pollRef.current)
+      pollRef.current = null
+    }
     const pollOnce = async () => {
       try {
         const s = await fetch(P + `/api/ingest/status?video=${videoId}`).then(r => r.json() as Promise<IngestProc>)
         setProc(s)
         if (s.state === 'done') {
-          clearInterval(poll)
+          stop()
           const [cs, ss] = await Promise.all([fetchBaseConcepts(videoId), fetchSavedWidgets(videoId, undefined, identity?.token)])
           setConcepts(cur => mergeTimed(cs, [...ss, ...generatedHere(cur)]))
           if (cs.length || ss.length) setAnalyzed(true)
           void jsonArray(dataUrl(P, videoId, 'transcript.json')).then(v => setCues(v as TranscriptCue[]))
           void jsonArray(dataUrl(P, videoId, 'chapters.json')).then(v => setChapters(v as Chapter[]))
           void jsonOr<VideoMetadata | null>(dataUrl(P, videoId, 'metadata.json'), null).then(setMetadata)
-        } else if (s.state === 'error') { clearInterval(poll); setToast(`processing failed: ${s.error}`) }
+        } else if (s.state === 'error') { stop(); setToast(`processing failed: ${s.error}`) }
       } catch { /* keep polling */ }
     }
-    const poll = setInterval(() => { void pollOnce() }, 2500)
+    pollRef.current = setInterval(() => { void pollOnce() }, 2500)
   }
 
   const active = selected
@@ -1501,9 +1556,9 @@ export function Lecture({ videoId, role }: LectureProps) {
 
   const controls = (
     <span style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap', justifyContent: 'flex-end', minWidth: 0 }}>
-      <AccountControl T={T} identity={identity} onIdentity={setIdentity} flags={featureFlags} onFlags={setFeatureFlags} me={me} refreshMe={refreshMe}
+      <AccountControl T={T} open={headerPanel === 'account'} onOpenChange={openAccount} identity={identity} onIdentity={setIdentity} flags={featureFlags} onFlags={setFeatureFlags} me={me} refreshMe={refreshMe}
         onKeysChanged={reloadEngines} />
-      <CloudControl T={T} identity={identity} cloud={cloud} setCloud={setCloud} enableCloud={enableCloud} billing={billing} refreshBilling={refreshBilling} onIdentity={setIdentity}
+      <CloudControl T={T} open={headerPanel === 'cloud'} onOpenChange={openCloud} identity={identity} cloud={cloud} setCloud={setCloud} enableCloud={enableCloud} billing={billing} refreshBilling={refreshBilling} onIdentity={setIdentity}
         source={source} catalogue={catalogue} engineId={engineId} modelId={modelId} onChoose={chooseEngine}
         onKeysChanged={reloadEngines} />
       {roleCfg && (

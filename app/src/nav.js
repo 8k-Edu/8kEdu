@@ -1,6 +1,7 @@
 // @ts-check
 // The app's top-level destinations. Each is a query string for go() in surface.tsx, so a deep
 // link and a sidebar click land on the same URL.
+import { videoFromLocation } from './route.js'
 /**
  * @typedef {{ id: string, label: string, icon: string, query: string }} NavItem
  * @typedef {{ open: number, collapsed: number, min: number, max: number }} RailWidth
@@ -37,14 +38,15 @@ const VIEW_TO_ITEM = {
 
 /**
  * @param {string} search
+ * @param {string} [pathname]
  * @returns {string | null}
  */
-export function activeItem(search) {
+export function activeItem(search, pathname = '') {
   const p = new URLSearchParams(search)
   const view = p.get('view')
   if (view === 'explore' && p.get('feeds')) return 'feeds'
   if (view) return VIEW_TO_ITEM[view] || null
-  return p.get('v') ? 'lab' : 'home'
+  return videoFromLocation(pathname, search) ? 'lab' : 'home'
 }
 
 const LECTURE_KEY = 'kedu.lastLecture'
@@ -59,10 +61,11 @@ export const isVideoId = (v) => typeof v === 'string' && /^[\w-]{11}$/.test(v)
 /**
  * @param {string} search
  * @param {WebStorage} [storage]
+ * @param {string} [pathname]
  * @returns {string}
  */
-export function labQuery(search, storage = globalThis.localStorage) {
-  const here = new URLSearchParams(search).get('v')
+export function labQuery(search, storage = globalThis.localStorage, pathname = '') {
+  const here = videoFromLocation(pathname, search)
   if (isVideoId(here)) {
     try { storage?.setItem(LECTURE_KEY, here) } catch { /* private window */ }
     return `v=${here}`

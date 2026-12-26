@@ -7,7 +7,7 @@ import { isVideoId } from './nav.js'
 import { Transcript } from './lab'
 import { buildSections, guideSummary, slugify } from './studyguide.js'
 import {
-  CATALOG, LiveWidget, P, Pill, Stamp, SurfaceBar, formatTimelineTime, go, jsonOr, mono,
+  CATALOG, LiveWidget, P, Pill, Stamp, SurfaceBar, copyText, formatTimelineTime, go, jsonOr, mono,
   thumb, useNarrow, useTheme, useYouTube, videoData, watchUrl,
 } from './surface'
 import { widgetColor } from './widgets'
@@ -110,7 +110,7 @@ export default function StudyGuide({ videoId }: StudyGuideProps) {
   const wide = useNarrow(1100) === false
   const [railOpen] = useRailOpen()
   const [data, setData] = useState<VideoData | null>(null)
-  const [copied, setCopied] = useState(false)
+  const [copied, setCopied] = useState<'idle' | 'ok' | 'error'>('idle')
   const { holder, time, seek } = useYouTube(videoId, undefined)
 
   // The catalog card: the real title and channel, plus the summary and key points written from
@@ -175,11 +175,12 @@ export default function StudyGuide({ videoId }: StudyGuideProps) {
   const meta = known(videoId) || (card && { title: card.title, channel: card.channel_name, tag: card.topic || card.tier })
   const playingIndex = sections.findIndex(s => time >= s.start && time < s.end)
 
-  const cite = () => {
+  const cite = async () => {
     const title = meta?.title || videoId
-    void navigator.clipboard?.writeText(
+    const ok = await copyText(
       `8kEdu study guide — ${title}${meta ? ` (${meta.channel})` : ''}. ${summary?.moments ?? 0} grounded interactive moments. ${location.href}`)
-    setCopied(true); setTimeout(() => setCopied(false), 1600)
+    setCopied(ok ? 'ok' : 'error')
+    setTimeout(() => setCopied('idle'), 1600)
   }
 
   const railCard: CSSProperties = { background: T.panel, border: `1px solid ${T.line}`, borderRadius: 14, padding: 14 }
@@ -243,9 +244,9 @@ export default function StudyGuide({ videoId }: StudyGuideProps) {
                   borderRadius: 999, padding: '7px 15px', fontSize: 12.5, fontWeight: 800, cursor: 'pointer' }}>
                   ✦ ask this lecture
                 </button>
-                <button onClick={cite} style={{ background: 'transparent', border: `1px solid ${T.line}`, color: T.text,
+                <button onClick={() => { void cite() }} style={{ background: 'transparent', border: `1px solid ${T.line}`, color: T.text,
                   borderRadius: 999, padding: '7px 15px', fontSize: 12.5, cursor: 'pointer' }}>
-                  {copied ? '✓ copied' : '⧉ cite'}
+                  {copied === 'ok' ? '✓ copied' : copied === 'error' ? 'copy failed' : '⧉ cite'}
                 </button>
               </div>
             </div>
@@ -288,7 +289,7 @@ export default function StudyGuide({ videoId }: StudyGuideProps) {
             {(summary?.highlights || []).length > 0 && <div style={railCard}>
               <div style={{ fontSize: 13.5, fontWeight: 750, marginBottom: 8 }}>Concepts in this lecture</div>
               {(summary?.highlights || []).map(h => (
-                <button key={h.time} onClick={() => go(`view=concept&c=${slugify((h.title || '').split(' ')[0])}`)}
+                <button key={h.time} onClick={() => go(`view=concept&c=${slugify(h.title || '')}`)}
                   style={{ display: 'block', width: '100%', textAlign: 'left', background: 'none', border: 'none',
                     padding: '5px 0', color: T.muted, fontSize: 12.5, cursor: 'pointer' }}>
                   ↗ {h.title}

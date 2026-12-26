@@ -158,7 +158,6 @@ export function buildMarkdown(concepts, videoId, title, origin) {
   ]
   for (const c of concepts) {
     lines.push(`## ${fmt(c.time)} — ${c.title}`, '')
-    if (c.frame && c.frame !== 'stub') lines.push(`![frame at ${fmt(c.time)}](frames/${c.frame})`, '')
     lines.push(c.explanation ?? '', '')
     for (const src of conceptToPython(c)) lines.push('```python', src, '```', '')
     const spec = btoa(unescape(encodeURIComponent(JSON.stringify(c))))
@@ -180,7 +179,6 @@ export function buildDeckHtml(concepts, videoId, title) {
   <section class="slide">
     <div class="k">${fmt(c.time)} · ${c.widget}</div>
     <h2>${esc(c.title)}</h2>
-    ${c.frame && c.frame !== 'stub' ? `<img src="/frames/${c.frame}" alt="">` : ''}
     <p>${esc(c.explanation ?? '')}</p>
     <div class="link">youtu.be/${videoId}?t=${Math.floor(c.time)}</div>
   </section>`
@@ -190,7 +188,6 @@ export function buildDeckHtml(concepts, videoId, title) {
   .slide { page-break-after: always; min-height: 92vh; padding: 6vh 8vw; display: flex; flex-direction: column; justify-content: center; gap: 14px; }
   .k { color: #888; font-size: 13px; letter-spacing: .05em; text-transform: uppercase; }
   h2 { font-size: 34px; margin: 0; }
-  img { max-width: 78%; border-radius: 10px; border: 1px solid #ddd; }
   p { font-size: 18px; line-height: 1.5; max-width: 60ch; }
   .link { color: #666; font-size: 13px; font-family: ui-monospace, monospace; }
   .cover h1 { font-size: 52px; margin: 0; }

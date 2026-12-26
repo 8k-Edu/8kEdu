@@ -123,6 +123,37 @@ export const go = (query: string): void => {
   dispatchEvent(new PopStateEvent('popstate'))
 }
 
+export const browserFollowerId = (): string => {
+  try {
+    let id = localStorage.getItem('kedu.follower')
+    if (!id) {
+      id = `b${Math.random().toString(36).slice(2, 12)}${Date.now().toString(36)}`
+      localStorage.setItem('kedu.follower', id)
+    }
+    return id
+  } catch { return '' }
+}
+
+export const copyText = async (text: string): Promise<boolean> => {
+  try {
+    if (navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(text)
+      return true
+    }
+  } catch { /* fall through to the legacy path */ }
+  try {
+    const el = document.createElement('textarea')
+    el.value = text
+    el.style.position = 'fixed'
+    el.style.opacity = '0'
+    document.body.appendChild(el)
+    el.select()
+    const ok = typeof document.execCommand === 'function' && document.execCommand('copy')
+    el.remove()
+    return ok
+  } catch { return false }
+}
+
 export interface YouTubePlayer {
   getCurrentTime?: () => number
   seekTo?: (seconds: number, allowSeekAhead?: boolean) => void
@@ -194,15 +225,17 @@ interface StampProps {
   t: number
   onSeek?: (t: number) => void
   label?: string
+  plain?: boolean
 }
 
-export function Stamp({ T, t, onSeek, label }: StampProps) {
+export function Stamp({ T, t, onSeek, label, plain = false }: StampProps) {
   const text = label || `[${formatTimelineTime(t)}]`
+  const style = { fontFamily: mono, fontSize: 11.5, fontWeight: 700, color: T.acc, background: `${T.acc}14`,
+    border: `1px solid ${T.acc}44`, borderRadius: 5, padding: '1px 6px', cursor: plain ? 'inherit' : 'pointer',
+    verticalAlign: 'baseline', whiteSpace: 'nowrap' } as const
+  if (plain) return <span style={style}>{text}</span>
   return (
-    <button onClick={() => onSeek?.(t)} title={`seek to ${formatTimelineTime(t)}`}
-      style={{ fontFamily: mono, fontSize: 11.5, fontWeight: 700, color: T.acc, background: `${T.acc}14`,
-        border: `1px solid ${T.acc}44`, borderRadius: 5, padding: '1px 6px', cursor: 'pointer',
-        verticalAlign: 'baseline', whiteSpace: 'nowrap' }}>
+    <button onClick={() => onSeek?.(t)} title={`seek to ${formatTimelineTime(t)}`} style={style}>
       {text}
     </button>
   )
