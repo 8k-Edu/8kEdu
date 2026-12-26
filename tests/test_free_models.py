@@ -415,3 +415,7 @@ def test_no_stale_gemini_flash_references_remain():
     ]
     for path in paths:
         assert stale not in (ROOT / path).read_text(), path
+
+def test_default_total_timeout_covers_slow_free_vision_models(monkeypatch):
+    monkeypatch.delenv("OPENROUTER_TOTAL_TIMEOUT_S", raising=False)
+    assert free_models.total_timeout_s() >= 120.0
