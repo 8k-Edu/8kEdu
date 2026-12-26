@@ -5,8 +5,8 @@
 // a narrow screen, so that sentence could point at nothing. Anything that needs an account now
 // opens this directly.
 import type { CSSProperties } from 'react'
-import { useEffect, useState } from 'react'
-import { createPortal } from 'react-dom'
+import { useState } from 'react'
+import { Modal } from './Modal'
 import { SignIn } from './SignIn'
 import { announceIdentity } from './identity'
 import { go } from './surface'
@@ -101,36 +101,25 @@ interface SignInDialogProps {
 // A centred dialog rather than a popover: the sidebar is too narrow to hold the form, and a
 // popover anchored in it was clipped by the page beside it.
 export function SignInDialog({ T, onClose, onIdentity, reason }: SignInDialogProps) {
-  useEffect(() => {
-    const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose() }
-    addEventListener('keydown', esc)
-    return () => removeEventListener('keydown', esc)
-  }, [onClose])
   const settle = (next: Identity | null) => { announceIdentity(next); onIdentity?.(next) }
-  return createPortal(
-    <div onClick={onClose} role="presentation" style={{ position: 'fixed', inset: 0, zIndex: 1000,
-      background: 'rgba(0,0,0,.55)', display: 'grid', placeItems: 'center', padding: 16 }}>
-      <div onClick={e => e.stopPropagation()} role="dialog" aria-modal="true" aria-label="Sign in to 8kEdu"
-        style={{ width: 'min(400px, 100%)', maxHeight: 'calc(100vh - 32px)', overflowY: 'auto', background: T.bg, border: `1px solid ${T.line}`, borderRadius: 16,
-          padding: 22, boxShadow: '0 24px 60px rgba(0,0,0,.5)', color: T.text }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
-          <span style={{ fontSize: 19, fontWeight: 800, letterSpacing: '-.02em' }}>Sign in to 8kEdu</span>
-          <button onClick={onClose} aria-label="close" style={{ background: 'none', border: 'none',
-            color: T.muted, fontSize: 20, cursor: 'pointer', lineHeight: 1 }}>×</button>
-        </div>
-        <div style={{ fontSize: 13, color: T.muted, lineHeight: 1.6, marginBottom: 16 }}>
-          {/* Why the dialog opened, when something asked for it, so it does not read as an
-              interruption the learner has to decode. */}
-          {reason || 'Ask any lecture, save moments, and analyze your own videos.'}
-          {' '}New accounts start with 5 free answers.
-        </div>
-        <SignIn T={T} onIdentity={settle} />
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10, margin: '16px 0 12px', color: T.faint, fontSize: 11.5 }}>
-          <span style={{ flex: 1, height: 1, background: T.line }} />or use your own plan<span style={{ flex: 1, height: 1, background: T.line }} />
-        </div>
-        <ChatGPT T={T} onClose={onClose} />
+  return (
+    <Modal label="Sign in to 8kEdu" onClose={onClose}
+      panelStyle={{ width: 'min(400px, 100%)', maxHeight: 'calc(100vh - 32px)', overflowY: 'auto', background: T.bg, border: `1px solid ${T.line}`, borderRadius: 16,
+        padding: 22, boxShadow: '0 24px 60px rgba(0,0,0,.5)', color: T.text }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
+        <span style={{ fontSize: 19, fontWeight: 800, letterSpacing: '-.02em' }}>Sign in to 8kEdu</span>
+        <button onClick={onClose} aria-label="close" style={{ background: 'none', border: 'none',
+          color: T.muted, fontSize: 20, cursor: 'pointer', lineHeight: 1 }}>×</button>
       </div>
-    </div>,
-    document.body,
+      <div style={{ fontSize: 13, color: T.muted, lineHeight: 1.6, marginBottom: 16 }}>
+        {reason || 'Ask any lecture, save moments, and analyze your own videos.'}
+        {' '}New accounts start with 5 free answers.
+      </div>
+      <SignIn T={T} onIdentity={settle} />
+      <div style={{ display: 'flex', alignItems: 'center', gap: 10, margin: '16px 0 12px', color: T.faint, fontSize: 11.5 }}>
+        <span style={{ flex: 1, height: 1, background: T.line }} />or use your own plan<span style={{ flex: 1, height: 1, background: T.line }} />
+      </div>
+      <ChatGPT T={T} onClose={onClose} />
+    </Modal>
   )
 }

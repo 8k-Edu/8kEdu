@@ -1,6 +1,8 @@
 import type { ComponentType, ReactNode } from 'react'
-import { useCallback, useEffect, useState } from 'react'
-import { P, Pill, go, jsonOr, mono, useNarrow, useTheme } from './surface'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { Modal } from './Modal'
+import { appRoot } from './route.js'
+import { P, Pill, browserFollowerId, go, jsonOr, mono, useNarrow, useTheme } from './surface'
 import AppShell from './Sidebar'
 
 type Theme = import('./surface').Theme
@@ -32,18 +34,6 @@ const Shell: ComponentType<ShellProps> = AppShell
 
 const API = `${P}/api/catalog`
 const PAGE = 20
-
-// Follows are kept per browser until the catalog knows about accounts.
-const followerId = (): string => {
-  try {
-    let id = localStorage.getItem('kedu.follower')
-    if (!id) {
-      id = `b${Math.random().toString(36).slice(2, 12)}${Date.now().toString(36)}`
-      localStorage.setItem('kedu.follower', id)
-    }
-    return id
-  } catch { return '' }
-}
 
 const readSaved = (): Set<string> => {
   try {
@@ -288,48 +278,55 @@ function Feeds({ T, me, narrow, onClose, onChange }: FeedsProps) {
       ? { ...x, following: d.following === true, followers: typeof d.followers === 'number' ? d.followers : x.followers }
       : x)))
     onChange()
+    if (tab === 'yours') void load()
   }
 
   const seg = (id: 'discover' | 'yours', label: string) => (
     <button onClick={() => setTab(id)} style={{ border: 'none', borderRadius: 999, padding: '7px 14px', fontSize: 14, cursor: 'pointer',
       background: tab === id ? T.panel : 'transparent', color: tab === id ? T.acc : T.muted, fontWeight: 700 }}>{label}</button>
   )
+  const made = () => {
+    setCreating(false)
+    if (tab === 'yours') void load()
+    else setTab('yours')
+    onChange()
+  }
   return (
-    <div onClick={onClose} style={{ position: 'fixed', inset: 0, background: '#0008', zIndex: 50, display: 'grid', placeItems: 'center', padding: narrow ? 0 : 24 }}>
-      <div onClick={e => e.stopPropagation()} style={{ width: 'min(1100px, 100%)', height: narrow ? '100%' : 'min(820px, 92vh)', background: T.bg,
+    <Modal label="Feeds" onClose={onClose}
+      overlayStyle={{ background: '#0008', padding: narrow ? 0 : 24 }}
+      panelStyle={{ width: 'min(1100px, 100%)', height: narrow ? '100%' : 'min(820px, 92vh)', background: T.bg,
         border: `1px solid ${T.line}`, borderRadius: narrow ? 0 : 20, display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
-        <div style={{ display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap', padding: 16, borderBottom: `1px solid ${T.line}` }}>
-          <div style={{ fontSize: 20, fontWeight: 800 }}>Feeds</div>
-          <div style={{ display: 'flex', background: `${T.line}66`, borderRadius: 999, padding: 3 }}>
-            {seg('yours', 'Yours')}{seg('discover', 'Discover')}
-          </div>
-          <input value={q} onChange={e => setQ(e.target.value)} placeholder="Search feeds"
-            style={{ flex: '1 1 200px', minWidth: 0, padding: '9px 14px', borderRadius: 999, border: `1px solid ${T.line}`, background: T.panel, color: T.text, fontSize: 14 }} />
-          <button onClick={() => setCreating(!creating)} style={{ background: T.acc, color: T.accText, border: 'none', borderRadius: 999,
-            padding: '8px 16px', fontWeight: 800, cursor: 'pointer' }}>+ Create feed</button>
-          <button onClick={onClose} title="close" style={{ background: 'none', border: 'none', color: T.muted, fontSize: 22, cursor: 'pointer' }}>×</button>
+      <div style={{ display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap', padding: 16, borderBottom: `1px solid ${T.line}` }}>
+        <div style={{ fontSize: 20, fontWeight: 800 }}>Feeds</div>
+        <div style={{ display: 'flex', background: `${T.line}66`, borderRadius: 999, padding: 3 }}>
+          {seg('yours', 'Yours')}{seg('discover', 'Discover')}
         </div>
-        <div style={{ overflowY: 'auto', padding: 16 }}>
-          {creating && <CreateFeed T={T} areas={areas} me={me} onMade={() => { setCreating(false); setTab('yours'); onChange() }} />}
-          {list === null && <div style={{ color: T.faint }}>loading feeds…</div>}
-          {list?.length === 0 && (
-            <div style={{ color: T.faint, padding: '20px 0' }}>
-              {tab === 'yours' ? 'You follow no feeds yet. Discover has every area, topic and channel.' : 'No feed matches that.'}
-            </div>
-          )}
-          <div style={{ display: 'grid', gridTemplateColumns: narrow ? '1fr' : '1fr 1fr', gap: 14 }}>
-            {(list || []).map(f => <FeedCard key={f.id} T={T} f={f} onFollow={follow} />)}
+        <input value={q} onChange={e => setQ(e.target.value)} placeholder="Search feeds"
+          style={{ flex: '1 1 200px', minWidth: 0, padding: '9px 14px', borderRadius: 999, border: `1px solid ${T.line}`, background: T.panel, color: T.text, fontSize: 14 }} />
+        <button onClick={() => setCreating(!creating)} style={{ background: T.acc, color: T.accText, border: 'none', borderRadius: 999,
+          padding: '8px 16px', fontWeight: 800, cursor: 'pointer' }}>+ Create feed</button>
+        <button onClick={onClose} title="close" aria-label="close" style={{ background: 'none', border: 'none', color: T.muted, fontSize: 22, cursor: 'pointer' }}>×</button>
+      </div>
+      <div style={{ overflowY: 'auto', padding: 16 }}>
+        {creating && <CreateFeed T={T} areas={areas} me={me} onMade={made} />}
+        {list === null && <div style={{ color: T.faint }}>loading feeds…</div>}
+        {list?.length === 0 && (
+          <div style={{ color: T.faint, padding: '20px 0' }}>
+            {tab === 'yours' ? 'You follow no feeds yet. Discover has every area, topic and channel.' : 'No feed matches that.'}
           </div>
+        )}
+        <div style={{ display: 'grid', gridTemplateColumns: narrow ? '1fr' : '1fr 1fr', gap: 14 }}>
+          {(list || []).map(f => <FeedCard key={f.id} T={T} f={f} onFollow={follow} />)}
         </div>
       </div>
-    </div>
+    </Modal>
   )
 }
 
 export default function ExploreFeed() {
   const [T, theme, setTheme] = useTheme()
   const narrow = useNarrow()
-  const [me] = useState(followerId)
+  const [me] = useState(browserFollowerId)
   const [tab, setTab] = useState<'foryou' | 'trending' | 'feed'>('foryou')
   const [feedId, setFeedId] = useState('')
   const [q, setQ] = useState('')
@@ -346,7 +343,10 @@ export default function ExploreFeed() {
     return () => removeEventListener('popstate', sync)
   }, [])
   const openFeeds = () => go('view=explore&feeds=1')
-  const closeFeeds = () => go('view=explore')
+  const closeFeeds = () => {
+    history.replaceState({}, '', `${appRoot(location.pathname)}?view=explore`)
+    dispatchEvent(new PopStateEvent('popstate'))
+  }
   const [saved, setSaved] = useState(readSaved)
 
   const loadMine = useCallback(() => {
@@ -372,9 +372,14 @@ export default function ExploreFeed() {
     return () => { alive = false }
   }, [page])
 
+  const pageKey = `${tab}|${feedId}|${query}`
+  const pageKeyRef = useRef(pageKey)
+  pageKeyRef.current = pageKey
   const more = async () => {
+    const key = pageKeyRef.current
     setLoading(true)
     const rows = await page(items.length)
+    if (key !== pageKeyRef.current) return
     setItems(xs => [...xs, ...rows]); setDone(rows.length < PAGE); setLoading(false)
   }
 

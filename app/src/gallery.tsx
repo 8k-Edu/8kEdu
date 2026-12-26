@@ -346,6 +346,10 @@ export function ArtifactCarousel({ T }: ArtifactCarouselProps) {
     raf = requestAnimationFrame(frame)
     return () => cancelAnimationFrame(raf)
   }, [reduced])
+  const step = (dir: number) => {
+    if (reduced) setCenterIdx(i => (i + dir + SCENES.length) % SCENES.length)
+    else st.current.target += dir * GAP
+  }
   const S = SCENES[centerIdx]
   const arrow: CSSProperties = {
     background: T.panel, border: `1px solid ${T.line}`, color: T.text, width: 44, height: 44,
@@ -359,14 +363,14 @@ export function ArtifactCarousel({ T }: ArtifactCarouselProps) {
         Eight artifacts. One drop.
       </h2>
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 'clamp(6px,2vw,20px)', marginTop: 6 }}>
-        <button aria-label="previous" onClick={() => { st.current.target -= GAP }} style={arrow}>‹</button>
+        <button aria-label="previous" onClick={() => step(-1)} style={arrow}>‹</button>
         <div ref={wrapRef} style={{ position: 'relative', width: 'min(880px, 82vw)', height: 486, overflow: 'hidden', perspective: 1300 }}>
           {SCENES.map((Sc, i) => (
             <div key={Sc.key} ref={el => { refs.current[i] = el }}
               style={{ position: 'absolute', left: '50%', top: 112, marginLeft: -98,
                 transformStyle: 'preserve-3d', willChange: 'transform, opacity',
-                ...(reduced && i !== 0 ? { display: 'none' } : null),
-                ...(reduced && i === 0 ? { transform: 'scale(2.05)' } : null) }}>
+                ...(reduced && i !== centerIdx ? { display: 'none' } : null),
+                ...(reduced && i === centerIdx ? { transform: 'scale(2.05)' } : null) }}>
               <Sc.C />
             </div>
           ))}
@@ -380,7 +384,7 @@ export function ArtifactCarousel({ T }: ArtifactCarouselProps) {
             </motion.div>
           </AnimatePresence>
         </div>
-        <button aria-label="next" onClick={() => { st.current.target += GAP }} style={arrow}>›</button>
+        <button aria-label="next" onClick={() => step(1)} style={arrow}>›</button>
       </div>
     </div>
   )

@@ -7,6 +7,8 @@ import {
   COLLAPSE_BELOW, MORE_ITEMS, NARROW_PX, NAV_ITEMS, RAIL_WIDTH, activeItem, clampWidth, labQuery, readCollapsed,
   readHidden, readWidth, writeCollapsed, writeHidden, writeWidth,
 } from './nav.js'
+import { focusableWithin, lockBodyScroll, unlockBodyScroll } from './Modal'
+import { appRoot } from './route.js'
 import { go, useNarrow } from './surface'
 import { SignInDialog } from './SignInDialog'
 import { useIdentity } from './identity'
@@ -19,11 +21,11 @@ type NavItem = import('./nav.js').NavItem
 
 const REPO = 'https://github.com/8k-Edu/8kEdu'
 
-const navigate = (item: NavItem, search: string) => {
-  const query = item.id === 'lab' ? labQuery(search) : item.query
+const navigate = (item: NavItem, search: string, pathname: string) => {
+  const query = item.id === 'lab' ? labQuery(search, undefined, pathname) : item.query
   if (query) go(query)
   else {
-    history.pushState({}, '', location.pathname)
+    history.pushState({}, '', appRoot(pathname))
     dispatchEvent(new PopStateEvent('popstate'))
   }
 }
@@ -103,7 +105,8 @@ function Account({ T, collapsed, small }: AccountProps) {
           {!collapsed && <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{name}</span>}
         </button>
         {menuAt && <AccountMenu T={T} name={name} left={menuAt.left} bottom={menuAt.bottom}
-          canSetPassword={!!who?.client} onClose={() => setMenuAt(null)} onSignOut={() => { void signOutNow() }} />}
+          canSetPassword={!!who?.client} onClose={() => setMenuAt(null)} onSignOut={() => { void signOutNow() }}
+          returnFocus={button} />}
       </>
     )
   }
@@ -201,12 +204,38 @@ interface SidebarProps {
 // Prop-driven so it renders without a window (see sidebar.test.js); AppShell owns the state.
 export function Sidebar({ T, theme, setTheme, active, collapsed, onToggle, narrow, open, onOpen, onPick,
   width = RAIL_WIDTH.open, onResize, onHide }: SidebarProps) {
+  const drawer = useRef<HTMLElement>(null)
+  const menuButton = useRef<HTMLButtonElement>(null)
+  useEffect(() => {
+    if (!narrow || !open) return
+    const panel = drawer.current
+    if (!panel) return
+    lockBodyScroll()
+    const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null
+    ;(focusableWithin(panel)[0] ?? panel).focus()
+    const key = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') { e.preventDefault(); onOpen?.(false); return }
+      if (e.key !== 'Tab') return
+      const items = focusableWithin(panel)
+      if (!items.length) { e.preventDefault(); panel.focus(); return }
+      const first = items[0], last = items[items.length - 1]
+      if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus() }
+      else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus() }
+    }
+    addEventListener('keydown', key)
+    return () => {
+      removeEventListener('keydown', key)
+      unlockBodyScroll()
+      if (previous?.isConnected) previous.focus({ preventScroll: true })
+      else menuButton.current?.focus()
+    }
+  }, [narrow, open, onOpen])
   if (narrow) {
     return (
       <>
         <header style={{ position: 'sticky', top: 0, zIndex: 20, display: 'flex', alignItems: 'center', gap: 10,
           padding: '10px 16px', background: T.solid, borderBottom: `1px solid ${T.line}` }}>
-          <button onClick={() => onOpen?.(!open)} aria-label="menu" aria-expanded={!!open}
+          <button ref={menuButton} onClick={() => onOpen?.(!open)} aria-label="menu" aria-expanded={!!open}
             style={{ background: 'transparent', border: `1px solid ${T.line}`, color: T.text, borderRadius: 10,
               width: 38, height: 38, fontSize: 18, cursor: 'pointer' }}>☰</button>
           <button onClick={() => onPick(NAV_ITEMS[0])} style={{ background: 'none', border: 'none', padding: 0, cursor: 'pointer' }}>
@@ -215,10 +244,15 @@ export function Sidebar({ T, theme, setTheme, active, collapsed, onToggle, narro
         </header>
         {open && (
           <div onClick={() => onOpen?.(false)} style={{ position: 'fixed', inset: 0, zIndex: 30, background: '#0007' }}>
-            <aside onClick={e => e.stopPropagation()} style={{ position: 'absolute', top: 0, bottom: 0, left: 0,
-              width: 'min(280px, 82vw)', background: T.panel, borderRight: `1px solid ${T.line}`, padding: '16px 12px',
-              display: 'flex', flexDirection: 'column', gap: 10, overflowY: 'auto' }}>
-              <Brand T={T} />
+            <aside ref={drawer} onClick={e => e.stopPropagation()} role="dialog" aria-modal="true" aria-label="Navigation" tabIndex={-1}
+              style={{ position: 'absolute', top: 0, bottom: 0, left: 0, outline: 'none',
+                width: 'min(280px, 82vw)', background: T.panel, borderRight: `1px solid ${T.line}`, padding: '16px 12px',
+                display: 'flex', flexDirection: 'column', gap: 10, overflowY: 'auto' }}>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                <Brand T={T} />
+                <button onClick={() => onOpen?.(false)} aria-label="close menu"
+                  style={{ background: 'none', border: 'none', color: T.muted, fontSize: 22, cursor: 'pointer', padding: '0 6px' }}>×</button>
+              </div>
               <div style={{ flex: 1 }}><Items T={T} active={active} collapsed={false} onPick={onPick} /></div>
               <Footer T={T} theme={theme} setTheme={setTheme} collapsed={false} />
             </aside>
@@ -308,10 +342,12 @@ interface ShowTabProps {
 
 function ShowTab({ T, onShow }: ShowTabProps) {
   return (
-    <button onClick={onShow} title={'show the sidebar (Ctrl+\\)'} aria-label="show the sidebar"
-      style={{ position: 'fixed', top: 12, left: 12, zIndex: 40, width: 36, height: 36, borderRadius: 10,
-        border: `1px solid ${T.line}`, background: T.panel, color: T.text, fontSize: 17, cursor: 'pointer',
-        boxShadow: '0 4px 14px rgba(0,0,0,.25)' }}>☰</button>
+    <div style={{ flex: '0 0 52px', borderRight: `1px solid ${T.line}`, display: 'flex', justifyContent: 'center', paddingTop: 12 }}>
+      <button onClick={onShow} title={'show the sidebar (Ctrl+\\)'} aria-label="show the sidebar"
+        style={{ width: 36, height: 36, borderRadius: 10,
+          border: `1px solid ${T.line}`, background: T.panel, color: T.text, fontSize: 17, cursor: 'pointer',
+          boxShadow: '0 4px 14px rgba(0,0,0,.25)' }}>☰</button>
+    </div>
   )
 }
 
@@ -328,9 +364,9 @@ export default function AppShell({ T, theme, setTheme, children }: AppShellProps
   const [width, setWidth] = useState(readWidth)
   const [hidden, setHidden] = useState(readHidden)
   const [open, setOpen] = useState(false)
-  const [search, setSearch] = useState(() => location.search)
+  const [route, setRoute] = useState(() => ({ search: location.search, pathname: location.pathname }))
   useEffect(() => {
-    const sync = () => { setSearch(location.search); setOpen(false) }
+    const sync = () => { setRoute({ search: location.search, pathname: location.pathname }); setOpen(false) }
     addEventListener('popstate', sync)
     return () => removeEventListener('popstate', sync)
   }, [])
@@ -356,8 +392,8 @@ export default function AppShell({ T, theme, setTheme, children }: AppShellProps
     <div style={{ display: narrow ? 'block' : 'flex', minHeight: '100vh', background: T.bg, color: T.text }}>
       {!narrow && hidden
         ? <ShowTab T={T} onShow={() => hide(false)} />
-        : <Sidebar T={T} theme={theme} setTheme={setTheme} active={activeItem(search)} collapsed={collapsed}
-            onToggle={toggle} narrow={narrow} open={open} onOpen={setOpen} onPick={item => navigate(item, search)}
+        : <Sidebar T={T} theme={theme} setTheme={setTheme} active={activeItem(route.search, route.pathname)} collapsed={collapsed}
+            onToggle={toggle} narrow={narrow} open={open} onOpen={setOpen} onPick={item => navigate(item, route.search, route.pathname)}
             width={width} onResize={resize} onHide={narrow ? undefined : () => hide(true)} />}
       <main style={{ flex: 1, minWidth: 0 }}>{children}</main>
     </div>

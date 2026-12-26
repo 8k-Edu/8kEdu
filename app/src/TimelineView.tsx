@@ -1,4 +1,4 @@
-import type { CSSProperties } from 'react'
+import type { CSSProperties, MouseEvent as ReactMouseEvent } from 'react'
 import {
   chapterTimelineRange,
   formatTimelineTime,
@@ -39,13 +39,28 @@ export function Timeline({
     ? { background: theme.panel, border: `1px solid ${theme.line}` }
     : { background: 'linear-gradient(180deg, #161b22, #10141a)', border: '1px solid #30363d' }
   const cap = theme?.faint ?? '#6e7681'
+  const pickNearest = (e: ReactMouseEvent<HTMLDivElement>) => {
+    if (!onPick) return
+    const rect = e.currentTarget.getBoundingClientRect()
+    if (!rect.width) return
+    const pct = ((e.clientX - rect.left) / rect.width) * 100
+    let best: WidgetSpec | null = null
+    let bestDist = Infinity
+    for (const concept of concepts) {
+      const left = timelineTickPercent(concept.time, duration)
+      if (left == null) continue
+      const dist = Math.abs(left - pct)
+      if (dist < bestDist) { bestDist = dist; best = concept }
+    }
+    if (best && bestDist <= Math.max(2, (10 / rect.width) * 100)) onPick(best)
+  }
 
   return (
     <div data-timeline-track style={{
       position: 'relative', height: 30, marginTop: 10, ...track,
       borderRadius: 999, overflow: 'hidden',
     }}>
-      <div data-timeline-plot style={{ position: 'absolute', inset: '0 8px' }}>
+      <div data-timeline-plot onClick={pickNearest} style={{ position: 'absolute', inset: '0 8px', cursor: onPick ? 'pointer' : undefined }}>
         {chapters.map((chapter, index) => {
           if (index % 2 === 0) return null
           const range = chapterTimelineRange(chapter, duration)
@@ -77,17 +92,21 @@ export function Timeline({
               className="tl-tick"
               title={`${concept.title} · ${typeIcons[concept.widget] ?? ''}`}
               aria-label={`Jump to ${concept.title ?? 'widget'} at ${formatTimelineTime(concept.time)}`}
-              onClick={() => onPick?.(concept)}
+              onClick={(e) => { if (e.detail === 0) { e.stopPropagation(); onPick?.(concept) } }}
               style={{
-                position: 'absolute', left: `${left}%`, top: '50%', width: 4,
-                border: 'none', padding: 0, borderRadius: 99,
+                position: 'absolute', left: `${left}%`, top: 0, bottom: 0, width: 20,
+                border: 'none', padding: 0, background: 'transparent',
+                transform: 'translateX(-50%)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 2,
+              }}>
+              <span style={{
+                width: 4, borderRadius: 99,
                 height: isActive ? 22 : concept.user_made ? 18 : 13,
                 background: appearance.background,
                 opacity: isActive ? 1 : 0.65,
-                transform: 'translate(-50%, -50%)',
                 boxShadow: appearance.boxShadow,
-                transition: 'height .15s, opacity .15s', zIndex: 2,
+                transition: 'height .15s, opacity .15s', pointerEvents: 'none',
               }} />
+            </button>
           )
         })}
         {playhead != null && (
