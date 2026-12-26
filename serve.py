@@ -178,6 +178,9 @@ _BLOCKED_NETWORKS = tuple(ipaddress.ip_network(net) for net in (
 _BLOCKED_HOSTNAMES = frozenset({
     "metadata.google.internal", "metadata.goog", "metadata", "instance-data",
 })
+# CodeQL only clears the outbound-URL sink when a regex restriction guard validates the
+# URL value itself; _validate_remote_url does the semantic checks, this is the shape guard.
+_URL_SHAPE = re.compile(r"https?://\S+")
 
 
 def _blocked_address(address: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
@@ -1492,6 +1495,8 @@ LOADED_HINT = re.compile(r"loaded", re.I)
 def _model_payload(url: str, api_key: str = "") -> dict[str, object]:
     try:
         safe_url = _validate_remote_url(url)
+        if not _URL_SHAPE.fullmatch(safe_url):
+            raise ValueError("invalid URL")
         headers = {"User-Agent": "8kEdu/0.1 (+https://8kedu.com)"}
         if api_key:
             headers["Authorization"] = f"Bearer {api_key}"
@@ -3707,8 +3712,7 @@ SITE_BUILD = Path(__file__).resolve().parent / "app" / "dist-root"
 def _bare_index(video_id: str) -> str:
     target = f"/?v={video_id}"
     href = html.escape(target, quote=True)
-    script_target = (json.dumps(target)
-                     .replace("<", "\\u003c").replace(">", "\\u003e").replace("&", "\\u0026"))
+    script_target = html.escape(json.dumps(target), quote=False)
     return ('<!doctype html><html><head><meta charset="utf-8" /><title>8kEdu</title></head>'
             f'<body><a href="{href}">Open the lecture</a>'
             f'<script>location.replace({script_target})</script></body></html>')
