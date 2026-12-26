@@ -15,6 +15,7 @@ import json
 import os
 import re
 import subprocess
+import sys
 import urllib.request
 from pathlib import Path
 from typing import Any
@@ -40,6 +41,12 @@ DOCKER_HOST = "unix:///var/run/docker.sock"
 def _handle() -> str:
     """Learner identity for this process. Isolates state on a shared Supabase."""
     return os.environ.get("AGENT_HANDLE", "demo")
+
+
+def _failed(route: str, exc: Exception, message: str) -> str:
+    """Clients get a fixed message; the redacted detail goes to the server log only."""
+    print(f"! {route}: {type(exc).__name__}: {redact(exc, 400)}", file=sys.stderr)
+    return message
 
 
 def _caller(authorization: str | None) -> dict[str, Any] | None:
@@ -90,7 +97,7 @@ def state():
         user_id = db.ensure_learner(_handle())
         return {"ok": True, **db.dashboard_state(user_id)}
     except Exception as e:
-        return {"ok": False, "error": redact(e, 200)}
+        return {"ok": False, "error": _failed("/agent/state", e, "dashboard state unavailable")}
 
 
 @app.post("/agent/tick")
@@ -107,7 +114,7 @@ def tick(authorization: str | None = Header(default=None)):
         decision = loop.tick(user_id, goal)
         return {"ok": True, "decision": decision}
     except Exception as e:
-        return {"ok": False, "error": redact(e, 200)}
+        return {"ok": False, "error": _failed("/agent/tick", e, "heartbeat failed")}
 
 
 _containment_cache = {"data": None}
@@ -133,7 +140,7 @@ def library():
     try:
         return {"ok": True, "videos": db.library_videos()}
     except Exception as e:
-        return {"ok": False, "error": redact(e, 200), "videos": []}
+        return {"ok": False, "error": _failed("/agent/library", e, "library unavailable"), "videos": []}
 
 
 def _pctile(sorted_values, p):
@@ -183,7 +190,8 @@ def perf(limit: int = 50, scope: str = "mine", authorization: str | None = Heade
             },
         }
     except Exception as e:
-        return {"ok": False, "error": redact(e, 200), "events": [], "aggregates": {}}
+        return {"ok": False, "error": _failed("/agent/perf", e, "performance data unavailable"),
+                "events": [], "aggregates": {}}
 
 
 @app.get("/agent/usage")
@@ -194,7 +202,7 @@ def usage(days: int = 7, authorization: str | None = Header(default=None)):
     try:
         return {"ok": True, **usage_obs.aggregate_usage(db.usage_rows(window), window)}
     except Exception as e:
-        return {"ok": False, "error": redact(e, 200)}
+        return {"ok": False, "error": _failed("/agent/usage", e, "usage data unavailable")}
 
 
 # vllm-metal exposes a Prometheus /metrics endpoint per engine (vision :8000, brain :8001).
@@ -263,7 +271,7 @@ def containment():
                            capture_output=True, text=True, timeout=20, env=env)
         out["active"] = "8kedu" in r.stdout and "user-added" in r.stdout
     except Exception as e:
-        out["error"] = redact(e, 120)
+        out["error"] = _failed("/agent/containment", e, "containment status unavailable")
     try:
         r = subprocess.run(["nemoclaw", "scoutclaw", "logs", "--tail", "150"],
                            capture_output=True, text=True, timeout=20, env=env)
@@ -290,7 +298,8 @@ def graph(topic: str = "ai_stem"):
     try:
         return {"ok": True, **kg.graph_snapshot(topic)}
     except Exception as e:
-        return {"ok": False, "error": redact(e, 240), "nodes": [], "edges": [], "summary": {}}
+        return {"ok": False, "error": _failed("/agent/graph", e, "knowledge graph unavailable"),
+                "nodes": [], "edges": [], "summary": {}}
 
 
 @app.post("/agent/kg/build")
@@ -299,7 +308,7 @@ def graph_build(req: GraphBuild, authorization: str | None = Header(default=None
     try:
         return kg.build_graph(req.topic, req.video_ids)
     except Exception as e:
-        return {"ok": False, "error": redact(e, 240)}
+        return {"ok": False, "error": _failed("/agent/kg/build", e, "graph build failed")}
 
 
 @app.get("/agent/recursion")
@@ -307,7 +316,8 @@ def recursion(topic: str = "ai_stem", limit: int = 30):
     try:
         return {"ok": True, "topic": topic, "runs": kg.recursion_runs(topic, limit)}
     except Exception as e:
-        return {"ok": False, "error": redact(e, 240), "runs": []}
+        return {"ok": False, "error": _failed("/agent/recursion", e, "recursion runs unavailable"),
+                "runs": []}
 
 
 @app.post("/agent/recursion/replay")
@@ -316,7 +326,7 @@ def recursion_replay(req: RecursionReplay, authorization: str | None = Header(de
     try:
         return kg.replay_benchmark(req.topic, req.target_video_id, req.add_to_graph)
     except Exception as e:
-        return {"ok": False, "error": redact(e, 240)}
+        return {"ok": False, "error": _failed("/agent/recursion/replay", e, "replay failed")}
 
 
 # ---------- R1: dynamic curriculum (Duolingo-style) ----------
@@ -353,7 +363,7 @@ def learn_propose(req: Propose):
         return {"ok": True, "goal_id": goal_id, "subject": req.subject, "kind": req.kind,
                 "paths": paths, "titles": titles}
     except Exception as e:
-        return {"ok": False, "error": redact(e, 200)}
+        return {"ok": False, "error": _failed("/agent/learn/propose", e, "could not propose a course")}
 
 
 class Choose(BaseModel):
@@ -368,7 +378,7 @@ def learn_choose(req: Choose):
         n = db.choose_path(req.goal_id, req.path_id, req.titles)
         return {"ok": True, "units": n, **learn_course(req.goal_id)}
     except Exception as e:
-        return {"ok": False, "error": redact(e, 200)}
+        return {"ok": False, "error": _failed("/agent/learn/choose", e, "could not choose a path")}
 
 
 @app.get("/agent/learn/course")
@@ -402,7 +412,7 @@ def pub_publish(req: Publish, authorization: str | None = Header(default=None)):
                                   req.widget, req.title, req.spec)
         return {"ok": True, "id": aid}
     except Exception as e:
-        return {"ok": False, "error": redact(e, 200)}
+        return {"ok": False, "error": _failed("/pub/artifact", e, "could not publish")}
 
 
 @app.get("/pub/feed")
@@ -410,7 +420,7 @@ def pub_feed(sort: str = "hot"):
     try:
         return {"ok": True, "items": db.feed(sort)}
     except Exception as e:
-        return {"ok": False, "error": redact(e, 200), "items": []}
+        return {"ok": False, "error": _failed("/pub/feed", e, "feed unavailable"), "items": []}
 
 
 class Vote(BaseModel):
@@ -424,7 +434,7 @@ def pub_vote(req: Vote, authorization: str | None = Header(default=None)):
     try:
         return {"ok": True, "votes": db.vote(req.artifact_id, voter)}
     except Exception as e:
-        return {"ok": False, "error": redact(e, 200)}
+        return {"ok": False, "error": _failed("/pub/vote", e, "could not record vote")}
 
 
 class Fork(BaseModel):
@@ -438,7 +448,7 @@ def pub_fork(req: Fork, authorization: str | None = Header(default=None)):
         nid = db.fork_artifact(req.artifact_id, owner)
         return {"ok": bool(nid), "id": nid}
     except Exception as e:
-        return {"ok": False, "error": redact(e, 200)}
+        return {"ok": False, "error": _failed("/pub/fork", e, "could not fork")}
 
 
 def main():
