@@ -1,0 +1,12 @@
+{
+  "name": "domutils",
+  "version": "4.1.2",
+  "private": true,
+  "type": "module",
+  "exports": "./index.js",
+  "description": "Temporary domutils 4 shim re-exporting domhandler's isTag for cheerio 1.2.0 until cheerio-select ships a domutils 4 release",
+  "dependencies": {
+    "domhandler": "^5.0.3",
+    "domutils-v4": "npm:domutils@^4.1.2"
+  }
+}
