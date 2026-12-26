@@ -30,7 +30,7 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 from types import SimpleNamespace
-from typing import TYPE_CHECKING, Any, Callable, cast
+from typing import TYPE_CHECKING, Any, Callable, Sequence, cast, override
 
 if TYPE_CHECKING:
     from openai.types.chat import ChatCompletionMessageParam
@@ -756,6 +756,146 @@ class OpenAIBackend:
         return ""
 
 
+OPENCODE_BASE_URL = "https://opencode.ai/inference/go/openai/v1"
+OPENCODE_DEFAULT_MODELS = ("glm-5.3-flash", "deepseek-v4.1-flash", "qwen3.8-flash")
+
+
+def opencode_key() -> str:
+    return (os.environ.get("OPENCODE_API_KEY", "").strip()
+            or os.environ.get("OPENCODE_API_KEY_SHARED", "").strip())
+
+
+def opencode_configured() -> bool:
+    return bool(opencode_key())
+
+
+def opencode_model_chain() -> list[str]:
+    primary = os.environ.get("OPENCODE_MODEL", "").strip() or OPENCODE_DEFAULT_MODELS[0]
+    raw = os.environ.get("OPENCODE_FALLBACK_MODELS", "").strip()
+    if not raw:
+        fallbacks = list(OPENCODE_DEFAULT_MODELS[1:])
+    else:
+        fallbacks = [part.strip() for part in raw.split(",") if part.strip()]
+    out: list[str] = []
+    for model in [primary, *fallbacks]:
+        if model and model not in out:
+            out.append(model)
+    return out
+
+
+class OpenCodeBackend(OpenAIBackend):
+    """OpenCode Go subscription models via the OpenAI-compatible Go endpoint."""
+
+    def __init__(self, api_key: str, models: Sequence[str] | None = None):
+        from openai import OpenAI
+        chain = list(models) if models is not None else opencode_model_chain()
+        self.models = chain or list(OPENCODE_DEFAULT_MODELS)
+        self.model = self.models[0]
+        self.model_name = self.model
+        self.free_chain = False
+        self.call_count = 0
+        self._local = threading.local()
+        self.client = OpenAI(
+            base_url=os.environ.get("OPENCODE_BASE_URL", OPENCODE_BASE_URL),
+            api_key=api_key,
+            timeout=float(os.environ.get("OPENCODE_TIMEOUT_S", "90")),
+            max_retries=0,
+            default_headers={"x-opencode-session": os.environ.get("OPENCODE_SESSION_ID", "8kedu-server")},
+        )
+
+    def _run_chain(self, messages: Any, *, formats: list[dict[str, Any] | None],
+                   validate: Callable[[str], bool] | None,
+                   max_tokens: int, temperature: float) -> str:
+        attempts: list[free_models.AttemptLog] = []
+        last_error: Exception | None = None
+        for model in self.models:
+            for fmt in formats:
+                self.call_count += 1
+                kwargs: dict[str, Any] = {
+                    "model": model,
+                    "messages": messages,
+                    "max_tokens": max_tokens,
+                    "temperature": temperature,
+                }
+                if fmt is not None:
+                    kwargs["response_format"] = fmt
+                try:
+                    response = self.client.chat.completions.create(**kwargs)
+                except Exception as error:  # noqa: BLE001 - one model failing falls through to the next
+                    last_error = error
+                    status = getattr(error, "status_code", None)
+                    attempts.append({
+                        "model": model, "attempt": len(attempts) + 1,
+                        "status": f"http_{status}" if isinstance(status, int) else "error",
+                        "error": str(error)[:240],
+                    })
+                    continue
+                raw_content = response.choices[0].message.content
+                content = raw_content.strip() if isinstance(raw_content, str) else ""
+                if not content:
+                    attempts.append({"model": model, "attempt": len(attempts) + 1,
+                                     "status": "empty", "error": "empty response"})
+                    continue
+                if validate is not None and not validate(content):
+                    attempts.append({"model": model, "attempt": len(attempts) + 1,
+                                     "status": "invalid_json", "error": "response was not valid JSON"})
+                    continue
+                served = getattr(response, "model", None)
+                final_model = served if isinstance(served, str) and served else model
+                for entry in attempts:
+                    entry["final_model"] = final_model
+                attempts.append({"model": final_model, "attempt": len(attempts) + 1,
+                                 "status": "ok", "final_model": final_model})
+                self._set_attempts(attempts, final_model)
+                usage = _response_usage(response)
+                self._set_telemetry(provider="opencode-go", usage=usage,
+                                    cost_usd=_usage_cost(usage))
+                return cast(str, content)
+        last_attempt = attempts[-1].get("model") if attempts else None
+        final_model = last_attempt or self.model
+        for entry in attempts:
+            entry.setdefault("final_model", final_model)
+        self._set_attempts(attempts, final_model)
+        self._set_telemetry(provider="opencode-go")
+        detail = str(last_error)[:160] if last_error else "no model returned content"
+        raise free_models.AllModelsFailedError(
+            f"all OpenCode Go models failed: {detail}", attempts=attempts)
+
+    @override
+    def ask_text(self, prompt: str, system: str | None = None) -> str:
+        self._set_attempts([], "")
+        self._set_telemetry(provider="opencode-go")
+        messages: list[ChatCompletionMessageParam] = [
+            {"role": "system", "content": system or ""},
+            {"role": "user", "content": prompt},
+        ]
+        return self._run_chain(messages, formats=[None], validate=None,
+                               max_tokens=KEDU_MAX_TOKENS, temperature=0.2)
+
+    @override
+    def ask(self, frame: Path, context: str, max_px: int | None = None,
+            system: str | None = None) -> str:
+        self._set_attempts([], "")
+        self._set_telemetry(provider="opencode-go")
+        img = base64.standard_b64encode(_jpeg_bytes(frame, max_px)).decode()
+        messages: list[ChatCompletionMessageParam] = [
+            {"role": "system", "content": system or SYSTEM},
+            {"role": "user", "content": [
+                {"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{img}"}},
+                {"type": "text", "text": f'Teacher is saying: "{context}"\n\nEmit the concept spec JSON.'},
+            ]},
+        ]
+        return self._run_chain(
+            messages,
+            formats=[
+                {"type": "json_schema", "json_schema": {"name": "concept", "schema": CONCEPT_SCHEMA}},
+                {"type": "json_object"},
+                None,
+            ],
+            validate=lambda text: extract_json(text) is not None,
+            max_tokens=KEDU_MAX_TOKENS, temperature=0.1)
+
+
 class AnthropicClient:
     """The subset of `client.chat.completions.create` that OpenAIBackend uses, translated to
     Anthropic's native Messages API. The native API has no response_format, so both json_schema
@@ -967,10 +1107,7 @@ def make_backend(name: str):
             model=os.environ.get("KEDU_MODEL", "gemini-helium"),
         )
     if name == "openrouter":
-        key = os.environ.get("OPENROUTER_API_KEY")
-        if key is None or not key:
-            raise SystemExit("openrouter backend needs OPENROUTER_API_KEY")
-        return openrouter_backend(key)
+        return platform_backend()
     return OpenAIBackend(
         base_url=os.environ.get("KEDU_BASE_URL", "http://localhost:8000/v1"),
         api_key=os.environ.get("KEDU_API_KEY", "none"),
@@ -979,8 +1116,7 @@ def make_backend(name: str):
 
 
 def openrouter_backend(api_key: str, model: str | None = None):
-    """OpenRouter (OpenAI-compatible) vision backend. Used per-request by the server, where
-    the credit system — not the CLI KEDU_ALLOW_CLOUD guard — meters the spend."""
+    """OpenRouter free-chain vision backend (used for BYOK and as the platform fallback)."""
     return OpenAIBackend(
         base_url="https://openrouter.ai/api/v1",
         api_key=api_key,
@@ -988,6 +1124,20 @@ def openrouter_backend(api_key: str, model: str | None = None):
         free_chain=True,
         timeout=free_models.total_timeout_s(),
     )
+
+
+def platform_backend(model: str | None = None):
+    """The platform vision backend: OpenCode Go when configured, else the OpenRouter free chain."""
+    key = opencode_key()
+    if key:
+        chain = opencode_model_chain()
+        if model is not None and model != "" and model in chain:
+            chain = [model, *[item for item in chain if item != model]]
+        return OpenCodeBackend(key, chain)
+    or_key = os.environ.get("OPENROUTER_API_KEY", "")
+    if not or_key:
+        raise SystemExit("platform backend needs OPENCODE_API_KEY(_SHARED) or OPENROUTER_API_KEY")
+    return openrouter_backend(or_key, model)
 
 
 BACKEND_CHOICES = ["mlx", "lmstudio", "vllm", "gemini", "openai", "openrouter"]

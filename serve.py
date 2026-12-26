@@ -53,8 +53,8 @@ from agent.usage import auth_method_from_user, country_from_headers, sanitize_co
 from catalog import api as catalog_api
 
 from analyze import (BACKEND_CHOICES, CLOUD_BACKENDS, AnthropicBackend, OpenAIBackend, ResponsesBackend,
-                     compose_system, detect_genre, extract_json, make_backend, openrouter_backend,
-                     resolve_frame, valid)
+                     compose_system, detect_genre, extract_json, make_backend, opencode_configured,
+                     opencode_model_chain, openrouter_backend, platform_backend, resolve_frame, valid)
 
 class _Frame(TypedDict):
     time: float
@@ -914,6 +914,18 @@ def _record_attempts(ev: dict[str, object], use: object) -> None:
         ev["cooldown_skips"] = len(skips)
 
 
+def _platform_provider() -> str:
+    return "opencode-go" if opencode_configured() else "openrouter"
+
+
+def _platform_model() -> str:
+    return opencode_model_chain()[0] if opencode_configured() else free_models.primary_model()
+
+
+def _platform_models() -> list[str]:
+    return opencode_model_chain() if opencode_configured() else free_models.configured_chain()
+
+
 def _inference_meta(req: object, metered: bool) -> tuple[str, str]:
     engine = str(getattr(req, "engine", "") or "")
     if engine in ("lmstudio", "ollama"):
@@ -925,15 +937,15 @@ def _inference_meta(req: object, metered: bool) -> tuple[str, str]:
     if engine == "siwc":
         return "byok", "chatgpt"
     if engine == "openrouter":
-        return "platform_free", "openrouter"
+        return "platform_free", _platform_provider()
     if bool(getattr(req, "cloud", False)):
         with _cloud_cfg_lock:
             cfg = dict(_cloud_cfg)
         if cfg.get("base_url", ""):
             return "custom", "custom"
-        return ("platform_free", "openrouter") if metered else ("byok", "openrouter")
+        return ("platform_free", _platform_provider()) if metered else ("byok", "openrouter")
     if _default_is_metered():
-        return "platform_free", "openrouter"
+        return "platform_free", _platform_provider()
     return "local", str(info.get("backend") or "local")
 
 
@@ -1470,16 +1482,19 @@ def _cloud_ctx(handle: str) -> tuple[_VisionBackend, bool, str]:
         return b, False, cfg.get("model") or "custom"
     if not _db:
         raise CloudUnavailable("billing offline")
-    mdl = free_models.primary_model()
     key = _keys_for(handle).get("openrouter")
     if key is not None and key != "":
+        mdl = free_models.primary_model()
         return openrouter_backend(key, mdl), False, mdl
-    platform = os.environ.get("OPENROUTER_API_KEY")
-    if platform is None or platform == "":
+    platform = os.environ.get("OPENROUTER_API_KEY", "")
+    if not platform and not opencode_configured():
         raise CloudUnavailable("cloud not configured (no OPENROUTER_API_KEY)")
     if _credits(handle) <= 0:
         raise CloudUnavailable("out of credits — add your own OpenRouter key or use the local model")
-    return openrouter_backend(platform, mdl), True, mdl
+    use = platform_backend()
+    backend_name = getattr(use, "model_name", "")
+    resolved = backend_name if isinstance(backend_name, str) and backend_name else _platform_model()
+    return use, True, resolved
 
 
 LMSTUDIO_URL = os.environ.get("KEDU_LMSTUDIO_URL", "http://127.0.0.1:1234/v1")
@@ -1647,10 +1662,11 @@ def engine_catalogue() -> list[dict[str, object]]:
         # what keeps it out of a picker's selectable list: a request would still be refused.
         out.append({"id": "siwc", "label": "ChatGPT plan · BYOS", "model": "", "models": [],
                     "metered": False, "auth": True, "available": False, "needs_sign_in": True})
-    if os.environ.get("OPENROUTER_API_KEY", ""):
-        out.append({"id": "openrouter", "label": "OpenRouter · metered",
-                    "model": free_models.primary_model(),
-                    "models": free_models.configured_chain(), "metered": True, "auth": True})
+    if os.environ.get("OPENROUTER_API_KEY", "") or opencode_configured():
+        label = "OpenCode Go · metered" if opencode_configured() else "OpenRouter · metered"
+        out.append({"id": "openrouter", "label": label,
+                    "model": _platform_model(),
+                    "models": _platform_models(), "metered": True, "auth": True})
     for e in out:
         e.setdefault("available", True)
     return out
@@ -1744,15 +1760,17 @@ def _resolve_engine(engine: str, model: str, authorization: str | None,
         return ResponsesBackend(_siwc_token, chosen), False, chosen
     if engine == "openrouter":
         handle = _paying_handle(authorization, "OpenRouter")
-        key = os.environ.get("OPENROUTER_API_KEY", "")
-        if not key:
+        if not opencode_configured() and not os.environ.get("OPENROUTER_API_KEY", ""):
             raise CloudUnavailable("cloud not configured (no OPENROUTER_API_KEY)")
         if _db is None:
             raise CloudUnavailable("out of credits")
         if _credits(handle) <= 0:
             raise CloudUnavailable("out of credits")
-        chosen = model or free_models.primary_model()
-        return openrouter_backend(key, chosen), True, chosen
+        use = platform_backend(model or None)
+        backend_name = getattr(use, "model_name", "")
+        resolved = backend_name if isinstance(backend_name, str) and backend_name else _platform_model()
+        chosen = model if model in _platform_models() else resolved
+        return use, True, chosen
     raise CloudUnavailable(f"unknown engine {engine!r}")
 
 
@@ -1909,6 +1927,8 @@ def _free_model_error_message(error: Exception) -> str:
     if isinstance(error, free_models.NoCertifiedModelError):
         return "no certified free model is available right now — try again later"
     if isinstance(error, free_models.AllModelsFailedError):
+        if "OpenCode" in str(error):
+            return "the platform model failed — try again later"
         return "all free models failed — try again later"
     return "the free model could not answer — try again later"
 
@@ -3042,7 +3062,7 @@ _ingest_meta: dict[str, dict[str, str]] = {}
 
 def _backend_inference(backend: str) -> tuple[str, str]:
     if backend == "openrouter":
-        return "platform_free", "openrouter"
+        return "platform_free", _platform_provider()
     if backend in ("lmstudio", "ollama", "vllm", "mlx"):
         return "local", backend
     with _cloud_cfg_lock:
@@ -3240,7 +3260,7 @@ def _release_ingest(ident: _Identity) -> None:
 def _ingest_backend() -> str:
     # prefer cloud for live ingest (fast, concurrent); fall back to whatever's configured locally
     return (os.environ.get("KEDU_INGEST_BACKEND", "")
-            or ("openrouter" if os.environ.get("OPENROUTER_API_KEY", "")
+            or ("openrouter" if os.environ.get("OPENROUTER_API_KEY", "") or opencode_configured()
                 else (os.environ.get("KEDU_BACKEND", "") or "vllm")))
 
 
@@ -3453,7 +3473,8 @@ def billing(authorization: str | None = Header(default=None)):
     cfg = _public_cloud_cfg()
     b["cloud_endpoint"] = cfg
     b["is_admin"] = bool(ident.get("is_admin", False))
-    b["cloud_available"] = cfg["configured"] or b["has_own_key"] or bool(os.environ.get("OPENROUTER_API_KEY"))
+    b["cloud_available"] = (cfg["configured"] or b["has_own_key"]
+                            or bool(os.environ.get("OPENROUTER_API_KEY")) or opencode_configured())
     b["authenticated"] = True
     try:
         used = _ingest_used(h)
@@ -3461,7 +3482,7 @@ def billing(authorization: str | None = Header(default=None)):
         used = None
     b["ingest"] = {"used": used,
                    "limit": None if ident.get("is_admin", False) else _ingest_per_day()}
-    b["model"] = cfg["model"] or free_models.primary_model()
+    b["model"] = cfg["model"] or _platform_model()
     return b
 
 
