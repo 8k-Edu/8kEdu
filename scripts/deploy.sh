@@ -34,7 +34,31 @@ case "${1:-}" in
 esac
 
 log() { printf '[deploy %s] %s\n' "$(date +%H:%M:%S)" "$*"; }
-die() { log "FAILED: $*"; exit 1; }
+DEPLOY_START_MS=""
+STEP_T0_MS=""
+STEP_PARTS=()
+now_ms() { python3 -c 'import time; print(int(time.time() * 1000))'; }
+record_ops_metric() {
+  local status=$1 sha=$2 total steps meta
+  [ -n "$DEPLOY_START_MS" ] || return 0
+  total=$(( $(now_ms) - DEPLOY_START_MS ))
+  steps='{}'
+  if [ "${#STEP_PARTS[@]}" -gt 0 ]; then
+    local IFS=,
+    steps="{${STEP_PARTS[*]}}"
+  fi
+  meta=$(printf '{"sha":"%s","branch":"%s","steps_ms":%s}' "$sha" "$BRANCH" "$steps")
+  bash "$ROOT/scripts/record-ops-event.sh" deploy "$status" "$total" "$meta" >/dev/null 2>&1 || true
+}
+add_step() {
+  local now dur
+  [ -n "$STEP_T0_MS" ] || return 0
+  now=$(now_ms)
+  dur=$((now - STEP_T0_MS))
+  STEP_T0_MS=$now
+  STEP_PARTS+=("\"$1\":$dur")
+}
+die() { log "FAILED: $*"; record_ops_metric failed "${SHA:-${OLD:-none}}"; exit 1; }
 require_cmd() {
   command -v "$1" >/dev/null 2>&1 || die "$1 not found on PATH. Install prerequisites first (docs/DEPLOY_ON_SERVER.md §1): uv (curl -LsSf https://astral.sh/uv/install.sh | sh), Node 22 with npm (NodeSource setup_22.x), postgresql-client, git, curl, flock, python3"
 }
@@ -87,6 +111,8 @@ done
 if [ -z "${KEDU_RESTART_CMD:-}" ]; then
   require_cmd "${SYSTEMCTL[0]}"
 fi
+DEPLOY_START_MS=$(now_ms)
+STEP_T0_MS=$DEPLOY_START_MS
 
 swap() { # atomically exchange two existing paths
   python3 - "$1" "$2" <<'PY' && return 0
@@ -115,16 +141,19 @@ if [ -z "${KEDU_DEPLOY_REEXEC:-}" ] && ! git diff --quiet "$OLD" HEAD -- scripts
 fi
 SHA=$(git rev-parse HEAD)
 log "at ${SHA:0:12}"
+add_step update
 
 log "2/9 dependencies"
 uv sync --frozen --quiet
 if [ ! -f "$APP/node_modules/.package-lock.json" ] || [ "$APP/package-lock.json" -nt "$APP/node_modules/.package-lock.json" ]; then
   (cd "$APP" && npm ci --no-audit --no-fund --loglevel=error)
 fi
+add_step deps
 
 log "3/9 schema gate"
 "$ROOT/scripts/check-migrations.sh" \
   || die "the server schema is behind supabase/migrations; nothing live changed"
+add_step schema
 
 log "4/9 build"
 for t in "${TARGETS[@]}"; do
@@ -132,6 +161,7 @@ for t in "${TARGETS[@]}"; do
   (cd "$APP" && npx vite build --outDir "$t-new" --emptyOutDir --logLevel warn) \
     || die "vite build for $t"
 done
+add_step build
 
 log "5/9 leak check"
 NEW_DIRS=()
@@ -140,9 +170,11 @@ if ! "$ROOT/scripts/check-build.sh" "${NEW_DIRS[@]}" 2>&1; then
   for t in "${TARGETS[@]}"; do rm -rf "$APP/$t-new"; done
   die "a build carries files that must never be served; live dirs untouched"
 fi
+add_step leak_check
 
 log "6/9 database backup"
 "$ROOT/scripts/backup-db.sh" || die "pre-deploy backup failed; nothing live changed"
+add_step backup
 
 log "7/9 swap builds in"
 SWAPPED=()
@@ -157,6 +189,7 @@ for t in "${TARGETS[@]}"; do
     CREATED+=("$t")
   fi
 done
+add_step swap
 
 rollback() {
   local failed=0 t
@@ -211,6 +244,7 @@ if ! restart_services; then
   fi
   die "service restart failed AND rollback was incomplete; see errors above"
 fi
+add_step restart
 
 log "9/9 smoke: $SMOKE_URL"
 for i in $(seq "$SMOKE_TRIES"); do
@@ -219,6 +253,8 @@ for i in $(seq "$SMOKE_TRIES"); do
       find "$APP" -maxdepth 1 -name "$t.bak-*" ! -name "$t.bak-$STAMP" -exec rm -rf {} +
     done
     echo "$SHA" > "$DEPLOYED_SHA"
+    add_step smoke
+    record_ops_metric ok "$SHA"
     log "deployed ${SHA:0:12}; backups: ${SWAPPED[*]/%/.bak-$STAMP}"
     exit 0
   fi

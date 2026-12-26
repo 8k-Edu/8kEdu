@@ -113,6 +113,18 @@ def _attempts(value: Any) -> list[Mapping[str, Any]]:
     return [item for item in value if isinstance(item, Mapping)]
 
 
+def _mapping(value: Any) -> Mapping[str, Any]:
+    if isinstance(value, Mapping):
+        return value
+    if isinstance(value, str):
+        try:
+            parsed = json.loads(value)
+        except ValueError:
+            return {}
+        return parsed if isinstance(parsed, Mapping) else {}
+    return {}
+
+
 def _day_rows(rows: Mapping[str, Any], key: str) -> list[Mapping[str, Any]]:
     raw = rows.get(key)
     if not isinstance(raw, list):
@@ -289,6 +301,13 @@ def aggregate_usage(rows: Mapping[str, Any], days: int) -> dict[str, Any]:
                         int(cost_bucket["free_model_nonzero_cost_requests"]) + 1)
 
     ingest_durations: list[float] = []
+    deploy_durations: list[float] = []
+    deploy_failures = 0
+    last_deploy: dict[str, Any] | None = None
+    image_counts: dict[str, int] = defaultdict(int)
+    image_durations: dict[str, list[float]] = defaultdict(list)
+    image_sizes: dict[str, int] = {}
+    image_last: dict[str, str] = {}
     for row in usage_rows:
         handle = str(row.get("handle") or "unknown")
         day = _day(row.get("created_at"))
@@ -309,6 +328,35 @@ def aggregate_usage(rows: Mapping[str, Any], days: int) -> dict[str, Any]:
                     bump(handle, day, "frames_analyzed", frames)
             else:
                 bump(handle, day, "video_analyses_failed")
+        elif kind == "deploy":
+            duration = _number(row.get("duration_ms"))
+            if duration is not None:
+                deploy_durations.append(duration)
+            if status != "ok":
+                deploy_failures += 1
+            meta = _mapping(row.get("metadata"))
+            steps = meta.get("steps_ms")
+            last_deploy = {
+                "created_at": row.get("created_at"),
+                "status": status or "unknown",
+                "duration_ms": duration,
+                "sha": meta.get("sha"),
+                "branch": meta.get("branch"),
+                "steps_ms": dict(steps) if isinstance(steps, Mapping) else {},
+            }
+        elif kind == "image_build":
+            meta = _mapping(row.get("metadata"))
+            image = str(meta.get("image") or "unknown")
+            image_counts[image] += 1
+            duration = _number(row.get("duration_ms"))
+            if duration is not None:
+                image_durations[image].append(duration)
+            size = _number(meta.get("size_bytes"))
+            if size is not None and size > 0:
+                image_sizes[image] = int(size)
+            created = row.get("created_at")
+            if created is not None:
+                image_last[image] = str(created)
         error = row.get("error")
         if isinstance(error, str) and error.strip():
             bump(handle, day, "errors")
@@ -396,6 +444,18 @@ def aggregate_usage(rows: Mapping[str, Any], days: int) -> dict[str, Any]:
             "message": f"{free_nonzero} platform free-model request(s) reported nonzero cost",
         })
 
+    ops_images = [
+        {
+            "image": image,
+            "builds": image_counts[image],
+            **percentiles(image_durations[image]),
+            "size_bytes": image_sizes.get(image),
+            "size_mb": (round(image_sizes[image] / 1048576, 1)
+                        if image_sizes.get(image) is not None else None),
+            "last_at": image_last.get(image),
+        }
+        for image in sorted(image_counts, key=lambda name: (-image_counts[name], name))
+    ]
     return {
         "days": days,
         "new_accounts_total": new_accounts_total,
@@ -436,6 +496,14 @@ def aggregate_usage(rows: Mapping[str, Any], days: int) -> dict[str, Any]:
             "nonzero_cost_requests": nonzero_cost,
             "free_model_nonzero_cost_requests": free_nonzero,
             "by_day": cost_days,
+        },
+        "ops": {
+            "deploys": {
+                "failures": deploy_failures,
+                **percentiles(deploy_durations),
+                "last": last_deploy,
+            },
+            "image_builds": ops_images,
         },
         "alerts": alerts,
     }

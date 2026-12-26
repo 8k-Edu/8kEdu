@@ -115,6 +115,11 @@ def test_gateway_health_and_file_logging():
     cloud = (CONTAINMENT / "contain-analyze-cloud.sh").read_text()
     reasoner = (CONTAINMENT / "analyze-contained.sh").read_text()
     assert "wait_gateway_running()" in common
+    assert "build_image()" in common
+    assert "record_image_build" in common
+    assert "record-ops-event.sh" in common
+    assert 'build_image "$SB"' in reasoner
+    assert 'build_image "$GW_IMG"' in cloud
     for script in (cloud, reasoner):
         assert 'wait_gateway_running "$GW"' in script
         assert 'docker image inspect "$GW_IMG"' not in script
