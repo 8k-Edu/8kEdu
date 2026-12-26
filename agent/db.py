@@ -368,6 +368,8 @@ def _event_values(keys: tuple[str, ...], payload: dict[str, Any]) -> list[Any]:
     values: list[Any] = []
     for key in keys:
         value = payload.get(key)
+        if key == "cooldown_skips" and value is None:
+            value = 0
         if key in _JSON_EVENT_KEYS and value is not None:
             value = psycopg2.extras.Json(value)
         values.append(value)
