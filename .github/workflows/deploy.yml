@@ -104,7 +104,7 @@ jobs:
             ssh-keyscan -H "$HOST" >> ~/.ssh/known_hosts 2>/dev/null
           fi
           ssh -i ~/.ssh/id_deploy -o IdentitiesOnly=yes -o BatchMode=yes "$USER@$HOST" \
-            'cd /home/ubuntu/src/8kEdu && git checkout main && scripts/deploy.sh'
+            'cd /home/ubuntu/src/8kEdu && git fetch origin main && git checkout -B main origin/main && scripts/deploy.sh'
 
       - name: verify live
         env:
