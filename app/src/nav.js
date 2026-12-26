@@ -53,7 +53,7 @@ const LECTURE_KEY = 'kedu.lastLecture'
  * @param {unknown} v
  * @returns {v is string}
  */
-const isVideoId = (v) => typeof v === 'string' && /^[\w-]{11}$/.test(v)
+export const isVideoId = (v) => typeof v === 'string' && /^[\w-]{11}$/.test(v)
 
 // The lab item reopens the lecture you were last in rather than always the sample.
 /**
