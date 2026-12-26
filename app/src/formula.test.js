@@ -33,6 +33,12 @@ test('AVERAGE / MIN / MAX / COUNT', () => {
   assert.equal(evalFormula('=MAX(A1:A3)', grid), 30)
   assert.equal(evalFormula('=COUNT(A1:A3)', grid), 3)
 })
+test('aggregates ignore text labels in a range', () => {
+  const grid = g([['home price'], [300000], ['=A2*2']])
+  assert.equal(evalFormula('=SUM(A1:A3)', grid), 900000)
+  assert.equal(evalFormula('=COUNT(A1:A3)', grid), 2)
+  assert.equal(evalFormula('=AVERAGE(A1:A3)', grid), 450000)
+})
 test('nested formula reference resolves', () => {
   // A1=5, A2==A1*2, B1==A2+1  → 11
   assert.equal(evalFormula('=A2+1', g([[5, '=A1*2'], ['=A1*2']])), 11)

@@ -33,6 +33,24 @@ function heat(v: number, lo: number, hi: number, hue = 210): string {
   return `hsl(${hue}, 65%, ${heatLightness(v, lo, hi)}%)`
 }
 
+function NumberField({ value, onChange, style }: { value: number, onChange: (value: number) => void, style?: CSSProperties }) {
+  const [draft, setDraft] = useState<string | null>(null)
+  return (
+    <input type="text" inputMode="decimal" data-number value={draft ?? String(value)}
+      onFocus={() => setDraft(String(value))}
+      onChange={e => {
+        const raw = e.target.value
+        setDraft(raw)
+        if (/^-?(?:\d+\.?\d*|\.\d+)$/.test(raw.trim())) {
+          const n = Number(raw)
+          if (Number.isFinite(n)) onChange(n)
+        }
+      }}
+      onBlur={() => setDraft(null)}
+      style={style} />
+  )
+}
+
 export const resizeMatrix = (m: Matrix, rows: number, cols: number): Matrix =>
   Array.from({ length: rows }, (_, i) =>
     Array.from({ length: cols }, (_, j) => m[i]?.[j] ?? 0))
@@ -120,11 +138,11 @@ function MatrixInput({ m, onChange, label, color = 'var(--kw-muted)', resizable 
       </div>
       <div style={{ display: 'grid', gap: 4, gridTemplateColumns: `repeat(${m[0].length}, auto)`, width: 'fit-content' }}>
         {m.map((row, i) => row.map((v, j) => (
-          <input key={`${i}-${j}`} type="number" step="0.5" value={v}
+          <NumberField key={`${i}-${j}`} value={v}
             style={{ borderColor: `color-mix(in srgb, ${color} 40%, transparent)` }}
-            onChange={e => {
+            onChange={n => {
               const next = m.map(r => [...r])
-              next[i][j] = parseFloat(e.target.value) || 0
+              next[i][j] = n
               onChange(next)
             }} />
         )))}
@@ -262,11 +280,8 @@ export function Softmax({ params, onState }: { params: SoftmaxParams, onState?: 
     <div style={card}>
       <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
         {logits.map((v, i) => (
-          <input key={i} type="number" step="0.5" value={v}
-            style={{ borderColor: ROLE.v + '55' }}
-            onChange={e => {
-              const next = [...logits]; next[i] = parseFloat(e.target.value) || 0; setLogits(next)
-            }} />
+          <NumberField key={i} value={v} style={{ borderColor: ROLE.v + '55' }}
+            onChange={n => { const next = [...logits]; next[i] = n; setLogits(next) }} />
         ))}
         <button onClick={() => logits.length > 2 && setLogits(logits.slice(0, -1))} style={{
           background: 'none', border: '1px solid var(--kw-line)', color: 'var(--kw-muted)', borderRadius: 6, width: 22, height: 22, fontSize: 12,
@@ -731,10 +746,14 @@ export function Spreadsheet({ params, onState }: { params: SpreadsheetParams, on
   const [sel, setSel] = useState({ r: 0, c: 0 })
   const [range, setRange] = useState<CellRange | null>(null) // {r0,c0,r1,c1} or null
   const dragging = useRef(false)
+  const selectedInput = useRef<HTMLInputElement>(null)
   const spotlight = new Set(params.features ?? [])
   const hi = params.highlight
 
   useEffect(() => { onState?.({ ...params, cells: grid.map(r => r.map(c => c.value)) }) }, [grid]) // eslint-disable-line
+  useEffect(() => {
+    if (document.activeElement !== selectedInput.current) selectedInput.current?.focus()
+  }, [sel.r, sel.c])
 
   useEffect(() => {
     const stop = () => { dragging.current = false }
@@ -818,7 +837,7 @@ export function Spreadsheet({ params, onState }: { params: SpreadsheetParams, on
                         background: st.fill || (isInRange && !isSel ? 'var(--kw-select-soft)' : 'transparent'),
                         writingMode: st.orient ? 'vertical-rl' : 'horizontal-tb',
                       }}>
-                      <input value={cell.value}
+                      <input ref={isSel ? selectedInput : undefined} value={cell.value}
                         onChange={e => setCell(r, c, { value: e.target.value })}
                         onFocus={() => setSel({ r, c })}
                         style={{

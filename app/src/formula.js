@@ -91,6 +91,7 @@ function rangeValues(a, b, grid, seen) {
     for (let c = Math.min(ra.c, rb.c); c <= Math.max(ra.c, rb.c); c++) {
       const raw = rawAt(grid, r, c)
       if (raw == null || raw === '') continue
+      if (typeof raw === 'string' && !raw.startsWith('=') && Number.isNaN(Number(raw))) continue
       out.push(cellNumber(colName(c) + (r + 1), grid, seen))
     }
   return out

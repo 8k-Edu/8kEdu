@@ -4,7 +4,7 @@ import { RightRail } from './RightRail'
 import AppShell from './Sidebar'
 import { buildConceptIndex, liveConcepts } from './studyguide.js'
 import {
-  CATALOG, P, Pill, formatTimelineTime, go, jsonOr, mono, thumb, useNarrow, useTheme, videoData,
+  CATALOG, P, Pill, browserFollowerId, formatTimelineTime, go, jsonOr, mono, thumb, useNarrow, useTheme, videoData,
 } from './surface'
 import { widgetColor } from './widgets'
 
@@ -33,7 +33,7 @@ interface GuideItem {
 
 interface VoteEntry {
   count: number
-  artifactId: number
+  artifactIds: number[]
 }
 
 interface LibraryVideo {
@@ -64,17 +64,20 @@ interface CardProps {
   T: Theme
   item: GuideItem
   votes?: VoteEntry
+  feedReady: boolean | null
   onVote: (item: GuideItem) => void
   narrow: boolean
 }
 
-function Card({ T, item, votes, onVote, narrow }: CardProps) {
+function Card({ T, item, votes, feedReady, onVote, narrow }: CardProps) {
   const s = item.stats
+  const voteTitle = votes ? 'upvote' : feedReady === null ? 'loading community moments…'
+    : feedReady ? 'no published moments yet' : 'community API offline — start agent/api.py'
   return (
     <article style={{ background: T.panel, border: `1px solid ${T.line}`, borderRadius: 16, padding: 16,
       display: 'grid', gridTemplateColumns: narrow ? '48px minmax(0,1fr)' : '48px minmax(0,1fr) 168px', gap: 14, alignItems: 'start' }}>
       <button onClick={() => onVote(item)} disabled={!votes}
-        title={votes ? 'upvote' : 'community API offline — start agent/api.py'}
+        title={voteTitle}
         style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 2, padding: '6px 0',
           background: 'transparent', border: `1px solid ${T.line}`, borderRadius: 9,
           color: votes?.count ? T.acc : T.faint, cursor: votes ? 'pointer' : 'not-allowed' }}>
@@ -128,6 +131,7 @@ export default function ExploreGuides() {
   const narrow = useNarrow()
   const [items, setItems] = useState<GuideItem[]>([])
   const [votes, setVotes] = useState<Record<string, VoteEntry>>({})
+  const [feedReady, setFeedReady] = useState<boolean | null>(null)
   const [live, setLive] = useState<number | null>(null)
   const [loading, setLoading] = useState(true)
 
@@ -146,11 +150,13 @@ export default function ExploreGuides() {
     }
     void boot()
     void jsonOr<PubFeedResponse | null>(`${P}/pub/feed?sort=hot`, null).then(feed => {
-      if (!alive || !feed?.ok) return
+      if (!alive) return
+      setFeedReady(Boolean(feed?.ok))
+      if (!feed?.ok) return
       const by: Record<string, VoteEntry> = {}
       for (const a of feed.items || []) {
-        const cur = by[a.video_id] || { count: 0, artifactId: a.id }
-        by[a.video_id] = { count: cur.count + Number(a.votes || 0), artifactId: cur.artifactId }
+        const cur = by[a.video_id] || { count: 0, artifactIds: [] }
+        by[a.video_id] = { count: cur.count + Number(a.votes || 0), artifactIds: [...cur.artifactIds, a.id] }
       }
       setVotes(by)
     })
@@ -160,14 +166,20 @@ export default function ExploreGuides() {
   const upvote = async (item: GuideItem) => {
     const entry = votes[item.id]
     if (!entry) return
+    const voter = browserFollowerId()
     try {
-      const res = await fetch(`${P}/pub/vote`, {
-        method: 'POST', headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ artifact_id: entry.artifactId, voter: 'demo' }),
-      })
-      const raw: unknown = res.ok ? await res.json() : null
-      const d = raw && typeof raw === 'object' ? raw as PubVoteResponse : null
-      if (d?.ok) setVotes(v => ({ ...v, [item.id]: { ...entry, count: d.votes } }))
+      const results = await Promise.all(entry.artifactIds.map(async id => {
+        const res = await fetch(`${P}/pub/vote`, {
+          method: 'POST', headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ artifact_id: id, voter }),
+        })
+        const raw: unknown = res.ok ? await res.json() : null
+        const d = raw && typeof raw === 'object' ? raw as PubVoteResponse : null
+        return d?.ok ? d.votes : null
+      }))
+      if (results.every((n): n is number => typeof n === 'number')) {
+        setVotes(v => ({ ...v, [item.id]: { ...entry, count: results.reduce((a, b) => a + b, 0) } }))
+      }
     } catch { /* offline feed stays read-only */ }
   }
 
@@ -204,12 +216,12 @@ export default function ExploreGuides() {
         <div style={{ display: 'grid', gridTemplateColumns: narrow ? '1fr' : 'minmax(0,1fr) minmax(250px,300px)', gap: 24, marginTop: 22, alignItems: 'start' }}>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
             {loading && <div style={{ color: T.faint, fontSize: 13, padding: '30px 0' }}>loading the library…</div>}
-            {items.map(it => <Card key={it.id} T={T} item={it} votes={votes[it.id]} onVote={upvote} narrow={narrow} />)}
+            {items.map(it => <Card key={it.id} T={T} item={it} votes={votes[it.id]} feedReady={feedReady} onVote={upvote} narrow={narrow} />)}
           </div>
 
           <aside style={{ position: narrow ? 'static' : 'sticky', top: 18, display: 'flex', flexDirection: 'column', gap: 14 }}>
             <div style={rail}>
-              <div style={{ fontSize: 13.5, fontWeight: 750, marginBottom: 10 }}>Teachers to follow</div>
+              <div style={{ fontSize: 13.5, fontWeight: 750, marginBottom: 10 }}>Teachers in the library</div>
               {teachers.map(t => (
                 <div key={t.name} style={{ display: 'flex', alignItems: 'center', gap: 9, padding: '6px 0' }}>
                   <span style={{ width: 26, height: 26, borderRadius: 13, background: `${T.acc}22`, color: T.acc,

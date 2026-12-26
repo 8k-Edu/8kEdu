@@ -16,7 +16,7 @@
       html { background: #0a0d08; }
       html[data-theme="light"] { background: #f5f8f1; }
       body { font-family: -apple-system, system-ui, sans-serif; background: transparent; color: var(--kw-strong, #e6edf3); }
-      input[type="number"] { width: 52px; background: var(--kw-surface, #161b22); color: var(--kw-strong, #e6edf3); border: 1px solid var(--kw-line, #30363d); border-radius: 6px; padding: 4px; text-align: center; font-size: 13px; }
+      input[type="number"], input[data-number] { width: 52px; background: var(--kw-surface, #161b22); color: var(--kw-strong, #e6edf3); border: 1px solid var(--kw-line, #30363d); border-radius: 6px; padding: 4px; text-align: center; font-size: 13px; }
       input[type="range"] { accent-color: var(--kw-select, #2f81f7); }
       button { cursor: pointer; }
       #player-box { position: relative; width: 100%; aspect-ratio: 16/9; }
@@ -24,7 +24,7 @@
         position: absolute; inset: 0; width: 100% !important; height: 100% !important;
       }
       .tl-tick { cursor: pointer; }
-      .tl-tick:hover { opacity: 1 !important; height: 22px !important; }
+      .tl-tick:hover span { opacity: 1 !important; height: 22px !important; }
       @keyframes pulse { 0%,100% { opacity: 1 } 50% { opacity: .45 } }
     </style>
   </head>

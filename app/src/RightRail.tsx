@@ -504,7 +504,7 @@ function Moments({ T, concepts, onSeek }: MomentsProps) {
           display: 'flex', gap: 10, alignItems: 'center', width: '100%', textAlign: 'left',
           background: 'none', border: 'none', cursor: 'pointer', padding: '8px 8px', borderRadius: 8,
         }}>
-          <Stamp T={T} t={c.time} onSeek={onSeek} />
+          <Stamp T={T} t={c.time} plain />
           <span style={{ fontSize: 13, color: T.sub, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
             {c.title}
           </span>
@@ -583,6 +583,12 @@ export function RightRail({ T, videoId, cues, concepts, onSeek, onMint, onGenera
     addEventListener(OPEN_EVENT, show)
     return () => removeEventListener(OPEN_EVENT, show)
   }, [])
+  useEffect(() => {
+    if (!open) return
+    const key = (e: KeyboardEvent) => { if (e.key === 'Escape') setOpen(false) }
+    addEventListener('keydown', key)
+    return () => removeEventListener('keydown', key)
+  }, [open])
   useEffect(() => { setTurns([]) }, [videoId])
   useEffect(() => { endRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' }) }, [turns])
 
@@ -740,5 +746,14 @@ export function RightRail({ T, videoId, cues, concepts, onSeek, onMint, onGenera
   // Pinned rather than sticky: a page no taller than the viewport leaves `sticky` no room to
   // travel and the panel scrolls its own tab bar off screen. The grid cell stays in flow to
   // reserve the column, and the panel is measured onto it.
-  return docked ? <div ref={slotRef} style={{ alignSelf: 'stretch' }}>{panel}</div> : panel
+  if (docked) return <div ref={slotRef} style={{ alignSelf: 'stretch' }}>{panel}</div>
+  return (
+    <>
+      {mode === 'sheet' && !hidden && (
+        <div onClick={() => setOpen(false)} role="presentation"
+          style={{ position: 'fixed', inset: 0, zIndex: 7, background: 'rgba(0,0,0,.35)' }} />
+      )}
+      {panel}
+    </>
+  )
 }
