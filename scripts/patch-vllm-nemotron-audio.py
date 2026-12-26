@@ -30,7 +30,7 @@ MARKER = "# 8kedu-patch: mlx-community 4bit stores audio convs in MLX layout alr
 
 def find_audio_py() -> Path:
     spec = importlib.util.find_spec("mlx_vlm")
-    if spec is None or not spec.submodule_search_locations:
+    if spec is None or not bool(spec.submodule_search_locations):
         # fall back to the vllm-mlx uv tool env, whose interpreter isn't the one running us
         for base in Path.home().glob(".local/share/uv/tools/vllm-mlx/lib/python*/site-packages"):
             cand = base / "mlx_vlm" / "models" / "nemotron_h_nano_omni" / "audio.py"

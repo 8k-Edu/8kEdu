@@ -7,20 +7,25 @@ import os
 import shutil
 import subprocess
 from pathlib import Path
+from typing import Any
 import urllib.request
 from agent import db
+from agent.redact import redact
 
 ROOT = Path(__file__).resolve().parent.parent
 DATA = ROOT / "data"
 
 # host uses `uv run yt-dlp`; the OpenShell sandbox has yt-dlp on PATH but no uv
-YTDLP = ["uv", "run", "yt-dlp"] if shutil.which("uv") else ["yt-dlp"]
+YTDLP = ["uv", "run", "yt-dlp"] if shutil.which("uv") is not None else ["yt-dlp"]
 if os.environ.get("KEDU_SANDBOX") == "1":
     YTDLP = YTDLP + ["--no-check-certificates"]  # proxy MITM; egress allowlist is the boundary
+# see ingest.py — no JS runtime means YouTube downloads eventually 403
+if shutil.which("deno") is None and shutil.which("node") is not None:
+    YTDLP = YTDLP + ["--js-runtimes", "node"]
 
 
 # ---------- FIND_VIDEO — discover a lecture for a concept ----------
-def find_video(query: str, n: int = 3):
+def find_video(query: str, n: int = 3) -> list[dict[str, Any]]:
     """YouTube search via yt-dlp (fast, reliable for the live loop)."""
     out = subprocess.run(
         YTDLP + [f"ytsearch{n}:{query}", "--flat-playlist",
@@ -36,18 +41,18 @@ def find_video(query: str, n: int = 3):
 
 
 # ---------- PROCESS_VIDEO — turn a video into interactive widgets (cache-aware) ----------
-def _cache_count(video_id: str):
-    return db.concepts_count(video_id)
+def _cache_count(video_id: str) -> int:
+    return int(db.concepts_count(video_id))
 
 
-def _upsert_from_disk(video_id: str):
+def _upsert_from_disk(video_id: str) -> int:
     """Fill the Supabase global cache from a locally-processed video.
     Uses db.upsert_concepts so it works on host (psycopg2) and in-sandbox (PostgREST)."""
     concepts = json.loads((DATA / video_id / "concepts.json").read_text())
-    return db.upsert_concepts(video_id, concepts)
+    return int(db.upsert_concepts(video_id, concepts))
 
 
-def process_video(video_id: str):
+def process_video(video_id: str) -> dict[str, Any]:
     """1) Supabase cache hit → reuse (the moat). 2) local disk → fill cache. 3) run engine."""
     n = _cache_count(video_id)
     if n:
@@ -58,7 +63,7 @@ def process_video(video_id: str):
     # cold: run the engine (ingest + analyze). Slow; used for genuinely new videos.
     # host uses `uv run`; the sandbox has no uv, so fall back to bare python3 there.
     import shutil
-    runner = ["uv", "run"] if shutil.which("uv") else ["python3"]
+    runner = ["uv", "run"] if shutil.which("uv") is not None else ["python3"]
     subprocess.run(runner + ["ingest.py", f"https://www.youtube.com/watch?v={video_id}"],
                    cwd=ROOT, timeout=600, check=True)
     subprocess.run(runner + ["analyze.py", "--backend", os.environ.get("KEDU_BACKEND", "lmstudio"),
@@ -80,7 +85,7 @@ def _channel_url(channel: str) -> str:
     return f"https://www.youtube.com/@{channel}/videos"
 
 
-def _monitor_apify(channel_url: str, max_items: int):
+def _monitor_apify(channel_url: str, max_items: int) -> list[dict[str, Any]]:
     """Apify YouTube scraper — the live-data sponsor path."""
     token = os.environ.get("APIFY_API_TOKEN", "")
     if not token:
@@ -88,14 +93,15 @@ def _monitor_apify(channel_url: str, max_items: int):
     payload = json.dumps({"startUrls": [{"url": channel_url}], "maxResults": max_items,
                           "type": "video"}).encode()
     req = urllib.request.Request(
-        f"https://api.apify.com/v2/acts/streamers~youtube-scraper/run-sync-get-dataset-items?token={token}",
-        data=payload, headers={"Content-Type": "application/json"})
+        "https://api.apify.com/v2/acts/streamers~youtube-scraper/run-sync-get-dataset-items",
+        data=payload,
+        headers={"Content-Type": "application/json", "Authorization": f"Bearer {token}"})
     with urllib.request.urlopen(req, timeout=120) as r:
         items = json.loads(r.read())
     return [{"id": it.get("id"), "title": it.get("title")} for it in items[:max_items] if it.get("id")]
 
 
-def _monitor_ytdlp(channel_url: str, max_items: int):
+def _monitor_ytdlp(channel_url: str, max_items: int) -> list[dict[str, Any]]:
     """yt-dlp fallback — fast, no token; keeps the live loop resilient."""
     out = subprocess.run(
         YTDLP + [channel_url, "--flat-playlist", f"--playlist-end={max_items}",
@@ -109,7 +115,7 @@ def _monitor_ytdlp(channel_url: str, max_items: int):
     return vids
 
 
-def monitor_channel(channel: str, max_items: int = 3):
+def monitor_channel(channel: str, max_items: int = 3) -> dict[str, Any]:
     """Recent uploads for a channel. Apify first (sponsor live-data), yt-dlp fallback."""
     url = _channel_url(channel)
     try:
@@ -117,10 +123,10 @@ def monitor_channel(channel: str, max_items: int = 3):
         if vids:
             return {"source": "apify", "videos": vids}
     except Exception as e:
-        apify_err = str(e)[:120]
+        apify_err = redact(e, 120)
         try:
             vids = _monitor_ytdlp(url, max_items)
             return {"source": "yt-dlp (apify fallback)", "videos": vids, "apify_error": apify_err}
         except Exception as e2:
-            return {"error": f"apify: {apify_err} | yt-dlp: {str(e2)[:120]}", "videos": []}
+            return {"error": f"apify: {apify_err} | yt-dlp: {redact(e2, 120)}", "videos": []}
     return {"source": "apify", "videos": []}

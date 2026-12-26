@@ -1,0 +1,5 @@
+[
+  { "name": "home", "path": "/", "ready": "1 lecture, 8 ways" },
+  { "name": "lecture", "path": "/?v=kCc8FmEb1nY", "ready": "read as a study guide" },
+  { "name": "study-guide", "path": "/?view=study&v=kCc8FmEb1nY", "ready": "8KEDU STUDY GUIDE" }
+]

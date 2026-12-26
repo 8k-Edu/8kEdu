@@ -1,0 +1,8 @@
+/home/projects/8kEdu/logs/*.log {
+    daily
+    rotate 14
+    compress
+    missingok
+    notifempty
+    copytruncate
+}

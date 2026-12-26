@@ -15,13 +15,26 @@ Outputs: <data>/concepts.json
 """
 
 import argparse
+import ast
 import base64
 import hashlib
 import json
 import os
+import urllib.error
+import urllib.request
+
+import siwc
+from agent import free_models
+import threading
 import re
 import time
+from dataclasses import dataclass
 from pathlib import Path
+from types import SimpleNamespace
+from typing import TYPE_CHECKING, Any, Callable, cast
+
+if TYPE_CHECKING:
+    from openai.types.chat import ChatCompletionMessageParam
 
 MLX_MODEL = os.environ.get("KEDU_MLX_MODEL", "mlx-community/Qwen2.5-VL-7B-Instruct-4bit")
 
@@ -29,13 +42,211 @@ MLX_MODEL = os.environ.get("KEDU_MLX_MODEL", "mlx-community/Qwen2.5-VL-7B-Instru
 # backend isn't truncated; set KEDU_MAX_TOKENS lower (e.g. 1024) for a plain VLM like Qwen-VL.
 KEDU_MAX_TOKENS = int(os.environ.get("KEDU_MAX_TOKENS", "6000"))
 
-CONCEPT_SCHEMA = {
+
+def _response_usage(response: Any) -> dict[str, Any]:
+    raw = getattr(response, "usage", None)
+    if raw is None:
+        return {}
+    if isinstance(raw, dict):
+        source: dict[str, Any] = raw
+    else:
+        dump = getattr(raw, "model_dump", None)
+        dumped = dump() if callable(dump) else None
+        if isinstance(dumped, dict):
+            source = dumped
+        else:
+            source = {key: getattr(raw, key) for key in (
+                "prompt_tokens", "completion_tokens", "total_tokens", "cost")
+                if hasattr(raw, key)}
+    out: dict[str, Any] = {}
+    for key in ("prompt_tokens", "completion_tokens", "total_tokens", "cost"):
+        value = source.get(key)
+        if isinstance(value, (int, float)) and not isinstance(value, bool):
+            out[key] = value
+    return out
+
+
+def _usage_cost(usage: dict[str, Any]) -> float | None:
+    value = usage.get("cost")
+    if isinstance(value, (int, float)) and not isinstance(value, bool):
+        return float(value)
+    return None
+
+@dataclass(frozen=True)
+class BuiltinWidget:
+    kind: str
+    prompt: str
+    params_schema: dict[str, Any]
+    validate: Callable[[dict[str, Any]], bool]
+
+
+def _is_number(x: object) -> bool:
+    return isinstance(x, (int, float))
+
+
+def _as_matrix(x: object) -> list[list[Any]] | None:
+    if not (
+        isinstance(x, list) and bool(x)
+        and all(
+            isinstance(row, list) and bool(row)
+            and all(_is_number(v) for v in row)
+            for row in x
+        )
+    ):
+        return None
+    return cast(list[list[Any]], x)
+
+
+def _valid_notebook(params: dict[str, Any]) -> bool:
+    cells = params.get("cells")
+    if not (isinstance(cells, list) and cells and all(isinstance(c, str) and c.strip() for c in cells)):
+        return False
+    try:
+        for cell in cells:
+            ast.parse(cell)
+    except (SyntaxError, TypeError, ValueError):
+        return False
+    return True
+
+
+def _valid_matrix_mul(params: dict[str, Any]) -> bool:
+    a, b = _as_matrix(params.get("a")), _as_matrix(params.get("b"))
+    return a is not None and b is not None and len(a[0]) == len(b)
+
+
+def _valid_attention(params: dict[str, Any]) -> bool:
+    q, k = _as_matrix(params.get("q")), _as_matrix(params.get("k"))
+    return q is not None and k is not None and len(q[0]) == len(k[0])
+
+
+def _valid_softmax(params: dict[str, Any]) -> bool:
+    logits = params.get("logits")
+    return isinstance(logits, list) and len(logits) >= 2 and all(_is_number(v) for v in logits)
+
+
+def _valid_function_plot(params: dict[str, Any]) -> bool:
+    expr = params.get("expr")
+    return isinstance(expr, str) and bool(expr.strip())
+
+
+def _valid_spreadsheet(params: dict[str, Any]) -> bool:
+    cells = params.get("cells")
+    return isinstance(cells, list) and len(cells) > 0 and all(
+        isinstance(row, list) and len(row) > 0 for row in cells)
+
+
+BUILTIN_WIDGETS: dict[str, BuiltinWidget] = {
+    widget.kind: widget for widget in (
+        BuiltinWidget(
+            kind="matrix_mul",
+            prompt="a matrix multiplication is shown/discussed → params {a, b} (2D number arrays)",
+            params_schema={
+                "required": ["a", "b"],
+                "properties": {
+                    "a": {"$ref": "#/$defs/matrix"},
+                    "b": {"$ref": "#/$defs/matrix"},
+                },
+            },
+            validate=_valid_matrix_mul,
+        ),
+        BuiltinWidget(
+            kind="attention",
+            prompt="queries/keys/attention weights → params {q, k} (2D arrays, same col count)",
+            params_schema={
+                "required": ["q", "k"],
+                "properties": {
+                    "q": {"$ref": "#/$defs/matrix"},
+                    "k": {"$ref": "#/$defs/matrix"},
+                },
+            },
+            validate=_valid_attention,
+        ),
+        BuiltinWidget(
+            kind="softmax",
+            prompt="logits→probabilities / sampling / temperature → params {logits} (numbers)",
+            params_schema={
+                "required": ["logits"],
+                "properties": {
+                    "logits": {"type": "array", "minItems": 2, "items": {"type": "number"}},
+                    "temperature": {"type": "number", "exclusiveMinimum": 0},
+                },
+            },
+            validate=_valid_softmax,
+        ),
+        BuiltinWidget(
+            kind="function_plot",
+            prompt=(
+                "a 2D single-variable curve y=f(x) ONLY → params {expr (JS, in x + slider names), sliders}.\n"
+                "  Do NOT use this for a surface, a 3D shape, or a two-variable function — it cannot render those."
+            ),
+            params_schema={
+                "required": ["expr"],
+                "properties": {
+                    "expr": {
+                        "type": "string", "pattern": "\\S",
+                        "description": "A JavaScript expression in x and the slider names.",
+                    },
+                    "sliders": {"$ref": "#/$defs/sliders"},
+                },
+            },
+            validate=_valid_function_plot,
+        ),
+        BuiltinWidget(
+            kind="notebook",
+            prompt=(
+                "CODE is visible in the frame, the concept needs real computation/simulation, OR the\n"
+                "  concept is inherently 3D or multi-variable (a surface z=f(x,y) like a loss landscape θ1²+θ2², a\n"
+                "  3D structure like a DNA double helix, a vector field, a trajectory in space).\n"
+                "  → params {cells: [python source strings], sliders}. Python runs in-browser with numpy and\n"
+                "  matplotlib (call plt.show() to display — figures render as images).\n"
+                "  For anything 3D use a 3D axis: `ax = plt.figure().add_subplot(projection='3d')` then\n"
+                "  ax.plot_surface / ax.plot / ax.scatter (e.g. a helix: x=cos t, y=sin t, z=t). Prefer a 3D\n"
+                "  matplotlib plot over squeezing a spatial concept into a flat widget.\n"
+                "  Translate the frame's code faithfully (torch → numpy). Slider names are injected as global\n"
+                "  variables (floats — wrap int(x) as needed).\n"
+                "  params.cells is REQUIRED for notebook — 1-3 python strings that actually compute and\n"
+                "  print/plot the result. A notebook spec without cells is INVALID and will be discarded."
+            ),
+            params_schema={
+                "required": ["cells"],
+                "properties": {
+                    "cells": {"type": "array", "minItems": 1, "items": {"type": "string", "pattern": "\\S"}},
+                    "sliders": {"$ref": "#/$defs/sliders"},
+                },
+            },
+            validate=_valid_notebook,
+        ),
+        BuiltinWidget(
+            kind="spreadsheet",
+            prompt=(
+                "an Excel/spreadsheet screen (a grid of cells) is shown → params\n"
+                "  {cells: 2D array of the visible values (headers + a few real rows, at most 5 rows by 8 columns), features:\n"
+                "  which of wrap/merge_center/orientation/bold/currency/percent this moment teaches,\n"
+                "  highlight: {row,col} of the focal cell}. Use the ACTUAL text/numbers in the frame."
+            ),
+            params_schema={
+                "required": ["cells"],
+                "properties": {
+                    "cells": {
+                        "type": "array", "minItems": 1,
+                        "items": {"type": "array", "minItems": 1},
+                    },
+                },
+            },
+            validate=_valid_spreadsheet,
+        ),
+    )
+}
+
+ALLOWED = set(BUILTIN_WIDGETS)
+
+CONCEPT_SCHEMA: dict[str, Any] = {
     "type": "object",
     "properties": {
         "has_concept": {"type": "boolean"},
         "widget": {
             "type": "string",
-            "enum": ["matrix_mul", "attention", "softmax", "function_plot", "notebook", "spreadsheet", "none"],
+            "enum": [*BUILTIN_WIDGETS, "none"],
         },
         "title": {"type": "string"},
         "explanation": {"type": "string"},
@@ -74,31 +285,14 @@ CONCEPT_SCHEMA = {
     "required": ["has_concept", "widget", "title", "explanation", "params"],
 }
 
-SYSTEM = """You turn lecture stills into interactive widget specs. You see one frame from a
+WIDGET_PROMPT = "\n".join(f"- {widget.kind}: {widget.prompt}" for widget in BUILTIN_WIDGETS.values())
+WIDGET_KINDS = "|".join([*BUILTIN_WIDGETS, "none"])
+
+SYSTEM = f"""You turn lecture stills into interactive widget specs. You see one frame from a
 technical lecture plus what the teacher said around that moment.
 
 If the frame teaches a concept a student could MANIPULATE, emit a spec:
-- matrix_mul: a matrix multiplication is shown/discussed → params {a, b} (2D number arrays)
-- attention: queries/keys/attention weights → params {q, k} (2D arrays, same col count)
-- softmax: logits→probabilities / sampling / temperature → params {logits} (numbers)
-- function_plot: a 2D single-variable curve y=f(x) ONLY → params {expr (JS, in x + slider names), sliders}.
-  Do NOT use this for a surface, a 3D shape, or a two-variable function — it cannot render those.
-- notebook: CODE is visible in the frame, the concept needs real computation/simulation, OR the
-  concept is inherently 3D or multi-variable (a surface z=f(x,y) like a loss landscape θ1²+θ2², a
-  3D structure like a DNA double helix, a vector field, a trajectory in space).
-  → params {cells: [python source strings], sliders}. Python runs in-browser with numpy and
-  matplotlib (call plt.show() to display — figures render as images).
-  For anything 3D use a 3D axis: `ax = plt.figure().add_subplot(projection='3d')` then
-  ax.plot_surface / ax.plot / ax.scatter (e.g. a helix: x=cos t, y=sin t, z=t). Prefer a 3D
-  matplotlib plot over squeezing a spatial concept into a flat widget.
-  Translate the frame's code faithfully (torch → numpy). Slider names are injected as global
-  variables (floats — wrap int(x) as needed).
-  params.cells is REQUIRED for notebook — 1-3 python strings that actually compute and
-  print/plot the result. A notebook spec without cells is INVALID and will be discarded.
-- spreadsheet: an Excel/spreadsheet screen (a grid of cells) is shown → params
-  {cells: 2D array of the visible values (headers + a few real rows), features:
-  which of wrap/merge_center/orientation/bold/currency/percent this moment teaches,
-  highlight: {row,col} of the focal cell}. Use the ACTUAL text/numbers in the frame.
+{WIDGET_PROMPT}
 
 Prefer notebook when the teacher is showing runnable code; prefer the simpler widgets when
 the concept is a single manipulable object.
@@ -117,10 +311,8 @@ widget="none" but put a direct, concrete answer to their question (grounded in t
 and what the teacher said) in the "explanation" field.
 
 Reply with ONLY a JSON object:
-{"has_concept": bool, "widget": "matrix_mul|attention|softmax|function_plot|notebook|spreadsheet|none",
- "title": str, "explanation": str (one sentence, why it matters), "params": {...}}"""
-
-ALLOWED = {"matrix_mul", "attention", "softmax", "function_plot", "notebook", "spreadsheet"}
+{{"has_concept": bool, "widget": "{WIDGET_KINDS}",
+ "title": str, "explanation": str (one sentence, why it matters), "params": {{...}}}}"""
 
 # S_g — genre-conditioned system prompts. The artifact equation:
 #   A_i = M(S_g, m_i ⊕ {f_i..f_n} ⊕ Tr_i), cached on (video, i, g) and reused for every learner.
@@ -162,7 +354,7 @@ GENRE_PROMPTS = {
     ),
     "spreadsheet": (
         "This is a spreadsheet/Excel tutorial. Emit a `spreadsheet` widget: cells = a SMALL "
-        "focused excerpt of the grid on screen — at most 4 columns by 5 rows (a header row plus "
+        "focused excerpt of the grid on screen — at most 8 columns by 5 rows (a header row plus "
         "a few real rows), exact values from the frame, pick the columns most relevant to the "
         "moment. features = the actions this moment teaches (wrap, merge_center, orientation, "
         "bold, currency, percent), highlight = {row,col} of the focal cell. The learner gets an "
@@ -180,11 +372,11 @@ GENRE_KEYWORDS = {
 }
 
 
-def detect_genre(cues: list[dict]) -> str:
+def detect_genre(cues: list[dict[str, Any]]) -> str:
     """Cheap g = G(Tr) — keyword vote over the first ~10 minutes of transcript."""
     text = " ".join(c["text"] for c in cues[:600]).lower()
     scores = {g: sum(text.count(k) for k in kws) for g, kws in GENRE_KEYWORDS.items()}
-    best = max(scores, key=scores.get)
+    best = max(scores, key=lambda g: scores[g])
     return best if scores[best] >= 3 else "general"
 
 
@@ -192,7 +384,7 @@ def compose_system(genre: str) -> str:
     """base ⊕ S_g, pure — the per-request form used by the server (no global mutation).
     'general'/unknown keeps the base prompt as-is."""
     block = GENRE_PROMPTS.get(genre)
-    if not block:
+    if block is None or block == "":
         return SYSTEM
     return SYSTEM.replace(
         "Reply with ONLY a JSON object:",
@@ -206,11 +398,12 @@ def apply_genre(genre: str) -> str:
     return genre
 
 
-def transcript_window(cues: list[dict], t: float, radius: float = 30.0) -> str:
-    return " ".join(c["text"] for c in cues if t - radius <= c["start"] <= t + radius)[:1500]
+def transcript_window(cues: list[dict[str, Any]], t: float, radius: float = 30.0) -> str:
+    return " ".join(
+        str(c["text"]) for c in cues if t - radius <= c["start"] <= t + radius)[:1500]
 
 
-def extract_json(text: str) -> dict | None:
+def extract_json(text: str) -> dict[str, Any] | None:
     m = re.search(r"\{.*\}", text, re.DOTALL)
     if not m:
         return None
@@ -220,36 +413,16 @@ def extract_json(text: str) -> dict | None:
         return None
 
 
-def valid(spec: dict | None) -> bool:
-    if not spec or not spec.get("has_concept"):
+def valid(spec: dict[str, Any] | None) -> bool:
+    if spec is None or not spec.get("has_concept"):
         return False
-    if spec.get("widget") not in ALLOWED:
+    widget = BUILTIN_WIDGETS.get(spec.get("widget"))
+    if widget is None:
         return False
     p = spec.get("params")
     if not (isinstance(p, dict) and len(p) > 0):
         return False
-    def mat(x):
-        return (isinstance(x, list) and x and all(
-            isinstance(r, list) and r and all(isinstance(v, (int, float)) for v in r) for r in x))
-
-    w = spec["widget"]
-    if w == "notebook":
-        cells = p.get("cells")
-        return isinstance(cells, list) and len(cells) > 0 and all(isinstance(c, str) and c.strip() for c in cells)
-    if w == "matrix_mul":
-        return mat(p.get("a")) and mat(p.get("b")) and len(p["a"][0]) == len(p["b"])
-    if w == "attention":
-        return mat(p.get("q")) and mat(p.get("k")) and len(p["q"][0]) == len(p["k"][0])
-    if w == "softmax":
-        lg = p.get("logits")
-        return isinstance(lg, list) and len(lg) >= 2 and all(isinstance(v, (int, float)) for v in lg)
-    if w == "function_plot":
-        return isinstance(p.get("expr"), str) and bool(p["expr"].strip())
-    if w == "spreadsheet":
-        cells = p.get("cells")
-        return isinstance(cells, list) and len(cells) > 0 and all(
-            isinstance(row, list) and len(row) > 0 for row in cells)
-    return True
+    return widget.validate(p)
 
 
 # ---------- backends ----------
@@ -258,7 +431,7 @@ def _jpeg_bytes(frame: Path, max_px: int | None) -> bytes:
     """JPEG bytes for the frame, downscaled so the long edge is <= max_px. A 1280x720
     frame carries ~6x the visual tokens of a 512-wide one, and the VLM call scales with
     that — see the perf baseline. max_px=None returns the original bytes untouched."""
-    if not max_px:
+    if max_px is None or max_px == 0:
         return frame.read_bytes()
     from PIL import Image
     import io
@@ -269,6 +442,66 @@ def _jpeg_bytes(frame: Path, max_px: int | None) -> bytes:
     buf = io.BytesIO()
     img.convert("RGB").save(buf, format="JPEG", quality=85)
     return buf.getvalue()
+
+
+def _materialize(frame: Path, data: bytes) -> Path:
+    """Write `data` where `frame` says, atomically. The temp file shares the destination
+    directory so the rename can't cross filesystems, and concurrent fetchers each write
+    their own temp — a reader never sees a partial jpg, which would raise OSError from PIL
+    and escape the FileNotFoundError handling that keeps /api/widget off a 500."""
+    import tempfile
+    for parent in (frame.parent, _fallback_dir(frame)):
+        tmp = None
+        try:
+            parent.mkdir(parents=True, exist_ok=True)
+            fd, name = tempfile.mkstemp(dir=parent, suffix=".part")
+            os.close(fd)
+            tmp = Path(name)
+            tmp.write_bytes(data)
+            dest = parent / frame.name
+            os.replace(tmp, dest)
+            return dest
+        except OSError:
+            # An interrupted write leaves a .part behind; the next attempt would too, and
+            # the disk would grow one orphan per failed materialize.
+            if tmp is not None:
+                try:
+                    tmp.unlink()
+                except OSError:
+                    pass
+            continue
+    return frame
+
+
+def _fallback_dir(frame: Path) -> Path:
+    """Read-only rootfs (containers, k8s) can't take the canonical path. Mirrors the
+    <videoId>/frames/ layout so the cache reads like the tree it stands in for."""
+    import tempfile
+    root = os.environ.get("KEDU_FRAME_CACHE_DIR") or str(Path(tempfile.gettempdir()) / "kedu-frames")
+    return Path(root) / frame.parent.parent.name / frame.parent.name
+
+
+def resolve_frame(frame: Path, video_id: str) -> tuple[Path, str, int]:
+    """(path, source, elapsed_ms), source in local|remote|miss|off. Never raises: on failure it
+    returns `frame` untouched so callers keep their existing not-on-disk paths. The
+    agent.storage import is lazy because Dockerfile.analyze copies analyze.py alone."""
+    if frame.exists():
+        return frame, "local", 0
+    try:
+        from agent import storage
+        if not storage.enabled():
+            return frame, "off", 0
+    except Exception:
+        return frame, "off", 0
+    t0 = time.perf_counter()
+    try:
+        data = storage.fetch_frame(video_id, frame.name)
+    except Exception:
+        data = None
+    ms = int((time.perf_counter() - t0) * 1000)
+    if data is None or not data:
+        return frame, "miss", ms
+    return _materialize(frame, data), "remote", ms
 
 
 class MlxBackend:
@@ -286,7 +519,7 @@ class MlxBackend:
     def ask(self, frame: Path, context: str, max_px: int | None = None, system: str | None = None) -> str:
         src = frame
         tmp = None
-        if max_px:
+        if max_px is not None and max_px != 0:
             import tempfile
             data = _jpeg_bytes(frame, max_px)
             if len(data) != frame.stat().st_size:
@@ -302,10 +535,11 @@ class MlxBackend:
             )
             self.call_count += 1
             out = self._generate(
-                self.model, self.processor, prompt, image=[str(src)],
+                self.model, cast(Any, self.processor), cast(str, prompt), image=[str(src)],
                 max_tokens=800, temperature=0.1, verbose=False,
             )
-            return out.text if hasattr(out, "text") else str(out)
+            text = getattr(out, "text", None)
+            return text if isinstance(text, str) else str(out)
         finally:
             if tmp:
                 tmp.unlink(missing_ok=True)
@@ -314,33 +548,149 @@ class MlxBackend:
 class OpenAIBackend:
     """Any OpenAI-compatible endpoint: vLLM pod, LM Studio, Gemini, OpenRouter…"""
 
-    def __init__(self, base_url: str, api_key: str, model: str):
+    def __init__(self, base_url: str, api_key: str, model: str, *,
+                 free_chain: bool = False, timeout: float | None = None):
         from openai import OpenAI
         self.model = model
         self.model_name = model
+        self.free_chain = free_chain
         self.call_count = 0
-        # Bound every call and disable SDK retries. vllm-mlx keeps generating for a client
-        # that has gone away, so an untimed client is how a slow request cascades into a
-        # 100s+ pileup under load; a timeout closes the socket → the server cancels it.
+        self._local = threading.local()
         self.client = OpenAI(
             base_url=base_url, api_key=api_key,
-            timeout=float(os.environ.get("KEDU_TIMEOUT", "60")),
+            timeout=timeout if timeout is not None else float(os.environ.get("KEDU_TIMEOUT", "60")),
             max_retries=0,
         )
 
+    def _thread_local(self) -> threading.local:
+        local = getattr(self, "_local", None)
+        if not isinstance(local, threading.local):
+            local = threading.local()
+            self._local = local
+        return local
+
+    @property
+    def last_attempts(self) -> list[free_models.AttemptLog]:
+        value = getattr(self._thread_local(), "attempts", None)
+        return cast(list[free_models.AttemptLog], value) if isinstance(value, list) else []
+
+    @property
+    def final_model(self) -> str:
+        value = getattr(self._thread_local(), "final_model", "")
+        return value if isinstance(value, str) else ""
+
+    def _set_attempts(self, attempts: list[free_models.AttemptLog], final_model: str) -> None:
+        local = self._thread_local()
+        local.attempts = attempts
+        local.final_model = final_model
+
+    @property
+    def last_provider(self) -> str:
+        value = getattr(self._thread_local(), "provider", "")
+        return value if isinstance(value, str) else ""
+
+    @property
+    def last_cost_usd(self) -> float | None:
+        value = getattr(self._thread_local(), "cost_usd", None)
+        if isinstance(value, (int, float)) and not isinstance(value, bool):
+            return float(value)
+        return None
+
+    @property
+    def last_usage(self) -> dict[str, Any]:
+        value = getattr(self._thread_local(), "usage", None)
+        return cast(dict[str, Any], value) if isinstance(value, dict) else {}
+
+    @property
+    def last_cooldown_skips(self) -> list[str]:
+        value = getattr(self._thread_local(), "cooldown_skips", None)
+        if isinstance(value, list):
+            return [item for item in value if isinstance(item, str)]
+        return []
+
+    def _set_telemetry(self, *, provider: str = "", usage: dict[str, Any] | None = None,
+                       cost_usd: float | None = None,
+                       cooldown_skips: Any = ()) -> None:
+        local = self._thread_local()
+        local.provider = provider
+        local.usage = dict(usage or {})
+        local.cost_usd = cost_usd
+        local.cooldown_skips = [item for item in cooldown_skips if isinstance(item, str)]
+
+    def _capture_response(self, response: Any) -> None:
+        usage = _response_usage(response)
+        served = getattr(response, "model", None)
+        self._set_attempts([], served if isinstance(served, str) and served else self.model)
+        provider = getattr(response, "provider", None)
+        self._set_telemetry(provider=provider if isinstance(provider, str) else "",
+                            usage=usage, cost_usd=_usage_cost(usage))
+
+    def _free(self, messages: Any, *, vision: bool,
+              formats: list[dict[str, Any] | None], validate: Any,
+              max_tokens: int, temperature: float) -> str:
+        attempts: list[free_models.AttemptLog] = []
+        self._set_attempts(attempts, "")
+        try:
+            done = free_models.complete(
+                self.client, messages, requested_model=self.model, vision=vision,
+                formats=formats, validate=validate, max_tokens=max_tokens,
+                temperature=temperature, on_attempt=attempts.append)
+        except free_models.FreeModelError as error:
+            known = error.attempts or attempts
+            self._set_attempts(known, known[-1].get("model", "") if known else "")
+            self._set_telemetry(cooldown_skips=getattr(error, "cooldown_skips", ()))
+            self.call_count += len(known)
+            raise
+        self._set_attempts(done.attempts, done.model)
+        self._set_telemetry(provider=done.provider, usage=done.usage,
+                            cost_usd=done.cost_usd, cooldown_skips=done.cooldown_skips)
+        self.call_count += len(done.attempts)
+        return done.text
+
+    def ask_text(self, prompt: str, system: str | None = None) -> str:
+        """No frame — for a question answered from the transcript alone, on a lecture whose
+        keyframes were never extracted."""
+        self._set_attempts([], "")
+        self._set_telemetry()
+        messages: list[ChatCompletionMessageParam] = [
+            {"role": "system", "content": system or ""},
+            {"role": "user", "content": prompt},
+        ]
+        if getattr(self, "free_chain", False):
+            return self._free(messages, vision=False, formats=[None], validate=None,
+                              max_tokens=KEDU_MAX_TOKENS, temperature=0.2)
+        self.call_count += 1
+        resp = self.client.chat.completions.create(
+            model=self.model, temperature=0.2, max_tokens=KEDU_MAX_TOKENS,
+            messages=messages,
+        )
+        self._capture_response(resp)
+        raw: object = resp.choices[0].message.content
+        if not isinstance(raw, str):
+            return ""
+        return raw.strip()
+
     def ask(self, frame: Path, context: str, max_px: int | None = None, system: str | None = None) -> str:
+        self._set_attempts([], "")
+        self._set_telemetry()
         img = base64.standard_b64encode(_jpeg_bytes(frame, max_px)).decode()
-        messages = [
+        messages: list[ChatCompletionMessageParam] = [
             {"role": "system", "content": system or SYSTEM},
             {"role": "user", "content": [
                 {"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{img}"}},
                 {"type": "text", "text": f'Teacher is saying: "{context}"\n\nEmit the concept spec JSON.'},
             ]},
         ]
-        # strictest → loosest: schema (vLLM guided decoding) → json mode → plain.
-        # Reasoning models (e.g. Nemotron Omni on LM Studio) can return the answer only in
-        # reasoning_content and leave `content` EMPTY under structured-output — so treat an
-        # empty content as a miss and fall through to the next (looser) format.
+        if getattr(self, "free_chain", False):
+            return self._free(
+                messages, vision=True,
+                formats=[
+                    {"type": "json_schema", "json_schema": {"name": "concept", "schema": CONCEPT_SCHEMA}},
+                    {"type": "json_object"},
+                    None,
+                ],
+                validate=lambda text: extract_json(text) is not None,
+                max_tokens=KEDU_MAX_TOKENS, temperature=0.1)
         last = None
         for fmt in (
             {"type": "json_schema", "json_schema": {"name": "concept", "schema": CONCEPT_SCHEMA}},
@@ -349,11 +699,18 @@ class OpenAIBackend:
         ):
             try:
                 self.call_count += 1
-                resp = self.client.chat.completions.create(
-                    model=self.model, messages=messages, temperature=0.1,
-                    max_tokens=KEDU_MAX_TOKENS,  # thinking models spend reasoning tokens from this budget
-                    **({"response_format": fmt} if fmt else {}),
-                )
+                if fmt is None:
+                    resp = self.client.chat.completions.create(
+                        model=self.model, messages=messages, temperature=0.1,
+                        max_tokens=KEDU_MAX_TOKENS,
+                    )
+                else:
+                    resp = self.client.chat.completions.create(
+                        model=self.model, messages=messages, temperature=0.1,
+                        max_tokens=KEDU_MAX_TOKENS,
+                        response_format=cast(Any, fmt),
+                    )
+                self._capture_response(resp)
                 content = (resp.choices[0].message.content or "").strip()
                 if content:
                     return content
@@ -362,6 +719,167 @@ class OpenAIBackend:
         if last:
             raise last
         return ""
+
+
+class AnthropicClient:
+    """The subset of `client.chat.completions.create` that OpenAIBackend uses, translated to
+    Anthropic's native Messages API. The native API has no response_format, so both json_schema
+    and json_object degrade to a strict JSON instruction in the system prompt."""
+
+    def __init__(self, base_url: str, api_key: str, timeout: float = 60.0):
+        self.base_url = base_url.rstrip("/")
+        self.api_key = api_key
+        self.timeout = timeout
+        self.chat = SimpleNamespace(completions=SimpleNamespace(create=self._create))
+
+    def _create(self, *, model: str, messages: list[dict[str, Any]], max_tokens: int | None = None,
+                temperature: float | None = None, response_format: dict[str, Any] | None = None,
+                **_: object):
+        system: list[str] = []
+        turns: list[dict[str, Any]] = []
+        for message in messages:
+            role = message.get("role")
+            if role == "system":
+                system.append(_anthropic_text(message.get("content") or ""))
+                continue
+            if role not in ("user", "assistant"):
+                raise ValueError(f"unsupported role {role!r}")
+            turns.append({"role": role, "content": _anthropic_blocks(message.get("content") or "")})
+
+        instruction = _json_instruction(response_format)
+        if instruction:
+            system.append(instruction)
+
+        payload = {"model": model, "messages": turns,
+                   "max_tokens": int(max_tokens or 4096)}
+        if system:
+            payload["system"] = "\n\n".join(filter(None, system))
+        if temperature is not None:
+            payload["temperature"] = temperature
+        request = urllib.request.Request(
+            self.base_url + "/messages",
+            data=json.dumps(payload).encode(),
+            headers={"content-type": "application/json", "x-api-key": self.api_key,
+                     "anthropic-version": "2023-06-01"},
+            method="POST",
+        )
+        with urllib.request.urlopen(request, timeout=self.timeout) as response:
+            body = json.loads(response.read())
+        text = "".join(block.get("text", "") for block in body.get("content", [])
+                       if block.get("type") == "text")
+        return SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content=text))])
+
+
+def _anthropic_text(content: Any) -> str:
+    if isinstance(content, str):
+        return content
+    return "\n".join(
+        str(part.get("text", "")) for part in content if part.get("type") == "text")
+
+
+def _anthropic_blocks(content: Any) -> list[dict[str, Any]]:
+    if isinstance(content, str):
+        return [{"type": "text", "text": content}]
+    blocks: list[dict[str, Any]] = []
+    for part in content:
+        kind = part.get("type")
+        if kind == "text":
+            blocks.append({"type": "text", "text": part.get("text", "")})
+        elif kind == "image_url":
+            url = (part.get("image_url") or {}).get("url", "")
+            if url.startswith("data:"):
+                header, _, data = url.partition(",")
+                media_type = header[5:].split(";")[0] or "image/jpeg"
+                blocks.append({"type": "image", "source": {
+                    "type": "base64", "media_type": media_type, "data": data}})
+            elif url:
+                blocks.append({"type": "image", "source": {"type": "url", "url": url}})
+        else:
+            raise ValueError(f"unsupported content part {kind!r}")
+    return blocks
+
+
+def _json_instruction(response_format: dict[str, Any] | None) -> str:
+    if response_format is None or not response_format:
+        return ""
+    strict = "Reply with only one JSON object and no surrounding prose or code fences."
+    schema = None
+    if response_format.get("type") == "json_schema":
+        schema = (response_format.get("json_schema") or {}).get("schema")
+    if schema:
+        return strict + " It must conform to this JSON schema: " + json.dumps(
+            schema, separators=(",", ":"))
+    return strict
+
+
+class AnthropicBackend(OpenAIBackend):
+    def __init__(self, base_url: str, api_key: str, model: str):
+        self.model = model
+        self.model_name = model
+        self.call_count = 0
+        self.client = AnthropicClient(
+            base_url, api_key, timeout=float(os.environ.get("KEDU_TIMEOUT", "60")))
+
+
+class ResponsesBackend:
+    """A learner's own ChatGPT plan, via the Responses API (see siwc.py).
+
+    Not an OpenAIBackend: this route has no chat/completions, rejects a system message and
+    every sampling parameter, and requires store:false with stream:true. The token is taken
+    through a callable rather than held, so the server can refresh it between calls without
+    rebuilding the backend.
+    """
+
+    def __init__(self, token_provider, model: str | None = None):
+        self._siwc = siwc
+        self._token = token_provider
+        self.model = model or siwc.VISION_DEFAULT
+        self.model_name = self.model
+        self.call_count = 0
+
+    @staticmethod
+    def _worth_retrying(e: Exception) -> bool:
+        """Only a refusal of the *output format* earns another attempt. Retrying a 401, a plan
+        cap or a timeout just spends the budget three times and delays the real error."""
+        if isinstance(e, urllib.error.HTTPError):
+            return e.code == 400
+        if isinstance(e, urllib.error.URLError):  # also covers socket timeouts
+            return False
+        return isinstance(e, siwc.SiwcError)
+
+    def ask_text(self, prompt: str, system: str | None = None) -> str:
+        self.call_count += 1
+        return self._siwc.stream_text(
+            self._token(), self.model, [{"type": "input_text", "text": prompt}],
+            instructions=system, timeout=float(os.environ.get("KEDU_SIWC_TIMEOUT", "180")))
+
+    def ask(self, frame: Path, context: str, max_px: int | None = None, system: str | None = None) -> str:
+        content = self._siwc.image_content(
+            f'Teacher is saying: "{context}"\n\nEmit the concept spec JSON.',
+            _jpeg_bytes(frame, max_px))
+        # A reasoning model can go quiet for a long time before its first delta, and the only
+        # image call measured on this route ran at 180s. KEDU_TIMEOUT's 60 is tuned for a
+        # local vLLM, so this route keeps its own default until it has been measured.
+        timeout = float(os.environ.get("KEDU_SIWC_TIMEOUT", "180"))
+        # strictest → loosest, as OpenAIBackend does. Structured output is unproven on this
+        # route, so a format refusal has to fall through rather than fail the request.
+        last = None
+        for fmt in (
+            {"type": "json_schema", "name": "concept", "schema": CONCEPT_SCHEMA, "strict": False},
+            {"type": "json_object"},
+            None,
+        ):
+            try:
+                self.call_count += 1
+                return self._siwc.stream_text(
+                    self._token(), self.model, content,
+                    instructions=system or SYSTEM, fmt=fmt, timeout=timeout)
+            except Exception as e:  # noqa: BLE001
+                last = e
+                if not self._worth_retrying(e):
+                    raise
+        raise last
+
 
 
 def load_dotenv() -> None:
@@ -406,19 +924,18 @@ def make_backend(name: str):
         )
     if name == "gemini":
         key = os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY")
-        if not key:
+        if key is None or not key:
             raise SystemExit("gemini backend needs GEMINI_API_KEY (or GOOGLE_API_KEY)")
         return OpenAIBackend(
             base_url="https://generativelanguage.googleapis.com/v1beta/openai/",
             api_key=key,
-            model=os.environ.get("KEDU_MODEL", "gemini-3-pro-preview"),
+            model=os.environ.get("KEDU_MODEL", "gemini-helium"),
         )
     if name == "openrouter":
         key = os.environ.get("OPENROUTER_API_KEY")
-        if not key:
+        if key is None or not key:
             raise SystemExit("openrouter backend needs OPENROUTER_API_KEY")
         return openrouter_backend(key)
-    # generic BYOK / vLLM pod
     return OpenAIBackend(
         base_url=os.environ.get("KEDU_BASE_URL", "http://localhost:8000/v1"),
         api_key=os.environ.get("KEDU_API_KEY", "none"),
@@ -432,7 +949,9 @@ def openrouter_backend(api_key: str, model: str | None = None):
     return OpenAIBackend(
         base_url="https://openrouter.ai/api/v1",
         api_key=api_key,
-        model=model or os.environ.get("OPENROUTER_MODEL", "google/gemini-2.5-flash"),
+        model=model or free_models.primary_model(),
+        free_chain=True,
+        timeout=free_models.total_timeout_s(),
     )
 
 
@@ -475,47 +994,50 @@ def main() -> None:
     backend = make_backend(args.backend)
 
     recursive = None
-    plans = [{"kind": "explore", "frame": frame, "context": transcript_window(cues, frame["time"]),
-              "node": None, "score": 0.0} for frame in frames]
+    plans: list[dict[str, Any]] = [
+        {"kind": "explore", "frame": frame, "context": transcript_window(cues, frame["time"]),
+         "node": None, "score": 0.0} for frame in frames]
     if args.recursive_topic:
         from agent import kg
         recursive = kg
         if args.recursive_mode == "warm":
-            plans = kg.plan_frames(args.recursive_topic, cues, frames, args.exploration_rate)
+            plans = kg.plan_frames(
+                args.recursive_topic, cues, frames, args.exploration_rate)
             print(f"recursive warm plan: {len(plans)}/{len(frames)} frames, "
                   f"{sum(1 for plan in plans if plan['kind'] == 'reuse')} retrieved")
 
-    sweep_max_px = args.max_px or None
+    sweep_max_px: int | None = int(args.max_px) or None
     concurrency = int(os.environ.get("KEDU_CONCURRENCY", "1"))
     # Concurrency only helps a server that batches in-flight requests (vllm-mlx
     # --continuous-batching); mlx is in-process and lmstudio's concurrency is its own concern.
     if concurrency > 1 and args.backend != "vllm":
         print(f"(KEDU_CONCURRENCY={concurrency} ignored for '{args.backend}'; only vllm batches)")
         concurrency = 1
-    if concurrency > 1 and not sweep_max_px:
+    if concurrency > 1 and (sweep_max_px is None or sweep_max_px == 0):
         sweep_max_px = 768  # OOM guard: N concurrent full-res images blow the Metal KV cache
         print("(downscaling to 768px for the concurrent sweep — OOM guard)")
 
-    def process(i: int, plan: dict) -> tuple:
+    def process(i: int, plan: dict[str, Any]) -> tuple[str, int, dict[str, Any], Any]:
         fr = plan["frame"]
         try:
             if recursive and plan["kind"] == "reuse":
                 spec = recursive.reusable_spec(plan)
-                if spec and valid(spec):
+                if spec is not None and valid(spec):
                     spec["time"] = fr["time"]
                     spec["frame"] = fr["file"]
                     return ("reuse", i, plan, spec)
-            raw = backend.ask(data / "frames" / fr["file"], plan["context"], max_px=sweep_max_px)
+            src, _source, _ms = resolve_frame(data / "frames" / fr["file"], data.name)
+            raw = backend.ask(src, plan["context"], max_px=sweep_max_px)
         except Exception as e:  # one bad frame must not kill the run — surfaced in the summary
             return ("error", i, plan, str(e))
         spec = extract_json(raw)
-        if valid(spec):
+        if spec is not None and valid(spec):
             spec["time"] = fr["time"]
             spec["frame"] = fr["file"]
             return ("ok", i, plan, spec)
         return ("none", i, plan, None)
 
-    def show(status: str, i: int, plan: dict, payload) -> None:
+    def show(status: str, i: int, plan: dict[str, Any], payload: Any) -> None:
         head = f"[{i+1}/{len(plans)}] {plan['frame']['time']:>7.1f}s"
         if status == "reuse":
             print(f"{head}  ↻ {payload['widget']}: {payload.get('title', '')[:60]}")
@@ -527,7 +1049,7 @@ def main() -> None:
             print(f"{head}  ! {payload}")
 
     started = time.perf_counter()
-    results: list = [None] * len(plans)
+    results: list[Any] = [None] * len(plans)
     if concurrency > 1 and len(plans) > 1:
         # The server is warmed at startup (scripts/serve-vllm.sh), so no cold-kernel burst here.
         from concurrent.futures import ThreadPoolExecutor, as_completed

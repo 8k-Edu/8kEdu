@@ -1,0 +1,8 @@
+{
+  "has_concept": true,
+  "widget": "example_bars",
+  "title": "Where the probability mass goes",
+  "explanation": "Drag a bar to change one token's score and watch the others share what is left.",
+  "params": { "labels": ["the", "a", "cat", "sat"], "values": [0.5, 0.2, 0.2, 0.1] },
+  "time": 58.2
+}

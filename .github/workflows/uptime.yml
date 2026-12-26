@@ -1,0 +1,85 @@
+name: Uptime
+
+# Every six hours, not hourly: billing rounds each job up to a minute, so this costs about
+# 120 min/month of the 2,000 included on GitHub Free, at the price of up to 6 h detection lag.
+on:
+  schedule:
+    - cron: '17 */6 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: uptime
+  cancel-in-progress: false
+
+env:
+  FAILURE_SUMMARY: Production health check failing
+  # One "name url" pair per line. These use the /api/ and /agent/ prefixes nginx already
+  # proxies (docs/DEPLOY_ON_SERVER.md §7); correct a path here if that routing changes.
+  HEALTH_URLS: |
+    prod-site  https://8kedu.com/api/health
+    prod-agent https://8kedu.com/agent/health
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Check endpoints
+        id: check
+        shell: bash
+        run: |
+          set -uo pipefail
+          failures=()
+          while read -r name url; do
+            [ -n "${name:-}" ] || continue
+            response=$(curl -sS --max-time 15 --retry 3 --retry-delay 5 --retry-all-errors \
+              -w '\n%{http_code}' "$url" || true)
+            code=${response##*$'\n'}
+            body=${response%$'\n'*}
+            if [ "$code" = "200" ] && printf '%s' "$body" | jq -e '.ok == true' >/dev/null 2>&1; then
+              echo "ok   $name $url"
+            else
+              echo "FAIL $name $url (HTTP ${code:-none})"
+              failures+=("$name $url (HTTP ${code:-none})")
+            fi
+          done <<< "$HEALTH_URLS"
+
+          if [ ${#failures[@]} -gt 0 ]; then
+            printf '%s\n' "${failures[@]}" > failure.txt
+            jq -Rn --arg summary "$FAILURE_SUMMARY" \
+              --arg run "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" \
+              '{ summary: $summary, runUrl: $run, details: [inputs | select(length > 0)] }' \
+              < failure.txt > uptime-failures.json
+            echo "failed=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "failed=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: File failure in Linear
+        if: steps.check.outputs.failed == 'true'
+        env:
+          LINEAR_CLIENT_ID: ${{ secrets.LINEAR_CLIENT_ID }}
+          LINEAR_CLIENT_SECRET: ${{ secrets.LINEAR_CLIENT_SECRET }}
+          QA_KIND: uptime
+          QA_ARTIFACT: uptime-failures.json
+          QA_RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: node devtools/qa/file-issue.mjs
+
+      # The app token has no `update` scope, so recovery is a comment on the open issue; closing it
+      # is a human's call.
+      - name: Comment recovery on the Linear issue
+        if: steps.check.outputs.failed == 'false'
+        env:
+          LINEAR_CLIENT_ID: ${{ secrets.LINEAR_CLIENT_ID }}
+          LINEAR_CLIENT_SECRET: ${{ secrets.LINEAR_CLIENT_SECRET }}
+          QA_KIND: uptime
+          QA_MODE: recover
+          QA_RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: node devtools/qa/file-issue.mjs

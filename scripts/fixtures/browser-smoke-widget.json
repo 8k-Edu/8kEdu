@@ -1,0 +1,10 @@
+{
+  "widget": "softmax",
+  "title": "Browser smoke softmax",
+  "explanation": "A fixed spec the deploy smoke renders end to end; no model or pyodide involved.",
+  "params": {
+    "logits": [2.5, 1.8, 0.2, -1.0, 0.5],
+    "temperature": 1
+  },
+  "time": 58.2
+}

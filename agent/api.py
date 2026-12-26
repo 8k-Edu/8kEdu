@@ -8,19 +8,24 @@ Run:  uv run --with fastapi --with uvicorn --with psycopg2-binary agent/api.py
       GET  /agent/state       → runs + curriculum + cache stats + containment
       POST /agent/tick        → fire one heartbeat now (for the live demo)
       GET  /agent/containment → policy status from the scoutclaw sandbox
+      GET  /agent/xposts      → recent X post attempts (agent/xpost.py)
 """
 import argparse
 import json
 import os
+import re
 import subprocess
+import urllib.request
 from pathlib import Path
+from typing import Any
 
 import uvicorn
-from fastapi import FastAPI
+from fastapi import FastAPI, Header, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
-from agent import db, kg, tools
+from agent import db, health, identity, kg, tools, usage as usage_obs
+from agent.redact import redact
 
 # Load .env early so AGENT_HANDLE (and everything else) is set before routes fire.
 db.load_env()
@@ -29,12 +34,54 @@ app = FastAPI()
 app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
 
 ROOT = Path(__file__).resolve().parent.parent
-DOCKER_HOST = "unix:///Users/azehady/.orbstack/run/docker.sock"
+DOCKER_HOST = "unix:///var/run/docker.sock"
 
 
 def _handle() -> str:
     """Learner identity for this process. Isolates state on a shared Supabase."""
     return os.environ.get("AGENT_HANDLE", "demo")
+
+
+def _caller(authorization: str | None) -> dict[str, Any] | None:
+    if not isinstance(authorization, str) or not authorization.strip():
+        return None
+    verified = identity.verify(authorization)
+    if verified is None:
+        raise HTTPException(status_code=401, detail="session expired — sign in again")
+    return verified
+
+
+def _require_operator(authorization: str | None) -> dict[str, Any]:
+    verified = _caller(authorization)
+    if verified is None:
+        raise HTTPException(status_code=401, detail="sign in required")
+    if not identity.is_operator(verified):
+        raise HTTPException(status_code=403, detail="operator access required")
+    return verified
+
+
+def _owner(authorization: str | None) -> str:
+    """Who a published artifact belongs to. Anonymous publishing stays open, but cannot
+    claim a signed-in user's handle."""
+    verified = _caller(authorization)
+    if verified is None:
+        return "anon"
+    handle = verified.get("handle")
+    return handle if isinstance(handle, str) else "anon"
+
+
+def _voter(authorization: str | None, supplied: str) -> str:
+    verified = _caller(authorization)
+    if verified is not None:
+        uid = verified.get("uid")
+        if isinstance(uid, str):
+            return uid
+    return f"anon:{(supplied or 'demo').strip()[:64]}"
+
+
+@app.get("/agent/health")
+def healthcheck():
+    return health.payload()
 
 
 @app.get("/agent/state")
@@ -43,23 +90,24 @@ def state():
         user_id = db.ensure_learner(_handle())
         return {"ok": True, **db.dashboard_state(user_id)}
     except Exception as e:
-        return {"ok": False, "error": str(e)[:200]}
+        return {"ok": False, "error": redact(e, 200)}
 
 
 @app.post("/agent/tick")
-def tick():
+def tick(authorization: str | None = Header(default=None)):
     """Fire one heartbeat and return the decision — the agent wakes on demand for the demo."""
+    _require_operator(authorization)
     from agent import loop
     try:
         user_id = db.ensure_learner(_handle())
         goal = db.active_goal(user_id)
-        if not goal:
+        if goal is None:
             goal = {"id": db.set_goal(user_id, "master transformers from Karpathy's lecture"),
                     "goal_text": "master transformers from Karpathy's lecture"}
         decision = loop.tick(user_id, goal)
         return {"ok": True, "decision": decision}
     except Exception as e:
-        return {"ok": False, "error": str(e)[:200]}
+        return {"ok": False, "error": redact(e, 200)}
 
 
 _containment_cache = {"data": None}
@@ -72,13 +120,20 @@ def pub_config():
             "anon_key": os.environ.get("SUPABASE_PUBLISHABLE_KEY", "")}
 
 
+@app.get("/agent/xposts")
+def xposts(limit: int = 20):
+    """Recent X post attempts, newest first, from the append-only log (agent/xpost.py)."""
+    from agent import xpost
+    return {"ok": True, "posts": xpost.recent(max(1, min(limit, 200)))}
+
+
 @app.get("/agent/library")
 def library():
     """Cached videos grouped by genre — the live gallery, grown by the curator."""
     try:
         return {"ok": True, "videos": db.library_videos()}
     except Exception as e:
-        return {"ok": False, "error": str(e)[:200], "videos": []}
+        return {"ok": False, "error": redact(e, 200), "videos": []}
 
 
 def _pctile(sorted_values, p):
@@ -89,8 +144,11 @@ def _pctile(sorted_values, p):
 
 
 @app.get("/agent/perf")
-def perf(limit: int = 50, scope: str = "mine"):
-    """Recent widget_events + p50/p90/p99. scope='mine' filters to AGENT_HANDLE; 'all' returns global."""
+def perf(limit: int = 50, scope: str = "mine", authorization: str | None = Header(default=None)):
+    """Recent widget_events + p50/p90/p99. scope='mine' filters to AGENT_HANDLE; anything
+    else is the global view and needs an operator."""
+    if scope != "mine":
+        _require_operator(authorization)
     try:
         handle = _handle() if scope == "mine" else None
         events = db.recent_widget_events(handle=handle, limit=limit)
@@ -98,6 +156,14 @@ def perf(limit: int = 50, scope: str = "mine"):
         vlms = sorted([e["t_backend_ask_ms"] for e in events
                        if e.get("t_backend_ask_ms") is not None and not e.get("cache_hit")])
         hit_rate = round(sum(1 for e in events if e.get("cache_hit")) / len(events), 3) if events else 0.0
+        # Only cold requests resolve a frame at all, so rates are over those, not every event.
+        cold = [e for e in events if e.get("frame_source")]
+        fetches = sorted([e["t_frame_fetch_ms"] for e in cold
+                          if e.get("frame_source") == "remote" and e.get("t_frame_fetch_ms") is not None])
+
+        def rate(src):
+            return round(sum(1 for e in cold if e["frame_source"] == src) / len(cold), 3) if cold else 0.0
+
         return {
             "ok": True,
             "handle": handle,
@@ -110,10 +176,77 @@ def perf(limit: int = 50, scope: str = "mine"):
                 "t_total_p99_ms": _pctile(totals, 99),
                 "t_backend_ask_p50_ms": _pctile(vlms, 50),
                 "t_backend_ask_p90_ms": _pctile(vlms, 90),
+                "frame_fetch_p50_ms": _pctile(fetches, 50),
+                "frame_remote_rate": rate("remote"),
+                "frame_recover_rate": rate("recovered"),
+                "frame_miss_rate": rate("miss"),
             },
         }
     except Exception as e:
-        return {"ok": False, "error": str(e)[:200], "events": [], "aggregates": {}}
+        return {"ok": False, "error": redact(e, 200), "events": [], "aggregates": {}}
+
+
+@app.get("/agent/usage")
+def usage(days: int = 7, authorization: str | None = Header(default=None)):
+    """Operator-only freemium usage aggregates over Supabase telemetry (8KE-148)."""
+    _require_operator(authorization)
+    window = max(1, min(days, 90))
+    try:
+        return {"ok": True, **usage_obs.aggregate_usage(db.usage_rows(window), window)}
+    except Exception as e:
+        return {"ok": False, "error": redact(e, 200)}
+
+
+# vllm-metal exposes a Prometheus /metrics endpoint per engine (vision :8000, brain :8001).
+# We scrape both, keep only the handful of fields the live dashboard renders, and hide the
+# port topology from the browser (avoids CORS + lets the client stay engine-agnostic).
+_VLLM_METRICS_ENGINES = {"vision": 8000, "brain": 8001}
+_VLLM_METRIC_LINE = re.compile(
+    r'^vllm:(?P<name>[^\s{]+)(?:\{(?P<labels>[^}]*)\})?\s+(?P<value>[-+]?\d+(?:\.\d*)?(?:[eE][-+]?\d+)?)\s*$'
+)
+_VLLM_KEEP = {
+    "num_requests_running", "num_requests_waiting",
+    "kv_cache_usage_perc",
+    "generation_tokens_total", "prompt_tokens_total",
+    "prefix_cache_queries_total", "prefix_cache_hits_total",
+    "mm_cache_queries_total", "mm_cache_hits_total",
+    "num_preemptions_total",
+}
+
+
+def _scrape_vllm(port: int, timeout: float = 0.6) -> dict[str, Any] | None:
+    try:
+        with urllib.request.urlopen(f"http://127.0.0.1:{port}/metrics", timeout=timeout) as r:
+            text = r.read().decode("utf-8", errors="replace")
+    except Exception:
+        return None
+    out: dict[str, Any] = {}
+    for line in text.splitlines():
+        if not line or line.startswith("#"):
+            continue
+        m = _VLLM_METRIC_LINE.match(line)
+        if not m:
+            continue
+        name, labels, value = m.group("name"), m.group("labels") or "", float(m.group("value"))
+        if name in _VLLM_KEEP:
+            out[name] = value
+        elif name == "engine_sleep_state" and 'sleep_state="awake"' in labels:
+            out["awake"] = int(value)
+        elif name == "request_success_total":
+            out["success_total"] = out.get("success_total", 0.0) + value
+        elif name == "num_requests_running" and "model_name=" in labels:
+            pass
+        if "model_name" not in out:
+            mn = re.search(r'model_name="([^"]+)"', labels)
+            if mn:
+                out["model_name"] = mn.group(1)
+    return out or None
+
+
+@app.get("/agent/vllm_metrics")
+def vllm_metrics():
+    """Snapshot of vllm-metal engine metrics for the live dashboard. Fails soft per engine."""
+    return {"ok": True, "engines": {name: _scrape_vllm(port) for name, port in _VLLM_METRICS_ENGINES.items()}}
 
 
 @app.get("/agent/containment")
@@ -130,7 +263,7 @@ def containment():
                            capture_output=True, text=True, timeout=20, env=env)
         out["active"] = "8kedu" in r.stdout and "user-added" in r.stdout
     except Exception as e:
-        out["error"] = str(e)[:120]
+        out["error"] = redact(e, 120)
     try:
         r = subprocess.run(["nemoclaw", "scoutclaw", "logs", "--tail", "150"],
                            capture_output=True, text=True, timeout=20, env=env)
@@ -148,7 +281,7 @@ class GraphBuild(BaseModel):
 
 class RecursionReplay(BaseModel):
     topic: str = "ai_stem"
-    target_video_id: str = "42L1q1Z4Ojc"
+    target_video_id: str = "kCc8FmEb1nY"
     add_to_graph: bool = True
 
 
@@ -157,15 +290,16 @@ def graph(topic: str = "ai_stem"):
     try:
         return {"ok": True, **kg.graph_snapshot(topic)}
     except Exception as e:
-        return {"ok": False, "error": str(e)[:240], "nodes": [], "edges": [], "summary": {}}
+        return {"ok": False, "error": redact(e, 240), "nodes": [], "edges": [], "summary": {}}
 
 
 @app.post("/agent/kg/build")
-def graph_build(req: GraphBuild):
+def graph_build(req: GraphBuild, authorization: str | None = Header(default=None)):
+    _require_operator(authorization)
     try:
         return kg.build_graph(req.topic, req.video_ids)
     except Exception as e:
-        return {"ok": False, "error": str(e)[:240]}
+        return {"ok": False, "error": redact(e, 240)}
 
 
 @app.get("/agent/recursion")
@@ -173,15 +307,16 @@ def recursion(topic: str = "ai_stem", limit: int = 30):
     try:
         return {"ok": True, "topic": topic, "runs": kg.recursion_runs(topic, limit)}
     except Exception as e:
-        return {"ok": False, "error": str(e)[:240], "runs": []}
+        return {"ok": False, "error": redact(e, 240), "runs": []}
 
 
 @app.post("/agent/recursion/replay")
-def recursion_replay(req: RecursionReplay):
+def recursion_replay(req: RecursionReplay, authorization: str | None = Header(default=None)):
+    _require_operator(authorization)
     try:
         return kg.replay_benchmark(req.topic, req.target_video_id, req.add_to_graph)
     except Exception as e:
-        return {"ok": False, "error": str(e)[:240]}
+        return {"ok": False, "error": redact(e, 240)}
 
 
 # ---------- R1: dynamic curriculum (Duolingo-style) ----------
@@ -204,7 +339,6 @@ def learn_propose(req: Propose):
         if not vids:
             return {"ok": False, "error": "no videos found"}
         titles = {v["id"]: v["title"] for v in vids}
-        # two real paths from the same search: a fast track and a deep dive
         fast = vids[:3]
         deep = vids[:6]
         p_fast = db.create_path(goal_id, "Fast track",
@@ -219,13 +353,13 @@ def learn_propose(req: Propose):
         return {"ok": True, "goal_id": goal_id, "subject": req.subject, "kind": req.kind,
                 "paths": paths, "titles": titles}
     except Exception as e:
-        return {"ok": False, "error": str(e)[:200]}
+        return {"ok": False, "error": redact(e, 200)}
 
 
 class Choose(BaseModel):
     goal_id: int
     path_id: int
-    titles: dict = {}
+    titles: dict[str, Any] = {}
 
 
 @app.post("/agent/learn/choose")
@@ -234,7 +368,7 @@ def learn_choose(req: Choose):
         n = db.choose_path(req.goal_id, req.path_id, req.titles)
         return {"ok": True, "units": n, **learn_course(req.goal_id)}
     except Exception as e:
-        return {"ok": False, "error": str(e)[:200]}
+        return {"ok": False, "error": redact(e, 200)}
 
 
 @app.get("/agent/learn/course")
@@ -257,17 +391,18 @@ class Publish(BaseModel):
     t_s: float = 0
     widget: str = ""
     title: str = ""
-    spec: dict
-    owner: str = "demo"
+    spec: dict[str, Any]
 
 
 @app.post("/pub/artifact")
-def pub_publish(req: Publish):
+def pub_publish(req: Publish, authorization: str | None = Header(default=None)):
+    owner = _owner(authorization)
     try:
-        aid = db.publish_artifact(req.owner, req.video_id, req.t_s, req.widget, req.title, req.spec)
+        aid = db.publish_artifact(owner, req.video_id, req.t_s,
+                                  req.widget, req.title, req.spec)
         return {"ok": True, "id": aid}
     except Exception as e:
-        return {"ok": False, "error": str(e)[:200]}
+        return {"ok": False, "error": redact(e, 200)}
 
 
 @app.get("/pub/feed")
@@ -275,34 +410,35 @@ def pub_feed(sort: str = "hot"):
     try:
         return {"ok": True, "items": db.feed(sort)}
     except Exception as e:
-        return {"ok": False, "error": str(e)[:200], "items": []}
+        return {"ok": False, "error": redact(e, 200), "items": []}
 
 
 class Vote(BaseModel):
     artifact_id: int
-    voter: str = "demo"
+    voter: str = ""
 
 
 @app.post("/pub/vote")
-def pub_vote(req: Vote):
+def pub_vote(req: Vote, authorization: str | None = Header(default=None)):
+    voter = _voter(authorization, req.voter)
     try:
-        return {"ok": True, "votes": db.vote(req.artifact_id, req.voter)}
+        return {"ok": True, "votes": db.vote(req.artifact_id, voter)}
     except Exception as e:
-        return {"ok": False, "error": str(e)[:200]}
+        return {"ok": False, "error": redact(e, 200)}
 
 
 class Fork(BaseModel):
     artifact_id: int
-    owner: str = "demo"
 
 
 @app.post("/pub/fork")
-def pub_fork(req: Fork):
+def pub_fork(req: Fork, authorization: str | None = Header(default=None)):
+    owner = _owner(authorization)
     try:
-        nid = db.fork_artifact(req.artifact_id, req.owner)
+        nid = db.fork_artifact(req.artifact_id, owner)
         return {"ok": bool(nid), "id": nid}
     except Exception as e:
-        return {"ok": False, "error": str(e)[:200]}
+        return {"ok": False, "error": redact(e, 200)}
 
 
 def main():

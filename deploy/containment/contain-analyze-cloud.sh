@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # 8kEdu — cloud containment of the analyze (reasoning) step.
 #
-# The bounty's Option D on a cloud box: 8kEdu's analyze.py runs INSIDE a Docker sandbox
+# The analyze step on a cloud box: 8kEdu's analyze.py runs INSIDE a Docker sandbox
 # whose only route to the internet is a filtering proxy that allowlists exactly one host —
 # OpenRouter (cloud inference). It reasons over lecture frames, produces a real widget,
 # and every egress decision is written to an audit log. An exfil to anything else is
@@ -9,12 +9,15 @@
 # scoutclaw demo (claw-agent/contained_agent_demo.sh); different mechanism, because this
 # box has plain Docker, not the nemoclaw/OpenShell runtime.
 #
-# Usage:  deploy/containment/contain-analyze-cloud.sh [VIDEO_ID]   (default: 8kedu-contain-demo)
+# [VIDEO_ID] (default containdemo)
 set -euo pipefail
 cd "$(dirname "$0")/../.."                      # repo root
+source deploy/containment/common.sh
 
-VID="${1:-8kedu-contain-demo}"
+VID="${1:-containdemo}"
 LIMIT="${LIMIT:-2}"
+require_video_id "$VID"
+require_limit "$LIMIT"
 SB=kedu-analyze-sandbox                          # image + reasoner
 GW_IMG=kedu-egress-gw; GW=kedu-gw                # gateway image / container
 NET_INT=kedu-internal                            # no internet
@@ -26,8 +29,8 @@ ok(){ printf '  \033[32m✓ %s\033[0m\n' "$*"; }
 no(){ printf '  \033[31m⛔ %s\033[0m\n' "$*"; }
 
 # Only the inference key crosses into the sandbox — NOT the full .env (no Supabase/Apify creds).
-KEY="$(grep -E '^OPENROUTER_API_KEY=' .env | cut -d= -f2-)"
-MODEL="$(grep -E '^OPENROUTER_MODEL=' .env | cut -d= -f2- || true)"; MODEL="${MODEL:-google/gemini-2.5-flash}"
+KEY="$(grep -E '^OPENROUTER_API_KEY=' .env | cut -d= -f2- || true)"
+MODEL="$(grep -E '^OPENROUTER_MODEL=' .env | cut -d= -f2- || true)"; MODEL="${MODEL:-nvidia/nemotron-3.5-super-vl:free}"
 [ -n "${KEY:-}" ] || { echo "no OPENROUTER_API_KEY in .env"; exit 1; }
 
 cleanup(){ docker rm -f "$GW" >/dev/null 2>&1 || true; }
@@ -41,10 +44,11 @@ ok "sandbox + gateway images ready"
 # The default demo has no real frames (the video download is host-side by design and
 # frames/ is gitignored), so synthesize a tiny 2-frame input. Real ingested videos
 # already have data/<id>/frames/*.jpg and are left untouched.
-if [ "$VID" = "8kedu-contain-demo" ] && ! ls data/"$VID"/frames/*.jpg >/dev/null 2>&1; then
+if [ "$VID" = "containdemo" ] && ! ls data/"$VID"/frames/*.jpg >/dev/null 2>&1; then
   say "prepare demo input (synthetic frames — a real drop's download stays host-side)"
   mkdir -p data/"$VID"/frames
-  docker run -i --rm --entrypoint python -v "$PWD/data/$VID:/out" "$SB" - <<'PY'
+  docker run -i --rm --user "$(id -u):$(id -g)" --cap-drop ALL \
+    --security-opt no-new-privileges --entrypoint python -v "$PWD/data/$VID:/out" "$SB" - <<'PY'
 import json, os
 from PIL import Image, ImageDraw
 d="/out"; os.makedirs(d+"/frames", exist_ok=True)
@@ -65,12 +69,14 @@ fi
 say "networks: $NET_INT (no internet) + $NET_EXT (internet, gateway only)"
 docker network create --internal "$NET_INT" >/dev/null 2>&1 || true
 docker network create "$NET_EXT"            >/dev/null 2>&1 || true
+require_internal_network "$NET_INT"   # a pre-existing non-internal network would defeat isolation
 
 say "start egress gateway (allowlist: openrouter.ai:443 only), dual-homed"
 docker rm -f "$GW" >/dev/null 2>&1 || true
-docker run -d --name "$GW" --network "$NET_INT" "$GW_IMG" >/dev/null
+docker run -d --name "$GW" --security-opt no-new-privileges --network "$NET_INT" "$GW_IMG" >/dev/null
+wait_gateway_running "$GW"
 docker network connect "$NET_EXT" "$GW"
-sleep 2; ok "gateway up on $NET_INT + $NET_EXT"
+ok "gateway up on $NET_INT + $NET_EXT"
 
 say "isolation check: the reasoner sees only the internal network, no NET_ADMIN"
 NETS=$(docker run --rm --network "$NET_INT" --entrypoint sh "$SB" -c 'echo ok' >/dev/null 2>&1 && \
@@ -81,12 +87,14 @@ echo "  reasoner networks: ${NETS:-?}"
 
 say "CONTAINED analyze — Nemotron-class reasoning INSIDE the sandbox, egress via gateway only"
 docker run --rm --network "$NET_INT" \
+  --user "$(id -u):$(id -g)" --cap-drop ALL --security-opt no-new-privileges \
   -e HTTPS_PROXY="http://$GW:3128" -e https_proxy="http://$GW:3128" \
   -e HTTP_PROXY="http://$GW:3128"  -e http_proxy="http://$GW:3128" \
   -e KEDU_ALLOW_CLOUD=1 -e OPENROUTER_API_KEY="$KEY" -e OPENROUTER_MODEL="$MODEL" \
   -v "$PWD/data/$VID:/sandbox/data/$VID" \
   "$SB" --backend openrouter --data /sandbox/data --video "$VID" --limit "$LIMIT" 2>&1 | sed 's/^/  /'
-W=$(python3 -c "import json;print(len(json.load(open('data/$VID/concepts.json'))))" 2>/dev/null || echo 0)
+W=$(python3 -c 'import json,sys;print(len(json.load(open(sys.argv[1]))))' \
+      "data/$VID/concepts.json" 2>/dev/null || echo 0)
 ok "produced $W widget(s) → data/$VID/concepts.json (flowed back to host)"
 
 say "4-way fail-closed proof (attempts from inside the sandbox)"
@@ -104,6 +112,6 @@ r4=$(probe x https://openrouter.ai/api/v1/models)
 [ "${r4% *}" = 000 ]  && no "direct (no proxy) → OpenRouter = no route  (only the audited path works)"   || echo "  direct openrouter = $r4 (want no route)"
 
 say "egress audit log (every decision the gateway made)"
-docker exec "$GW" sh -c 'cat /var/log/squid/access.log 2>/dev/null' | tail -20 | sed 's/^/  /'
+docker exec "$GW" sh -c 'tail -n 20 /var/log/squid/access.log 2>/dev/null || true' | sed 's/^/  /'
 
 say "done — reasoning contained, exfil blocked, decisions audited"

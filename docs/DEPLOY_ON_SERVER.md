@@ -22,17 +22,42 @@ anywhere.
 | `nginx` | 80/443 | static frontend + reverse-proxy to the two APIs + serves `data/` |
 | Supabase | (cloud) | shared cache, learner state, community, credits |
 | OpenRouter | (cloud) | the vision + reasoning model (via API key) |
+| `data/` on disk | — | keyframes, transcripts, and the saved-widget store |
 
 Everything talks to Supabase (already cloud) and OpenRouter (cloud). The server holds
 no model weights.
+
+### `data/` is stateful
+
+Not everything durable lives in Supabase. Widgets learners generate in the player are
+written to `data/<video_id>/user_concepts.json`, and the runtime flags to `data/flags.json`
+(see `agent/widget_store.py`, `agent/flags.py`). That means:
+
+- **`data/` must be writable by the `serve.py` user and must survive a redeploy.** Put it on
+  a persistent volume and deploy the code beside it, not over it — a fresh checkout with an
+  empty `data/` silently drops every saved widget.
+- **Back it up with the same seriousness as the database.** There is no second copy: the
+  `concepts` table is rebuilt *from* disk by `upsert_concepts`, not the other way round.
+- **One `serve.py` process only.** The store serialises writes with an in-process lock, so a
+  second worker or a second replica can lose an update. Adding `--workers` is the signal to
+  move the store to Postgres; nothing outside `agent/widget_store.py` has to change.
+- `user_concepts*.json` and `flags.json*` are runtime state, not source. They are gitignored,
+  excluded from the frontend build, and never served as static files — reads go through
+  `/api/saved-widgets`.
+- Set `KEDU_TEAM` to the accounts allowed to change runtime flags. Supabase sign-up is open,
+  so a signed-in stranger is not a teammate; an empty allowlist means nobody qualifies.
 
 ---
 
 ## 1. System prerequisites
 
+Production (`https://8kedu.com`) runs on the Contabo server at `77.216.243.80` with the
+checkout in `/home/ubuntu/src/8kEdu`, nginx in front, and systemd units `kedu-serve`
+(127.0.0.1:8756) and `kedu-api` (127.0.0.1:8787).
+
 ```bash
 sudo apt-get update
-sudo apt-get install -y git curl ffmpeg nginx
+sudo apt-get install -y git curl ffmpeg nginx postgresql-client util-linux
 
 # uv (Python package/venv manager)
 curl -LsSf https://astral.sh/uv/install.sh | sh
@@ -43,27 +68,27 @@ curl -fsSL https://deb.nodesource.com/setup_22.x | sudo -E bash -
 sudo apt-get install -y nodejs
 ```
 
-Verify: `uv --version`, `node --version` (>=22), `ffmpeg -version`.
+Verify: `uv --version`, `node --version` (>=22), `npm --version`, `psql --version`, `pg_dump --version`, `flock --version`. `scripts/deploy.sh` fails with an actionable error if `uv`, `node`/`npm` or another deploy prerequisite is missing.
 
 ---
 
 ## 2. Clone + install
 
 ```bash
-cd /opt
-sudo git clone https://github.com/8k-Edu/8kEdu.git
-sudo chown -R $USER:$USER 8kEdu
+mkdir -p /home/ubuntu/src
+cd /home/ubuntu/src
+git clone https://github.com/8k-Edu/8kEdu.git
 cd 8kEdu
 
 uv sync                          # creates .venv, installs deps (mlx skipped on Linux)
-cd app && npm install && cd ..
+cd app && npm ci && cd ..
 ```
 
 ---
 
 ## 3. Configure `.env` (cloud inference — the important part)
 
-Create `/opt/8kEdu/.env`. This makes the **entire agent** — vision, widget generation,
+Create `/home/ubuntu/src/8kEdu/.env`. This makes the **entire agent** — vision, widget generation,
 and the reasoning brain — run on OpenRouter with your API key:
 
 ```bash
@@ -75,21 +100,59 @@ SUPABASE_DB_URL=postgresql://postgres.<project-ref>:<db-password>@aws-0-us-east-
 
 # ── Cloud inference via OpenRouter (NO local model needed) ────────────────────
 KEDU_ALLOW_CLOUD=1                         # unlocks cloud backends (cost guard)
+# KEDU_CONTAINED=1                         # run analyze in the Docker egress sandbox (needs Docker)
 KEDU_BACKEND=openrouter
 OPENROUTER_API_KEY=sk-or-v1-xxxxxxxx       # <-- your OpenRouter key
-OPENROUTER_MODEL=google/gemini-2.5-flash   # any OpenRouter vision model
+OPENROUTER_MODEL=nvidia/nemotron-3.5-super-vl:free   # certified free chain primary
 
 # Agent brain (decisions + curator search queries) → same OpenRouter endpoint
 NEMOTRON_BASE_URL=https://openrouter.ai/api/v1
-NEMOTRON_MODEL=google/gemini-2.5-flash
 NEMOTRON_API_KEY=sk-or-v1-xxxxxxxx         # same key as above
 
 # ── Session ───────────────────────────────────────────────────────────────────
 AGENT_HANDLE=server
+
+# ── Saved widgets ─────────────────────────────────────────────────────────────
+KEDU_TEAM=@example.com                     # accounts allowed to change /api/flags
+                                           # (addresses, or a whole domain as @example.com)
+# KEDU_SAVE_WIDGETS=0                      # stop persisting generated widgets entirely
+# KEDU_SAVE_NOTEBOOKS=1                    # share notebooks too — off by default, see §0
+
+# ── Analyze your own video ────────────────────────────────────────────────────
+# KEDU_INGEST_PER_DAY=1                    # free analyses (link or upload) per account per UTC day
+# KEDU_UPLOAD_MAX_MB=500                   # largest accepted upload
+# KEDU_ADMINS=you@example.com              # admins are not counted against the daily limit
 ```
 
+### Sign-in for "Analyze your own video"
+
+Analyzing a video, and any widget request on a cloud `--backend`, needs a real account.
+Anonymous Supabase sessions are refused, because anyone can mint them. Learners sign in with
+Google or an emailed link; the link also creates the account. Both are switched on in the
+Supabase dashboard, not in this repo:
+
+1. **Authentication → URL Configuration.** Set the Site URL to the hosted app, e.g.
+   `https://your.domain/`, and add it to the Redirect URLs. Each sign-in returns to the
+   page that started it, so the URL must match.
+2. **Authentication → Sign In / Providers → Google.** Enable it, then paste the client ID and
+   secret of a Google Cloud OAuth client whose authorized redirect URI is
+   `https://<project-ref>.supabase.co/auth/v1/callback`.
+3. **Authentication → Sign In / Providers → Email.** Keep sign-ups enabled so the emailed link
+   can create accounts.
+
+Uploaded files land in `data/up-<12 hex>/`. The nginx rules below only match 11-character
+YouTube ids, and the build leaves `up-*` directories out of `dist/`, so uploads are served only
+through `serve.py` (`/api/upload/<id>/…`). That route checks no owner, because a `<video>`
+element cannot send a bearer token. The id is unguessable: it is a hash of the uploader and
+the file. If nginx has a client body limit, raise `client_max_body_size` to at least
+`KEDU_UPLOAD_MAX_MB` on `/api/upload`.
+
+`supabase/config.toml` mirrors this for a local `supabase start`. It reads
+`SUPABASE_AUTH_EXTERNAL_GOOGLE_CLIENT_ID` and `SUPABASE_AUTH_EXTERNAL_GOOGLE_SECRET` from the
+environment, and stays disabled until you set them.
+
 > **How it works:** `serve.py`/`analyze.py` read `KEDU_BACKEND=openrouter` +
-> `OPENROUTER_API_KEY`; `agent/brain.py` (the claw-agent's reasoning) reads
+> `OPENROUTER_API_KEY`; `agent/brain.py` (the agent's reasoning) reads
 > `NEMOTRON_BASE_URL`/`NEMOTRON_MODEL`/`NEMOTRON_API_KEY`. Point all of them at
 > OpenRouter and there is zero local-model dependency. `.env` is gitignored — never
 > commit it.
@@ -100,16 +163,46 @@ AGENT_HANDLE=server
 
 ## 4. Database
 
-The schema lives in `supabase/migrations/`. Apply it once against your Supabase project:
+The schema lives in `supabase/migrations/`. Applying it is a separate, manual step: nothing in
+CI or the deploy writes to the database, so a migration reaches production only when you run
+`supabase db push` yourself. Do that **before** the code that needs it reaches `main`.
 
 ```bash
-# Option A — Supabase CLI (recommended)
 supabase link --project-ref <project-ref>
 supabase db push
+```
 
-# Option B — psql, run each migration in order
+`supabase db push` applies each file in `supabase/migrations/` in lexical order and records the
+version in `supabase_migrations.schema_migrations`. Two gates depend on that table:
+
+- **CI** (`Migrations` job) starts a fresh local Supabase stack, applies every migration from an
+  empty database, then runs `scripts/verify-migrations.sh`. It fails if a migration does not
+  apply, if a file is missing from the history table, or if the resulting schema loses an
+  expected table/column, RLS, a policy, or the grants that keep the publishable key out of
+  private tables. Add the `Migrations` check to the `dev`/`main` rulesets so it blocks merges
+  like the other required contexts.
+- **`scripts/deploy.sh`** runs `scripts/check-migrations.sh` before it builds anything. If any
+  local migration version is absent from the server's history table, the deploy stops with the
+  missing filenames and changes nothing. It never applies migrations itself. If the table does
+  not exist at all, the gate cannot know what was applied: it warns loudly and continues, so a
+  database that was built before this history existed is not locked out of deploying.
+
+Applying by hand with `psql` works, but it does not write the history table, so once the table
+exists the deploy gate will refuse until the version is recorded:
+
+```bash
 for f in supabase/migrations/*.sql; do psql "$SUPABASE_DB_URL" -f "$f"; done
 ```
+
+```sql
+-- once per file just applied, so scripts/check-migrations.sh sees it
+insert into supabase_migrations.schema_migrations(version, name)
+values ('<14-digit version>', '<name>') on conflict do nothing;
+```
+
+The only bypass is `KEDU_ALLOW_UNTRACKED_MIGRATIONS=1 scripts/deploy.sh`, which warns and
+continues; it exists to unblock a database whose history table is behind reality, not as a
+routine.
 
 (Optional) seed credits for a demo user — cloud generation costs 1 credit each:
 
@@ -118,18 +211,37 @@ insert into learners(handle, credits) values ('server', 1000)
 on conflict (handle) do update set credits = 1000;
 ```
 
+After the video-ownership migration (`*_video_ownership.sql`), check RLS on staging with two
+real accounts. As account A, this must list A's uploads and every pipeline video, and the
+update against B's upload must change 0 rows:
+
+```sql
+begin;
+select set_config('request.jwt.claims', '{"sub":"<A-uuid>","role":"authenticated"}', true);
+set local role authenticated;
+select video_id, owner, source, status from public.videos;
+update public.videos set title = 'x' where video_id = '<B-upload-id>';
+rollback;
+
+set role anon;  -- must return only source = 'pipeline' rows
+select video_id, source from public.videos;
+reset role;
+```
+
+Repeat as B: A's uploads must be absent. An upload whose owner account was deleted stays
+invisible to everyone.
+
 ---
 
 ## 5. Build the frontend
 
 ```bash
-cd /opt/8kEdu/app
-npm run build           # → app/dist (static site)
+cd /home/ubuntu/src/8kEdu/app
+npx vite build --outDir dist-root --emptyOutDir   # → app/dist-root (root base /)
 cd ..
 ```
 
-Rebuild after any frontend change. The build uses relative API paths (`/api`, `/agent`,
-`/pub`), so nginx routing (below) is all that's needed — no build-time API URL.
+Production nginx serves `app/dist-root/`; `scripts/deploy.sh` builds `dist-root-new` and swaps it in. The build uses relative API paths (`/api`, `/agent`, `/pub`), so nginx routing (below) is all that's needed — no build-time API URL.
 
 ---
 
@@ -143,10 +255,10 @@ Description=8kEdu widget API (serve.py)
 After=network-online.target
 
 [Service]
-WorkingDirectory=/opt/8kEdu
-ExecStart=/opt/8kEdu/.venv/bin/python serve.py --backend openrouter --port 8756
+WorkingDirectory=/home/ubuntu/src/8kEdu
+ExecStart=/home/ubuntu/src/8kEdu/.venv/bin/python serve.py --backend openrouter --port 8756
 Restart=always
-User=%i
+User=ubuntu
 
 [Install]
 WantedBy=multi-user.target
@@ -160,17 +272,17 @@ Description=8kEdu dashboard/community API (agent.api)
 After=network-online.target
 
 [Service]
-WorkingDirectory=/opt/8kEdu
-ExecStart=/opt/8kEdu/.venv/bin/python -m agent.api
+WorkingDirectory=/home/ubuntu/src/8kEdu
+ExecStart=/home/ubuntu/src/8kEdu/.venv/bin/python -m agent.api
 Restart=always
-User=%i
+User=ubuntu
 
 [Install]
 WantedBy=multi-user.target
 ```
 
 (Optional) autonomous heartbeat `/etc/systemd/system/kedu-curator.service` — the
-claw-agent growing the library on cloud inference:
+agent growing the library on cloud inference:
 
 ```ini
 [Unit]
@@ -178,10 +290,10 @@ Description=8kEdu curator heartbeat
 After=network-online.target
 
 [Service]
-WorkingDirectory=/opt/8kEdu
-ExecStart=/opt/8kEdu/.venv/bin/python -m agent.curator --interval 600
+WorkingDirectory=/home/ubuntu/src/8kEdu
+ExecStart=/home/ubuntu/src/8kEdu/.venv/bin/python -m agent.curator --interval 600
 Restart=always
-User=%i
+User=ubuntu
 
 [Install]
 WantedBy=multi-user.target
@@ -195,7 +307,7 @@ sudo systemctl enable --now kedu-serve kedu-api        # add kedu-curator to run
 sudo systemctl status kedu-serve kedu-api --no-pager
 ```
 
-Both apps auto-load `/opt/8kEdu/.env`, so no `EnvironmentFile` is needed.
+Both apps auto-load `/home/ubuntu/src/8kEdu/.env`, so no `EnvironmentFile` is needed.
 
 ---
 
@@ -207,7 +319,7 @@ Both apps auto-load `/opt/8kEdu/.env`, so no `EnvironmentFile` is needed.
 server {
     listen 80;
     server_name your.domain;
-    root /opt/8kEdu/app/dist;
+    root /home/ubuntu/src/8kEdu/app/dist;
 
     # widget generation
     location /api/   { proxy_pass http://127.0.0.1:8756; }
@@ -217,10 +329,10 @@ server {
 
     # per-video pipeline output (concepts/transcript/chapters/frames), served from data/
     location ~ ^/[A-Za-z0-9_-]{11}/(concepts|transcript|chapters)\.json$ {
-        root /opt/8kEdu/data;
+        root /home/ubuntu/src/8kEdu/data;
     }
     location ~ ^/[A-Za-z0-9_-]{11}/frames/ {
-        root /opt/8kEdu/data;
+        root /home/ubuntu/src/8kEdu/data;
     }
 
     # SPA fallback (React Router-style: everything else → index.html)
@@ -235,6 +347,35 @@ sudo nginx -t && sudo systemctl reload nginx
 
 TLS: `sudo apt-get install -y certbot python3-certbot-nginx && sudo certbot --nginx -d your.domain`.
 
+### Per-video share links (`/v/<id>`)
+
+`https://8kedu.com/v/<id>` is the public link for one lecture, and the one X posts carry.
+X, Slack and the rest read link-preview tags without running JavaScript, so `serve.py` renders
+this page: the built `index.html` with that video's `og:*` and `twitter:card` tags added
+(`agent/video_page.py`). The SPA then opens the video named in the path.
+
+8kedu.com (root build, `app/dist-root/`):
+
+```nginx
+    location ^~ /v/ {
+        proxy_pass http://127.0.0.1:8756;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }
+```
+
+Then run `sudo nginx -t && sudo systemctl reload nginx` and check it:
+
+```bash
+curl -s https://8kedu.com/v/kCc8FmEb1nY | grep -o '<meta property="og:[a-z]*"[^>]*>'
+```
+
+The `og:url` must contain `/v/kCc8FmEb1nY`. If the SPA catch-all answers instead, the page
+still returns 200 but carries no tags, and the X post verification (`agent/xpost.py`)
+records `link_resolved: false`. `KEDU_PUBLIC_URL` (default `https://8kedu.com`) sets the `og:url` base.
+
 ---
 
 ## 8. Add videos (the "drop a video" content)
@@ -243,7 +384,7 @@ The web UI's "drop a video" box opens videos that are **already analyzed**. Proc
 **new** YouTube video is a server-side CLI step (ingest + analyze on cloud inference):
 
 ```bash
-cd /opt/8kEdu
+cd /home/ubuntu/src/8kEdu
 .venv/bin/python ingest.py "https://www.youtube.com/watch?v=<VIDEO_ID>"
 .venv/bin/python analyze.py --backend openrouter --video <VIDEO_ID>
 ```
@@ -255,7 +396,7 @@ commands — not built yet.
 
 > **YouTube + datacenter IPs:** `yt-dlp` from a server IP can hit bot-checks. If a
 > download 403s, pass browser cookies:
-> `yt-dlp --cookies /opt/8kEdu/cookies.txt ...` (export cookies.txt from a logged-in
+> `yt-dlp --cookies /home/ubuntu/src/8kEdu/cookies.txt ...` (export cookies.txt from a logged-in
 > browser), or run ingest from a residential machine and rsync `data/<id>/` up.
 
 ---
@@ -263,6 +404,8 @@ commands — not built yet.
 ## 9. Smoke test
 
 ```bash
+curl -s http://127.0.0.1:8756/health                       # {"ok":true,"sha":"...","uptime":123.4}
+curl -s http://127.0.0.1:8787/agent/health                 # same shape, agent API
 curl -s http://127.0.0.1:8756/api/info                      # {"backend":"openrouter",...}
 curl -s http://127.0.0.1:8787/pub/config                    # {"url":...,"anon_key":...}
 curl -s "http://127.0.0.1:8787/pub/feed?sort=hot" | head    # community feed
@@ -271,6 +414,297 @@ curl -s "http://127.0.0.1:8787/pub/feed?sort=hot" | head    # community feed
 Then open `https://your.domain/` — landing, gallery, `?view=community`, `?view=agent`,
 `?view=graph` should all load, and the live "ask → widget" flow should generate via
 OpenRouter (watch `sudo journalctl -u kedu-serve -f`).
+
+---
+
+## 10. Automated deploys from `main`
+
+Production is 8kedu.com on the Contabo server `77.216.243.80`, checkout `/home/ubuntu/src/8kEdu`,
+nginx serving `app/dist-root/`, services `kedu-serve` and `kedu-api` under systemd. Every push
+to `main` runs `.github/workflows/deploy.yml`, which runs the candidate preflight and browser
+smoke, then SSHes in as `DEPLOY_USER` and runs `git checkout main && scripts/deploy.sh`.
+
+The workflow needs the repository secrets `DEPLOY_HOST`, `DEPLOY_USER`, `DEPLOY_SSH_KEY` and
+optionally `DEPLOY_KNOWN_HOSTS`, plus a public key in that user's `authorized_keys`, write
+access to `/home/ubuntu/src/8kEdu`, and non-interactive permission to restart the services
+(passwordless `sudo systemctl`, or set `KEDU_SYSTEMCTL`). The server needs `git`, `curl`, `flock`,
+`python3`, `uv`, Node 22 with `npm`/`npx`, and `postgresql-client` (`psql`, `pg_dump`);
+`deploy.sh` fails before changing anything if a required command is missing (see §1).
+
+`scripts/deploy.sh` runs these steps and stops at the first failure:
+
+1. Fast-forwards the checkout to `origin/main` (override with `KEDU_DEPLOY_BRANCH`). It refuses if the checkout is on another branch or has edits to tracked files. The previous commit SHA is recorded for rollback.
+2. Runs `uv sync --frozen`, and `npm ci` in `app/` when `package-lock.json` is newer than `node_modules`.
+3. Runs `scripts/check-migrations.sh`: every version in `supabase/migrations/` must be present in the server's `supabase_migrations.schema_migrations`. A missing one stops the deploy before it builds, with the filenames and no changes. If the history table itself is missing, it warns and continues. It never applies a migration; see §4.
+4. Builds the site into `app/dist-root-new`.
+5. Runs `scripts/check-build.sh` over the build. Any dotfile, `*.log` or `*.lock`, at any depth, aborts the deploy before anything live changes. A build once shipped `data/.cloud_endpoint.json`, which held an API key.
+6. Runs `scripts/backup-db.sh`, a gzipped `pg_dump` into `KEDU_BACKUP_DIR` (default `/home/ubuntu/src/8kEdu/backups/db`), keeping the newest `KEDU_BACKUP_KEEP` (default 14). If `SUPABASE_DB_URL` is missing, `pg_dump` is not installed or the dump fails, the deploy stops here — still before anything live changes.
+7. Swaps the new build into place with an atomic `renameat2(RENAME_EXCHANGE)`. The previous build moves to `app/dist-root.bak-<timestamp>`.
+8. Runs `sudo -n systemctl restart kedu-serve kedu-api` (override with `KEDU_SYSTEMCTL`, `KEDU_SYSTEMCTL_APPS` or a full `KEDU_RESTART_CMD`).
+9. Smoke-checks `http://127.0.0.1:8756/api/catalog/feed?limit=1` for up to 30 s.
+   - **Pass:** it deletes every older `*.bak-*`, so exactly one dated build backup remains. It then records the sha in `data/.deployed-sha`.
+   - **Fail:** it swaps the build backup back in, restores the previous commit with `git reset --hard` (untracked `data/` is kept), resyncs `uv`/`npm` dependencies if `uv.lock`, `pyproject.toml` or `app/package-lock.json` changed, restarts the services and exits 1. A failed rollback step is reported loudly as `ROLLBACK INCOMPLETE`; check services and logs manually if you see it. The database dump stays.
+
+Only one deploy runs at a time, enforced by `flock` on `/tmp/kedu-deploy.lock`; a second run exits 0 without doing anything. Every step can be re-run safely.
+
+If the merge changes the deploy scripts, the script re-executes itself, so a deploy always uses the recipe from the commit it ships.
+
+```bash
+scripts/deploy.sh --dry-run    # print the plan; fetches, locks, builds and restarts nothing
+scripts/deploy.sh              # deploy now
+```
+
+### Deploy when `main` moves (optional)
+
+`scripts/deploy-if-changed.sh` fetches `origin/main` and runs `deploy.sh` only when it differs
+from `data/.deployed-sha`. A failed deploy does not write that file, so the next tick tries
+again. It finds `uv` in `~/.local/bin` and `node` through nvm; `deploy.sh` itself needs the
+prerequisites above on `PATH`.
+
+```cron
+*/5 * * * * /home/ubuntu/src/8kEdu/scripts/deploy-if-changed.sh >> /var/log/kedu-deploy.log 2>&1
+```
+
+Before you enable it:
+
+- **Check that fetch works unattended.** `git fetch origin main` must succeed as that user without a prompt. The repo is private, so this needs a deploy key or a credential helper.
+- **The first run always deploys,** because `data/.deployed-sha` does not exist yet.
+- **The first successful run prunes old backups.** It deletes any older `app/dist-root.bak-*`, including ones made by hand, so copy aside any you want to keep.
+- **Rehearse on a copy first.** Every live-facing knob can be overridden: `KEDU_DEPLOY_ROOT`, `KEDU_DEPLOY_BRANCH`, `KEDU_BACKUP_DIR`, `KEDU_SMOKE_URL`, `KEDU_RESTART_CMD` and `KEDU_DEPLOY_LOCK`. For example, `KEDU_DEPLOY_ROOT=/tmp/copy KEDU_BACKUP_DIR=/tmp/copy-backups KEDU_RESTART_CMD=true KEDU_SMOKE_URL=http://127.0.0.1:9/ scripts/deploy.sh` exercises the rollback without touching the live checkout.
+
+Systemd services log to journald (`journalctl -u kedu-serve -f`, `journalctl -u kedu-api -f`),
+which rotates logs for you.
+
+---
+
+## 11. Uptime alerts
+
+Both APIs expose a cheap, unauthenticated liveness route that touches no database, model or
+disk beyond one tiny file:
+
+| Route | Process | Payload |
+|---|---|---|
+| `GET /health` (also `GET /api/health`) | `serve.py` | `{"ok":true,"sha":"<deployed>","uptime":<seconds>}` |
+| `GET /agent/health` | `agent/api.py` | same shape |
+
+`sha` comes from `data/.deployed-sha`, which `scripts/deploy.sh` writes after a passing smoke
+check; it is omitted until the first deploy. `uptime` is seconds since that process started.
+The `/api/health` alias exists because nginx already proxies `/api/`; `/health` needs its own
+proxy rule if you want it on the root host.
+
+`.github/workflows/uptime.yml` runs every six hours (`cron: '17 */6 * * *'`) and on demand. Its
+`HEALTH_URLS` list is the place to correct paths if nginx routing changes:
+
+```text
+prod-site  https://8kedu.com/api/health
+prod-agent https://8kedu.com/agent/health
+```
+
+Each URL gets three retries and a 15 s timeout, and the body must parse as JSON with
+`"ok": true` — a static SPA fallback returning 200 does not count as healthy. On failure the
+workflow opens (or reuses) an issue titled **Production health check failing**, with the
+failing URLs and a UTC timestamp. While the issue stays open no new issue is created, so an
+outage does not produce an issue per run. When every URL passes again the workflow comments
+on that issue and closes it.
+
+Six hours is deliberate: billing rounds each job up to a full minute, so four runs a day cost
+about 120 min/month of the 2,000 included on GitHub Free. A more frequent check would shrink
+detection latency but spend that budget; up to six hours of unnoticed downtime is the accepted
+tradeoff. The job uses the built-in `GITHUB_TOKEN` (`issues: write`); no extra secret or paid
+service is needed.
+
+---
+
+## Database backups
+
+`scripts/backup-db.sh` writes a full logical `pg_dump` of the Supabase Postgres database to a
+timestamped, gzipped SQL file. It is independent of Supabase's own backups and of the build
+backups `scripts/deploy.sh` keeps — the copy you control and can restore yourself.
+
+`scripts/deploy.sh` also runs it as step 6 of every deploy, immediately before the new builds
+go live, so there is always a dump from just before the code changed. It uses the same
+`SUPABASE_DB_URL` and retention as the nightly run below, and a failed dump aborts the deploy.
+
+### Install the matching client
+
+```bash
+sudo apt-get install -y postgresql-client
+pg_dump --version
+```
+
+`pg_dump` refuses to dump a server newer than itself, so install the client for the project's
+Postgres major (`postgresql-client-17`, for example) or point `KEDU_PG_DUMP` at that binary:
+
+```bash
+KEDU_PG_DUMP=/usr/lib/postgresql/17/bin/pg_dump scripts/backup-db.sh --dry-run
+```
+
+Use a direct or session-mode connection (port 5432), not the transaction pooler on 6543:
+`pg_dump` needs a session for its snapshot. The `SUPABASE_DB_URL` in `.env` already uses 5432.
+
+### Configure
+
+The script loads `.env` from the repo root, so `SUPABASE_DB_URL` needs no extra wiring. All
+knobs are optional:
+
+```bash
+# .env
+SUPABASE_DB_URL=postgresql://...        # source database
+# BACKUP_DB_URL=postgresql://...        # override the source, e.g. the direct (non-pooler) host
+# KEDU_BACKUP_DIR=/home/ubuntu/src/8kEdu/backups/db
+# KEDU_BACKUP_KEEP=14
+```
+
+If the URL has no inline password, give the cron/systemd user a `.pgpass` (`chmod 600`) or set
+`PGPASSFILE`; the script passes `--no-password`, so a missing password fails immediately instead
+of waiting for a TTY.
+
+Create the directory as the service user, readable only by it:
+
+```bash
+mkdir -p /home/ubuntu/src/8kEdu/backups/db
+chmod 700 /home/ubuntu/src/8kEdu/backups/db
+```
+
+Dumps are written `kedu-YYYYMMDDTHHMMSSZ.sql.gz` with mode 600 (`umask 077`). They contain auth
+users and learner records, so treat them as secrets. A run writes to a hidden `.partial` file,
+checks it is non-empty and valid gzip, then renames it into place.
+Only after a good dump does it prune: it keeps the newest `KEDU_BACKUP_KEEP` files (default 14)
+and deletes older `kedu-*.sql.gz` files. A failed dump never triggers pruning.
+
+### Run it
+
+```bash
+scripts/backup-db.sh --dry-run      # validate URL, pg_dump, gzip and paths; no connection
+scripts/backup-db.sh                # take one dump now
+scripts/backup-db.sh --dir /mnt/backups/kedu --keep 30
+```
+
+`--dry-run` also prints the `pg_dump` version and never echoes the connection string.
+
+### Schedule it
+
+`deploy/kedu-backup.service` runs both `scripts/backup-db.sh` and `scripts/backup-data.sh` as
+the `ubuntu` user; `deploy/kedu-backup.timer` fires nightly at 03:15 with `Persistent=true`.
+Install once:
+
+```bash
+sudo cp deploy/kedu-backup.service deploy/kedu-backup.timer /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now kedu-backup.timer
+systemctl list-timers kedu-backup.timer
+journalctl -u kedu-backup -n 50 --no-pager
+```
+
+`Persistent=true` runs a missed backup after downtime. The first successful run prunes old
+`kedu-*.sql.gz` files beyond the retention count, including ones made by hand.
+
+### Disk budget
+
+The dump grows with the database (transcripts are the large table). Check before trusting the
+retention window:
+
+```bash
+du -sh /home/ubuntu/src/8kEdu/backups/db
+ls -lh /home/ubuntu/src/8kEdu/backups/db | tail
+df -h /home/ubuntu/src/8kEdu
+```
+
+A dump needs roughly its final size plus the same again while the `.partial` file exists. If
+the volume is tight, lower `KEDU_BACKUP_KEEP`, move `KEDU_BACKUP_DIR` to a larger mount, or
+archive dumps off the box. Fourteen compressed dumps is only a default, not a promise that
+they fit.
+
+### Restore drill
+
+Restore into a scratch database, never production. `RESTORE_DB_URL` has no default and the
+script refuses to run if it matches `SUPABASE_DB_URL` or `BACKUP_DB_URL`:
+
+```bash
+# A local throwaway Postgres is enough; a second Supabase project works too.
+createdb kedu_restore
+export RESTORE_DB_URL=postgresql://localhost/kedu_restore
+
+scripts/restore-db.sh --dry-run /home/ubuntu/src/8kEdu/backups/db/kedu-<timestamp>.sql.gz
+scripts/restore-db.sh /home/ubuntu/src/8kEdu/backups/db/kedu-<timestamp>.sql.gz
+```
+
+It prints row counts for `learners`, `videos`, `concepts`, `transcripts` and `kg_concept`.
+Compare those with production using the same counts (production may be higher by however much
+was written after the dump was taken; a restored count above production means something is
+wrong):
+
+```bash
+psql "$SUPABASE_DB_URL" -X -P pager=off -c \
+  "select 'learners', count(*) from public.learners union all
+   select 'videos', count(*) from public.videos union all
+   select 'concepts', count(*) from public.concepts union all
+   select 'transcripts', count(*) from public.transcripts union all
+   select 'kg_concept', count(*) from public.kg_concept;"
+```
+
+Then spot-check real rows (`select video_id, title from public.videos order by ingested_at desc
+limit 5`) and drop the scratch database:
+
+```bash
+dropdb kedu_restore
+```
+
+Run this drill quarterly and after any schema migration that changes a key table. Record the
+date and the counts; a backup nobody has restored is a guess.
+
+The dump is plain SQL with `--clean --if-exists`, so restoring it into a non-empty scratch
+database will drop and recreate the dumped objects. That is why the URL must be a scratch one.
+
+## Data backups
+
+`data/` holds state that is not in Postgres: saved widgets (`data/<id>/user_concepts*.json*`),
+runtime flags (`data/flags.json*`), social-post records (`data/xposts.jsonl`) and the catalog
+snapshot (`data/catalog-raw/`, when present). `scripts/backup-data.sh` writes those into a
+timestamped `data-YYYYMMDDTHHMMSSZ.tar.gz` under `KEDU_DATA_BACKUP_DIR` (default
+`/home/ubuntu/src/8kEdu/backups/data`), keeping the newest `KEDU_DATA_BACKUP_KEEP` (default 14).
+It skips videos, frames, crops, captures, uploads and caches, and never archives `.env`.
+
+`scripts/backup-all.sh` runs both database and data backups; the `deploy/kedu-backup.*` timer
+uses it. `scripts/deploy.sh` runs only `backup-db.sh` before swapping builds. All knobs are
+optional:
+
+```bash
+# .env
+# KEDU_DATA_BACKUP_DIR=/home/ubuntu/src/8kEdu/backups/data
+# KEDU_DATA_BACKUP_KEEP=14
+# KEDU_DATA_DIR=/home/ubuntu/src/8kEdu/data   # only for tests/rehearsal
+```
+
+Run or inspect without writing:
+
+```bash
+scripts/backup-data.sh --dry-run     # list the runtime files that would be archived
+scripts/backup-data.sh               # take one archive now
+```
+
+Archives are written to a hidden `.partial` file, checked as valid gzip and readable tar, then
+renamed into place; a failed run never prunes. Restore drill into a scratch directory (stop
+`kedu-serve` first for a real restore so no writer races you):
+
+```bash
+mkdir -p /tmp/kedu-data-restore
+tar -xzf /home/ubuntu/src/8kEdu/backups/data/data-<timestamp>.tar.gz -C /tmp/kedu-data-restore
+find /tmp/kedu-data-restore -type f | head
+```
+
+### What is not covered
+
+- **Supabase Storage objects.** The frames bucket is not in the database dump; the dump carries
+  only the `storage` metadata rows. Back up the bucket separately if those objects matter.
+- **Most of `data/` on disk** — videos, frames, crops, uploads and caches are not archived;
+  only the runtime state listed above is. See §0.
+- **Supabase project settings** — auth providers, redirect URLs, API keys and dashboard
+  configuration. Recreate these from this guide.
+- **Off-site copies.** A dump on the same host is not disaster recovery. Copy encrypted dumps
+  to object storage or another machine, and keep at least one copy outside the provider.
+- **Point-in-time recovery.** These are nightly logical snapshots, so up to a day of writes can
+  be lost. Supabase's paid backups/PITR can narrow that window; this script does not replace it.
 
 ---
 
@@ -283,5 +717,5 @@ OpenRouter (watch `sudo journalctl -u kedu-serve -f`).
   learner's credit balance (`learners.credits`), or the user can add their own key in-app.
 - **Empty dashboards** → `SUPABASE_DB_URL` wrong/unreachable; test with
   `psql "$SUPABASE_DB_URL" -c 'select 1'`.
-- **Data files 404** → the nginx `root /opt/8kEdu/data` locations must point at the real
+- **Data files 404** → the nginx `root /home/ubuntu/src/8kEdu/data` locations must point at the real
   repo `data/` dir; confirm `data/<id>/concepts.json` exists on disk.

@@ -6,12 +6,48 @@ readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
     "fastapi>=0.139.0",
+    "genanki>=0.13.1",
     "matplotlib>=3.11.0",
     "mlx-vlm>=0.6.4; sys_platform == 'darwin'",  # Apple-Silicon local vision only; skipped on Linux servers (use cloud/OpenRouter)
     "numpy>=2.5.1",
     "openai>=2.45.0",
     "pillow>=12.3.0",
     "psycopg2-binary>=2.9.9",
+    "supabase>=2.23.2",  # Storage only — durable keyframes; see agent/storage.py
     "uvicorn>=0.51.0",
     "yt-dlp>=2026.7.4",
 ]
+
+[dependency-groups]
+dev = [
+    "jsonschema>=4.26.0",
+    "pytest>=8",
+    "ty==1.4.0",
+]  # `uv run pytest` / `uv run ty check` — see AGENTS.md
+
+[tool.uv]
+# Stay off a release for a week after publication, so a bad upload has time to
+# surface before it lands in a lockfile. See .github/dependabot.yml.
+exclude-newer = "7 days"
+
+[tool.ty.environment]
+python-version = "3.12"
+python-platform = "all"
+
+[tool.ty.rules]
+all = "error"
+
+[tool.ty.analysis]
+return-type-inference = "always"
+strict-equality-semantics = true
+strict-generic-narrowing = true
+respect-type-ignore-comments = false
+# mlx-vlm is macOS-only (sys_platform marker); the same tree is checked on Linux CI.
+allowed-unresolved-imports = ["mlx_vlm.**"]
+
+[tool.ty.terminal]
+error-on-warning = true
+
+[tool.pytest.ini_options]
+pythonpath = ["."]  # tests import `agent`/`serve` from the repo root
+testpaths = ["tests"]

@@ -5,6 +5,9 @@ query, find a fresh lecture, process it (ingest keyframes + analyze with that ge
 and upsert into the Supabase global cache. Every video framed once is reused by every learner
 → the moat compounds on its own.
 
+Once a week a tick also posts one freshly analyzed technical lecture to X (agent/xpost.py;
+dry-run unless X_POST_LIVE=1).
+
 Runs alongside the learner loop; both are Claw Agents (heartbeat, autonomous, persistent).
 
   uv run agent/curator.py --once                 # one video
@@ -20,6 +23,7 @@ from pathlib import Path
 # allow both `python -m agent.curator` and `uv run agent/curator.py`
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from agent import db, brain, tools
+from agent.redact import redact
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -48,8 +52,9 @@ def pick_query(genre):
         q = (d.get("query") or "").strip()
         if q:
             return q
-    except Exception:
-        pass
+        print(f"[curator] query llm returned no query for {genre}; using a seed")
+    except Exception as e:
+        print(f"[curator] query llm failed for {genre}, using a seed: {redact(e, 160)}")
     # rotate seeds deterministically by how many videos already cached in this genre
     n = next((g["videos"] for g in db.library_stats() if g["genre"] == genre), 0)
     return seeds[n % len(seeds)]
@@ -64,7 +69,7 @@ def process_new(video_id, genre, title="", channel=""):
     """Cold path: ingest keyframes + analyze with the genre lens → Supabase cache.
     host uses `uv run`; the OpenShell sandbox has no uv, so fall back to bare python3."""
     import shutil
-    runner = ["uv", "run"] if shutil.which("uv") else ["python3"]
+    runner = ["uv", "run"] if shutil.which("uv") is not None else ["python3"]
     vd = ROOT / "data" / video_id
     if not (vd / "frames.json").exists():
         subprocess.run(runner + ["ingest.py", f"https://www.youtube.com/watch?v={video_id}"],
@@ -87,7 +92,7 @@ def tick():
     try:
         candidates = tools.find_video(query, 5)
         fresh = next((v for v in candidates if not db.is_cached(v["id"])), None)
-        if not fresh:
+        if fresh is None:
             actions = {"genre": genre, "query": query, "note": "no fresh video (all cached)"}
         else:
             n = process_new(fresh["id"], genre, fresh.get("title", ""), fresh.get("channel", ""))
@@ -95,16 +100,40 @@ def tick():
                        "title": fresh["title"][:60], "widgets": n}
     except Exception as e:
         status = "error"
-        actions = {"genre": genre, "query": query, "error": str(e)[:160]}
+        actions = {"genre": genre, "query": query, "error": redact(e, 160)}
 
     try:
         # log under a distinct system learner so it shows on the dashboard without polluting a course
         uid = db.ensure_learner("curator")
         db.log_run(uid, "curator", decided, actions, status)
     except Exception as e:
-        print("[curator] log failed:", str(e)[:100])
+        print("[curator] log failed:", redact(e, 100))
     print(f"[curator] {genre:12} [{status}] {str(actions)[:100]}")
+    xpost_tick()
     return actions
+
+
+def xpost_tick():
+    """The weekly X post rides this heartbeat; agent/xpost.py decides whether it's due.
+    Dry-run unless X_POST_LIVE=1. Never lets a failure escape into the curator's tick."""
+    if os.environ.get("KEDU_XPOST_WEEKLY", "1") == "0":
+        return None
+    from agent import xpost
+    try:
+        entry = xpost.weekly_job()
+    except Exception as e:
+        entry = {"status": "error", "error": redact(e, 160)}
+    if entry is None:
+        return None
+    status = "error" if entry.get("status") == "error" else "ok"
+    decided = {"action": "XPOST", "why": f"weekly X post ({entry.get('status')})",
+               "video_id": entry.get("video_id")}
+    try:
+        db.log_run(db.ensure_learner("curator"), "xpost", decided, entry, status)
+    except Exception as e:
+        print("[curator] xpost log failed:", redact(e, 100))
+    print(f"[curator] xpost        [{entry.get('status')}] {entry.get('video_id')}")
+    return entry
 
 
 def main():
@@ -120,7 +149,7 @@ def main():
         try:
             tick()
         except Exception as e:
-            print("[curator] tick error:", str(e)[:120])
+            print("[curator] tick error:", redact(e, 120))
         time.sleep(args.interval)
 
 

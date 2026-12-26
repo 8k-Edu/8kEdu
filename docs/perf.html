@@ -137,6 +137,8 @@
   /* throughput panel reads the opposite way — longer bar = faster (frames/s) */
   .tput .row{grid-template-columns:112px 1fr 78px;}
   .tput .stg{white-space:nowrap;}
+  body:has(section:target) .wrap > :not(section:target){display:none;}
+  body:has(section:target) section:target{margin-top:0;}
 
   @media (max-width:720px){
     .heroes{grid-template-columns:1fr;} .ledger{grid-template-columns:1fr;}
@@ -247,7 +249,7 @@
     </div>
   </section>
 
-  <section>
+  <section id="throughput">
     <div class="head">
       <h2>Concurrent offline sweep — PagedAttention batching scales further</h2>
       <div class="hint">throughput · longer bar = faster · read the <b>ratio</b> (absolute fps is host-dependent)</div>
@@ -288,7 +290,7 @@
     </div>
   </section>
 
-  <section>
+  <section id="paged-attention">
     <div class="head">
       <h2>What PagedAttention actually buys — A/B on the same host</h2>
       <div class="hint"><code>VLLM_METAL_USE_PAGED_ATTENTION</code> off vs on · vllm-metal 0.3.0</div>
@@ -310,7 +312,7 @@
 
   <div class="note">
     <b>Method.</b> PR&nbsp;#4 deltas are its measured before/after on the Excel lecture (<code>qwen3-vl-4b</code>).
-    PR&nbsp;#5 figures are a same-method benchmark on video <code>5IgOP7Lpk5g</code> — identical model, direct-to-server,
+    PR&nbsp;#5 figures are a same-method benchmark on a lecture held out of the repo's sample data — identical model, direct-to-server,
     warmed, sequential — giving <b>~1.33&nbsp;s</b> (vLLM) vs <b>~1.40&nbsp;s</b> (LM&nbsp;Studio) on a clean host. Warm-hit and
     region wins are cache-driven and server-independent, so PR&nbsp;#5/#6 hold them.
     <b>PR&nbsp;#6 (vllm-metal)</b> is an architectural migration — PagedAttention + prefix caching + real batching, each
@@ -386,6 +388,9 @@
         <span class="badge">${factor}</span></div>
       ${rels}${ghost}</div>`;
   }).join("");
+
+  const anchor = document.getElementById(location.hash.slice(1));
+  if(anchor) requestAnimationFrame(()=>anchor.scrollIntoView());
 
   const root = document.documentElement, btn = document.getElementById("themeBtn");
   btn.addEventListener("click", ()=>{

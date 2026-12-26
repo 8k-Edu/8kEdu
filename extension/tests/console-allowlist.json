@@ -1,0 +1,6 @@
+[
+  {
+    "match": "POST http://127\\.0\\.0\\.1:\\d+/api/prefs — net::ERR_ABORTED",
+    "reason": "the toolbar popup closes itself after opening the dashboard, cancelling its own fire-and-forget prefs mirror"
+  }
+]

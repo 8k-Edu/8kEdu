@@ -1,0 +1,87 @@
+name: Bug
+description: Something is broken or behaves differently than expected.
+title: "[Bug] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Linear is where bugs are triaged. If you already have a Linear issue for this,
+        paste its link below so the two stay connected. Otherwise leave it blank and triage
+        will create one.
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened
+      description: The actual behavior, including any error text or console output.
+      placeholder: Clicking "Analyze" on a lecture with no keyframes returns 500.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected
+      placeholder: It should say there is nothing to analyze and keep the page usable.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: Numbered steps from a clean state, so someone else can hit the same thing.
+      placeholder: |
+        1. Start the stack with ./run.sh
+        2. Open a lecture whose data/ folder has no frames/
+        3. Click Analyze
+    validations:
+      required: true
+  - type: dropdown
+    id: environment
+    attributes:
+      label: Where
+      description: Pick the surface you saw it on, then give the details.
+      options:
+        - Dashboard (app)
+        - Browser extension
+        - Pipeline / server (ingest, analyze, serve)
+        - Agent loop / catalog
+        - Docs or tooling
+    validations:
+      required: true
+  - type: input
+    id: environment-details
+    attributes:
+      label: Environment details
+      description: Browser and OS, or the commit / deploy on the server.
+      placeholder: Brave 1.70 on macOS 14.5, dev @ 009f69e
+    validations:
+      required: true
+  - type: dropdown
+    id: severity
+    attributes:
+      label: Severity you would give it
+      description: Triage sets the final priority; this is your read.
+      options:
+        - P0 — outage, data loss, or the pipeline is down
+        - P1 — a main flow is wrong, no workaround
+        - P2 — a flow is wrong, workaround exists
+        - P3 — cosmetic or minor
+    validations:
+      required: true
+  - type: input
+    id: linear
+    attributes:
+      label: Linear issue
+      description: Link to the 8KE issue, if one exists.
+      placeholder: https://linear.app/8kedu/issue/8KE-123
+    validations:
+      required: false
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Before filing
+      options:
+        - label: I searched existing issues and did not find this one.
+          required: true
+        - label: I removed secrets, tokens and private data from this report.
+          required: true

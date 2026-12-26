@@ -1,0 +1,8 @@
+{
+  "name": "example-bars",
+  "version": "1.0.0",
+  "description": "A bar chart whose values the learner drags. The smallest useful 8kEdu widget plugin.",
+  "widgets": [
+    { "kind": "example_bars", "entry": "bars.html", "title": "Draggable bar chart", "height": 260 }
+  ]
+}

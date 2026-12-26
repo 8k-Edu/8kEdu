@@ -4,7 +4,7 @@ The Mac/OpenShell demo (`claw-agent/`) contains 8kEdu's reasoning step inside `s
 with an egress allowlist. This is the **same guarantee on a cloud box that has no
 `nemoclaw`/`scoutclaw` runtime** — built from plain Docker + a filtering proxy.
 
-> **Honest framing (use this exact wording for the hackathon):** on the cloud box we
+> **Same guarantee, different mechanism:** on the cloud box we
 > enforce the *same egress-allowlist property* — deny-by-default egress + audit — via
 > **Docker network isolation + a filtering proxy**, not nemoclaw. Different mechanism,
 > same guarantee.
@@ -22,12 +22,12 @@ runs inside a Docker sandbox that:
    secrets it never had). Results (`concepts.json`) flow back to a mounted volume; the
    **host** persists to Supabase.
 
-Every egress decision is written to a JSON audit log.
+Every egress decision is written to a JSON audit log inside the gateway (`/var/log/squid/access.log`).
 
 ## Run it
 
 ```bash
-deploy/containment/contain-analyze-cloud.sh            # synthetic 2-frame demo
+deploy/containment/contain-analyze-cloud.sh            # synthetic 2-frame demo (containdemo)
 deploy/containment/contain-analyze-cloud.sh <VIDEO_ID> # a video you ingested host-side
 ```
 
@@ -50,8 +50,10 @@ Sample audit log (`TCP_TUNNEL` = allowed, `TCP_DENIED` = blocked):
 ## Files
 | File | What |
 |---|---|
-| `Dockerfile.analyze` | the contained reasoner — `analyze.py` + `openai`/`pillow` only |
+| `Dockerfile.analyze` | the contained reasoner — `analyze.py` + `agent/free_models.py` + `siwc.py` + `openai`/`pillow` only |
 | `Dockerfile.egress` + `squid.conf` | the allowlist gateway (openrouter.ai:443 only) |
+| `common.sh` | shared input/network guards used by both scripts |
+| `analyze-contained.sh` | the `KEDU_CONTAINED=1` entry point used by `serve.py` |
 | `contain-analyze-cloud.sh` | one command: build → isolate → reason → 4-way proof → audit |
 
 ## Limitations (state them — they're a credibility win)

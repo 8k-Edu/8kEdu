@@ -1,0 +1,25 @@
+{
+  "name": "8kedu-extension",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "8kEdu browser extension and its end-to-end tests",
+  "scripts": {
+    "dev": "web-ext run --target chromium --source-dir . --chromium-profile .web-ext-profile --keep-profile-changes --profile-create-if-missing --start-url https://www.youtube.com/",
+    "dev:fresh": "web-ext run --target chromium --source-dir . --start-url https://www.youtube.com/",
+    "test": "playwright test",
+    "test:live": "KEDU_LIVE=1 playwright test",
+    "typecheck": "tsc --noEmit",
+    "lint": "oxlint --type-aware"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.66.0",
+    "@types/chrome": "0.3.10",
+    "@types/node": "^26.6.12",
+    "axe-core": "4.14.1",
+    "oxlint": "1.97.0",
+    "oxlint-tsgolint": "7.0.2009",
+    "typescript": "7.0.2",
+    "web-ext": "^10.10.0"
+  }
+}

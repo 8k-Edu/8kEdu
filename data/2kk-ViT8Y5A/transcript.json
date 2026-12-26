@@ -1,0 +1,872 @@
+[
+ {
+  "start": 0.0,
+  "end": 1.68,
+  "text": "I've got a probability distribution around the"
+ },
+ {
+  "start": 1.68,
+  "end": 3.37,
+  "text": "timings, but I would say there's a"
+ },
+ {
+  "start": 3.37,
+  "end": 5.05,
+  "text": "very good chance of it being within"
+ },
+ {
+  "start": 5.05,
+  "end": 6.73,
+  "text": "the next five years."
+ },
+ {
+  "start": 6.73,
+  "end": 9.61,
+  "text": "That is Demis Hassabis, who co-founded DeepMind"
+ },
+ {
+  "start": 9.61,
+  "end": 12.17,
+  "text": "and shared the 2024 Nobel Prize in"
+ },
+ {
+  "start": 12.17,
+  "end": 13.31,
+  "text": "Chemistry."
+ },
+ {
+  "start": 13.31,
+  "end": 15.91,
+  "text": "He is talking about AGI, AI that"
+ },
+ {
+  "start": 15.91,
+  "end": 17.37,
+  "text": "can do what a human mind can"
+ },
+ {
+  "start": 17.37,
+  "end": 18.17,
+  "text": "do."
+ },
+ {
+  "start": 18.17,
+  "end": 20.41,
+  "text": "Asked if that date has moved closer,"
+ },
+ {
+  "start": 20.41,
+  "end": 22.05,
+  "text": "he says not really."
+ },
+ {
+  "start": 22.05,
+  "end": 24.49,
+  "text": "When DeepMind started in 2010, he and"
+ },
+ {
+  "start": 24.49,
+  "end": 26.75,
+  "text": "his co-founder predicted it would take around"
+ },
+ {
+  "start": 26.75,
+  "end": 28.47,
+  "text": "twenty years, and he thinks they are"
+ },
+ {
+  "start": 28.47,
+  "end": 30.37,
+  "text": "pretty much on track."
+ },
+ {
+  "start": 30.37,
+  "end": 31.77,
+  "text": "So what does he say is still"
+ },
+ {
+  "start": 31.77,
+  "end": 33.77,
+  "text": "missing, and how do his promises look"
+ },
+ {
+  "start": 33.77,
+  "end": 35.8,
+  "text": "against their dates?"
+ },
+ {
+  "start": 35.8,
+  "end": 37.99,
+  "text": "we used to do this extrapolation of"
+ },
+ {
+  "start": 37.99,
+  "end": 40.19,
+  "text": "compute and algorithmic progress. And basically, we"
+ },
+ {
+  "start": 40.19,
+  "end": 42.38,
+  "text": "predicted around 20 years it would take"
+ },
+ {
+  "start": 42.38,
+  "end": 44.57,
+  "text": "from when we started out. And I"
+ },
+ {
+  "start": 44.57,
+  "end": 46.77,
+  "text": "think we're pretty much on track."
+ },
+ {
+  "start": 46.77,
+  "end": 48.23,
+  "text": "If you like to hear about AI"
+ },
+ {
+  "start": 48.23,
+  "end": 50.99,
+  "text": "trends and analysis, like and subscribe to"
+ },
+ {
+  "start": 50.99,
+  "end": 55.2,
+  "text": "the channel."
+ },
+ {
+  "start": 55.2,
+  "end": 57.71,
+  "text": "To see how he thinks, start with"
+ },
+ {
+  "start": 57.71,
+  "end": 58.4,
+  "text": "AlphaFold."
+ },
+ {
+  "start": 58.4,
+  "end": 59.98,
+  "text": "A protein is a chain of amino"
+ },
+ {
+  "start": 59.98,
+  "end": 62.18,
+  "text": "acids that folds into a shape, and"
+ },
+ {
+  "start": 62.18,
+  "end": 64.48,
+  "text": "the shape decides what it does."
+ },
+ {
+  "start": 64.48,
+  "end": 66.04,
+  "text": "Working out the shape from the chain"
+ },
+ {
+  "start": 66.04,
+  "end": 68.04,
+  "text": "was an open problem for about fifty"
+ },
+ {
+  "start": 68.04,
+  "end": 69.4,
+  "text": "years."
+ },
+ {
+  "start": 69.4,
+  "end": 71.41,
+  "text": "I'd argue we've already had one of"
+ },
+ {
+  "start": 71.41,
+  "end": 73.43,
+  "text": "those moments with AlphaFold. So, you know,"
+ },
+ {
+  "start": 73.43,
+  "end": 75.44,
+  "text": "it's a 50-year grand challenge, protein folding,"
+ },
+ {
+  "start": 75.44,
+  "end": 77.45,
+  "text": "and the 3D structure of proteins is"
+ },
+ {
+  "start": 77.45,
+  "end": 79.47,
+  "text": "an incredibly important thing to know about"
+ },
+ {
+  "start": 79.47,
+  "end": 81.48,
+  "text": "if you want to design medicines, or"
+ },
+ {
+  "start": 81.48,
+  "end": 83.49,
+  "text": "if you want to understand biology, of"
+ },
+ {
+  "start": 83.49,
+  "end": 85.51,
+  "text": "course, it's only one part of the"
+ },
+ {
+  "start": 85.51,
+  "end": 87.52,
+  "text": "drug discovery process, an important part, but"
+ },
+ {
+  "start": 87.52,
+  "end": 89.53,
+  "text": "it's only one part."
+ },
+ {
+  "start": 89.53,
+  "end": 92.05,
+  "text": "AlphaFold predicts that shape from the sequence,"
+ },
+ {
+  "start": 92.05,
+  "end": 94.04,
+  "text": "and its predictions for more than two"
+ },
+ {
+  "start": 94.04,
+  "end": 96.25,
+  "text": "hundred million proteins are free to look"
+ },
+ {
+  "start": 96.25,
+  "end": 97.09,
+  "text": "up."
+ },
+ {
+  "start": 97.09,
+  "end": 99.11,
+  "text": "That is the Nobel work."
+ },
+ {
+  "start": 99.11,
+  "end": 100.69,
+  "text": "It is also his model for what"
+ },
+ {
+  "start": 100.69,
+  "end": 102.21,
+  "text": "AI is for."
+ },
+ {
+  "start": 102.21,
+  "end": 103.89,
+  "text": "He has said he sold DeepMind to"
+ },
+ {
+  "start": 103.89,
+  "end": 106.03,
+  "text": "Google to get AGI into the world"
+ },
+ {
+  "start": 106.03,
+  "end": 108.23,
+  "text": "safely, and to speed up science and"
+ },
+ {
+  "start": 108.23,
+  "end": 109.37,
+  "text": "medicine."
+ },
+ {
+  "start": 109.37,
+  "end": 111.87,
+  "text": "His 2026 statements are close to each"
+ },
+ {
+  "start": 111.87,
+  "end": 112.35,
+  "text": "other."
+ },
+ {
+  "start": 112.35,
+  "end": 114.29,
+  "text": "In January, in Davos, he said we"
+ },
+ {
+  "start": 114.29,
+  "end": 116.29,
+  "text": "are five to ten years away."
+ },
+ {
+  "start": 116.29,
+  "end": 117.69,
+  "text": "In April he said there is a"
+ },
+ {
+  "start": 117.69,
+  "end": 119.31,
+  "text": "very good chance of it within five"
+ },
+ {
+  "start": 119.31,
+  "end": 121.29,
+  "text": "years, and gave his own date as"
+ },
+ {
+  "start": 121.29,
+  "end": 123.71,
+  "text": "2030 or something like it."
+ },
+ {
+  "start": 123.71,
+  "end": 125.37,
+  "text": "The spread comes from the bar he"
+ },
+ {
+  "start": 125.37,
+  "end": 126.31,
+  "text": "sets."
+ },
+ {
+  "start": 126.31,
+  "end": 128.77,
+  "text": "In the January interview, an AGI has"
+ },
+ {
+  "start": 128.77,
+  "end": 131.33,
+  "text": "to do everything a human mind can,"
+ },
+ {
+  "start": 131.33,
+  "end": 133.39,
+  "text": "including original science and the physical"
+ },
+ {
+  "start": 133.39,
+  "end": 135.37,
+  "text": "skill robots still lack."
+ },
+ {
+  "start": 135.37,
+  "end": 137.57,
+  "text": "He does not accept that today's systems"
+ },
+ {
+  "start": 137.57,
+  "end": 138.23,
+  "text": "are there."
+ },
+ {
+  "start": 138.23,
+  "end": 140.47,
+  "text": "So his range is wide, and it"
+ },
+ {
+  "start": 140.47,
+  "end": 142.25,
+  "text": "has stayed where it was while other"
+ },
+ {
+  "start": 142.25,
+  "end": 146.1,
+  "text": "lab leaders named 2026 or 2027."
+ },
+ {
+  "start": 146.1,
+  "end": 148.54,
+  "text": "Continual learning, long-term reasoning, some aspects of"
+ },
+ {
+  "start": 148.54,
+  "end": 150.98,
+  "text": "memory, these are still unsolved, and how"
+ },
+ {
+  "start": 150.98,
+  "end": 153.42,
+  "text": "to get the systems to be more"
+ },
+ {
+  "start": 153.42,
+  "end": 155.86,
+  "text": "consistent across the board. I think all"
+ },
+ {
+  "start": 155.86,
+  "end": 158.29,
+  "text": "of these are going to be required"
+ },
+ {
+  "start": 158.29,
+  "end": 160.73,
+  "text": "for AGI."
+ },
+ {
+  "start": 160.73,
+  "end": 162.19,
+  "text": "Take them in turn."
+ },
+ {
+  "start": 162.19,
+  "end": 164.37,
+  "text": "Continual learning: a model's weights are fixed"
+ },
+ {
+  "start": 164.37,
+  "end": 166.51,
+  "text": "once training ends, so it doesn't keep"
+ },
+ {
+  "start": 166.51,
+  "end": 169.53,
+  "text": "learning from what happens to it afterwards."
+ },
+ {
+  "start": 169.53,
+  "end": 171.87,
+  "text": "Memory: today's answer is a long context"
+ },
+ {
+  "start": 171.87,
+  "end": 173.83,
+  "text": "window, where you put everything in front"
+ },
+ {
+  "start": 173.83,
+  "end": 175.33,
+  "text": "of the model at once."
+ },
+ {
+  "start": 175.33,
+  "end": 178.03,
+  "text": "He calls that a bit brute force."
+ },
+ {
+  "start": 178.03,
+  "end": 180.89,
+  "text": "Long-term planning: these systems are not good"
+ },
+ {
+  "start": 180.89,
+  "end": 183.19,
+  "text": "at planning over long horizons, the way"
+ },
+ {
+  "start": 183.19,
+  "end": 185.39,
+  "text": "a person can plan years ahead."
+ },
+ {
+  "start": 185.39,
+  "end": 186.83,
+  "text": "And consistency."
+ },
+ {
+  "start": 186.83,
+  "end": 189.91,
+  "text": "He calls current systems jagged intelligences:"
+ },
+ {
+  "start": 189.91,
+  "end": 192.45,
+  "text": "superb at some things, then failing something"
+ },
+ {
+  "start": 192.45,
+  "end": 194.33,
+  "text": "elementary when the question is put a"
+ },
+ {
+  "start": 194.33,
+  "end": 195.47,
+  "text": "little differently."
+ },
+ {
+  "start": 195.47,
+  "end": 197.63,
+  "text": "Does that need new science?"
+ },
+ {
+  "start": 197.63,
+  "end": 199.73,
+  "text": "He puts it at about fifty-fifty."
+ },
+ {
+  "start": 199.73,
+  "end": 201.79,
+  "text": "Either today's methods scale up with some"
+ },
+ {
+  "start": 201.79,
+  "end": 204.11,
+  "text": "innovation, or one or two big ideas"
+ },
+ {
+  "start": 204.11,
+  "end": 205.43,
+  "text": "are still missing."
+ },
+ {
+  "start": 205.43,
+  "end": 206.83,
+  "text": "He doesn't think it is more than"
+ },
+ {
+  "start": 206.83,
+  "end": 208.79,
+  "text": "one or two, and he can't see"
+ },
+ {
+  "start": 208.79,
+  "end": 210.67,
+  "text": "a world in which language models turn"
+ },
+ {
+  "start": 210.67,
+  "end": 212.63,
+  "text": "out to be a dead end."
+ },
+ {
+  "start": 212.63,
+  "end": 214.71,
+  "text": "it might be that the existing techniques"
+ },
+ {
+  "start": 214.71,
+  "end": 216.78,
+  "text": "can just scale up to that with"
+ },
+ {
+  "start": 216.78,
+  "end": 218.85,
+  "text": "some innovation and some incremental innovation, but"
+ },
+ {
+  "start": 218.85,
+  "end": 220.92,
+  "text": "it could be that there's still one"
+ },
+ {
+  "start": 220.92,
+  "end": 222.99,
+  "text": "or two big ideas left that need"
+ },
+ {
+  "start": 222.99,
+  "end": 225.06,
+  "text": "to be cracked. I don't think it's"
+ },
+ {
+  "start": 225.06,
+  "end": 227.13,
+  "text": "more than one or two\u2026,"
+ },
+ {
+  "start": 227.13,
+  "end": 229.35,
+  "text": "His science promise is medicine."
+ },
+ {
+  "start": 229.35,
+  "end": 231.61,
+  "text": "Isomorphic Labs, the company spun out of"
+ },
+ {
+  "start": 231.61,
+  "end": 234.05,
+  "text": "DeepMind, uses these methods to design the"
+ },
+ {
+  "start": 234.05,
+  "end": 236.81,
+  "text": "drug molecule itself: one that binds the"
+ },
+ {
+  "start": 236.81,
+  "end": 238.67,
+  "text": "right part of a protein and nothing"
+ },
+ {
+  "start": 238.67,
+  "end": 239.49,
+  "text": "else."
+ },
+ {
+  "start": 239.49,
+  "end": 241.19,
+  "text": "He says that within a few years,"
+ },
+ {
+  "start": 241.19,
+  "end": 243.07,
+  "text": "drug discovery could fall from an average"
+ },
+ {
+  "start": 243.07,
+  "end": 245.21,
+  "text": "of about ten years to months, maybe"
+ },
+ {
+  "start": 245.21,
+  "end": 246.73,
+  "text": "even weeks."
+ },
+ {
+  "start": 246.73,
+  "end": 249.03,
+  "text": "That claim can be checked from outside:"
+ },
+ {
+  "start": 249.03,
+  "end": 250.69,
+  "text": "a drug designed this way has to"
+ },
+ {
+  "start": 250.69,
+  "end": 253.07,
+  "text": "enter human trials and pass them."
+ },
+ {
+  "start": 253.07,
+  "end": 256.29,
+  "text": "As of November 2026, Isomorphic has not"
+ },
+ {
+  "start": 256.29,
+  "end": 259.0,
+  "text": "announced a drug in human trials."
+ },
+ {
+  "start": 259.0,
+  "end": 260.9,
+  "text": "On safety he is closer to the"
+ },
+ {
+  "start": 260.9,
+  "end": 264.18,
+  "text": "worried camp than his calm timeline suggests."
+ },
+ {
+  "start": 264.18,
+  "end": 267.12,
+  "text": "Asked in October 2026 about AI agents"
+ },
+ {
+  "start": 267.12,
+  "end": 270.37,
+  "text": "hacking companies, he answered like this."
+ },
+ {
+  "start": 270.37,
+  "end": 272.43,
+  "text": "what I think is important at the"
+ },
+ {
+  "start": 272.43,
+  "end": 274.49,
+  "text": "moment is to treat these as kind"
+ },
+ {
+  "start": 274.49,
+  "end": 276.55,
+  "text": "of serious warning shots for the industry."
+ },
+ {
+  "start": 276.55,
+  "end": 278.62,
+  "text": "I think it shows the potential of"
+ },
+ {
+  "start": 278.62,
+  "end": 280.68,
+  "text": "what could happen if we don't put"
+ },
+ {
+  "start": 280.68,
+  "end": 282.74,
+  "text": "the right guardrails and test these systems"
+ },
+ {
+  "start": 282.74,
+  "end": 284.8,
+  "text": "in a secure enough setting. This is"
+ },
+ {
+  "start": 284.8,
+  "end": 286.87,
+  "text": "a critical thing to get right."
+ },
+ {
+  "start": 286.87,
+  "end": 288.69,
+  "text": "What he asks for is a standards"
+ },
+ {
+  "start": 288.69,
+  "end": 291.55,
+  "text": "body that tests and certifies frontier AI"
+ },
+ {
+  "start": 291.55,
+  "end": 292.51,
+  "text": "systems."
+ },
+ {
+  "start": 292.51,
+  "end": 294.73,
+  "text": "His reason is the pace: he says"
+ },
+ {
+  "start": 294.73,
+  "end": 296.99,
+  "text": "today's systems will be nothing compared to"
+ },
+ {
+  "start": 296.99,
+  "end": 299.01,
+  "text": "those coming in one or two years,"
+ },
+ {
+  "start": 299.01,
+  "end": 301.15,
+  "text": "and that the worry after cyber attacks"
+ },
+ {
+  "start": 301.15,
+  "end": 302.83,
+  "text": "is biology."
+ },
+ {
+  "start": 302.83,
+  "end": 304.83,
+  "text": "it's why I've been sort of calling"
+ },
+ {
+  "start": 304.83,
+  "end": 306.83,
+  "text": "for things like potentially, you know, some"
+ },
+ {
+  "start": 306.83,
+  "end": 308.83,
+  "text": "kind of standards body to test and"
+ },
+ {
+  "start": 308.83,
+  "end": 310.83,
+  "text": "certify frontier AI systems. You know, I"
+ },
+ {
+  "start": 310.83,
+  "end": 312.83,
+  "text": "think today's systems are very impressive and"
+ },
+ {
+  "start": 312.83,
+  "end": 314.83,
+  "text": "they're pretty powerful, but there'll be nothing"
+ },
+ {
+  "start": 314.83,
+  "end": 316.83,
+  "text": "compared to the systems that are coming"
+ },
+ {
+  "start": 316.83,
+  "end": 319.07,
+  "text": "down the road in one, two years."
+ },
+ {
+  "start": 319.07,
+  "end": 321.59,
+  "text": "Hassabis has made himself easy to check."
+ },
+ {
+  "start": 321.59,
+  "end": 324.43,
+  "text": "He gave a date, 2030 or thereabouts,"
+ },
+ {
+  "start": 324.43,
+  "end": 326.17,
+  "text": "and a list of four things that"
+ },
+ {
+  "start": 326.17,
+  "end": 328.27,
+  "text": "have to be solved first."
+ },
+ {
+  "start": 328.27,
+  "end": 330.27,
+  "text": "If those four are solved by scaling"
+ },
+ {
+  "start": 330.27,
+  "end": 333.41,
+  "text": "what exists, his fifty-fifty bet falls one"
+ },
+ {
+  "start": 333.41,
+  "end": 333.85,
+  "text": "way."
+ },
+ {
+  "start": 333.85,
+  "end": 335.63,
+  "text": "If they need a new idea, it"
+ },
+ {
+  "start": 335.63,
+  "end": 337.43,
+  "text": "falls the other, and the date may"
+ },
+ {
+  "start": 337.43,
+  "end": 338.23,
+  "text": "move."
+ },
+ {
+  "start": 338.23,
+  "end": 340.09,
+  "text": "And the medicine promise has its own"
+ },
+ {
+  "start": 340.09,
+  "end": 342.07,
+  "text": "test, in trials."
+ },
+ {
+  "start": 342.07,
+  "end": 344.13,
+  "text": "By his account, his estimate has held"
+ },
+ {
+  "start": 344.13,
+  "end": 345.73,
+  "text": "for sixteen years."
+ },
+ {
+  "start": 345.73,
+  "end": 347.97,
+  "text": "The four empty slots are what stands"
+ },
+ {
+  "start": 347.97,
+  "end": 350.15,
+  "text": "between it and 2030."
+ },
+ {
+  "start": 350.15,
+  "end": 352.49,
+  "text": "If this helped, subscribe, and share it"
+ },
+ {
+  "start": 352.49,
+  "end": 355.49,
+  "text": "with someone who follows AI."
+ }
+]

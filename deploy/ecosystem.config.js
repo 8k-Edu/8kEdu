@@ -12,11 +12,26 @@ const common = {
   exp_backoff_restart_delay: 200,
   max_memory_restart: '700M',
   kill_timeout: 5000,
+  merge_logs: true,
 }
+
+const logs = '/home/projects/8kEdu/logs'
 
 module.exports = {
   apps: [
-    { ...common, name: 'kedu-serve', args: 'serve.py --backend openrouter --port 8756' },
-    { ...common, name: 'kedu-api', args: '-m agent.api --port 8787' },
+    {
+      ...common,
+      name: 'kedu-serve',
+      args: 'serve.py --backend openrouter --port 8756',
+      out_file: `${logs}/kedu-serve.out.log`,
+      error_file: `${logs}/kedu-serve.err.log`,
+    },
+    {
+      ...common,
+      name: 'kedu-api',
+      args: '-m agent.api --port 8787',
+      out_file: `${logs}/kedu-api.out.log`,
+      error_file: `${logs}/kedu-api.err.log`,
+    },
   ],
 }

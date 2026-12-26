@@ -1,0 +1,351 @@
+name: CI
+
+on:
+  push:
+    branches: [dev, main]
+  pull_request:
+    branches: [dev, main]
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+# Every job is hermetic: no Postgres, Supabase, model server, GPU or paid API. Tests that
+# would need one mock it or skip with a reason (see tests/conftest.py, tests/test_siwc.py).
+jobs:
+  # Decides which component changed. The expensive jobs keep running on every event because
+  # the ruleset requires their contexts on dev/main and a skipped required check blocks the
+  # merge; they gate their steps on these outputs and finish green in a few seconds instead.
+  changes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      python: ${{ steps.filter.outputs.python }}
+      app: ${{ steps.filter.outputs.app }}
+      extension: ${{ steps.filter.outputs.extension }}
+      migrations: ${{ steps.filter.outputs.migrations }}
+    steps:
+      # Pull requests diff through the API; a push needs history to diff before..after.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: github.event_name == 'push'
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      # base: before makes a push compare before..after; on a branch's first push the all-zero
+      # SHA falls back to a diff against the default branch. Ignored for pull_request events.
+      - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
+        id: filter
+        with:
+          base: ${{ github.event.before }}
+          filters: |
+            python:
+              - '**/*.py'
+              - 'pyproject.toml'
+              - 'uv.lock'
+              - '.python-version'
+              - 'tests/**'
+              - 'agent/**'
+              - 'catalog/**'
+              - 'scripts/**'
+              - 'supabase/**'
+              - 'data/**'
+              - '.github/workflows/ci.yml'
+            app:
+              - 'app/**'
+              - 'scripts/check-build.sh'
+              - 'scripts/vendor-pyodide.sh'
+              - '.github/workflows/ci.yml'
+            extension:
+              - 'extension/**'
+              - 'devtools/panel/**'
+              - '.github/workflows/ci.yml'
+            migrations:
+              - 'supabase/**'
+              - 'scripts/verify-migrations.sh'
+              - 'scripts/check-migrations.sh'
+              - '.github/workflows/ci.yml'
+
+  pr-title:
+    name: PR title
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check Conventional Commit format
+        env:
+          PR_TITLE: ${{ github.event.pull_request.title }}
+        run: python3 scripts/check_pr_title.py
+
+  # Pull requests only: the action diffs the dependency manifests of the base and head refs, so
+  # a push has nothing to compare. No checkout is needed; it reads the manifests through the API.
+  dependencies:
+    name: Dependency review
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
+        with:
+          fail-on-severity: high
+          allow-licenses: MIT, MIT-CMU, Apache-2.0, BSD-2-Clause, BSD-3-Clause, 0BSD, ISC, MPL-2.0, PSF-2.0, Python-2.0, Unlicense, Zlib, CC0-1.0, LicenseRef-scancode-matplotlib-1.3.0, LGPL-3.0-only, LGPL-3.0-or-later
+          # `pull-requests: read` above only works with no PR comment.
+          comment-summary-in-pr: never
+
+  python:
+    needs: changes
+    # Keeps the required check present; each step fails open if change detection itself broke.
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: needs.changes.result != 'success' || needs.changes.outputs.python == 'true'
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        if: needs.changes.result != 'success' || needs.changes.outputs.python == 'true'
+        with:
+          enable-cache: true
+          cache-dependency-glob: uv.lock
+      - run: uv sync --frozen
+        if: needs.changes.result != 'success' || needs.changes.outputs.python == 'true'
+      - run: uv run pytest -q
+        if: needs.changes.result != 'success' || needs.changes.outputs.python == 'true'
+      - name: No Python changes
+        if: needs.changes.result == 'success' && needs.changes.outputs.python != 'true'
+        run: echo "No Python-related files changed; nothing to test."
+
+  types:
+    name: Type check (ty)
+    needs: changes
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: needs.changes.result != 'success' || needs.changes.outputs.python == 'true'
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        if: needs.changes.result != 'success' || needs.changes.outputs.python == 'true'
+        with:
+          enable-cache: true
+          cache-dependency-glob: uv.lock
+      - run: uv sync --frozen
+        if: needs.changes.result != 'success' || needs.changes.outputs.python == 'true'
+      - run: uv run --frozen ty check --output-format github
+        if: needs.changes.result != 'success' || needs.changes.outputs.python == 'true'
+      - name: No Python changes
+        if: needs.changes.result == 'success' && needs.changes.outputs.python != 'true'
+        run: echo "No Python-related files changed; nothing to type check."
+
+  migrations:
+    name: Migrations
+    needs: changes
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: needs.changes.result != 'success' || needs.changes.outputs.migrations == 'true'
+      - name: Ensure psql
+        if: needs.changes.result != 'success' || needs.changes.outputs.migrations == 'true'
+        run: command -v psql || (sudo apt-get update -qq && sudo apt-get install -y -qq postgresql-client)
+      - name: Install the Supabase CLI
+        if: needs.changes.result != 'success' || needs.changes.outputs.migrations == 'true'
+        env:
+          SUPABASE_VERSION: 3.5.0
+          SUPABASE_SHA256: bde26c74b368a8f564e931fd2094c1549405ed62e047e42238eb8e38a9fa869c
+        run: |
+          archive="supabase_${SUPABASE_VERSION}_linux_amd64.tar.gz"
+          curl -sSfL -o "$RUNNER_TEMP/$archive" \
+            "https://github.com/supabase/cli/releases/download/v${SUPABASE_VERSION}/$archive"
+          echo "$SUPABASE_SHA256  $RUNNER_TEMP/$archive" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/$archive" -C "$RUNNER_TEMP" supabase
+      # A fresh stack applies supabase/migrations in lexical order, so a migration that only
+      # worked against the production database fails here instead of on the deploy.
+      - name: Apply migrations on a fresh local stack
+        if: needs.changes.result != 'success' || needs.changes.outputs.migrations == 'true'
+        run: |
+          if ! "$RUNNER_TEMP/supabase" start \
+            -x studio,imgproxy,edge-runtime,logflare,vector,supavisor,realtime,postgres-meta,mailpit \
+            > "$RUNNER_TEMP/supabase-start.log" 2>&1; then
+            cat "$RUNNER_TEMP/supabase-start.log"
+            exit 1
+          fi
+          grep -E 'Applying migration' "$RUNNER_TEMP/supabase-start.log" || true
+      - name: Verify the schema the migrations promise
+        if: needs.changes.result != 'success' || needs.changes.outputs.migrations == 'true'
+        env:
+          MIGRATION_DB_URL: postgresql://postgres:postgres@127.0.0.1:54322/postgres
+        run: scripts/verify-migrations.sh
+      # The deploy gate reads the same history table; prove it accepts a database the CLI built.
+      - name: Deploy gate accepts the fresh schema
+        if: needs.changes.result != 'success' || needs.changes.outputs.migrations == 'true'
+        env:
+          SUPABASE_DB_URL: postgresql://postgres:postgres@127.0.0.1:54322/postgres
+        run: scripts/check-migrations.sh
+      - name: Stop the local stack
+        if: always() && (needs.changes.result != 'success' || needs.changes.outputs.migrations == 'true')
+        run: |
+          "$RUNNER_TEMP/supabase" stop --no-backup || true
+      - name: No migration changes
+        if: needs.changes.result == 'success' && needs.changes.outputs.migrations != 'true'
+        run: echo "No migration changes; nothing to verify."
+
+  app:
+    needs: changes
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: app
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: needs.changes.result != 'success' || needs.changes.outputs.app == 'true'
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        if: needs.changes.result != 'success' || needs.changes.outputs.app == 'true'
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+      - run: npm ci
+        if: needs.changes.result != 'success' || needs.changes.outputs.app == 'true'
+      - run: npm run typecheck
+        if: needs.changes.result != 'success' || needs.changes.outputs.app == 'true'
+      - run: npm run lint
+        if: needs.changes.result != 'success' || needs.changes.outputs.app == 'true'
+      - run: npm test
+        if: needs.changes.result != 'success' || needs.changes.outputs.app == 'true'
+      - name: Production build carries no dotfiles, logs or locks
+        if: needs.changes.result != 'success' || needs.changes.outputs.app == 'true'
+        run: |
+          npx vite build --outDir "$RUNNER_TEMP/dist" --emptyOutDir --logLevel warn
+          ../scripts/check-build.sh "$RUNNER_TEMP/dist"
+      - name: No app changes
+        if: needs.changes.result == 'success' && needs.changes.outputs.app != 'true'
+        working-directory: ${{ github.workspace }}
+        run: echo "No app changes; nothing to test."
+
+  extension:
+    needs: changes
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: extension
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: needs.changes.result != 'success' || needs.changes.outputs.extension == 'true'
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        if: needs.changes.result != 'success' || needs.changes.outputs.extension == 'true'
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: extension/package-lock.json
+      - name: Read the Playwright version
+        if: needs.changes.result != 'success' || needs.changes.outputs.extension == 'true'
+        id: playwright
+        run: |
+          version=$(node -p "require('./package-lock.json').packages['node_modules/playwright-core'].version")
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - name: Cache Playwright browsers
+        if: needs.changes.result != 'success' || needs.changes.outputs.extension == 'true'
+        id: playwright-cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ steps.playwright.outputs.version }}
+      - run: npm ci
+        if: needs.changes.result != 'success' || needs.changes.outputs.extension == 'true'
+      - run: npm run typecheck
+        if: needs.changes.result != 'success' || needs.changes.outputs.extension == 'true'
+      - run: npm run lint
+        if: needs.changes.result != 'success' || needs.changes.outputs.extension == 'true'
+      - name: Install Chromium
+        if: (needs.changes.result != 'success' || needs.changes.outputs.extension == 'true') && steps.playwright-cache.outputs.cache-hit != 'true'
+        run: npx playwright install --with-deps chromium
+      - name: Install Chromium system dependencies
+        if: (needs.changes.result != 'success' || needs.changes.outputs.extension == 'true') && steps.playwright-cache.outputs.cache-hit == 'true'
+        run: npx playwright install-deps chromium
+      - run: npm test
+        if: needs.changes.result != 'success' || needs.changes.outputs.extension == 'true'
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
+        with:
+          name: extension-test-results
+          path: extension/test-results/
+          retention-days: 7
+      # Forks never receive secrets, so only a same-repo PR can file. The artifact is text from a
+      # test run; it is only ever embedded in a Linear issue, never executed here.
+      - name: File console errors in Linear
+        if: failure() && github.event_name == 'pull_request' && github.event.pull_request.head.repo.fork == false
+        working-directory: ${{ github.workspace }}
+        env:
+          LINEAR_CLIENT_ID: ${{ secrets.LINEAR_CLIENT_ID }}
+          LINEAR_CLIENT_SECRET: ${{ secrets.LINEAR_CLIENT_SECRET }}
+          QA_TEAM_ID: f5654686-8fef-463f-9841-abc068fcfda1
+          QA_PR_AUTHOR: ${{ github.event.pull_request.user.login }}
+          QA_RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          QA_ARTIFACT: extension/test-results/console-errors.json
+        run: node devtools/qa/file-issue.mjs
+      - name: No extension changes
+        if: needs.changes.result == 'success' && needs.changes.outputs.extension != 'true'
+        working-directory: ${{ github.workspace }}
+        run: echo "No extension changes; nothing to test."
+
+  secrets:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Install gitleaks
+        env:
+          GITLEAKS_VERSION: 8.30.1
+          GITLEAKS_SHA256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+        run: |
+          archive="gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+          curl -sSfL -o "$RUNNER_TEMP/$archive" \
+            "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/$archive"
+          echo "$GITLEAKS_SHA256  $RUNNER_TEMP/$archive" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/$archive" -C "$RUNNER_TEMP" gitleaks
+      - name: Scan the pushed or pull request commit range
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PUSH_BEFORE_SHA: ${{ github.event.before }}
+          PUSH_AFTER_SHA: ${{ github.event.after }}
+        run: |
+          if [ "$EVENT_NAME" = pull_request ]; then
+            range="${PR_BASE_SHA}..${PR_HEAD_SHA}"
+          else
+            range="${PUSH_BEFORE_SHA}..${PUSH_AFTER_SHA}"
+            if [ "$PUSH_BEFORE_SHA" = "0000000000000000000000000000000000000000" ] \
+              || ! git cat-file -e "${PUSH_BEFORE_SHA}^{commit}" 2>/dev/null; then
+              range="${PUSH_AFTER_SHA}^..${PUSH_AFTER_SHA}"
+            fi
+          fi
+          echo "Scanning $range"
+          "$RUNNER_TEMP/gitleaks" detect --source . --redact --verbose --log-opts="$range"

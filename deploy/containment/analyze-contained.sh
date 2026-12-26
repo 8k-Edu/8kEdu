@@ -9,34 +9,41 @@
 # Usage: analyze-contained.sh VIDEO_ID [LIMIT]
 set -euo pipefail
 cd "$(dirname "$0")/../.."
+source deploy/containment/common.sh
 
 VID="${1:?usage: analyze-contained.sh VIDEO_ID [LIMIT]}"
 LIMIT="${2:-12}"
+require_video_id "$VID"
+require_limit "$LIMIT"
 SB=kedu-analyze-sandbox; GW_IMG=kedu-egress-gw; GW=kedu-gw
 NET_INT=kedu-internal; NET_EXT=kedu-egress
 
 KEY="${OPENROUTER_API_KEY:-$(grep -E '^OPENROUTER_API_KEY=' .env | cut -d= -f2- || true)}"
-MODEL="${OPENROUTER_MODEL:-$(grep -E '^OPENROUTER_MODEL=' .env | cut -d= -f2- || true)}"; MODEL="${MODEL:-google/gemini-2.5-flash}"
+MODEL="${OPENROUTER_MODEL:-$(grep -E '^OPENROUTER_MODEL=' .env | cut -d= -f2- || true)}"; MODEL="${MODEL:-nvidia/nemotron-3.5-super-vl:free}"
 [ -n "${KEY:-}" ] || { echo "analyze-contained: no OPENROUTER_API_KEY" >&2; exit 1; }
 
-# images (built once; fast no-op if present)
-docker image inspect "$SB"     >/dev/null 2>&1 || docker build -q -f deploy/containment/Dockerfile.analyze -t "$SB" .     >/dev/null
-docker image inspect "$GW_IMG" >/dev/null 2>&1 || docker build -q -f deploy/containment/Dockerfile.egress  -t "$GW_IMG" . >/dev/null
+docker image inspect "$SB" >/dev/null 2>&1 || docker build -q -f deploy/containment/Dockerfile.analyze -t "$SB" . >/dev/null
+docker build -q -f deploy/containment/Dockerfile.egress -t "$GW_IMG" . >/dev/null
 
 # networks: internal (no internet) + egress (internet, gateway only)
 docker network create --internal "$NET_INT" >/dev/null 2>&1 || true
 docker network create "$NET_EXT"            >/dev/null 2>&1 || true
+require_internal_network "$NET_INT"   # a pre-existing non-internal network would defeat isolation
 
 # long-lived, auto-restarting gateway shared across drops
-if ! docker ps --format '{{.Names}}' | grep -qx "$GW"; then
+GW_ID="$(docker image inspect --format '{{.Id}}' "$GW_IMG")"
+if [ "$(docker inspect --format '{{.State.Status}} {{.Image}}' "$GW" 2>/dev/null || true)" != "running $GW_ID" ]; then
   docker rm -f "$GW" >/dev/null 2>&1 || true
-  docker run -d --restart unless-stopped --name "$GW" --network "$NET_INT" "$GW_IMG" >/dev/null
-  docker network connect "$NET_EXT" "$GW" 2>/dev/null || true
-  sleep 2
+  docker run -d --restart unless-stopped --name "$GW" \
+    --security-opt no-new-privileges --network "$NET_INT" "$GW_IMG" >/dev/null
 fi
+wait_gateway_running "$GW"
+# reattach every run: a recreated egress network or a failed first connect self-heals
+docker network connect "$NET_EXT" "$GW" 2>/dev/null || true
 
 # the contained reasoning run — only OPENROUTER_API_KEY crosses in, egress via gateway only
 exec docker run --rm --network "$NET_INT" \
+  --user "$(id -u):$(id -g)" --cap-drop ALL --security-opt no-new-privileges \
   -e HTTPS_PROXY="http://$GW:3128" -e https_proxy="http://$GW:3128" \
   -e HTTP_PROXY="http://$GW:3128"  -e http_proxy="http://$GW:3128" \
   -e KEDU_ALLOW_CLOUD=1 -e OPENROUTER_API_KEY="$KEY" -e OPENROUTER_MODEL="$MODEL" \

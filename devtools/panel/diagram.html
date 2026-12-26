@@ -1,0 +1,141 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Two architectures: extension vs panel server</title>
+<style>
+  :root {
+    --bg:#14170f; --card:#1a1e14; --ink:#e8ecdf; --mut:#9aa38f; --line:#2d3324;
+    --real:#9ccf70; --stub:#e0a458; --back:#6fa8dc; --browser:#8a8f80;
+  }
+  * { box-sizing:border-box; }
+  body { margin:0; padding:18px 18px 28px; background:var(--bg); color:var(--ink);
+         font:12px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif; }
+  h1 { margin:0 0 6px; font-size:18px; letter-spacing:-.2px; }
+  .sub { margin:0 0 16px; max-width:82ch; font-size:11.5px; color:var(--mut); }
+  .legend { display:flex; gap:18px; flex-wrap:wrap; margin:0 0 22px; font-size:12px; color:var(--mut); }
+  .legend i { display:inline-block; width:10px; height:10px; border-radius:3px; margin-right:6px; vertical-align:1px; }
+
+  .cols { display:grid; grid-template-columns:1fr 1fr; gap:14px; align-items:start; }
+
+  .col h2 { margin:0 0 2px; font-size:13.5px; }
+  .col .note { margin:0 0 8px; color:var(--mut); font-size:10.5px; }
+
+  .box { border:1px solid var(--line); border-radius:9px; padding:8px 10px 10px; background:var(--card); }
+  .box + .box { margin-top:10px; }
+  .box > .label { font-size:9.5px; letter-spacing:.08em; text-transform:uppercase; color:var(--mut); margin-bottom:8px; }
+  .box.browser { border-style:dashed; border-color:#4a5140; background:transparent; }
+  .box.extension { border-color:#4a5140; background:#181c12; }
+  .box.server { border-color:var(--back); background:#131a20; }
+
+  .part { border:1px solid var(--line); border-radius:7px; padding:6px 8px; background:#161a11; font-size:11.5px; }
+  .part + .part { margin-top:7px; }
+  .part b { font-weight:600; }
+  .part span { display:block; color:var(--mut); font-size:10.5px; }
+  .part.real { border-color:var(--real); background:#9ccf700d; }
+  .part.stub { border-color:var(--stub); background:#e0a4580d; }
+  .part.back { border-color:var(--back); background:#6fa8dc0d; }
+  .none { color:#6b7261; font-size:12px; font-style:italic; padding:2px 2px 4px; }
+
+  .shared {
+    margin:10px 0 0; border:1px solid var(--real); border-radius:10px; padding:10px 12px;
+    background:#9ccf700d; font-size:11px;
+  }
+  .shared b { color:var(--real); font-size:10px; letter-spacing:.06em; text-transform:uppercase; display:block; margin-bottom:4px; }
+  .shared code { color:#dfe7d4; }
+
+  table { width:100%; border-collapse:collapse; margin-top:10px; font-size:12.5px; }
+  th,td { text-align:left; padding:8px 10px; border-bottom:1px solid var(--line); vertical-align:top; }
+  th { color:var(--mut); font-weight:600; font-size:11px; text-transform:uppercase; letter-spacing:.05em; }
+  td:first-child { width:24%; color:var(--mut); }
+  code { font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:11.5px; }
+</style>
+</head>
+<body>
+  <h1>Two architectures of the same panel</h1>
+  <p class="sub">Both columns run <strong>the same UI files</strong>. The difference is the process they live in and the API surface around them. Left is what learners install; right is what runs on your machine during development.</p>
+
+  <div class="legend">
+    <span><i style="background:var(--real)"></i>real repo code</span>
+    <span><i style="background:var(--stub)"></i>replaced by a stand-in</span>
+    <span><i style="background:var(--back)"></i>backend</span>
+    <span><i style="background:var(--browser)"></i>browser-provided</span>
+  </div>
+
+  <div class="cols">
+    <section class="col">
+      <h2>Production: a Chrome extension</h2>
+      <p class="note">What learners run. Installed by hand from this repo today — there is no store listing yet. Everything is real; the panel page is not readable by agent tools.</p>
+
+      <div class="box browser">
+        <div class="label">Chromium — your Brave/Chrome profile</div>
+
+        <div class="box extension">
+          <div class="label">extension process</div>
+          <div class="part"><b>background.js</b><span>service worker: network, side-panel control, frame → API</span></div>
+          <div class="part real"><b>panel.html · panel.css · panel.js</b><span>the side panel UI</span></div>
+        </div>
+
+        <div class="box extension" style="margin-top:10px">
+          <div class="label">tab — youtube.com/watch</div>
+          <div class="part"><b>page.js · content.js</b><span>bar under the player, drag-a-box, <code>canvas.drawImage</code> capture</span></div>
+          <div class="part browser"><b>YouTube page</b><span>the real player and comments</span></div>
+        </div>
+      </div>
+
+      <div class="box server">
+        <div class="label">outside the browser — the Contabo VM</div>
+        <div class="part back"><b>8kedu.com</b><span>nginx → app/dist-root · /api → serve.py :8756 · /agent → agent/api.py :8787 · Supabase · data/</span></div>
+      </div>
+
+      <div class="shared">
+        <b>Panel talks to</b>
+        <code>chrome.storage</code> · <code>chrome.tabs</code> · <code>chrome.runtime</code> · <code>chrome.sidePanel</code>
+        — all provided by the extension host.
+      </div>
+    </section>
+
+    <section class="col">
+      <h2>Development: the panel server</h2>
+      <p class="note"><code>npm run panel</code>, from <code>devtools/panel/</code>, outside the extension package. Same UI in a normal tab, extension host replaced by a stub. Never deployed.</p>
+
+      <div class="box browser">
+        <div class="label">Chromium — any browser</div>
+
+        <div class="box" style="border-color:#4a5140; background:#181c12">
+          <div class="label">tab — 127.0.0.1:8790/demo</div>
+          <div class="part stub"><b>demo shell</b><span>real YouTube embed, look-alike bar that clicks the panel's buttons</span></div>
+          <div class="part stub"><b>chrome-stub.js</b><span>in the page: storage, tabs, runtime, sidePanel, frame stand-in</span></div>
+          <div class="part real"><b>panel.html · panel.css · panel.js</b><span>in an iframe at side-panel width</span></div>
+          <div class="none">no service worker · no content script · no extension process</div>
+        </div>
+      </div>
+
+      <div class="box server">
+        <div class="label">outside the browser — this machine</div>
+        <div class="part stub"><b>devtools/panel/server.mjs</b><span>node: serves <code>src/</code>, fixtures, <code>/__frame</code>, live reload</span></div>
+        <div class="part back"><b>your local stack</b><span>:8756 API · :5174 dashboard (<code>./run.sh</code>), or fixtures only</span></div>
+      </div>
+
+      <div class="shared">
+        <b>Panel talks to</b>
+        <code>chrome.storage</code> · <code>chrome.tabs</code> · <code>chrome.runtime</code> · <code>chrome.sidePanel</code>
+        — same calls, answered by the stub instead of the browser.
+      </div>
+    </section>
+  </div>
+
+  <div class="box" style="margin-top:20px">
+    <div class="label">Component by component</div>
+    <table>
+      <tr><th>Piece</th><th>Extension</th><th>Panel server</th></tr>
+      <tr><td>panel UI</td><td>real, in the side panel</td><td>real, in an iframe</td></tr>
+      <tr><td>background worker</td><td>real <code>background.js</code></td><td>absent; the stub answers the messages it would</td></tr>
+      <tr><td>content script</td><td>real, on the YouTube tab</td><td>absent; the demo bar relays clicks</td></tr>
+      <tr><td>frame capture</td><td>reads the live player</td><td>a still from <code>data/&lt;video&gt;/frames</code>, else the thumbnail</td></tr>
+      <tr><td>storage</td><td><code>chrome.storage</code></td><td><code>localStorage</code> in the page</td></tr>
+      <tr><td>back end</td><td>local or 8kEdu cloud</td><td>local stack, or fixtures</td></tr>
+    </table>
+  </div>
+</body>
+</html>
