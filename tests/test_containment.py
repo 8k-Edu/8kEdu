@@ -1,4 +1,5 @@
 import os
+import re
 import subprocess
 from pathlib import Path
 
@@ -69,7 +70,8 @@ def test_squid_allowlist_is_exact_and_deny_by_default():
     assert conf.index("http_access allow CONNECT openrouter SSL_ports") < \
         conf.index("http_access deny all")
     assert "ssl_bump" not in conf
-    assert "access_log stdio:/dev/stdout" in conf
+    assert "/dev/stdout" not in conf
+    assert "access_log /var/log/squid/access.log ocsf" in conf
 
 
 def test_reasoner_drops_privileges_and_never_skips_tls_checks():
@@ -85,6 +87,54 @@ def test_reasoner_image_ships_every_local_import():
     dockerfile = (CONTAINMENT / "Dockerfile.analyze").read_text()
     assert "COPY analyze.py siwc.py" in dockerfile
     assert "import siwc" in (ROOT / "analyze.py").read_text()
+
+
+def test_default_demo_video_id_is_valid():
+    script = (CONTAINMENT / "contain-analyze-cloud.sh").read_text()
+    match = re.search(r'VID="\$\{1:-([^}]*)\}"', script)
+    assert match
+    vid = match.group(1)
+    assert len(vid) == 11
+    assert bash(f'valid_video_id "{vid}"').returncode == 0
+    assert f'[ "$VID" = "{vid}" ]' in script
+
+
+def test_gateway_health_and_file_logging():
+    common = (CONTAINMENT / "common.sh").read_text()
+    cloud = (CONTAINMENT / "contain-analyze-cloud.sh").read_text()
+    reasoner = (CONTAINMENT / "analyze-contained.sh").read_text()
+    assert "wait_gateway_running()" in common
+    for script in (cloud, reasoner):
+        assert 'wait_gateway_running "$GW"' in script
+        assert 'docker image inspect "$GW_IMG"' not in script
+        assert "Dockerfile.egress" in script
+    assert "/var/log/squid/access.log" in cloud
+    assert 'docker logs "$GW"' not in cloud
+    assert "{{.State.Status}} {{.Image}}" in reasoner
+
+
+def test_gateway_health_check_fails_with_container_logs(tmp_path):
+    base = {k: v for k, v in os.environ.items() if k != "PATH"}
+    base["PATH"] = os.environ["PATH"]
+    binary = tmp_path / "docker"
+    binary.write_text(
+        '#!/bin/sh\n'
+        'case "$1" in\n'
+        '  inspect) printf "%s\\n" "${FAKE_STATUS:-exited}" ;;\n'
+        '  logs) printf "FATAL: bad squid config\\n" ;;\n'
+        'esac\n'
+    )
+    binary.chmod(0o755)
+    env = {**base, "PATH": f"{tmp_path}:{base['PATH']}", "FAKE_STATUS": "exited"}
+
+    refused = bash('wait_gateway_running kedu-gw', env=env)
+    assert refused.returncode != 0
+    assert "not running" in refused.stderr
+    assert "FATAL: bad squid config" in refused.stderr
+
+    env["FAKE_STATUS"] = "running"
+    ok = bash('wait_gateway_running kedu-gw', env=env)
+    assert ok.returncode == 0, ok.stderr
 
 
 def test_build_context_never_includes_env_secrets():

@@ -22,3 +22,18 @@ require_internal_network() {
   [ "$internal" = "true" ] \
     || { echo "refusing: docker network '$net' is not internal (found '${internal:-missing}')" >&2; exit 2; }
 }
+
+wait_gateway_running() {
+  local gateway="${1:-}" status="" tries=0
+  [ -n "$gateway" ] || { echo "refusing: no gateway name" >&2; exit 2; }
+  while [ "$tries" -lt 10 ]; do
+    status="$(docker inspect --format '{{.State.Status}}' "$gateway" 2>/dev/null || true)"
+    if [ "$status" = running ] && [ "$tries" -ge 1 ]; then return 0; fi
+    case "$status" in exited|dead) break ;; esac
+    tries=$((tries + 1))
+    sleep 0.5
+  done
+  echo "gateway '$gateway' is not running (status: ${status:-missing})" >&2
+  docker logs "$gateway" 2>&1 | tail -40 >&2 || true
+  exit 1
+}

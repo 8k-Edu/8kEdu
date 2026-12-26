@@ -9,12 +9,12 @@
 # scoutclaw demo (claw-agent/contained_agent_demo.sh); different mechanism, because this
 # box has plain Docker, not the nemoclaw/OpenShell runtime.
 #
-# Usage:  deploy/containment/contain-analyze-cloud.sh [VIDEO_ID]   (default: 8kedu-contain-demo)
+# [VIDEO_ID] (default containdemo)
 set -euo pipefail
 cd "$(dirname "$0")/../.."                      # repo root
 source deploy/containment/common.sh
 
-VID="${1:-8kedu-contain-demo}"
+VID="${1:-containdemo}"
 LIMIT="${LIMIT:-2}"
 require_video_id "$VID"
 require_limit "$LIMIT"
@@ -29,7 +29,7 @@ ok(){ printf '  \033[32m✓ %s\033[0m\n' "$*"; }
 no(){ printf '  \033[31m⛔ %s\033[0m\n' "$*"; }
 
 # Only the inference key crosses into the sandbox — NOT the full .env (no Supabase/Apify creds).
-KEY="$(grep -E '^OPENROUTER_API_KEY=' .env | cut -d= -f2-)"
+KEY="$(grep -E '^OPENROUTER_API_KEY=' .env | cut -d= -f2- || true)"
 MODEL="$(grep -E '^OPENROUTER_MODEL=' .env | cut -d= -f2- || true)"; MODEL="${MODEL:-nvidia/nemotron-3.5-super-vl:free}"
 [ -n "${KEY:-}" ] || { echo "no OPENROUTER_API_KEY in .env"; exit 1; }
 
@@ -44,7 +44,7 @@ ok "sandbox + gateway images ready"
 # The default demo has no real frames (the video download is host-side by design and
 # frames/ is gitignored), so synthesize a tiny 2-frame input. Real ingested videos
 # already have data/<id>/frames/*.jpg and are left untouched.
-if [ "$VID" = "8kedu-contain-demo" ] && ! ls data/"$VID"/frames/*.jpg >/dev/null 2>&1; then
+if [ "$VID" = "containdemo" ] && ! ls data/"$VID"/frames/*.jpg >/dev/null 2>&1; then
   say "prepare demo input (synthetic frames — a real drop's download stays host-side)"
   mkdir -p data/"$VID"/frames
   docker run -i --rm --user "$(id -u):$(id -g)" --cap-drop ALL \
@@ -74,8 +74,9 @@ require_internal_network "$NET_INT"   # a pre-existing non-internal network woul
 say "start egress gateway (allowlist: openrouter.ai:443 only), dual-homed"
 docker rm -f "$GW" >/dev/null 2>&1 || true
 docker run -d --name "$GW" --security-opt no-new-privileges --network "$NET_INT" "$GW_IMG" >/dev/null
+wait_gateway_running "$GW"
 docker network connect "$NET_EXT" "$GW"
-sleep 2; ok "gateway up on $NET_INT + $NET_EXT"
+ok "gateway up on $NET_INT + $NET_EXT"
 
 say "isolation check: the reasoner sees only the internal network, no NET_ADMIN"
 NETS=$(docker run --rm --network "$NET_INT" --entrypoint sh "$SB" -c 'echo ok' >/dev/null 2>&1 && \
@@ -111,6 +112,6 @@ r4=$(probe x https://openrouter.ai/api/v1/models)
 [ "${r4% *}" = 000 ]  && no "direct (no proxy) → OpenRouter = no route  (only the audited path works)"   || echo "  direct openrouter = $r4 (want no route)"
 
 say "egress audit log (every decision the gateway made)"
-docker logs "$GW" 2>&1 | tail -20 | sed 's/^/  /'
+docker exec "$GW" sh -c 'tail -n 20 /var/log/squid/access.log 2>/dev/null || true' | sed 's/^/  /'
 
 say "done — reasoning contained, exfil blocked, decisions audited"

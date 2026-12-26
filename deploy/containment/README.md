@@ -22,12 +22,12 @@ runs inside a Docker sandbox that:
    secrets it never had). Results (`concepts.json`) flow back to a mounted volume; the
    **host** persists to Supabase.
 
-Every egress decision is written to a JSON audit log.
+Every egress decision is written to a JSON audit log inside the gateway (`/var/log/squid/access.log`).
 
 ## Run it
 
 ```bash
-deploy/containment/contain-analyze-cloud.sh            # synthetic 2-frame demo
+deploy/containment/contain-analyze-cloud.sh            # synthetic 2-frame demo (containdemo)
 deploy/containment/contain-analyze-cloud.sh <VIDEO_ID> # a video you ingested host-side
 ```
 

@@ -90,8 +90,7 @@ container that has no direct route to the internet and reaches exactly one desti
 - The squid allowlist is the single exact host `openrouter.ai` on port 443, CONNECT only.
   Everything else is denied at L7 and logged as `TCP_DENIED`. There is no TLS interception,
   no `--no-check-certificates`, and no wildcard.
-- The audit trail is one JSON line per decision on the gateway's stdout
-  (`docker logs kedu-gw`).
+- The audit trail is one JSON line per decision inside the gateway container (`/var/log/squid/access.log`).
 - `KEDU_CONTAINED=1` is ignored when an admin has configured a custom cloud endpoint
   (`/api/cloud-endpoint`, persisted in `data/.cloud_endpoint.json`): that path runs host-side
   because the gateway only allowlists OpenRouter.
@@ -144,7 +143,7 @@ docker run --rm --network kedu-internal --entrypoint curl kedu-analyze-sandbox \
 # expect: 403 for the first, curl failure (no route) for the second
 
 # 8. decisions are audited
-docker logs kedu-gw 2>&1 | grep -E 'TCP_(TUNNEL|DENIED)' | tail -20
+docker exec kedu-gw cat /var/log/squid/access.log | grep -E 'TCP_(TUNNEL|DENIED)' | tail -20
 ```
 
 ---
