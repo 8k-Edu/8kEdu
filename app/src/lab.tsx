@@ -14,8 +14,9 @@ import { buildRefinementRequest, nextRefinementRevision, widgetInstanceKey } fro
 import { RightRail, useRailOpen } from './RightRail'
 import AppShell from './Sidebar'
 import { ALLOW, SOURCES, emptyHint, enginesFor } from './engines.js'
+import { isVideoId } from './nav.js'
 import {
-  CATALOG, P, Pill, Stamp, SurfaceBar, formatTimelineTime, go, mono, useRailMode, useTheme,
+  CATALOG, P, Pill, Stamp, SurfaceBar, formatTimelineTime, go, mono, useRailMode, useTheme, watchUrl,
 } from './surface'
 import { WIDGET_COLORS, WIDGET_ICONS, widgetColor, widgetIcon } from './widgets'
 
@@ -1554,7 +1555,7 @@ export function Lecture({ videoId, role }: LectureProps) {
           {/* the study guide plays and reads only YouTube-hosted lectures */}
           {!isUpload(videoId) && <button onClick={() => go(`view=study&v=${videoId}`)} style={{ background: 'transparent', border: `1px solid ${T.line}`,
             color: T.muted, borderRadius: 999, padding: '4px 11px', fontSize: 11.5, cursor: 'pointer' }}>read as a study guide →</button>}
-          {!isUpload(videoId) && <a href={`https://www.youtube.com/watch?v=${videoId}`} target="_blank" rel="noreferrer"
+          {isVideoId(videoId) && <a href={watchUrl(videoId)} target="_blank" rel="noreferrer"
             style={{ fontSize: 11.5, color: T.faint, textDecoration: 'none' }}>watch on YouTube ↗</a>}
         </div>
       </header>

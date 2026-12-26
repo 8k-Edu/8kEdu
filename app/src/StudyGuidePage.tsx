@@ -3,11 +3,12 @@ import { useEffect, useMemo, useState } from 'react'
 import { RightRail, openAssistant, useRailOpen } from './RightRail'
 import AppShell from './Sidebar'
 import { restore } from './supa.js'
+import { isVideoId } from './nav.js'
 import { Transcript } from './lab'
 import { buildSections, guideSummary, slugify } from './studyguide.js'
 import {
   CATALOG, LiveWidget, P, Pill, Stamp, SurfaceBar, formatTimelineTime, go, jsonOr, mono,
-  thumb, useNarrow, useTheme, useYouTube, videoData,
+  thumb, useNarrow, useTheme, useYouTube, videoData, watchUrl,
 } from './surface'
 import { widgetColor } from './widgets'
 
@@ -297,11 +298,11 @@ export default function StudyGuide({ videoId }: StudyGuideProps) {
                 every teacher who covers these, side by side
               </div>
             </div>}
-            <a href={`https://www.youtube.com/watch?v=${videoId}`} target="_blank" rel="noreferrer"
+            {isVideoId(videoId) && <a href={watchUrl(videoId)} target="_blank" rel="noreferrer"
               style={{ ...railCard, display: 'flex', gap: 10, alignItems: 'center', textDecoration: 'none', color: T.muted }}>
               <img src={thumb(videoId)} alt="" style={{ width: 84, borderRadius: 7 }} />
               <span style={{ fontSize: 12 }}>watch on YouTube ↗</span>
-            </a>
+            </a>}
           </aside>
         </div>
       </div>
