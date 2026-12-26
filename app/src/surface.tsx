@@ -114,7 +114,9 @@ export const videoData = (id: string): Promise<VideoData> => Promise.all([
   cues: Array.isArray(cues) ? cues : [],
 }))
 
-export const thumb = (id: string): string => `https://i.ytimg.com/vi/${id}/mqdefault.jpg`
+// A lecture id can arrive straight from `?v=`, so it is encoded before it becomes part of a URL.
+export const thumb = (id: string): string => `https://i.ytimg.com/vi/${encodeURIComponent(id)}/mqdefault.jpg`
+export const watchUrl = (id: string): string => `https://www.youtube.com/watch?v=${encodeURIComponent(id)}`
 
 export const go = (query: string): void => {
   history.pushState({}, '', `${appRoot(location.pathname)}?${query}`)

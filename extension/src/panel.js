@@ -349,6 +349,22 @@ async function ask(question) {
 /** @param {KeduWidgetSpec} spec */
 const encode = (spec) => btoa(unescape(encodeURIComponent(JSON.stringify(spec))))
 
+// The preview frame only ever points at the dashboard, so cfg.app (a setting, and a worker's
+// answer) is parsed and scheme-checked rather than pasted in: a stored `javascript:` or `data:`
+// address would otherwise run as the extension's own origin.
+/**
+ * @param {string} base
+ * @param {KeduWidgetSpec} spec
+ * @returns {string}
+ */
+function embedSrc(base, spec) {
+  let url
+  try { url = new URL(base) } catch { return '' }
+  if (url.protocol !== 'http:' && url.protocol !== 'https:') return ''
+  const path = url.pathname.replace(/\/+$/, '')
+  return `${url.protocol}//${url.host}${path}/?view=embed#s=${encode(spec)}`
+}
+
 // Firing a mint from the panel used to leave the learner watching nothing: the progress text
 // lives in the in-page bar, and the result had nowhere to land here.
 /**
@@ -408,9 +424,10 @@ function showSpec(spec) {
   PANEL_$('#rTitle').textContent = spec.title || (spec.widget ? spec.widget : 'Answer')
   PANEL_$('#rWhy').textContent = String(spec.explanation || spec.answer || '')
   const frame = /** @type {HTMLIFrameElement} */ (PANEL_$('#rFrame'))
-  if (spec.widget) {
+  const src = spec.widget ? embedSrc(cfg.app, spec) : ''
+  if (src) {
     frame.hidden = false
-    frame.src = `${cfg.app}/?view=embed#s=${encode(spec)}`
+    frame.src = src
   } else {
     frame.hidden = true
     frame.removeAttribute('src')
