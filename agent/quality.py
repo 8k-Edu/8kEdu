@@ -1783,13 +1783,32 @@ def score_video(video_id: str, *, data_dir: Path | None = None, write_db: bool =
     return result
 
 
-def _eval_summary(found: Mapping[str, Any], fallback_vid: str) -> dict[str, Any]:
+def _analysis_summary(video_id: str, data_dir: Path | None) -> dict[str, Any] | None:
+    if data_dir is None:
+        return None
+    path = data_dir / video_id / "analysis_report.json"
+    try:
+        parsed = json.loads(path.read_text())
+    except (OSError, ValueError):
+        return None
+    if not isinstance(parsed, dict):
+        return None
+    from agent import analysis_pipeline
+    try:
+        return analysis_pipeline.analysis_report_summary(parsed)
+    except Exception:
+        return None
+
+
+def _eval_summary(found: Mapping[str, Any], fallback_vid: str,
+                  data_dir: Path | None = None) -> dict[str, Any]:
     status = found.get("status")
     ok = status == "ok"
     subscores = found.get("subscores")
     moments = found.get("important_moments")
+    video_id = str(found.get("vid") or fallback_vid)
     return {
-        "vid": found.get("vid") or fallback_vid,
+        "vid": video_id,
         "rubric_version": found.get("rubric_version"),
         "status": status,
         "score": found.get("score") if ok else None,
@@ -1800,6 +1819,7 @@ def _eval_summary(found: Mapping[str, Any], fallback_vid: str) -> dict[str, Any]
         "created_at": found.get("created_at"),
         "runtime_ms": found.get("runtime_ms"),
         "important_moments_count": len(moments) if isinstance(moments, list) else 0,
+        "analysis": _analysis_summary(video_id, data_dir),
     }
 
 
@@ -1815,7 +1835,7 @@ def recent_local_evals(limit: int = 20, data_dir: Path | None = None) -> list[di
             continue
         found = load_eval(entry.name, base)
         if found is not None:
-            rows.append(_eval_summary(found, entry.name))
+            rows.append(_eval_summary(found, entry.name, base))
 
     def sort_key(row: Mapping[str, Any]) -> tuple[float, str]:
         created = row.get("created_at")

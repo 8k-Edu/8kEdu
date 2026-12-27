@@ -142,6 +142,17 @@ def evals(limit: int = 20):
         return {"ok": False, "error": _failed("/agent/evals", e, "evals unavailable"), "evals": []}
 
 
+@app.get("/agent/analysis")
+def analysis_reports(limit: int = 20):
+    try:
+        from agent import analysis_pipeline
+        return {"ok": True,
+                "reports": analysis_pipeline.recent_analysis_reports(max(1, min(limit, 200)))}
+    except Exception as e:
+        return {"ok": False, "error": _failed("/agent/analysis", e, "analysis reports unavailable"),
+                "reports": []}
+
+
 @app.get("/agent/library")
 def library():
     """Cached videos grouped by genre — the live gallery, grown by the curator."""
