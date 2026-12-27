@@ -649,7 +649,8 @@ def test_cli_score_and_run_with_fake_judge(monkeypatch: pytest.MonkeyPatch,
     monkeypatch.setattr(quality, "EVALS_DIR", tmp_path / "evals")
     monkeypatch.setattr(quality, "DEV_SET_PATH", tmp_path / "evals" / "dev-set.json")
     monkeypatch.setattr(quality, "DATA_DIR", tmp_path / "data")
-    monkeypatch.setattr(quality.db, "log_usage_event", lambda payload: None)
+    events: list[dict[str, Any]] = []
+    monkeypatch.setattr(quality.db, "log_usage_event", lambda payload: events.append(payload))
 
     assert quality.main(["score", "--video", VID]) == 0
     score_payload = json.loads(capsys.readouterr().out)
@@ -667,6 +668,9 @@ def test_cli_score_and_run_with_fake_judge(monkeypatch: pytest.MonkeyPatch,
     aggregate = json.loads(out.read_text())
     assert aggregate["summary"]["count"] == 1
     assert aggregate["results"][0]["status"] == "ok"
+    run_events = [event for event in events if event["kind"] == "eval_run"]
+    assert len(run_events) >= 2
+    assert run_events[-1]["video_id"] == VID
     assert VID in report.read_text()
     run_file = tmp_path / "runs" / quality.RUBRIC_VERSION / f"{VID}.json"
     assert run_file.is_file()
