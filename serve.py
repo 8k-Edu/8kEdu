@@ -154,6 +154,7 @@ class _GenRequest(Protocol):
 app = FastAPI()
 app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
 app.include_router(catalog_api.router)
+app.include_router(catalog_api.quality_router)
 
 DATA = Path("data")
 DEFAULT_VIDEO = "kCc8FmEb1nY"  # the one lecture that ships under data/; the app opens here
