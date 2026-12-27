@@ -7,7 +7,10 @@ import pytest
 import serve
 
 
-def _configure(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, secret: str | None = "test-secret") -> Path:
+TEST_SECRET = "x" * 40
+
+
+def _configure(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, secret: str | None = TEST_SECRET) -> Path:
     path = tmp_path / "data" / ".provider_keys.json"
     monkeypatch.setattr(serve, "_BYOK_FILE", path)
     monkeypatch.delenv("SUPABASE_SECRET_KEY", raising=False)
@@ -76,16 +79,24 @@ def test_no_secret_stays_memory_only(tmp_path: Path, monkeypatch: pytest.MonkeyP
     assert serve._keys_for("auth-guest") == {"openai": "sk-live-memory-only"}
 
 
-def test_supabase_secret_is_the_fallback(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+def test_supabase_secret_alone_does_not_enable_persistence(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     path = _configure(tmp_path, monkeypatch, secret=None)
-    monkeypatch.setenv("SUPABASE_SECRET_KEY", "fallback-secret")
+    monkeypatch.setenv("SUPABASE_SECRET_KEY", "supabase-test-" + "x" * 24)
 
-    serve._store_key("auth-guest", "openai", "sk-live-fallback")
-    assert path.exists()
-    serve._byok_keys.clear()
-    serve._load_byok_keys()
+    serve._store_key("auth-guest", "openai", "sk-live-no-fallback")
 
-    assert serve._keys_for("auth-guest") == {"openai": "sk-live-fallback"}
+    assert serve._keys_for("auth-guest") == {"openai": "sk-live-no-fallback"}
+    assert not path.exists()
+
+
+def test_short_secret_does_not_persist(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    path = _configure(tmp_path, monkeypatch, secret="too-short-secret")
+
+    serve._store_key("auth-guest", "openai", "sk-live-short-secret")
+
+    assert serve._keys_for("auth-guest") == {"openai": "sk-live-short-secret"}
+    assert not path.exists()
 
 
 def test_corrupt_file_and_wrong_secret_do_not_crash_startup(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
@@ -99,7 +110,7 @@ def test_corrupt_file_and_wrong_secret_do_not_crash_startup(tmp_path: Path, monk
     serve._byok_keys.clear()
     serve._store_key("auth-guest", "openai", "sk-live-secret-one")
     serve._byok_keys.clear()
-    monkeypatch.setenv("KEDU_BYOK_SECRET", "a-different-secret")
+    monkeypatch.setenv("KEDU_BYOK_SECRET", "different-" + "x" * 32)
 
     serve._load_byok_keys()
 
