@@ -154,6 +154,17 @@ class NegativeCacheTests(unittest.TestCase):
             self.assertIsNone(storage.fetch_frame("vid", "f_000300.jpg"))
             self.assertEqual(bucket.return_value.download.call_count, 1)
 
+    def test_transient_disconnect_is_retried(self):
+        class RemoteProtocolError(Exception):
+            pass
+        env = {"SUPABASE_URL": "https://x", "SUPABASE_SECRET_KEY": "sb_secret_x",
+               "KEDU_FRAME_REMOTE": "1"}
+        with patch.dict(os.environ, env), patch.object(storage, "_bucket") as bucket:
+            bucket.return_value.download.side_effect = [
+                RemoteProtocolError("Server disconnected"), b"jpeg"]
+            self.assertEqual(storage.fetch_frame("vid", "f_000301.jpg"), b"jpeg")
+            self.assertEqual(bucket.return_value.download.call_count, 2)
+
 
 if __name__ == "__main__":
     unittest.main()
