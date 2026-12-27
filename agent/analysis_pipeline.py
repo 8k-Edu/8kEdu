@@ -1156,9 +1156,15 @@ def _generate_candidates(
     context: VideoContext, backend: Any, system: str, config: PipelineConfig,
     frames: list[dict[str, Any]] | None = None,
 ) -> list[Candidate]:
-    selected = frames if frames is not None else context.frames
-    selected = selected[config.start:]
-    if config.limit:
+    all_frames = frames if frames is not None else context.frames
+    selected = all_frames[config.start:]
+    if config.limit and len(selected) > config.limit:
+        if config.start == 0 and config.limit > 1:
+            last = len(selected) - 1
+            selected = [selected[k * last // (config.limit - 1)] for k in range(config.limit)]
+        else:
+            selected = selected[:config.limit]
+    elif config.limit and config.start > 0:
         selected = selected[:config.limit]
     candidates: list[Candidate] = []
     for frame in selected:
