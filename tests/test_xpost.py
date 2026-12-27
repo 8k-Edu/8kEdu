@@ -464,6 +464,34 @@ def test_a_daily_retry_moves_past_a_gate_skipped_video(data):
     assert retried["id"] == "ccccccccccc"  # errors may be transient
 
 
+def test_pick_video_prefers_trending_selector(data):
+    xpost.record({"ts": _ago(days=30), "trigger": "weekly", "status": "posted", "video_id": "aaaaaaaaaaa"})
+    calls = []
+    def selector():
+        calls.append(1)
+        return [
+            {"vid": "aaaaaaaaaaa", "title": "old"},
+            {"vid": "bbbbbbbbbbb", "title": "Trending lecture", "channel": "Science Channel",
+             "category": "science", "views_per_hour": 1000},
+        ]
+    picked = xpost.pick_video(selector=selector)
+    assert calls == [1]
+    assert picked is not None
+    assert picked["id"] == "bbbbbbbbbbb"
+    assert picked["channel"] == "Science Channel"
+    assert picked["query"] == "trending:science"
+
+
+def test_pick_video_falls_back_to_curator_when_trending_exhausted(data):
+    xpost.record({"ts": _ago(days=30), "trigger": "weekly", "status": "posted", "video_id": "aaaaaaaaaaa"})
+    def selector():
+        return [{"vid": "aaaaaaaaaaa", "title": "old"}]
+    def find(query, n):
+        return [{"id": "ccccccccccc", "title": "fallback"}]
+    picked = xpost.pick_video(find, week=1, selector=selector)
+    assert picked is not None and picked["id"] == "ccccccccccc"
+
+
 def test_weekly_job_posts_exactly_one_video(data, monkeypatch):
     _video(data, vid="bbbbbbbbbbb")
     monkeypatch.setattr(xpost, "pick_video", lambda: {"id": "bbbbbbbbbbb", "title": "Attention, visualized"})
