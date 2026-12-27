@@ -604,7 +604,10 @@ def video(vid: str, if_none_match: str | None = Header(default=None)) -> Respons
             return JSONResponse(status_code=404, content={"error": "not in the catalog", "vid": vid})
         return card
 
-    return _cached_json(("video", vid), TTL_VIDEO, False, if_none_match, load)
+    try:
+        return _cached_json(("video", vid), TTL_VIDEO, False, if_none_match, load)
+    except store.NotConfigured:
+        return JSONResponse(content={"error": "catalog offline", "vid": vid})
 
 
 quality_router = APIRouter(prefix="/api/quality")
