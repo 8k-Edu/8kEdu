@@ -1271,6 +1271,17 @@ def main() -> None:
     if errors and not concepts:  # total failure → fail loud so the curator's check=True catches it
         raise SystemExit(f"all {len(plans)} frames errored — check the vllm-mlx server / timeout")
 
+    if args.out_name == "concepts.json" and args.video:
+        try:
+            from agent import quality, video_page
+            if video_page.is_video_id(args.video) and not quality.is_fresh_eval(
+                    args.video, data_dir=Path(args.data)):
+                result = quality.score_video(args.video, data_dir=Path(args.data))
+                print(f"[analyze] EDU-METER {args.video}: {result.get('status')} "
+                      f"{result.get('edu_meter') or '-'} {result.get('score')}")
+        except Exception as e:
+            print(f"[analyze] EDU-METER scoring skipped: {str(e)[:160]}")
+
     if recursive and args.recursive_mode != "off":
         elapsed_ms = round((time.perf_counter() - started) * 1000)
         recursive.log_processing_run(args.recursive_topic, {

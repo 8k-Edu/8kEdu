@@ -22,7 +22,7 @@ from pathlib import Path
 
 # allow both `python -m agent.curator` and `uv run agent/curator.py`
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from agent import db, brain, tools
+from agent import db, brain, tools, quality
 from agent.redact import redact
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -80,6 +80,14 @@ def process_new(video_id, genre, title="", channel=""):
                    cwd=ROOT, timeout=2400, check=True)
     n = tools._upsert_from_disk(video_id)
     db.set_video_genre(video_id, genre, title, channel)
+    try:
+        if (vd / "concepts.json").exists() and not quality.is_fresh_eval(
+                video_id, data_dir=vd.parent):
+            result = quality.score_video(video_id, data_dir=vd.parent)
+            print(f"[curator] EDU-METER {video_id}: {result.get('status')} "
+                  f"{result.get('edu_meter') or '-'} {result.get('score')}")
+    except Exception as e:
+        print(f"[curator] EDU-METER scoring failed for {video_id}: {redact(e, 160)}")
     return n
 
 
