@@ -19,6 +19,14 @@ def no_catalog_transcripts(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def fresh_catalog_cache():
+    from catalog import api as catalog_api
+    catalog_api.clear_cache()
+    yield
+    catalog_api.clear_cache()
+
+
+@pytest.fixture(autouse=True)
 def fresh_byok_limiters(monkeypatch):
     """Rate-limit state must not leak between tests, the same way held keys do not."""
     import serve

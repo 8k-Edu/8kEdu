@@ -8,9 +8,10 @@ import { isVideoId } from './nav.js'
 import { Transcript } from './lab'
 import { buildSections, guideSummary, slugify } from './studyguide.js'
 import {
-  CATALOG, LiveWidget, P, Pill, Stamp, SurfaceBar, copyText, formatTimelineTime, go, jsonOr, mono,
+  CATALOG, P, Pill, SurfaceBar, copyText, formatTimelineTime, go, jsonOr, mono,
   thumb, useNarrow, useTheme, useYouTube, videoData, watchUrl,
 } from './surface'
+import { LiveWidget, Stamp } from './LiveWidget'
 import { widgetColor } from './widgets'
 
 type Theme = import('./surface').Theme
