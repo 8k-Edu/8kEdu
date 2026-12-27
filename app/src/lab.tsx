@@ -28,6 +28,7 @@ type TranscriptCue = import('./api-types').TranscriptCue
 type TranscriptResponse = import('./api-types').TranscriptResponse
 type WidgetResponse = import('./api-types').WidgetResponse
 type WidgetPayload = import('./api-types').WidgetPayload
+type CatalogCard = import('./api-types').CatalogCard
 type Identity = import('./api-types').Identity
 type Me = import('./api-types').Me
 type UserRole = import('./api-types').UserRole
@@ -64,7 +65,7 @@ interface Billing {
 
 interface FeatureFlags { guest_saves?: boolean }
 interface Prefs { source?: string; engine?: string; model?: string }
-interface VideoMetadata { duration?: number; filename?: string }
+interface VideoMetadata { duration?: number; filename?: string; title?: string; channel?: string }
 interface EngineInfo { mode?: string }
 
 interface IngestProc {
@@ -91,15 +92,26 @@ interface PlayerApi {
   getDuration?: () => number
   seekTo?: (t: number, allowSeekAhead?: boolean) => void
   destroy?: () => void
+  playVideo?: () => void
+  pauseVideo?: () => void
+  getPlayerState?: () => number
+  isMuted?: () => boolean
+  mute?: () => void
+  unMute?: () => void
+  getVolume?: () => number
+  setVolume?: (volume: number) => void
 }
 
-interface PlayerEvent { target: PlayerApi }
+interface PlayerEvent { target: PlayerApi; data?: number }
 
 interface YouTubeApi {
   Player: new (element: HTMLElement, options: {
     videoId: string
     playerVars?: Record<string, number>
-    events?: { onReady?: (event: PlayerEvent) => void }
+    events?: {
+      onReady?: (event: PlayerEvent) => void
+      onStateChange?: (event: PlayerEvent) => void
+    }
   }) => PlayerApi
 }
 
@@ -207,6 +219,7 @@ function fileVideoPlayer(
   src: string,
   startAt: number,
   onDuration: (api: PlayerApi) => void,
+  onStateChange: (event: PlayerEvent) => void,
 ): PlayerApi {
   const video = document.createElement('video')
   Object.assign(video, { src, controls: true, preload: 'metadata', playsInline: true })
@@ -216,7 +229,19 @@ function fileVideoPlayer(
     getDuration: () => video.duration,
     seekTo: (t) => { video.currentTime = t },
     destroy: () => video.remove(),
+    playVideo: () => { void video.play().catch(() => {}) },
+    pauseVideo: () => { video.pause() },
+    getPlayerState: () => (video.paused ? 2 : 1),
+    isMuted: () => video.muted,
+    mute: () => { video.muted = true },
+    unMute: () => { video.muted = false },
+    getVolume: () => video.volume * 100,
+    setVolume: (v) => { video.volume = Math.min(1, Math.max(0, v / 100)) },
   }
+  const emitState = () => onStateChange({ target: api, data: api.getPlayerState?.() })
+  video.addEventListener('play', emitState)
+  video.addEventListener('pause', emitState)
+  video.addEventListener('ended', () => onStateChange({ target: api, data: 0 }))
   video.addEventListener('loadedmetadata', () => {
     onDuration(api)
     if (startAt > 0) video.currentTime = startAt
@@ -230,6 +255,13 @@ function useYouTube(videoId: string, startAt: number): {
   time: number
   seek: (t: number) => void
   playerDuration: number | null
+  playing: boolean
+  muted: boolean
+  volume: number
+  togglePlay: () => void
+  pause: () => void
+  toggleMute: () => void
+  setVolume: (volume: number) => void
 } {
   // The iframe API mounts itself on window, which the DOM lib does not declare.
   const yt = window as Window & { YT?: YouTubeApi; onYouTubeIframeAPIReady?: () => void }
@@ -237,12 +269,22 @@ function useYouTube(videoId: string, startAt: number): {
   const player = useRef<PlayerApi | null>(null)
   const [time, setTime] = useState(0)
   const [playerDuration, setPlayerDuration] = useState<number | null>(null)
+  const [playing, setPlaying] = useState(false)
+  const [muted, setMuted] = useState(false)
+  const [volume, setVolumeState] = useState(100)
   const playerDurationRef = useRef<number | null>(null)
+  const seekLockRef = useRef<{ target: number; until: number } | null>(null)
+  const playingRef = useRef(false)
+  playingRef.current = playing
   useEffect(() => {
     let disposed = false
     let durationPolls = 0
     playerDurationRef.current = null
     setPlayerDuration(null)
+    setPlaying(false)
+    setMuted(false)
+    setVolumeState(100)
+    seekLockRef.current = null
     const readDuration = (target: PlayerApi | null | undefined = player.current) => {
       const nextDuration = target?.getDuration?.()
       const currentDuration = playerDurationRef.current
@@ -250,6 +292,10 @@ function useYouTube(videoId: string, startAt: number): {
       if (acceptedDuration === currentDuration) return
       playerDurationRef.current = acceptedDuration
       setPlayerDuration(acceptedDuration)
+    }
+    const applyState = (state: number | undefined) => {
+      if (state === 1) setPlaying(true)
+      else if (state === 0 || state === 2 || state === 5) setPlaying(false)
     }
     const boot = () => {
       if (disposed || !holder.current) return
@@ -259,18 +305,30 @@ function useYouTube(videoId: string, startAt: number): {
         // `start` alone only takes effect once playback begins, so a paused player would sit on
         // the poster frame at 0:00. Seeking on ready moves the playhead and renders the real
         // frame, which is the point of arriving from a widget.
-        playerVars: { modestbranding: 1, rel: 0, start: Math.max(0, Math.floor(startAt || 0)) },
+        playerVars: {
+          controls: 0,
+          rel: 0,
+          playsinline: 1,
+          iv_load_policy: 3,
+          start: Math.max(0, Math.floor(startAt || 0)),
+        },
         events: {
           onReady: (event) => {
             readDuration(event.target)
+            applyState(event.target.getPlayerState?.())
             const at = Math.max(0, Math.floor(startAt || 0))
             if (at > 0) event.target.seekTo?.(at, true)
+          },
+          onStateChange: (event) => {
+            applyState(event.data)
+            if (event.data === 1) readDuration(event.target)
           },
         },
       })
     }
     if (isUpload(videoId)) {
-      player.current = fileVideoPlayer(holder.current, dataUrl(P, videoId, 'video'), startAt, readDuration)
+      const onStateChange = (event: PlayerEvent) => applyState(event.data)
+      player.current = fileVideoPlayer(holder.current, dataUrl(P, videoId, 'video'), startAt, readDuration, onStateChange)
     } else if (yt.YT?.Player) boot()
     else {
       const s = document.createElement('script')
@@ -279,8 +337,19 @@ function useYouTube(videoId: string, startAt: number): {
       yt.onYouTubeIframeAPIReady = boot
     }
     const poll = setInterval(() => {
-      const t = player.current?.getCurrentTime?.()
-      if (typeof t === 'number' && Number.isFinite(t)) setTime(t)
+      const cur = player.current
+      const t = cur?.getCurrentTime?.()
+      if (typeof t === 'number' && Number.isFinite(t)) {
+        const lock = seekLockRef.current
+        if (!lock || Date.now() > lock.until || Math.abs(t - lock.target) <= 2) {
+          if (lock && Date.now() <= lock.until) seekLockRef.current = null
+          setTime(t)
+        }
+      }
+      applyState(cur?.getPlayerState?.())
+      if (typeof cur?.isMuted === 'function') setMuted(Boolean(cur.isMuted()))
+      const currentVolume = cur?.getVolume?.()
+      if (typeof currentVolume === 'number' && Number.isFinite(currentVolume)) setVolumeState(currentVolume)
       durationPolls += 1
       if (!hasTimelineDuration(playerDurationRef.current) || durationPolls % 10 === 0) readDuration()
     }, 500)
@@ -291,8 +360,50 @@ function useYouTube(videoId: string, startAt: number): {
       player.current = null
     }
   }, [videoId])
-  const seek = (t: number) => { player.current?.seekTo?.(t, true) }
-  return { holder, time, seek, playerDuration }
+  const seek = useCallback((t: number) => {
+    if (!Number.isFinite(t)) return
+    const clamped = Math.max(0, t)
+    setTime(clamped)
+    seekLockRef.current = { target: clamped, until: Date.now() + 1200 }
+    player.current?.seekTo?.(clamped, true)
+  }, [])
+  const pause = useCallback(() => {
+    player.current?.pauseVideo?.()
+    setPlaying(false)
+  }, [])
+  const togglePlay = useCallback(() => {
+    const active = player.current
+    if (!active) return
+    if (playingRef.current) {
+      active.pauseVideo?.()
+      setPlaying(false)
+    } else {
+      active.playVideo?.()
+      setPlaying(true)
+    }
+  }, [])
+  const toggleMute = useCallback(() => {
+    const active = player.current
+    if (!active) return
+    const nextMuted = !(active.isMuted?.() ?? muted)
+    if (nextMuted) active.mute?.()
+    else active.unMute?.()
+    setMuted(nextMuted)
+  }, [muted])
+  const setVolume = useCallback((next: number) => {
+    const clamped = Math.min(100, Math.max(0, next))
+    const active = player.current
+    active?.setVolume?.(clamped)
+    setVolumeState(clamped)
+    if (clamped === 0) {
+      active?.mute?.()
+      setMuted(true)
+    } else if (muted) {
+      active?.unMute?.()
+      setMuted(false)
+    }
+  }, [muted])
+  return { holder, time, seek, playerDuration, playing, muted, volume, togglePlay, pause, toggleMute, setVolume }
 }
 
 interface ShareModalProps {
@@ -1060,6 +1171,78 @@ function RefineBox({ T, onRefine, busy }: RefineBoxProps) {
   )
 }
 
+interface PlayerControlsProps {
+  T: Theme
+  visible: boolean
+  playing: boolean
+  time: number
+  duration: number
+  muted: boolean
+  volume: number
+  touchMode: boolean
+  onTogglePlay: () => void
+  onSeek: (t: number) => void
+  onToggleMute: () => void
+  onVolume: (v: number) => void
+  onToggleTouch: () => void
+}
+
+function PlayerControls({
+  T, visible, playing, time, duration, muted, volume, touchMode,
+  onTogglePlay, onSeek, onToggleMute, onVolume, onToggleTouch,
+}: PlayerControlsProps) {
+  if (!visible) return null
+  const seekValue = duration > 0 ? Math.min(Math.max(time, 0), duration) : 0
+  const buttonStyle: CSSProperties = {
+    background: 'rgba(0,0,0,.45)', color: '#fff', border: '1px solid rgba(255,255,255,.3)',
+    borderRadius: 8, padding: '4px 9px', fontSize: 12.5, lineHeight: 1.4, cursor: 'pointer',
+  }
+  return (
+    <div className="kedu-player-controls" style={{
+      position: 'absolute', left: 0, right: 0, bottom: 0, zIndex: 7,
+      padding: '28px 10px 8px', background: 'linear-gradient(transparent, rgba(0,0,0,.72))',
+      display: 'flex', flexDirection: 'column', gap: 6,
+    }}>
+      <style>{`
+        .kedu-player-ctl:focus-visible,.kedu-player-range:focus-visible{outline:2px solid ${T.acc};outline-offset:2px}
+        .kedu-player-ctl:hover{filter:brightness(1.15)}
+      `}</style>
+      <input type="range" className="kedu-player-range" aria-label="Seek" min={0} max={duration > 0 ? duration : 0}
+        step={0.1} value={seekValue} disabled={duration <= 0}
+        onChange={e => onSeek(Number(e.target.value))}
+        style={{ width: '100%', margin: 0, accentColor: T.acc, cursor: duration > 0 ? 'pointer' : 'default' }} />
+      <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', color: '#fff', fontSize: 12 }}>
+        <button type="button" className="kedu-player-ctl" onClick={onTogglePlay}
+          aria-label={playing ? 'Pause video' : 'Play video'} style={buttonStyle}>
+          {playing ? '❚❚' : '▶'}
+        </button>
+        <span style={{ fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }}>
+          {formatTimelineTime(time)} / {formatTimelineTime(duration)}
+        </span>
+        <button type="button" className="kedu-player-ctl" onClick={onToggleMute}
+          aria-label={muted ? 'Unmute' : 'Mute'} style={buttonStyle}>
+          {muted || volume === 0 ? '🔇' : '🔊'}
+        </button>
+        <input type="range" className="kedu-player-range" aria-label="Volume" min={0} max={100} step={1}
+          value={muted ? 0 : Math.round(volume)}
+          onChange={e => onVolume(Number(e.target.value))}
+          style={{ width: 58, margin: 0, accentColor: T.acc, cursor: 'pointer' }} />
+        <span style={{ flex: 1 }} />
+        <button type="button" className="kedu-player-ctl" onClick={onToggleTouch}
+          aria-label={touchMode ? 'Finish touching the screen' : 'Touch the screen to ask about a region'}
+          style={{
+            ...buttonStyle,
+            background: touchMode ? T.acc : buttonStyle.background,
+            color: touchMode ? T.accText : '#fff',
+            borderColor: touchMode ? T.acc : 'rgba(255,255,255,.3)',
+          }}>
+          {touchMode ? '✕ done' : '🎯 touch the screen'}
+        </button>
+      </div>
+    </div>
+  )
+}
+
 interface LectureProps {
   videoId: string
   role: string | null
@@ -1075,6 +1258,7 @@ export function Lecture({ videoId, role }: LectureProps) {
   const [cues, setCues] = useState<TranscriptCue[]>([])
   const [chapters, setChapters] = useState<Chapter[]>([])
   const [metadata, setMetadata] = useState<VideoMetadata | null>(null)
+  const [catalogCard, setCatalogCard] = useState<CatalogCard | null>(null)
   const [selected, setSelected] = useState<TimedWidgetSpec | null>(null)
   const [refinementRevision, setRefinementRevision] = useState(0)
   const [followVideo, setFollowVideo] = useState(true)
@@ -1091,7 +1275,42 @@ export function Lecture({ videoId, role }: LectureProps) {
   const published = useRef<string | null>(null)
   // `?t=` is how the extension hands over the moment a widget was minted from.
   const [linkedTime] = useState(() => Number(new URLSearchParams(location.search).get('t')) || 0)
-  const { holder, time, seek, playerDuration } = useYouTube(videoId, linkedTime)
+  const {
+    holder, time, seek, playerDuration, playing, muted, volume,
+    togglePlay, pause, toggleMute, setVolume,
+  } = useYouTube(videoId, linkedTime)
+  const uploadVideo = isUpload(videoId)
+  const playerBoxRef = useRef<HTMLDivElement | null>(null)
+  const [controlsVisible, setControlsVisible] = useState(true)
+  const hideTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const playingRef = useRef(playing)
+  playingRef.current = playing
+  const pointerTypeRef = useRef('mouse')
+  const revealControls = useCallback((autoHide: boolean) => {
+    setControlsVisible(true)
+    if (hideTimer.current) clearTimeout(hideTimer.current)
+    hideTimer.current = autoHide ? setTimeout(() => setControlsVisible(false), 2500) : null
+  }, [])
+  const keyboardFocusInside = () => {
+    const el = document.activeElement
+    return el instanceof HTMLElement && Boolean(playerBoxRef.current?.contains(el)) && el.matches(':focus-visible')
+  }
+  const shouldAutoHide = () => playingRef.current && !keyboardFocusInside()
+  useEffect(() => {
+    if (!uploadVideo) revealControls(shouldAutoHide())
+    return undefined
+  }, [playing, revealControls, uploadVideo])
+  useEffect(() => () => {
+    if (hideTimer.current) { clearTimeout(hideTimer.current); hideTimer.current = null }
+  }, [])
+  const onSurfaceClick = () => {
+    if (pointerTypeRef.current === 'touch') {
+      revealControls(shouldAutoHide())
+      return
+    }
+    togglePlay()
+    revealControls(!playingRef.current && !keyboardFocusInside())
+  }
   // The body splits only while the column can afford it: a docked rail plus a 1.25fr widget
   // workspace left the player 347px wide at 1440 and 240px at 1200, too small to read or point at.
   useEffect(() => {
@@ -1112,6 +1331,8 @@ export function Lecture({ videoId, role }: LectureProps) {
     [metadata?.duration, playerDuration, cues, chapters],
   )
   const meta = CATALOG.find(v => v.id === videoId)
+  const title = meta?.title || catalogCard?.title || metadata?.title || metadata?.filename || ''
+  const channel = meta?.channel || catalogCard?.channel_name || metadata?.channel || ''
   const kinds = useMemo(() => {
     const by: Record<string, number> = {}
     for (const c of concepts) if (c.widget && c.widget !== 'none') by[c.widget] = (by[c.widget] || 0) + 1
@@ -1258,6 +1479,12 @@ export function Lecture({ videoId, role }: LectureProps) {
     const controller = new AbortController()
     const { signal } = controller
     setConcepts([])
+    setCatalogCard(null)
+    if (!isUpload(videoId)) {
+      void jsonOr<CatalogCard | null>(
+        P + '/api/catalog/video?vid=' + encodeURIComponent(videoId), null, { signal })
+        .then(card => { if (!signal.aborted) setCatalogCard(card) })
+    }
     const base = fetchBaseConcepts(videoId, signal)
     const saved = fetchSavedWidgets(videoId, signal, identity?.token)
     // The pipeline's concepts land on their own: a slow or rolled-back /api/saved-widgets
@@ -1322,10 +1549,7 @@ export function Lecture({ videoId, role }: LectureProps) {
   const askRegion = async (rect: RegionRect, done?: () => void) => {
     setBusy(true)
     try {
-      const iframe = document.querySelector('#player-box iframe')
-      if (iframe instanceof HTMLIFrameElement) {
-        iframe.contentWindow?.postMessage(JSON.stringify({ event: 'command', func: 'pauseVideo', args: '' }), '*')
-      }
+      pause()
       const around = cues.filter(c => Math.abs(c.start - time) < 35).map(c => c.text).join(' ')
       const r = await fetch(P + '/api/region', {
         method: 'POST',
@@ -1594,12 +1818,14 @@ export function Lecture({ videoId, role }: LectureProps) {
         <div style={{ fontFamily: mono, fontSize: 12, letterSpacing: '.2em', textTransform: 'uppercase', color: T.acc }}>
           8kEdu lab
         </div>
-        <h1 style={{ fontSize: 'clamp(23px,3vw,33px)', letterSpacing: '-.03em', margin: '8px 0 0', textWrap: 'balance' }}>
-          {meta?.title || metadata?.filename || `Lecture ${videoId}`}
-        </h1>
+        {title && (
+          <h1 style={{ fontSize: 'clamp(23px,3vw,33px)', letterSpacing: '-.03em', margin: '8px 0 0', textWrap: 'balance' }}>
+            {title}
+          </h1>
+        )}
         <div style={{ display: 'flex', gap: 8, alignItems: 'center', marginTop: 10, flexWrap: 'wrap' }}>
-          {meta && <Pill T={T} color={T.acc}>{meta.channel}</Pill>}
-          {meta && <Pill T={T}>{meta.tag}</Pill>}
+          {channel && <Pill T={T} color={T.acc}>{channel}</Pill>}
+          {meta?.tag && <Pill T={T}>{meta.tag}</Pill>}
           {kinds.map(([k, n]) => <Pill key={k} T={T} color={widgetColor(k)}>{k} ×{n}</Pill>)}
         </div>
         <div style={{ color: T.sub, fontSize: 14, marginTop: 9, display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
@@ -1620,15 +1846,55 @@ export function Lecture({ videoId, role }: LectureProps) {
       <div style={{ display: 'grid', gap: 18, alignItems: 'start',
         gridTemplateColumns: splitBody ? 'minmax(0, 1fr) minmax(0, 1.25fr)' : '1fr' }}>
         <div style={{ minWidth: 0 }}>
-          <div id="player-box" style={{ borderRadius: 14, overflow: 'hidden', border: touchMode ? `1px solid ${T.acc}` : `1px solid ${T.line}` }}>
+          <div id="player-box" ref={playerBoxRef}
+            onPointerMove={() => revealControls(shouldAutoHide())}
+            onPointerDown={() => revealControls(false)}
+            onPointerUp={() => revealControls(shouldAutoHide())}
+            onPointerLeave={() => {
+              if (shouldAutoHide()) {
+                if (hideTimer.current) { clearTimeout(hideTimer.current); hideTimer.current = null }
+                setControlsVisible(false)
+              }
+            }}
+            onFocus={(e) => {
+              const target = e.target instanceof Element ? e.target : null
+              revealControls(target?.matches(':focus-visible') ? false : shouldAutoHide())
+            }}
+            onBlur={(e) => {
+              const next = e.relatedTarget instanceof Node ? e.relatedTarget : null
+              if (!e.currentTarget.contains(next)) revealControls(shouldAutoHide())
+            }}
+            style={{
+              position: 'relative', background: '#000', borderRadius: 14, overflow: 'hidden',
+              border: touchMode ? `1px solid ${T.acc}` : `1px solid ${T.line}`,
+            }}>
+            <style>{`
+              #player-box iframe{pointer-events:none}
+              #player-box > .kedu-player-controls{top:auto;width:auto !important;height:auto !important}
+            `}</style>
             <div ref={holder} />
+            {!uploadVideo && (
+              <>
+                <div aria-hidden="true" onClick={onSurfaceClick}
+                  onPointerDown={(e) => { pointerTypeRef.current = e.pointerType }}
+                  style={{ position: 'absolute', inset: 0, zIndex: 3, cursor: 'pointer' }} />
+                <PlayerControls T={T} visible={touchMode || controlsVisible} playing={playing}
+                  time={time} duration={playerDuration ?? duration ?? 0} muted={muted} volume={volume}
+                  touchMode={touchMode} onTogglePlay={togglePlay} onSeek={seek} onToggleMute={toggleMute}
+                  onVolume={setVolume} onToggleTouch={() => setTouchMode(m => !m)} />
+              </>
+            )}
+            {uploadVideo && (
+              <button type="button" onClick={() => setTouchMode(m => !m)}
+                aria-label={touchMode ? 'Finish touching the screen' : 'Touch the screen to ask about a region'}
+                style={{
+                  position: 'absolute', right: 10, top: 10, zIndex: 6,
+                  background: touchMode ? T.acc : `${T.panel}dd`, color: touchMode ? T.accText : T.text,
+                  border: `1px solid ${T.acc}66`, borderRadius: 999, padding: '6px 14px',
+                  fontSize: 12.5, fontWeight: 600,
+                }}>{touchMode ? '✕ done' : '🎯 touch the screen'}</button>
+            )}
             {touchMode && <TouchOverlay T={T} onRegion={askRegion} busy={busy} />}
-            <button onClick={() => setTouchMode(m => !m)} style={{
-              position: 'absolute', right: 10, bottom: 10, zIndex: 6,
-              background: touchMode ? T.acc : `${T.panel}dd`, color: touchMode ? T.accText : T.text,
-              border: `1px solid ${T.acc}66`, borderRadius: 999, padding: '6px 14px',
-              fontSize: 12.5, fontWeight: 600,
-            }}>{touchMode ? '✕ done' : '🎯 touch the screen'}</button>
           </div>
 
           <TimelineView theme={T} chapters={chapters} concepts={concepts} duration={duration} time={time}

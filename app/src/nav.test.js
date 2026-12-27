@@ -122,7 +122,7 @@ describe('Sidebar rendering', () => {
   after(async () => { await vite?.close() })
 
   /**
-   * @param {{ active: string | null, collapsed?: boolean, narrow: boolean, open?: boolean }} props
+   * @param {{ active: string | null, collapsed?: boolean, narrow: boolean, open?: boolean, onResize?: (w: number) => void }} props
    * @returns {string}
    */
   const render = (props) => renderToStaticMarkup(React.createElement(Sidebar, {
@@ -142,6 +142,18 @@ describe('Sidebar rendering', () => {
     assert.match(html, /title="Explore"/)
     assert.doesNotMatch(html, />Explore</)
     assert.match(html, /expand the sidebar/)
+  })
+
+  test('nothing in the rail extends past the aside to force a horizontal scrollbar', () => {
+    for (const collapsed of [false, true]) {
+      const html = render({ active: 'home', collapsed, narrow: false, onResize() {} })
+      assert.doesNotMatch(html, /right:\s*-/, 'resize handle stays within the aside')
+      const fullWidth = html.match(/<(?:button|a)\b[^>]*width:100%[^>]*>/g) ?? []
+      assert.ok(fullWidth.length > 0)
+      for (const tag of fullWidth) assert.match(tag, /box-sizing:border-box/, tag)
+      const aside = html.match(/<aside\b[^>]*>/)?.[0] ?? ''
+      assert.match(aside, /box-sizing:border-box/)
+    }
   })
 
   test('a narrow screen gets a top bar whose drawer opens on demand', () => {

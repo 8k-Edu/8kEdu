@@ -260,7 +260,7 @@ def urlopen(request: Request, timeout: float | None = None) -> Any:
     return _SAFE_OPENER.open(request, timeout=timeout)
 
 
-PROMPT_VERSION = "v2"  # bump when SYSTEM/prompt changes → new cache keys, no stale serves
+PROMPT_VERSION = "v3"  # bump when SYSTEM/prompt changes → new cache keys, no stale serves
 WIDGET_MAX_PX = int(os.environ.get("KEDU_MAX_PX", "768"))
 _frames_cache: dict[str, list[_Frame]] = {}
 backend: _VisionBackend | None = None  # set in main()
@@ -1513,7 +1513,10 @@ def _refinement_context(req: Ask, source: dict[str, object]) -> str:
         "Make the smallest change that fulfills the edit. Keep the widget type unchanged — a "
         "different type means starting a new widget, not refining this one. Preserve every unrelated "
         "field. For notebooks, repair the supplied cells "
-        "when needed instead of replacing them with an unrelated example. For spreadsheets, preserve existing "
+        "when needed instead of replacing them with an unrelated example, and keep every matplotlib plot "
+        "display-aware via the `dark_mode` boolean (light #e6edf3 text on #161b22 when True; dark #1f2328 "
+        "text on #ffffff when False) across titles, axes, ticks, legends, annotations and explicit colors. "
+        "For spreadsheets, preserve existing "
         "rows and columns except for the requested rename or addition.\n\n"
         f"CURRENT WIDGET SPEC:\n{json.dumps(source, ensure_ascii=False, separators=(',', ':'))}\n\n"
         "Emit the complete replacement concept spec JSON."

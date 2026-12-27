@@ -68,6 +68,19 @@ def test_healthy_notebook_and_bound_slider_pass() -> None:
     assert _codes(diagnostics) == set()
 
 
+def test_notebook_cells_using_dark_mode_validate_and_execute() -> None:
+    cell = (
+        "assert dark_mode is True\n"
+        "bg = '#161b22' if dark_mode else '#ffffff'\n"
+        "fg = '#e6edf3' if dark_mode else '#1f2328'\n"
+        "print(bg, fg)\n"
+    )
+    spec = _spec("notebook", cells=[cell], sliders=[])
+    diagnostics = widget_checks.verify_spec(
+        spec, index=0, transcript=_transcript(), run_code=True)
+    assert _codes(diagnostics) == set()
+
+
 def test_notebook_stub_placeholder_and_non_functional_detection() -> None:
     cases = [
         ("def forward_pass(x):\n    pass\nprint(forward_pass(1))", "stub_or_placeholder"),

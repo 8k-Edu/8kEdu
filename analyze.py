@@ -207,6 +207,12 @@ BUILTIN_WIDGETS: dict[str, BuiltinWidget] = {
                 "  matplotlib plot over squeezing a spatial concept into a flat widget.\n"
                 "  Translate the frame's code faithfully (torch → numpy). Slider names are injected as global\n"
                 "  variables (floats — wrap int(x) as needed).\n"
+                "  The execution environment provides a boolean `dark_mode` (True on a dark page, False on a\n"
+                "  light one). Every matplotlib plot must be display-aware: when dark_mode is True use light\n"
+                "  text (#e6edf3) on a dark background (#161b22); when False use dark text (#1f2328) on white\n"
+                "  (#ffffff). Branch on dark_mode for figure/axes facecolors, titles, axis labels/headings,\n"
+                "  ticks, legends, annotations and any explicit colors; never hardcode black/white or a\n"
+                "  fixed background that only works in one theme.\n"
                 "  params.cells is REQUIRED for notebook — 1-3 python strings that actually compute and\n"
                 "  print/plot the result. A notebook spec without cells is INVALID and will be discarded."
             ),
@@ -291,7 +297,7 @@ CONCEPT_SCHEMA: dict[str, Any] = {
 WIDGET_PROMPT = "\n".join(f"- {widget.kind}: {widget.prompt}" for widget in BUILTIN_WIDGETS.values())
 WIDGET_KINDS = "|".join([*BUILTIN_WIDGETS, "none"])
 
-PROMPT_VERSION = "analysis-prompt-v2"
+PROMPT_VERSION = "analysis-prompt-v3"
 
 SYSTEM = f"""You turn lecture stills into interactive widget specs. You see one frame from a
 technical lecture plus what the teacher said around that moment.
