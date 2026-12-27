@@ -42,7 +42,7 @@ function Item({ T, item, on, collapsed, onPick }: ItemProps) {
   return (
     <button onClick={() => onPick(item)} title={collapsed ? item.label : undefined}
       aria-current={on ? 'page' : undefined} data-nav={item.id}
-      style={{ display: 'flex', alignItems: 'center', gap: 12, width: '100%', border: 'none', cursor: 'pointer',
+      style={{ display: 'flex', alignItems: 'center', gap: 12, width: '100%', boxSizing: 'border-box', border: 'none', cursor: 'pointer',
         borderRadius: 10, padding: collapsed ? '10px 0' : '9px 12px', justifyContent: collapsed ? 'center' : 'flex-start',
         background: on ? `${T.acc}24` : 'transparent', color: on ? T.acc : T.sub,
         fontSize: 14, fontWeight: on ? 750 : 600, textAlign: 'left', whiteSpace: 'nowrap' }}>
@@ -132,7 +132,7 @@ interface FooterProps {
 }
 
 function Footer({ T, theme, setTheme, collapsed, onToggle, onHide }: FooterProps) {
-  const small: CSSProperties = { display: 'flex', alignItems: 'center', gap: 12, width: '100%', border: 'none', background: 'transparent',
+  const small: CSSProperties = { display: 'flex', alignItems: 'center', gap: 12, width: '100%', boxSizing: 'border-box', border: 'none', background: 'transparent',
     color: T.muted, cursor: 'pointer', borderRadius: 10, padding: collapsed ? '9px 0' : '8px 12px', fontSize: 13,
     justifyContent: collapsed ? 'center' : 'flex-start', textDecoration: 'none', whiteSpace: 'nowrap' }
   return (
@@ -246,7 +246,7 @@ export function Sidebar({ T, theme, setTheme, active, collapsed, onToggle, narro
           <div onClick={() => onOpen?.(false)} style={{ position: 'fixed', inset: 0, zIndex: 30, background: '#0007' }}>
             <aside ref={drawer} onClick={e => e.stopPropagation()} role="dialog" aria-modal="true" aria-label="Navigation" tabIndex={-1}
               style={{ position: 'absolute', top: 0, bottom: 0, left: 0, outline: 'none',
-                width: 'min(280px, 82vw)', background: T.panel, borderRight: `1px solid ${T.line}`, padding: '16px 12px',
+                boxSizing: 'border-box', width: 'min(280px, 82vw)', background: T.panel, borderRight: `1px solid ${T.line}`, padding: '16px 12px',
                 display: 'flex', flexDirection: 'column', gap: 10, overflowY: 'auto' }}>
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
                 <Brand T={T} />
@@ -329,7 +329,7 @@ function ResizeHandle({ T, collapsed, width, onResize, onToggle }: ResizeHandleP
         if (e.key === 'ArrowRight') onResize(clampWidth(width + 16))
       }}
       onPointerEnter={() => setHot(true)} onPointerLeave={(e) => { if (!e.buttons) setHot(false) }}
-      style={{ position: 'absolute', top: 0, right: -3, width: 7, height: '100%', cursor: 'col-resize', zIndex: 7,
+      style={{ position: 'absolute', top: 0, right: 0, width: 7, height: '100%', cursor: 'col-resize', zIndex: 7,
         background: hot ? `${T.acc}55` : 'transparent', transition: 'background .12s', touchAction: 'none' }} />
   )
 }
