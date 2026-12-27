@@ -2,7 +2,7 @@ import type { CSSProperties, ReactNode } from 'react'
 import { useEffect, useState } from 'react'
 import AppShell from './Sidebar'
 import EduMeter, { goQuality } from './EduMeter'
-import { SCALE_ROWS, WEIGHTS, colorForLevel, colorForScore, meterInfo } from './meter.js'
+import { WEIGHTS, colorForScore, meterInfo } from './meter.js'
 import { P, Pill, formatTimelineTime, go, jsonOr, mono, useNarrow, useTheme } from './surface'
 import { widgetColor } from './widgets'
 
@@ -139,10 +139,11 @@ function QualityExplainer({ T, narrow }: { T: Theme; narrow: boolean }) {
             Eight resolutions, from <strong style={{ color: T.text }}>1K</strong> to <strong style={{ color: T.text }}>8K</strong> — higher means more accurate,
             more interactive, more useful, and closer to covering the whole lecture.
           </p>
-          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 16 }}>
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', marginTop: 16 }}>
             <Pill T={T} color={T.acc}>1K–8K scale</Pill>
             <Pill T={T} color="#ffd166">8K = S tier</Pill>
             <Pill T={T}>analyzed videos only</Pill>
+            <button onClick={() => go('view=explore')} style={buttonStyle(T, true)}>browse scored lectures →</button>
           </div>
         </div>
         <div style={{ display: 'flex', justifyContent: 'center' }}>
@@ -183,86 +184,6 @@ function QualityExplainer({ T, narrow }: { T: Theme; narrow: boolean }) {
         </div>
       </Panel>
 
-      <Panel T={T} narrow={narrow}>
-        <SectionHeading T={T} narrow={narrow} eyebrow="the scale" title="Eight resolutions, top down."
-          sub="The score maps to a resolution grade: 8K is the top of the scale, 1K the bottom. Each grade also carries a letter tier." />
-        <div style={{ overflowX: 'auto', marginTop: 16 }}>
-          <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 14, minWidth: 560 }}>
-            <thead>
-              <tr style={{ textAlign: 'left', color: T.faint, fontFamily: mono, fontSize: 10.5, letterSpacing: '.12em', textTransform: 'uppercase' }}>
-                <th style={{ padding: '0 12px 10px 0', fontWeight: 700 }}>Meter</th>
-                <th style={{ padding: '0 12px 10px 0', fontWeight: 700 }}>Tier</th>
-                <th style={{ padding: '0 12px 10px 0', fontWeight: 700 }}>Score</th>
-                <th style={{ padding: '0 0 10px', fontWeight: 700 }}>What it means</th>
-              </tr>
-            </thead>
-            <tbody>
-              {SCALE_ROWS.map(row => {
-                const color = colorForLevel(row.level)
-                const top = row.level === 8
-                const swatch = top
-                  ? (T.field ? 'linear-gradient(135deg,#c78a12,#0d9ab5)' : 'linear-gradient(135deg,#ffd45e,#4fe3ff)')
-                  : color
-                return (
-                  <tr key={row.label} style={{ borderTop: `1px solid ${T.line}`, background: top ? `${color}10` : 'transparent' }}>
-                    <td style={{ padding: '12px 12px 12px 0', whiteSpace: 'nowrap' }}>
-                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: 9, fontFamily: mono, fontSize: 15, fontWeight: 800, color: T.text }}>
-                        <span aria-hidden="true" style={{ width: 20, height: 20, borderRadius: 10, background: swatch,
-                          boxShadow: top ? `0 0 10px ${color}88` : 'none', display: 'inline-block' }} />
-                        {row.label}
-                      </span>
-                    </td>
-                    <td style={{ padding: '12px 12px 12px 0' }}>
-                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: 7, fontSize: 13.5, fontWeight: 750, color: T.text }}>
-                        <span aria-hidden="true" style={{ width: 8, height: 8, borderRadius: 4, background: swatch }} />
-                        {row.tier}
-                      </span>
-                    </td>
-                    <td style={{ padding: '12px 12px 12px 0', fontFamily: mono, fontSize: 12.5, color: T.muted, whiteSpace: 'nowrap' }}>{row.range}</td>
-                    <td style={{ padding: '12px 0', color: T.sub, lineHeight: 1.5 }}>{row.blurb}</td>
-                  </tr>
-                )
-              })}
-            </tbody>
-          </table>
-        </div>
-      </Panel>
-
-      <div style={{ display: 'grid', gridTemplateColumns: narrow ? 'minmax(0,1fr)' : 'repeat(2, minmax(0,1fr))', gap: 16 }}>
-        <Panel T={T} narrow={narrow}>
-          <SectionHeading T={T} narrow={narrow} eyebrow="hard fails" title="Some things are disqualifying." />
-          <p style={{ fontSize: 14, lineHeight: 1.65, color: T.sub, margin: '12px 0 0' }}>
-            A critical failure overrides the weighted score: if the generated widget set is empty, fails to run, or
-            teaches something factually or mathematically wrong, the video hard-fails to <strong style={{ color: T.text }}>F</strong>.
-            Strong coverage or polish elsewhere cannot rescue a hard fail.
-          </p>
-        </Panel>
-        <Panel T={T} narrow={narrow}>
-          <SectionHeading T={T} narrow={narrow} eyebrow="coverage" title="Coverage counts key moments, not widget count." />
-          <p style={{ fontSize: 14, lineHeight: 1.65, color: T.sub, margin: '12px 0 0' }}>
-            A judge reads the lecture and marks its important moments — each with a time range, a label, and a weight.
-            Coverage asks whether the generated widgets actually cover those moments. A pile of widgets that skips the
-            lecture’s central ideas scores low on coverage.
-          </p>
-        </Panel>
-      </div>
-
-      <Panel T={T} narrow={narrow} style={{ background: `linear-gradient(135deg, ${T.panel}, ${T.quote})` }}>
-        <SectionHeading T={T} narrow={narrow} eyebrow="judge & automation" title="Scored automatically, with a dated receipt." />
-        <p style={{ fontSize: 14, lineHeight: 1.65, color: T.sub, margin: '12px 0 0', maxWidth: '72ch' }}>
-          EDU-METER is generated automatically. A judge model reviews each lecture’s generated widgets against the rubric
-          and produces the subscores, the important moments, strengths, and issues. Every report stores its rubric version,
-          judge model, and scored date so a score is reproducible and attributable.
-        </p>
-        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 14 }}>
-          <Pill T={T} color={T.acc}>rubric edu-meter-v1</Pill>
-          <Pill T={T} color="#4fe3ff">judge glm-5.3-flash</Pill>
-          <Pill T={T}>X post readiness · internal</Pill>
-        </div>
-        <div style={{ marginTop: 18 }}>
-          <button onClick={() => go('view=explore')} style={buttonStyle(T, true)}>browse scored lectures →</button>
-        </div>
-      </Panel>
     </div>
   )
 }
