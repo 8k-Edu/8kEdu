@@ -2,6 +2,7 @@ import type { CSSProperties, MouseEvent } from 'react'
 import { useId } from 'react'
 import { TOP_GRADE, meterInfo } from './meter.js'
 import { qualityPath } from './route.js'
+import { entryFor } from './history.js'
 import './EduMeter.css'
 
 type Theme = import('./surface').Theme
@@ -34,7 +35,7 @@ const PETALS = Array.from({ length: TOP_GRADE }, (_, i) => i * (360 / TOP_GRADE)
 export const goQuality = (vid?: string | null): void => {
   const target = qualityPath(vid ?? undefined)
   if (`${location.pathname}${location.search}` === target) return
-  history.pushState({}, '', target)
+  history.pushState(entryFor(location.search), '', target)
   dispatchEvent(new PopStateEvent('popstate'))
 }
 

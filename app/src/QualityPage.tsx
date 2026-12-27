@@ -3,7 +3,8 @@ import { useEffect, useState } from 'react'
 import AppShell from './Sidebar'
 import EduMeter, { goQuality } from './EduMeter'
 import { WEIGHTS, colorForScore, meterInfo } from './meter.js'
-import { P, Pill, formatTimelineTime, go, jsonOr, mono, useNarrow, useTheme } from './surface'
+import { backTarget, backText } from './history.js'
+import { P, Pill, backOr, formatTimelineTime, go, jsonOr, mono, useNarrow, useTheme } from './surface'
 import { widgetColor } from './widgets'
 
 type Theme = import('./surface').Theme
@@ -232,9 +233,10 @@ function QualityDetail({ T, narrow, videoId }: DetailProps) {
     return () => { live = false }
   }, [videoId])
 
+  const back = backTarget(history.state, location.search) ?? '?view=explore'
   const topbar = (
     <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', marginTop: 6 }}>
-      <button onClick={() => go('view=explore')} style={buttonStyle(T)}>← back to Explore</button>
+      <button onClick={() => backOr('view=explore')} style={buttonStyle(T)}>{backText(back)}</button>
       <span style={{ flex: 1 }} />
       <button onClick={() => goQuality(null)} style={buttonStyle(T)}>how EDU-METER works</button>
     </div>
@@ -272,7 +274,7 @@ function QualityDetail({ T, narrow, videoId }: DetailProps) {
             </p>
             {card?.title && <div style={{ fontSize: 13.5, color: T.muted, marginTop: 12 }}>{card.title}</div>}
             <div style={{ display: 'flex', gap: 8, justifyContent: 'center', flexWrap: 'wrap', marginTop: 20 }}>
-              <button onClick={() => go('view=explore')} style={buttonStyle(T, true)}>← back to Explore</button>
+              <button onClick={() => backOr('view=explore')} style={buttonStyle(T, true)}>{backText(back)}</button>
               {!missing && <button onClick={() => setAttempt(n => n + 1)} style={buttonStyle(T)}>retry</button>}
               <button onClick={() => go(`view=study&v=${encodeURIComponent(videoId)}`)} style={buttonStyle(T)}>study guide →</button>
             </div>

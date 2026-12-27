@@ -1,10 +1,11 @@
-import type { ComponentType, ReactNode } from 'react'
+import type { ComponentType, MouseEvent, ReactNode } from 'react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Modal } from './Modal'
 import EduMeter from './EduMeter'
 import { meterInfo } from './meter.js'
 import { appRoot } from './route.js'
-import { P, Pill, browserFollowerId, go, jsonOr, mono, useNarrow, useTheme } from './surface'
+import { sameSearch } from './history.js'
+import { P, Pill, backOr, browserFollowerId, copyText, go, jsonOr, mono, useNarrow, useTheme } from './surface'
 import { prefetchVideo } from './prefetch.js'
 import AppShell from './Sidebar'
 
@@ -72,7 +73,7 @@ const ago = (iso: string | null | undefined): string => {
   return months >= 1 ? `${months} month${months > 1 ? 's' : ''} ago` : 'this month'
 }
 
-const KIND_ICON: Record<string, string> = { area: '◎', category: '◇', tier: '★', channel: '▶', custom: '✎' }
+const KIND_ICON: Record<string, string> = { area: '◎', category: '◇', channel: '▶', custom: '✎' }
 
 interface IconButtonProps {
   T: Theme
@@ -93,26 +94,65 @@ function IconButton({ T, onClick, title, active, children }: IconButtonProps) {
   )
 }
 
+interface ChannelAvatarProps {
+  T: Theme
+  name: string | null
+  src?: string | null
+}
+
+function ChannelAvatar({ T, name, src }: ChannelAvatarProps) {
+  const url = src?.trim() || ''
+  const [failedUrl, setFailedUrl] = useState('')
+  useEffect(() => { setFailedUrl('') }, [url])
+  if (url && failedUrl !== url) {
+    return (
+      <img src={url} alt="" width={24} height={24} loading="lazy" decoding="async" referrerPolicy="no-referrer"
+        onError={() => setFailedUrl(url)}
+        style={{ width: 24, height: 24, flex: '0 0 24px', borderRadius: 12, objectFit: 'cover',
+          display: 'block', background: `${T.acc}26` }} />
+    )
+  }
+  return (
+    <span style={{ width: 24, height: 24, borderRadius: 12, background: `${T.acc}26`, color: T.acc,
+      display: 'grid', placeItems: 'center', fontSize: 12, fontWeight: 800 }}>{(name || '?')[0]}</span>
+  )
+}
+
 interface CardProps {
   T: Theme
   v: CatalogCard
   narrow: boolean
   saved: boolean
+  showHn: boolean
   onSave: (vid: string) => void
 }
 
-function Card({ T, v, narrow, saved, onSave }: CardProps) {
+function Card({ T, v, narrow, saved, showHn, onSave }: CardProps) {
   const [more, setMore] = useState(false)
-  const open = () => go(`view=library&watch=${v.vid}`)
+  const [shareNote, setShareNote] = useState<'idle' | 'ok' | 'error'>('idle')
+  const shareTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  useEffect(() => () => { if (shareTimer.current) clearTimeout(shareTimer.current) }, [])
+  const watchQuery = `view=library&watch=${encodeURIComponent(v.vid)}`
+  const watchHref = `${appRoot(location.pathname)}?${watchQuery}`
+  const open = () => go(watchQuery)
+  const openLink = (e: MouseEvent<HTMLAnchorElement>) => {
+    if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return
+    e.preventDefault()
+    open()
+  }
+  const share = async () => {
+    const url = `${location.origin}${appRoot(location.pathname)}?${watchQuery}`
+    if (typeof navigator.share === 'function') {
+      try { await navigator.share({ title: v.title, url }) } catch { /* the learner closed the share sheet */ }
+      return
+    }
+    const ok = await copyText(url)
+    setShareNote(ok ? 'ok' : 'error')
+    if (shareTimer.current) clearTimeout(shareTimer.current)
+    shareTimer.current = setTimeout(() => setShareNote('idle'), 1600)
+  }
   const points = v.key_points || []
   const shown = more ? points : points.slice(0, 3)
-  const share = async () => {
-    const url = `${location.origin}${P}/?view=library&watch=${v.vid}`
-    try {
-      if (typeof navigator.share === 'function') await navigator.share({ title: v.title, url })
-      else await navigator.clipboard.writeText(url)
-    } catch { /* the learner closed the share sheet */ }
-  }
   const meter = meterInfo(v.edu_meter)
   const columns = meter
     ? (narrow ? '72px minmax(0,1fr)' : '96px minmax(0,1fr) 280px')
@@ -127,25 +167,25 @@ function Card({ T, v, narrow, saved, onSave }: CardProps) {
         </div>
       )}
       <div style={{ minWidth: 0 }}>
-        <button onClick={open} style={{ background: 'none', border: 'none', padding: 0, textAlign: 'left', cursor: 'pointer' }}>
+        <a href={watchHref} onClick={openLink} style={{ background: 'none', border: 'none', padding: 0, textAlign: 'left',
+          cursor: 'pointer', color: 'inherit', textDecoration: 'none', display: 'block' }}>
           <h2 style={{ fontSize: narrow ? 19 : 23, lineHeight: 1.25, fontWeight: 780, letterSpacing: '-.02em', margin: 0, color: T.text }}>
             {v.title}
           </h2>
-        </button>
+        </a>
         <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', marginTop: 10 }}>
           <span style={{ display: 'inline-flex', alignItems: 'center', gap: 7, fontSize: 14, fontWeight: 650, color: T.text }}>
-            <span style={{ width: 24, height: 24, borderRadius: 12, background: `${T.acc}26`, color: T.acc,
-              display: 'grid', placeItems: 'center', fontSize: 12, fontWeight: 800 }}>{(v.channel_name || '?')[0]}</span>
+            <ChannelAvatar T={T} name={v.channel_name} src={v.channel_avatar} />
             {v.channel_name}
           </span>
-          {v.tier && <Pill T={T} color={T.acc}>{v.tier}-tier</Pill>}
           {v.topic && <Pill T={T}>{v.topic}</Pill>}
           {v.level && <Pill T={T}>{v.level}</Pill>}
         </div>
         {narrow && (
-          <button onClick={open} style={{ padding: 0, border: 'none', background: 'none', marginTop: 12, width: '100%', cursor: 'pointer' }}>
+          <a href={watchHref} onClick={openLink} aria-label={`Open ${v.title}`}
+            style={{ display: 'block', padding: 0, border: 'none', background: 'none', marginTop: 12, width: '100%', cursor: 'pointer' }}>
             <img src={frame(v.vid)} alt="" loading="lazy" style={{ width: '100%', borderRadius: 12, display: 'block', aspectRatio: '16/9', objectFit: 'cover' }} />
-          </button>
+          </a>
         )}
         {v.summary && <p style={{ fontSize: 15.5, lineHeight: 1.6, color: T.sub, margin: '12px 0 0' }}>{v.summary}</p>}
         {shown.length > 0 && (
@@ -163,16 +203,20 @@ function Card({ T, v, narrow, saved, onSave }: CardProps) {
             {v.transcript === 'done' ? 'summary coming tonight' : 'summary arrives once its transcript is collected'}
           </p>
         )}
-        {v.why && <p style={{ fontSize: 13.5, color: T.muted, margin: '10px 0 0', fontStyle: 'italic' }}>Why HN recommends it: {v.why}</p>}
+        {showHn && v.why && <p style={{ fontSize: 13.5, color: T.muted, margin: '10px 0 0', fontStyle: 'italic' }}>Why HN recommends it: {v.why}</p>}
 
         <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', marginTop: 16 }}>
-          {(v.recommenders ?? 0) > 0 && (
+          {showHn && (v.recommenders ?? 0) > 0 && (
             <IconButton T={T} title="Hacker News commenters who recommend it" onClick={open}>▲ {v.recommenders}</IconButton>
           )}
           <IconButton T={T} title={saved ? 'saved' : 'save for later'} active={saved} onClick={() => onSave(v.vid)}>
             {saved ? '★ saved' : '☆ save'}
           </IconButton>
-          <IconButton T={T} title="share" onClick={share}>↗ share</IconButton>
+          <IconButton T={T}
+            title={shareNote === 'ok' ? 'link copied' : shareNote === 'error' ? 'could not copy link' : 'share'}
+            onClick={() => { void share() }}>
+            {shareNote === 'ok' ? '✓ link copied' : shareNote === 'error' ? 'copy failed' : '↗ share'}
+          </IconButton>
           <span style={{ fontFamily: mono, fontSize: 12, color: T.faint }}>
             {[clock(v.duration_s), v.views ? `${count(v.views)} views` : '', ago(v.published)].filter(Boolean).join(' · ')}
           </span>
@@ -185,10 +229,11 @@ function Card({ T, v, narrow, saved, onSave }: CardProps) {
         </div>
       </div>
       {!narrow && (
-        <button onClick={open} style={{ padding: 0, border: `1px solid ${T.line}`, borderRadius: 12, overflow: 'hidden',
-          cursor: 'pointer', background: 'none', alignSelf: 'start' }}>
+        <a href={watchHref} onClick={openLink} aria-label={`Open ${v.title}`}
+          style={{ display: 'block', padding: 0, border: `1px solid ${T.line}`, borderRadius: 12, overflow: 'hidden',
+            cursor: 'pointer', background: 'none', alignSelf: 'start' }}>
           <img src={frame(v.vid)} alt="" loading="lazy" style={{ width: '100%', display: 'block', aspectRatio: '16/9', objectFit: 'cover' }} />
-        </button>
+        </a>
       )}
     </article>
   )
@@ -347,10 +392,14 @@ export default function ExploreFeed() {
   const [T, theme, setTheme] = useTheme()
   const narrow = useNarrow()
   const [me] = useState(browserFollowerId)
-  const [tab, setTab] = useState<'foryou' | 'trending' | 'feed'>('foryou')
-  const [feedId, setFeedId] = useState('')
-  const [q, setQ] = useState('')
-  const [query, setQuery] = useState('')
+  const [tab, setTab] = useState<'foryou' | 'trending' | 'feed'>(() => {
+    const p = new URLSearchParams(location.search)
+    if (p.get('feed')) return 'feed'
+    return p.get('tab') === 'trending' ? 'trending' : 'foryou'
+  })
+  const [feedId, setFeedId] = useState(() => new URLSearchParams(location.search).get('feed') || '')
+  const [q, setQ] = useState(() => new URLSearchParams(location.search).get('q') || '')
+  const [query, setQuery] = useState(() => new URLSearchParams(location.search).get('q') || '')
   const [items, setItems] = useState<CatalogCard[]>([])
   const [done, setDone] = useState(false)
   const [loading, setLoading] = useState(true)
@@ -362,11 +411,26 @@ export default function ExploreFeed() {
     addEventListener('popstate', sync)
     return () => removeEventListener('popstate', sync)
   }, [])
-  const openFeeds = () => go('view=explore&feeds=1')
-  const closeFeeds = () => {
-    history.replaceState({}, '', `${appRoot(location.pathname)}?view=explore`)
-    dispatchEvent(new PopStateEvent('popstate'))
+  const exploreParams = useCallback(() => {
+    const qs = new URLSearchParams({ view: 'explore' })
+    if (tab === 'trending') qs.set('tab', 'trending')
+    if (tab === 'feed' && feedId) qs.set('feed', feedId)
+    if (query) qs.set('q', query)
+    return qs
+  }, [tab, feedId, query])
+  useEffect(() => {
+    const qs = exploreParams()
+    if (showFeeds) qs.set('feeds', '1')
+    const next = `?${qs.toString()}`
+    if (sameSearch(next, location.search)) return
+    history.replaceState(history.state, '', `${appRoot(location.pathname)}${next}`)
+  }, [exploreParams, showFeeds])
+  const openFeeds = () => {
+    const qs = exploreParams()
+    qs.set('feeds', '1')
+    go(qs.toString())
   }
+  const closeFeeds = () => backOr(exploreParams().toString())
   const [saved, setSaved] = useState(readSaved)
 
   const loadMine = useCallback(() => {
@@ -448,7 +512,7 @@ export default function ExploreFeed() {
         {offline && <div style={{ marginTop: 16, color: T.faint }}>The catalog API is offline (KEDU_CATALOG_DB_URL on the server).</div>}
 
         <div style={{ display: 'flex', flexDirection: 'column', gap: 16, marginTop: 18 }}>
-          {items.map(v => <Card key={v.vid} T={T} v={v} narrow={narrow} saved={saved.has(v.vid)} onSave={save} />)}
+          {items.map(v => <Card key={v.vid} T={T} v={v} narrow={narrow} saved={saved.has(v.vid)} showHn={tab !== 'foryou'} onSave={save} />)}
           {!loading && !items.length && !offline && <div style={{ color: T.faint, padding: '30px 0' }}>Nothing here yet.</div>}
           {loading && <div style={{ color: T.faint, padding: '20px 0' }}>loading…</div>}
           {!loading && !done && items.length > 0 && (
