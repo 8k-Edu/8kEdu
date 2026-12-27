@@ -68,6 +68,10 @@ data/containdemo/
 # admin-set custom cloud endpoint (holds a key)
 data/.cloud_endpoint.json
 
+# encrypted learner provider keys (see serve.py _BYOK_FILE)
+data/.provider_keys.json
+data/.provider_keys.json.tmp
+
 # SIWC probe registration (client id + host id)
 scripts/.siwc.json
 data/.siwc.json

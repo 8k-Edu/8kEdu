@@ -148,7 +148,7 @@ uv run serve.py --backend vllm
 
 Analysis backends: `mlx`, `lmstudio`, `vllm`, `openai`, `gemini`, `openrouter`. Local inference
 is the default. In the lesson header a signed-in account can switch to credit-metered OpenRouter
-or enter its own key; BYOK keys live only in the running API process and are never persisted.
+or enter its own key; BYOK keys are persisted encrypted at rest when a server secret is set.
 
 ### Saved widgets
 
@@ -238,8 +238,8 @@ Under **Where widgets are made** there are three answers, and each carries its o
 | your own | an API key you paste (OpenAI, Anthropic, Gemini, OpenRouter) | you, directly |
 | 8kEdu | the 8kEdu server | credits on your account |
 
-Provider keys run through the *local* server whatever source is selected: they are held in that
-process's memory only, never written to disk. Sign in with ChatGPT is frozen off by default; set
+Provider keys run through the *local* server whatever source is selected: they are persisted
+encrypted at rest when a server secret is configured, otherwise held in memory only. Sign in with ChatGPT is frozen off by default; set
 `KEDU_SIWC=1` only on the learner's own machine if you want the old ChatGPT-plan path back.
 Set `KEDU_BYO=0` on any server that is not the learner's own machine.
 
