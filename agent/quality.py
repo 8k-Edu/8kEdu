@@ -924,8 +924,6 @@ def load_artifacts(video_id: str, *, data_dir: Path | None = None,
                 data = None
         if data is None and allow_remote:
             try:
-                # Supabase storage drops connections when several frame downloads hit it
-                # at once; serialize remote fetches so every batch run sees the same frames.
                 with _FRAME_FETCH_LOCK:
                     data = storage.fetch_frame(video_id, name)
             except Exception:
