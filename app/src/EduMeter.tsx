@@ -28,6 +28,8 @@ const segmentPath = (index: number): string => {
 }
 
 const SEGMENTS = Array.from({ length: TOP_GRADE }, (_, i) => segmentPath(i))
+const PETAL_PATH = 'M 60 34 C 47 27 44 13 60 2 C 76 13 73 27 60 34 Z'
+const PETALS = Array.from({ length: TOP_GRADE }, (_, i) => i * (360 / TOP_GRADE))
 
 export const goQuality = (vid?: string | null): void => {
   const target = qualityPath(vid ?? undefined)
@@ -88,15 +90,22 @@ export default function EduMeter({ value, tier, vid, href, size = 'card', T }: E
               <stop offset="100%" stopColor="#050704" />
             </radialGradient>
           </defs>
-          {SEGMENTS.map((d, i) => {
+          {top ? (
+            <g className="edu-meter__petals">
+              {PETALS.map(angle => (
+                <path key={angle} d={PETAL_PATH} fill={`url(#${gradId})`} stroke="rgba(255,255,255,.28)"
+                  strokeWidth="0.9" transform={`rotate(${angle} ${CENTER} ${CENTER})`} />
+              ))}
+            </g>
+          ) : SEGMENTS.map((d, i) => {
             const on = i < info.level
             return (
               <path key={i} d={d} fill="none" strokeWidth={RING_STROKE} strokeLinecap="round"
                 stroke={on ? ringColour : track} opacity={on ? 1 : 0.85} />
             )
           })}
-          <circle cx={CENTER} cy={CENTER} r="34.5" fill={`url(#${discId})`} stroke={info.color}
-            strokeWidth="1.2" strokeOpacity={top ? 0.75 : 0.45} />
+          <circle cx={CENTER} cy={CENTER} r={top ? 33 : 34.5} fill={`url(#${discId})`} stroke={top ? ringColour : info.color}
+            strokeWidth={top ? 1.8 : 1.2} strokeOpacity={top ? 1 : 0.45} />
           <text className="edu-meter__numeral" x={CENTER} y={size === 'sm' ? 60 : 56} textAnchor="middle"
             dominantBaseline="central" fontFamily={mono} fontWeight={800} fontSize={size === 'sm' ? 30 : 29}
             letterSpacing="-1" fill={top ? `url(#${gradId})` : info.color}>

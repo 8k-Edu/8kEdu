@@ -57,6 +57,12 @@
   filter: drop-shadow(0 0 6px rgba(255, 209, 102, 0.55)) drop-shadow(0 0 16px rgba(79, 227, 255, 0.35));
 }
 
+.edu-meter__petals {
+  transform-origin: 60px 60px;
+  transform-box: view-box;
+  animation: eduMeterBloom 4.4s ease-in-out infinite;
+}
+
 .edu-meter__halo {
   position: absolute;
   inset: -12%;
@@ -113,6 +119,11 @@
   to { transform: rotate(360deg); }
 }
 
+@keyframes eduMeterBloom {
+  0%, 100% { transform: scale(.94) rotate(-2deg); }
+  50% { transform: scale(1.03) rotate(2deg); }
+}
+
 @keyframes eduMeterGlow {
   0%, 100% { opacity: 0.65; }
   50% { opacity: 1; }
@@ -128,7 +139,8 @@
     transform: none;
   }
   .edu-meter__halo,
-  .edu-meter__sweep {
+  .edu-meter__sweep,
+  .edu-meter__petals {
     animation: none;
   }
   .edu-meter__halo {
