@@ -133,12 +133,14 @@ function Card({ T, v, narrow, saved, showHn, onSave }: CardProps) {
   const shareTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   useEffect(() => () => { if (shareTimer.current) clearTimeout(shareTimer.current) }, [])
   const watchQuery = `view=library&watch=${encodeURIComponent(v.vid)}`
-  const watchHref = `${appRoot(location.pathname)}?${watchQuery}`
+  const labQuery = `v=${encodeURIComponent(v.vid)}`
+  const labHref = `${appRoot(location.pathname)}?${labQuery}`
   const open = () => go(watchQuery)
-  const openLink = (e: MouseEvent<HTMLAnchorElement>) => {
+  const openLab = () => go(labQuery)
+  const openLabLink = (e: MouseEvent<HTMLAnchorElement>) => {
     if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return
     e.preventDefault()
-    open()
+    openLab()
   }
   const share = async () => {
     const url = `${location.origin}${appRoot(location.pathname)}?${watchQuery}`
@@ -167,7 +169,7 @@ function Card({ T, v, narrow, saved, showHn, onSave }: CardProps) {
         </div>
       )}
       <div style={{ minWidth: 0 }}>
-        <a href={watchHref} onClick={openLink} style={{ background: 'none', border: 'none', padding: 0, textAlign: 'left',
+        <a href={labHref} onClick={openLabLink} style={{ background: 'none', border: 'none', padding: 0, textAlign: 'left',
           cursor: 'pointer', color: 'inherit', textDecoration: 'none', display: 'block' }}>
           <h2 style={{ fontSize: narrow ? 19 : 23, lineHeight: 1.25, fontWeight: 780, letterSpacing: '-.02em', margin: 0, color: T.text }}>
             {v.title}
@@ -178,11 +180,14 @@ function Card({ T, v, narrow, saved, showHn, onSave }: CardProps) {
             <ChannelAvatar T={T} name={v.channel_name} src={v.channel_avatar} />
             {v.channel_name}
           </span>
+          <span style={{ fontFamily: mono, fontSize: 12, color: T.faint }}>
+            {[clock(v.duration_s), v.views ? `${count(v.views)} views` : '', ago(v.published)].filter(Boolean).join(' · ')}
+          </span>
           {v.topic && <Pill T={T}>{v.topic}</Pill>}
           {v.level && <Pill T={T}>{v.level}</Pill>}
         </div>
         {narrow && (
-          <a href={watchHref} onClick={openLink} aria-label={`Open ${v.title}`}
+          <a href={labHref} onClick={openLabLink} aria-label={`Open ${v.title}`}
             style={{ display: 'block', padding: 0, border: 'none', background: 'none', marginTop: 12, width: '100%', cursor: 'pointer' }}>
             <img src={frame(v.vid)} alt="" loading="lazy" style={{ width: '100%', borderRadius: 12, display: 'block', aspectRatio: '16/9', objectFit: 'cover' }} />
           </a>
@@ -217,19 +222,11 @@ function Card({ T, v, narrow, saved, showHn, onSave }: CardProps) {
             onClick={() => { void share() }}>
             {shareNote === 'ok' ? '✓ link copied' : shareNote === 'error' ? 'copy failed' : '↗ share'}
           </IconButton>
-          <span style={{ fontFamily: mono, fontSize: 12, color: T.faint }}>
-            {[clock(v.duration_s), v.views ? `${count(v.views)} views` : '', ago(v.published)].filter(Boolean).join(' · ')}
-          </span>
           {v.transcript === 'done' && <Pill T={T} color={T.acc}>transcript ready</Pill>}
-          <span style={{ flex: 1 }} />
-          <button onClick={() => go(`view=study&v=${v.vid}`)} style={{ background: T.acc, color: T.accText, border: 'none',
-            borderRadius: 999, padding: '7px 15px', fontSize: 13, fontWeight: 800, cursor: 'pointer' }}>
-            study it →
-          </button>
         </div>
       </div>
       {!narrow && (
-        <a href={watchHref} onClick={openLink} aria-label={`Open ${v.title}`}
+        <a href={labHref} onClick={openLabLink} aria-label={`Open ${v.title}`}
           style={{ display: 'block', padding: 0, border: `1px solid ${T.line}`, borderRadius: 12, overflow: 'hidden',
             cursor: 'pointer', background: 'none', alignSelf: 'start' }}>
           <img src={frame(v.vid)} alt="" loading="lazy" style={{ width: '100%', display: 'block', aspectRatio: '16/9', objectFit: 'cover' }} />
