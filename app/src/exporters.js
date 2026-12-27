@@ -126,6 +126,7 @@ export function buildNotebook(concepts, videoId, title) {
   /** @type {NotebookCell[]} */
   const cells = [
     md(`# ${title}\n\nInteractive moments extracted from [the lecture](https://youtu.be/${videoId}) with **8kEdu** — each section links back to the exact moment.`),
+    code('dark_mode = False  # set True for a dark Jupyter theme'),
   ]
   for (const c of concepts) {
     cells.push(md(`## ${c.title}\n\n*${c.explanation ?? ''}*\n\n[▶ watch this moment (${fmt(c.time)})](${ytLink(videoId, c.time)})`))
