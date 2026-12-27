@@ -87,6 +87,17 @@ def _neg_put(key: tuple[str, str]) -> None:
         _neg[key] = time.monotonic() + _NEG_TTL_S
 
 
+_TRANSIENT_ERRORS = frozenset({
+    "TransportError", "TimeoutException", "NetworkError", "ProtocolError",
+    "RemoteProtocolError", "ReadError", "WriteError", "ConnectError",
+    "ConnectTimeout", "ReadTimeout", "WriteTimeout", "PoolTimeout",
+})
+
+
+def _transient(error: BaseException) -> bool:
+    return any(cls.__name__ in _TRANSIENT_ERRORS for cls in type(error).__mro__)
+
+
 def fetch_frame(video_id: str, frame_file: str) -> bytes | None:
     """None on anything that isn't a hit. Misses are cached briefly — most videos in the
     library have a manifest but no objects, and they'd otherwise pay a round trip per
@@ -96,15 +107,20 @@ def fetch_frame(video_id: str, frame_file: str) -> bytes | None:
     key = (video_id, frame_file)
     if _neg_hit(key):
         return None
-    try:
-        data = _bucket().download(object_key(video_id, frame_file))
-    except Exception:
-        _neg_put(key)
-        return None
-    if not data:
-        _neg_put(key)
-        return None
-    return data
+    for attempt in range(3):
+        try:
+            data = _bucket().download(object_key(video_id, frame_file))
+        except Exception as error:
+            if attempt < 2 and _transient(error):
+                time.sleep(0.15 * (attempt + 1))
+                continue
+            _neg_put(key)
+            return None
+        if not data:
+            _neg_put(key)
+            return None
+        return data
+    return None
 
 
 def upload_frame(video_id: str, path: Path) -> str:
