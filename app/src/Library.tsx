@@ -1,6 +1,7 @@
 import type { CSSProperties } from 'react'
 import { useEffect, useRef, useState } from 'react'
 import { appRoot } from './route.js'
+import { backTarget, backText, entryFor } from './history.js'
 import { P, Pill, go, jsonOr, mono, useNarrow, useTheme } from './surface'
 import { prefetchVideo } from './prefetch.js'
 import AppShell from './Sidebar'
@@ -23,8 +24,8 @@ const navigate = (next: Params, replace = false) => {
   const q = new URLSearchParams({ view: 'library', ...next })
   for (const [k, v] of [...q]) if (!v) q.delete(k)
   const url = `${appRoot(location.pathname)}?${q.toString()}`
-  if (replace) history.replaceState(next.watch ? { keduLibraryWatch: true } : {}, '', url)
-  else history.pushState(next.watch ? { keduLibraryWatch: true } : {}, '', url)
+  if (replace) history.replaceState(history.state, '', url)
+  else history.pushState(entryFor(location.search), '', url)
   dispatchEvent(new PopStateEvent('popstate'))
 }
 const duration = (s: number | null | undefined) => {
@@ -266,8 +267,9 @@ export default function Library() {
       if (key === filterKeyRef.current) setLoadingMore(false)
     }
   }
+  const backFromWatch = backTarget(history.state, location.search)
   const closeWatch = () => {
-    if (history.state?.keduLibraryWatch) history.back()
+    if (backFromWatch !== null) history.back()
     else navigate({ ...p, watch: '' }, true)
   }
 
@@ -303,7 +305,7 @@ export default function Library() {
         </div>
 
         {p.watch ? <div style={{ marginTop: 20 }}>
-          <button onClick={closeWatch} style={{ ...tab(false), marginBottom: 14 }}>← back to the list</button>
+          <button onClick={closeWatch} style={{ ...tab(false), marginBottom: 14 }}>{backText(backFromWatch ?? '?view=library')}</button>
           <Watch T={T} vid={p.watch} narrow={narrow} />
         </div> : (
           <div style={{ display: 'grid', gridTemplateColumns: narrow ? '1fr' : '260px minmax(0,1fr)', gap: 24, marginTop: 20, alignItems: 'start' }}>

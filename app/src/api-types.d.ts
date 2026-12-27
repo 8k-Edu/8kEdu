@@ -72,6 +72,7 @@ export interface CatalogCard {
   vid: string
   title: string
   channel_name: string | null
+  channel_avatar: string | null
   duration_s: number | null
   views: number | null
   published: string | null

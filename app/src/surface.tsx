@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react'
 import { formatTimelineTime } from './timeline.js'
 import { appRoot } from './route.js'
 import { railMode } from './nav.js'
+import { backTarget, entryFor, sameSearch } from './history.js'
 
 type WidgetSpec = import('./refinement.js').WidgetSpec
 type Concept = import('./api-types').Concept
@@ -117,7 +118,20 @@ export const thumb = (id: string): string => `https://i.ytimg.com/vi/${encodeURI
 export const watchUrl = (id: string): string => `https://www.youtube.com/watch?v=${encodeURIComponent(id)}`
 
 export const go = (query: string): void => {
-  history.pushState({}, '', `${appRoot(location.pathname)}?${query}`)
+  const root = appRoot(location.pathname)
+  if (root === location.pathname && sameSearch(query, location.search)) return
+  history.pushState(entryFor(location.search), '', `${root}?${query}`)
+  dispatchEvent(new PopStateEvent('popstate'))
+}
+
+export const backOr = (fallbackQuery: string): void => {
+  if (backTarget(history.state, location.search) !== null) {
+    history.back()
+    return
+  }
+  const root = appRoot(location.pathname)
+  if (root === location.pathname && sameSearch(fallbackQuery, location.search)) return
+  history.replaceState(history.state, '', `${root}?${fallbackQuery}`)
   dispatchEvent(new PopStateEvent('popstate'))
 }
 
@@ -273,16 +287,20 @@ interface SurfaceBarProps {
   theme?: ThemeName
   setTheme?: (theme: ThemeName) => void
   onExit?: () => void
+  back?: { label: string, onClick: () => void }
   crumb?: string
   right?: ReactNode
 }
 
 // Without onExit it is just the page's control strip: the sidebar (Sidebar.tsx) does navigation.
-export function SurfaceBar({ T, theme, setTheme, onExit, crumb, right }: SurfaceBarProps) {
+export function SurfaceBar({ T, theme, setTheme, onExit, back, crumb, right }: SurfaceBarProps) {
   const link: CSSProperties = { background: T.panel, border: `1px solid ${T.line}`, color: T.text, borderRadius: 999,
     padding: '6px 12px', fontSize: 12.5, cursor: 'pointer' }
   return (
     <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+      {back && <button onClick={back.onClick} style={link}>
+        {back.label === 'back' ? '← back' : `← back to ${back.label}`}
+      </button>}
       {onExit && <>
         <button onClick={onExit} style={link}>← site</button>
         <button onClick={() => go('view=explore')} style={link}>explore</button>

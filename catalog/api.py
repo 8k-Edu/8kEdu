@@ -1,5 +1,5 @@
 """Read side of the catalog for the dashboard: browse HackerTube's areas and categories,
-Tristan's tier list, followable feeds, and any video's card, HN discussion and transcript."""
+followable feeds, and any video's card, HN discussion and transcript."""
 import hashlib
 import json
 import re
@@ -176,10 +176,10 @@ def transcript(vid: str) -> list[Row] | None:
 
 CARD = """
 select v.vid, v.title, v.channel_name, v.duration_s, v.views, v.published,
-  coalesce(ht.summary, ov.summary) as summary, ov.key_points, coalesce(ht.primary_topic, ov.topic) as topic,
-  ht.why, ht.content_type, coalesce(ht.level, ov.level) as level, ht.shelf_life, ht.score, ht.quote,
+  ov.summary, ov.key_points, nullif(ov.topic, '') as topic,
+  ht.why, ht.content_type, ov.level, ht.shelf_life, ht.score, ht.quote,
   (ht.stats->>'recommenders')::int as recommenders,
-  ch.id as channel_id, ch.tier,
+  ch.id as channel_id, ch.tier, nullif(to_jsonb(ch)->>'avatar_url', '') as channel_avatar,
   ev.edu_meter,
   coalesce(j.state, 'pending') as transcript,
   array_remove(array[case when ht.vid is not null then 'hackertube' end,
@@ -210,7 +210,7 @@ SORTS = {
     "trending": "(ht.stats->>'last_year')::int desc nulls last, "
                 "(ht.stats->>'recommenders')::int desc nulls last, j.priority",
     # A card with a summary and key points reads better than a bare title, so those lead.
-    "foryou": "(ov.vid is null and ht.summary is null), (ov.vid is null), j.priority",
+    "foryou": "(ov.vid is null), j.priority",
 }
 
 IN_CATEGORY = ("exists (select 1 from catalog_video_category vc"
@@ -234,9 +234,6 @@ def _feed_clause(feed_id: str, p: dict[str, object], n: int) -> str | None:
     if kind == "ch":
         p[k] = ref
         return f"ch.id = %({k})s"
-    if kind == "tier":
-        p[k] = ref
-        return f"ch.tier = %({k})s"
     if kind == "custom" and ref.isdigit():
         feed = _query("select keywords, area_id from catalog_feed where id = %(i)s",
                       {"i": int(ref)}, one=True)
@@ -298,7 +295,9 @@ def overview(if_none_match: str | None = Header(default=None)) -> Response:
 def channels(if_none_match: str | None = Header(default=None)) -> Response:
     def load() -> list[Row]:
         return _query("""
-            select ch.id, ch.source, ch.name, ch.url, ch.tier, ch.tag, ch.blurb, ch.featured,
+            select ch.id, ch.source, ch.name, ch.url,
+              nullif(to_jsonb(ch)->>'avatar_url', '') as avatar_url,
+              ch.tier, ch.tag, ch.blurb, ch.featured,
               count(l.vid) as videos, count(l.vid) filter (where j.state = 'done') as transcripts
             from catalog_channel ch left join catalog_listing l on l.channel_id = ch.id
             left join transcript_job j on j.vid = l.vid
@@ -367,14 +366,9 @@ feeds as (
   select 'cat:' || c.id, 'category', c.name, 'HackerTube', c.description, pc.n
   from catalog_category c left join per_cat pc on pc.category_id = c.id
   union all
-  select 'tier:' || ch.tier, 'tier', ch.tier || '-tier channels', 'Tristan Hume',
-         'Every channel Tristan ranks ' || ch.tier || '-tier', sum(pch.n)
-  from catalog_channel ch left join per_channel pch on pch.channel_id = ch.id
-  where ch.tier is not null group by ch.tier
-  union all
   select 'ch:' || ch.id, 'channel', ch.name,
          case when ch.source = 'youtube' then 'YouTube' else 'Tristan Hume' end,
-         coalesce(nullif(ch.blurb, ''), ch.tier || '-tier on Tristan''s list'), pch.n
+         coalesce(nullif(ch.blurb, ''), 'Videos from ' || ch.name), pch.n
   from catalog_channel ch left join per_channel pch on pch.channel_id = ch.id
   union all
   select 'custom:' || f.id, 'custom', f.name, f.owner,
@@ -386,9 +380,8 @@ from feeds f left join follows fo on fo.feed_id = f.id
 """
 
 # Among equally followed feeds, broad ones first: an area is a better first follow than a single
-# channel, and Tristan's S tier than his D tier.
-KIND_ORDER = ("array_position(array['area','custom','category','tier','channel'], f.kind),"
-              " case when f.kind = 'tier' then f.id end")
+# channel.
+KIND_ORDER = "array_position(array['area','custom','category','channel'], f.kind)"
 
 
 def _browser_follower(follower: str) -> str:
@@ -572,7 +565,6 @@ def feed(tab: str = "foryou", follower: str = "", feed_id: str = "", q: str = ""
 def video(vid: str, if_none_match: str | None = Header(default=None)) -> Response:
     if not VID.fullmatch(vid or ""):
         return JSONResponse(status_code=400, content={"error": "not a YouTube video id"})
-
     def load() -> object:
         card = _query(
             "with card as (" + CARD + " where v.vid = %(v)s) "
@@ -585,7 +577,9 @@ def video(vid: str, if_none_match: str | None = Header(default=None)) -> Respons
             "join catalog_area a on a.id = c.area_id "
             "where vc.vid = card.vid), '[]'::json) as categories, "
             "(select row_to_json(ch) from ("
-            "select ch.id, ch.name, ch.url, ch.tier, ch.tag, ch.blurb "
+            "select ch.id, ch.name, ch.url, "
+            "nullif(to_jsonb(ch)->>'avatar_url', '') as avatar_url, "
+            "ch.tier, ch.tag, ch.blurb "
             "from catalog_listing l join catalog_channel ch on ch.id = l.channel_id "
             "where l.vid = card.vid limit 1) ch) as channel, "
             "coalesce((select json_agg(json_build_object("
