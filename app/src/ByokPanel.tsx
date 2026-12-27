@@ -95,7 +95,7 @@ export function ProviderPicker({ T, token, onChange }: ProviderPickerProps) {
         setNote(message)
         return
       }
-      setNote(key ? `${p.label} saved for this session` : `${p.label} key cleared`)
+      setNote(key ? `${p.label} saved` : `${p.label} key cleared`)
       cancel()
       await load()
       onChange?.(p.id)
