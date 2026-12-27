@@ -13,11 +13,12 @@ import { ConceptPage, ExploreFeed, ExploreGuides, StudyGuide } from './views'
 import Library from './Library'
 import EmbedView from './EmbedView'
 import About from './About'
+import QualityPage from './QualityPage'
 import AppShell from './Sidebar'
 import { AnalyzeOwn } from './AnalyzeOwn'
 import { KitStyles, P, SurfaceBar, go, mono, useTheme } from './surface'
 import { widgetColor } from './widgets'
-import { appRoot, videoFromLocation } from './route.js'
+import { appRoot, isQualityPath, videoFromLocation } from './route.js'
 
 type Theme = import('./surface').Theme
 type Identity = import('./api-types').Identity
@@ -659,6 +660,7 @@ export default function App() {
   const [videoId, setVideoId] = useState<string | null>(() => {
     const linked = videoFromLocation(location.pathname, location.search)
     if (linked) return linked
+    if (isQualityPath(location.pathname)) return null
     return specFromHash() ? parseVideoId(DEFAULT_URL) : null // remix links open the default lecture
   })
   const [role, setRole] = useState<string | null>(() => new URLSearchParams(location.search).get('role'))
@@ -705,5 +707,6 @@ export default function App() {
   if (view === 'about') return <About />
   if (view === 'concept') return <ConceptPage slug={conceptSlug} onExit={exitView} />
   if (view === 'embed') return <EmbedView />
+  if (view === 'quality' || isQualityPath(pathname)) return <QualityPage key={videoId || 'quality'} videoId={videoId} />
   return videoId ? <LectureView key={`${videoId}-${role}`} videoId={videoId} role={role} /> : <Landing onOpen={open} />
 }

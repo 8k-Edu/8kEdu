@@ -1,6 +1,8 @@
 import type { ComponentType, ReactNode } from 'react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Modal } from './Modal'
+import EduMeter from './EduMeter'
+import { meterInfo } from './meter.js'
 import { appRoot } from './route.js'
 import { P, Pill, browserFollowerId, go, jsonOr, mono, useNarrow, useTheme } from './surface'
 import AppShell from './Sidebar'
@@ -103,9 +105,18 @@ function Card({ T, v, narrow, saved, onSave }: CardProps) {
       else await navigator.clipboard.writeText(url)
     } catch { /* the learner closed the share sheet */ }
   }
+  const meter = meterInfo(v.edu_meter)
+  const columns = meter
+    ? (narrow ? '72px minmax(0,1fr)' : '96px minmax(0,1fr) 280px')
+    : (narrow ? 'minmax(0,1fr)' : 'minmax(0,1fr) 280px')
   return (
     <article style={{ background: T.panel, border: `1px solid ${T.line}`, borderRadius: 18, padding: narrow ? 16 : 22,
-      display: 'grid', gridTemplateColumns: narrow ? 'minmax(0,1fr)' : 'minmax(0,1fr) 280px', gap: 22 }}>
+      display: 'grid', gridTemplateColumns: columns, gap: narrow ? 14 : 22 }}>
+      {meter && (
+        <div style={{ alignSelf: 'start', display: 'flex', justifyContent: 'center', alignItems: 'flex-start' }}>
+          <EduMeter T={T} value={meter.label} tier={v.edu_meter_tier} vid={v.vid} size={narrow ? 'sm' : 'card'} />
+        </div>
+      )}
       <div style={{ minWidth: 0 }}>
         <button onClick={open} style={{ background: 'none', border: 'none', padding: 0, textAlign: 'left', cursor: 'pointer' }}>
           <h2 style={{ fontSize: narrow ? 19 : 23, lineHeight: 1.25, fontWeight: 780, letterSpacing: '-.02em', margin: 0, color: T.text }}>
