@@ -178,10 +178,12 @@ function Card({ T, v, narrow, saved, showHn, onSave }: CardProps) {
         <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', marginTop: 10 }}>
           <span style={{ display: 'inline-flex', alignItems: 'center', gap: 7, fontSize: 14, fontWeight: 650, color: T.text }}>
             <ChannelAvatar T={T} name={v.channel_name} src={v.channel_avatar} />
-            {v.channel_name}
-          </span>
-          <span style={{ fontFamily: mono, fontSize: 12, color: T.faint }}>
-            {[clock(v.duration_s), v.views ? `${count(v.views)} views` : '', ago(v.published)].filter(Boolean).join(' · ')}
+            <span style={{ display: 'inline-flex', alignItems: 'baseline', gap: 8, flexWrap: 'wrap' }}>
+              {v.channel_name}
+              <span style={{ fontFamily: mono, fontSize: 12, fontWeight: 400, color: T.faint }}>
+                {[clock(v.duration_s), v.views ? `${count(v.views)} views` : '', ago(v.published)].filter(Boolean).join(' · ')}
+              </span>
+            </span>
           </span>
           {v.topic && <Pill T={T}>{v.topic}</Pill>}
           {v.level && <Pill T={T}>{v.level}</Pill>}
