@@ -1613,6 +1613,226 @@ def save_eval_db(result: Mapping[str, Any], conn: Any | None = None) -> bool:
     return True
 
 
+def eval_file_path(video_id: str, data_dir: Path | None = None) -> Path:
+    base = Path(data_dir) if data_dir is not None else DATA_DIR
+    return base / video_id / "eval.json"
+
+
+def write_eval(video_id: str, result: Mapping[str, Any], *,
+               data_dir: Path | None = None) -> Path:
+    if not video_page.is_video_id(video_id):
+        raise ValueError(f"invalid video id: {video_id!r}")
+    path = eval_file_path(video_id, data_dir)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temp = path.with_name(f".{path.name}.{os.getpid()}.{time.time_ns()}.tmp")
+    try:
+        temp.write_text(json.dumps(dict(result), indent=2, sort_keys=True, default=str))
+        os.replace(temp, path)
+    except OSError:
+        try:
+            temp.unlink(missing_ok=True)
+        except OSError:
+            pass
+        raise
+    return path
+
+
+def write_eval_file(result: Mapping[str, Any], *, video_id: str | None = None,
+                    data_dir: Path | None = None) -> Path:
+    return write_eval(video_id or str(result.get("vid") or ""), result, data_dir=data_dir)
+
+
+def load_eval(video_id: str, data_dir: Path | None = None) -> dict[str, Any] | None:
+    if not video_page.is_video_id(video_id):
+        return None
+    try:
+        parsed = json.loads(eval_file_path(video_id, data_dir).read_text())
+    except (OSError, ValueError):
+        return None
+    return parsed if isinstance(parsed, dict) else None
+
+
+def is_fresh_eval(video_id: str, data_dir: Path | None = None,
+                  rubric_version: str = RUBRIC_VERSION) -> bool:
+    found = load_eval(video_id, data_dir)
+    if found is None:
+        return False
+    if str(found.get("status") or "") != "ok":
+        return False
+    if str(found.get("rubric_version") or "") != rubric_version:
+        return False
+    score = _as_float(found.get("score"))
+    if score is None:
+        return False
+    return 0.0 <= score <= 100.0
+
+
+class _DisabledJudge:
+    models = ["disabled"]
+
+    def widget_verdict(self, prompt: WidgetPrompt, *, force: bool = False) -> WidgetVerdict:
+        raise JudgeUnavailable("judge disabled")
+
+    def moments_verdict(self, prompt: MomentsPrompt, *, force: bool = False) -> MomentsVerdict:
+        raise JudgeUnavailable("judge disabled")
+
+
+def _usage_cost(usage: Mapping[str, Any]) -> float:
+    total = 0.0
+    for key in ("cost_usd", "cost"):
+        value = _as_float(usage.get(key))
+        if value is not None:
+            total += value
+    return total
+
+
+def _log_eval_usage(result: Mapping[str, Any], video_id: str) -> None:
+    try:
+        usage_raw = result.get("usage")
+        usage: Mapping[str, Any] = usage_raw if isinstance(usage_raw, Mapping) else {}
+        warnings_raw = result.get("warnings")
+        judge_model = result.get("judge_model")
+        status = result.get("status")
+        error_text: Any = None
+        if status != "ok":
+            evidence = result.get("evidence")
+            if isinstance(evidence, Mapping):
+                error_text = evidence.get("error")
+            if error_text is None:
+                issues = result.get("issues")
+                if isinstance(issues, list) and issues:
+                    error_text = str(issues[0])[:300]
+        payload: dict[str, Any] = {
+            "kind": "eval_run",
+            "handle": None,
+            "video_id": video_id,
+            "status": status,
+            "duration_ms": int(result.get("runtime_ms") or 0),
+            "provider": "opencode" if judge_model else None,
+            "model": str(judge_model) if judge_model else None,
+            "cost_usd": _usage_cost(usage),
+            "error": str(error_text)[:300] if error_text else None,
+            "metadata": {
+                "rubric_version": result.get("rubric_version", RUBRIC_VERSION),
+                "score": result.get("score"),
+                "edu_meter": result.get("edu_meter"),
+                "tier": result.get("tier"),
+                "judge_calls": result.get("judge_calls", 0),
+                "usage": dict(usage),
+                "warnings": list(warnings_raw) if isinstance(warnings_raw, list) else [],
+            },
+        }
+        db.log_usage_event(payload)
+    except Exception:
+        pass
+
+
+def _append_warning(result: dict[str, Any], text: str) -> None:
+    warnings = result.setdefault("warnings", [])
+    if isinstance(warnings, list):
+        warnings.append(text)
+
+
+def score_video(video_id: str, *, data_dir: Path | None = None, write_db: bool = True,
+                cache_dir: Path | None = None, use_judge: bool = True,
+                judge: Judge | None = None, force: bool = False,
+                sample_limit: int | None = None, tolerance_s: float | None = None,
+                fetch_transcripts: bool = False, allow_db: bool = True,
+                allow_remote: bool = True, log_usage: bool = True,
+                conn: Any | None = None) -> dict[str, Any]:
+    started = time.perf_counter()
+    base = Path(data_dir) if data_dir is not None else DATA_DIR
+    result: dict[str, Any]
+    try:
+        if not video_page.is_video_id(video_id):
+            result = error_result(video_id, f"invalid video id: {video_id!r}")
+        else:
+            judge_obj: Judge
+            if judge is not None:
+                judge_obj = judge
+            elif use_judge:
+                judge_obj = default_judge(cache_dir if cache_dir is not None else default_cache_dir())
+            else:
+                judge_obj = _DisabledJudge()
+            artifacts = load_artifacts(video_id, data_dir=base,
+                                       fetch_transcripts=fetch_transcripts,
+                                       allow_db=allow_db, allow_remote=allow_remote)
+            result = evaluate_video(
+                video_id, artifacts, judge=judge_obj, cache_dir=cache_dir, force=force,
+                sample_limit=sample_limit, tolerance_s=tolerance_s, data_dir=base,
+                fetch_transcripts=fetch_transcripts, allow_db=allow_db,
+                allow_remote=allow_remote)
+    except Exception as error:
+        result = error_result(video_id, redact(error, 300),
+                              runtime_ms=int((time.perf_counter() - started) * 1000))
+    if video_page.is_video_id(video_id):
+        try:
+            write_eval(video_id, result, data_dir=base)
+        except Exception as error:
+            _append_warning(result, f"could not write eval file: {_short_error(error)}")
+        if write_db:
+            try:
+                if conn is not None:
+                    save_eval_db(result, conn=conn)
+                else:
+                    save_eval_db(result)
+            except Exception as error:
+                _append_warning(result, f"db save failed: {_short_error(error)}")
+        if log_usage:
+            _log_eval_usage(result, video_id)
+    return result
+
+
+def _eval_summary(found: Mapping[str, Any], fallback_vid: str) -> dict[str, Any]:
+    status = found.get("status")
+    ok = status == "ok"
+    subscores = found.get("subscores")
+    moments = found.get("important_moments")
+    return {
+        "vid": found.get("vid") or fallback_vid,
+        "rubric_version": found.get("rubric_version"),
+        "status": status,
+        "score": found.get("score") if ok else None,
+        "edu_meter": found.get("edu_meter") if ok else None,
+        "tier": found.get("tier") if ok else None,
+        "subscores": dict(subscores) if ok and isinstance(subscores, Mapping) else {},
+        "judge_model": found.get("judge_model"),
+        "created_at": found.get("created_at"),
+        "runtime_ms": found.get("runtime_ms"),
+        "important_moments_count": len(moments) if isinstance(moments, list) else 0,
+    }
+
+
+def recent_local_evals(limit: int = 20, data_dir: Path | None = None) -> list[dict[str, Any]]:
+    base = Path(data_dir) if data_dir is not None else DATA_DIR
+    try:
+        entries = list(base.iterdir())
+    except OSError:
+        return []
+    rows: list[dict[str, Any]] = []
+    for entry in entries:
+        if not entry.is_dir() or not video_page.is_video_id(entry.name):
+            continue
+        found = load_eval(entry.name, base)
+        if found is not None:
+            rows.append(_eval_summary(found, entry.name))
+
+    def sort_key(row: Mapping[str, Any]) -> tuple[float, str]:
+        created = row.get("created_at")
+        stamp = 0.0
+        if isinstance(created, str) and created:
+            try:
+                stamp = datetime.fromisoformat(created.replace("Z", "+00:00")).timestamp()
+            except ValueError:
+                stamp = 0.0
+        return (stamp, str(row.get("vid") or ""))
+
+    rows.sort(key=sort_key, reverse=True)
+    if limit <= 0:
+        return []
+    return rows[:limit]
+
+
 def _extract_video_ids(value: Any) -> list[str]:
     out: list[str] = []
 
@@ -1717,6 +1937,11 @@ def _score_one(video_id: str, rubric_version: str, resume: bool, force: bool,
             if isinstance(warnings, list):
                 warnings.append(f"could not write run file: {_short_error(error)}")
     if write_db:
+        if video_page.is_video_id(video_id):
+            try:
+                write_eval(video_id, result)
+            except OSError as error:
+                _append_warning(result, f"could not write eval file: {_short_error(error)}")
         try:
             save_eval_db(result)
         except Exception as error:
@@ -1914,9 +2139,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 2
 
     if args.command == "score":
-        result = evaluate_video(args.video, cache_dir=default_cache_dir(),
-                                force=args.force, sample_limit=args.sample_limit,
-                                fetch_transcripts=args.fetch_transcripts)
+        result = score_video(args.video, data_dir=DATA_DIR, write_db=False,
+                             cache_dir=default_cache_dir(), force=args.force,
+                             sample_limit=args.sample_limit,
+                             fetch_transcripts=args.fetch_transcripts)
         print(json.dumps(result, indent=2, sort_keys=True, default=str))
         return 0 if result.get("status") == "ok" else 1
 

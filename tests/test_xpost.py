@@ -7,7 +7,7 @@ from typing import TypedDict
 
 import pytest
 
-from agent import video_page, xclient, xpost
+from agent import quality, video_page, xclient, xpost
 
 VID = "kCc8FmEb1nY"
 LINK = f"https://8kedu.com/v/{VID}"
@@ -45,6 +45,7 @@ def data(tmp_path, monkeypatch):
     monkeypatch.setattr(xpost, "LOG", root / "xposts.jsonl")
     monkeypatch.delenv("KEDU_PUBLIC_URL", raising=False)
     monkeypatch.delenv("KEDU_XPOST_MIN_WIDGETS", raising=False)
+    monkeypatch.delenv("KEDU_XPOST_MIN_SCORE", raising=False)
     monkeypatch.delenv("X_POST_LIVE", raising=False)
     monkeypatch.setattr(xclient, "urlopen", _refuse)
     monkeypatch.setattr(xpost, "urlopen", _refuse)
@@ -55,14 +56,35 @@ def _refuse(*a, **k):
     raise AssertionError("a test tried to reach the network")
 
 
+def _write_eval(root, vid=VID, **overrides):
+    payload = {
+        "vid": vid,
+        "rubric_version": quality.RUBRIC_VERSION,
+        "status": "ok",
+        "score": 83,
+        "edu_meter": "7K",
+        "tier": "A",
+        "subscores": {"correctness": 90, "usefulness": 67,
+                      "interactivity": 90, "coverage": 83},
+        "judge_model": "fake-judge",
+        "created_at": "2026-12-27T01:17:42+00:00",
+    }
+    payload.update(overrides)
+    path = root / vid / "eval.json"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(payload))
+    return path
+
+
 def _video(root, specs=GOOD, transcript=True, duration=2000.0, vid=VID):
     d = root / vid
-    d.mkdir(parents=True)
+    d.mkdir(parents=True, exist_ok=True)
     (d / "concepts.json").write_text(json.dumps(specs))
     cues = [{"start": 0, "end": 5, "text": "hi everyone"}] if transcript else []
     (d / "transcript.json").write_text(json.dumps(cues))
     if duration:
         (d / "metadata.json").write_text(json.dumps({"duration": duration}))
+    _write_eval(root, vid=vid)
     return d
 
 
@@ -102,6 +124,62 @@ def test_gate_flags_widgets_past_the_end_and_empty_explanations(data):
 def test_gate_falls_back_to_transcript_for_duration(data):
     d = _video(data, GOOD, duration=None)
     (d / "transcript.json").write_text(json.dumps([{"start": 0, "end": 1600, "text": "hi"}]))
+    assert xpost.gate(VID) == []
+
+
+def test_gate_refuses_a_low_quality_score(data):
+    _video(data)
+    _write_eval(data, score=54, edu_meter="4K", tier="D")
+    assert xpost.gate(VID) == ["quality score 54 below minimum 60"]
+
+
+def test_gate_refuses_a_missing_eval(data):
+    _video(data)
+    (data / VID / "eval.json").unlink()
+    assert xpost.gate(VID) == ["no EDU-METER eval — score the video before posting"]
+    assert xpost.load_eval(VID) is None
+
+
+def test_gate_refuses_a_stale_rubric_score(data):
+    _video(data)
+    _write_eval(data, rubric_version="edu-meter-v0", score=99)
+    reasons = xpost.gate(VID)
+    assert len(reasons) == 1
+    assert "stale EDU-METER eval" in reasons[0]
+    assert "edu-meter-v0" in reasons[0] and quality.RUBRIC_VERSION in reasons[0]
+
+
+def test_gate_refuses_judge_unavailable_without_a_grade(data):
+    _video(data)
+    _write_eval(data, status="judge_unavailable", score=None, edu_meter=None, tier=None)
+    assert xpost.gate(VID) == ["EDU-METER eval status is judge_unavailable"]
+
+
+def test_gate_refuses_missing_or_invalid_score(data):
+    _video(data)
+    _write_eval(data, score=None, edu_meter=None, tier=None)
+    reasons = xpost.gate(VID)
+    assert reasons and "score" in reasons[0]
+    _write_eval(data, score=101)
+    assert xpost.gate(VID) == ["EDU-METER eval has a missing or invalid score"]
+
+
+def test_gate_threshold_is_configurable_by_env(data, monkeypatch):
+    _video(data)
+    assert xpost.min_eval_score() == 60
+    assert xpost.eval_threshold("edu-meter-v1") == 60
+    monkeypatch.setenv("KEDU_XPOST_MIN_SCORE", "90")
+    assert xpost.min_eval_score() == 90
+    assert xpost.eval_threshold(quality.RUBRIC_VERSION) == 90
+    assert xpost.gate(VID) == ["quality score 83 below minimum 90"]
+    monkeypatch.setenv("KEDU_XPOST_MIN_SCORE", "83")
+    assert xpost.gate(VID) == []
+    assert xpost.min_eval_score("unknown-rubric") == 83
+
+
+def test_gate_passes_at_default_threshold_boundary(data):
+    _video(data)
+    _write_eval(data, score=60, edu_meter="5K", tier="C")
     assert xpost.gate(VID) == []
 
 
@@ -247,6 +325,42 @@ def test_gate_failure_skips_logs_and_never_touches_x(data):
     assert entry["status"] == "skipped"
     assert entry["reasons"] == ["only 2 valid widget specs (need 5)"]
     assert xpost.recent()[0]["status"] == "skipped"
+
+
+def test_low_score_is_skipped_and_logged_with_eval_fields(data):
+    _video(data)
+    _write_eval(data, score=54, edu_meter="4K", tier="D", judge_model="judge-x")
+    entry = xpost.run_one(VID, live=True, use_llm=False, log=lambda _: None)
+    assert entry["status"] == "skipped"
+    assert entry["reasons"] == ["quality score 54 below minimum 60"]
+    assert entry["quality_score"] == 54 and entry["edu_meter"] == "4K"
+    assert entry["edu_meter_tier"] == "D"
+    assert entry["rubric_version"] == quality.RUBRIC_VERSION
+    assert entry["judge_model"] == "judge-x"
+    assert xpost.recent()[0]["status"] == "skipped"
+
+
+def test_judge_unavailable_skip_carries_no_score(data):
+    _video(data)
+    _write_eval(data, status="judge_unavailable", score=None, edu_meter=None, tier=None,
+                judge_model="")
+    entry = xpost.run_one(VID, live=True, use_llm=False, log=lambda _: None)
+    assert entry["status"] == "skipped"
+    assert entry["reasons"] == ["EDU-METER eval status is judge_unavailable"]
+    assert entry["quality_score"] is None and entry["edu_meter"] is None
+    assert entry["edu_meter_tier"] is None and entry["judge_model"] is None
+
+
+def test_high_score_dry_run_logs_eval_metadata(data):
+    _video(data)
+    _write_eval(data, score=95, edu_meter="8K", tier="S", judge_model="glm-5.3-flash")
+    entry = xpost.run_one(VID, use_llm=False, log=lambda _: None)
+    assert entry["status"] == "dry_run"
+    assert entry["edu_meter"] == "8K" and entry["edu_meter_tier"] == "S"
+    assert entry["quality_score"] == 95
+    assert entry["rubric_version"] == quality.RUBRIC_VERSION
+    assert entry["judge_model"] == "glm-5.3-flash"
+    assert xpost.recent()[0]["quality_score"] == 95
 
 
 def test_live_post_records_tweet_and_verified_link(data):

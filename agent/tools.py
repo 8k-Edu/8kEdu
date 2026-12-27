@@ -9,7 +9,7 @@ import subprocess
 from pathlib import Path
 from typing import Any
 import urllib.request
-from agent import db
+from agent import db, quality
 from agent.redact import redact
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -52,14 +52,47 @@ def _upsert_from_disk(video_id: str) -> int:
     return int(db.upsert_concepts(video_id, concepts))
 
 
+def _score_if_needed(video_id: str, data: Path | None = None) -> dict[str, Any] | None:
+    base = data or DATA
+    if not (base / video_id / "concepts.json").exists():
+        return None
+    if quality.is_fresh_eval(video_id, data_dir=base):
+        found = quality.load_eval(video_id, data_dir=base) or {}
+        return {"status": found.get("status", "ok"), "score": found.get("score"),
+                "edu_meter": found.get("edu_meter"), "tier": found.get("tier"),
+                "rubric_version": found.get("rubric_version"), "skipped": True}
+    try:
+        result = quality.score_video(video_id, data_dir=base)
+    except Exception as e:
+        print(f"[tools] EDU-METER scoring failed for {video_id}: {redact(e, 160)}")
+        return {"status": "error", "error": redact(e, 200)}
+    info: dict[str, Any] = {key: result.get(key) for key in
+                            ("status", "score", "edu_meter", "tier", "rubric_version")}
+    if info.get("status") != "ok":
+        print(f"[tools] EDU-METER {video_id}: {info.get('status')}")
+    return info
+
+
+def _with_eval(result: dict[str, Any], video_id: str) -> dict[str, Any]:
+    info = _score_if_needed(video_id)
+    if info is not None:
+        result["eval"] = info
+        if info.get("edu_meter") is not None:
+            result["edu_meter"] = info["edu_meter"]
+    return result
+
+
 def process_video(video_id: str) -> dict[str, Any]:
     """1) Supabase cache hit → reuse (the moat). 2) local disk → fill cache. 3) run engine."""
     n = _cache_count(video_id)
     if n:
-        return {"video_id": video_id, "source": "supabase-cache", "concepts": n, "reused": True}
+        return _with_eval(
+            {"video_id": video_id, "source": "supabase-cache", "concepts": n, "reused": True},
+            video_id)
     if (DATA / video_id / "concepts.json").exists():
         n = _upsert_from_disk(video_id)
-        return {"video_id": video_id, "source": "disk→cache", "concepts": n}
+        return _with_eval(
+            {"video_id": video_id, "source": "disk→cache", "concepts": n}, video_id)
     # cold: run the engine (ingest + analyze). Slow; used for genuinely new videos.
     # host uses `uv run`; the sandbox has no uv, so fall back to bare python3 there.
     import shutil
@@ -70,7 +103,7 @@ def process_video(video_id: str) -> dict[str, Any]:
                     f"--video={video_id}"],  # = form: YouTube IDs can start with '-'
                    cwd=ROOT, timeout=1800, check=True)
     n = _upsert_from_disk(video_id)
-    return {"video_id": video_id, "source": "engine", "concepts": n}
+    return _with_eval({"video_id": video_id, "source": "engine", "concepts": n}, video_id)
 
 
 # ---------- MONITOR — new uploads on a channel ----------

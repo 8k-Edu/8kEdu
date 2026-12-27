@@ -25,7 +25,7 @@ from fastapi import FastAPI, Header, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
-from agent import db, health, identity, kg, tools, usage as usage_obs
+from agent import db, health, identity, kg, quality, tools, usage as usage_obs
 from agent.redact import redact
 
 # Load .env early so AGENT_HANDLE (and everything else) is set before routes fire.
@@ -132,6 +132,14 @@ def xposts(limit: int = 20):
     """Recent X post attempts, newest first, from the append-only log (agent/xpost.py)."""
     from agent import xpost
     return {"ok": True, "posts": xpost.recent(max(1, min(limit, 200)))}
+
+
+@app.get("/agent/evals")
+def evals(limit: int = 20):
+    try:
+        return {"ok": True, "evals": quality.recent_local_evals(max(1, min(limit, 200)))}
+    except Exception as e:
+        return {"ok": False, "error": _failed("/agent/evals", e, "evals unavailable"), "evals": []}
 
 
 @app.get("/agent/library")

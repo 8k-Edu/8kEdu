@@ -648,10 +648,13 @@ def test_cli_score_and_run_with_fake_judge(monkeypatch: pytest.MonkeyPatch,
     monkeypatch.setattr(quality, "CACHE_DIR", tmp_path / "cache")
     monkeypatch.setattr(quality, "EVALS_DIR", tmp_path / "evals")
     monkeypatch.setattr(quality, "DEV_SET_PATH", tmp_path / "evals" / "dev-set.json")
+    monkeypatch.setattr(quality, "DATA_DIR", tmp_path / "data")
+    monkeypatch.setattr(quality.db, "log_usage_event", lambda payload: None)
 
     assert quality.main(["score", "--video", VID]) == 0
     score_payload = json.loads(capsys.readouterr().out)
     assert score_payload["vid"] == VID and score_payload["status"] == "ok"
+    assert json.loads((tmp_path / "data" / VID / "eval.json").read_text()) == score_payload
 
     manifest = tmp_path / "manifest.json"
     manifest.write_text(json.dumps([VID]))
@@ -676,3 +679,143 @@ def test_cli_score_and_run_with_fake_judge(monkeypatch: pytest.MonkeyPatch,
                          "--out", str(out), "--report", str(report)]) == 0
     resumed = json.loads(out.read_text())
     assert resumed["results"][0]["score"] == aggregate["results"][0]["score"]
+
+
+def _local_video(root: Path, vid: str = VID,
+                 specs: list[dict[str, Any]] | None = None) -> Path:
+    directory = root / vid
+    directory.mkdir(parents=True, exist_ok=True)
+    items = specs if specs is not None else [
+        _spec("softmax", 60.0, "A"), _spec("attention", 120.0, "B")]
+    (directory / "concepts.json").write_text(json.dumps(items))
+    frames = [{"time": float(spec["time"]), "file": spec["frame"]}
+              for spec in items if isinstance(spec.get("frame"), str)]
+    (directory / "frames.json").write_text(json.dumps(frames))
+    (directory / "frames").mkdir(exist_ok=True)
+    for frame in frames:
+        (directory / "frames" / str(frame["file"])).write_bytes(b"\xff\xd8jpeg")
+    (directory / "transcript.json").write_text(json.dumps([
+        {"start": 0.0, "end": 600.0, "text": "The lecturer explains the idea."}]))
+    (directory / "metadata.json").write_text(json.dumps({
+        "duration": 600.0, "title": "Lecture"}))
+    return directory
+
+
+def test_score_video_writes_eval_db_row_and_usage_event(
+        monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    data = tmp_path / "data"
+    _local_video(data)
+    saved: list[dict[str, Any]] = []
+    events: list[dict[str, Any]] = []
+    monkeypatch.setattr(
+        quality, "default_judge",
+        lambda cache_dir=None: FakeJudge(correctness=90, usefulness=85))
+    monkeypatch.setattr(quality, "save_eval_db", lambda result: saved.append(result) or True)
+    monkeypatch.setattr(quality.db, "log_usage_event", lambda payload: events.append(payload))
+
+    result = quality.score_video(
+        VID, data_dir=data, cache_dir=tmp_path / "cache",
+        allow_db=False, allow_remote=False)
+    assert result["status"] == "ok" and result["score"] is not None
+    stored = json.loads((data / VID / "eval.json").read_text())
+    assert stored == result
+    assert saved == [result]
+
+    event = events[-1]
+    assert event["kind"] == "eval_run" and event["video_id"] == VID
+    assert event["status"] == "ok" and event["model"] == "fake-judge"
+    assert event["provider"] and event["cost_usd"] > 0
+    metadata = event["metadata"]
+    assert metadata["rubric_version"] == quality.RUBRIC_VERSION
+    assert metadata["score"] == result["score"]
+    assert metadata["edu_meter"] == result["edu_meter"]
+    assert metadata["tier"] == result["tier"]
+    assert metadata["judge_calls"] == result["judge_calls"]
+    assert metadata["usage"]["total_tokens"] > 0
+    assert isinstance(metadata["warnings"], list)
+
+
+def test_score_video_judge_unavailable_writes_explicit_status_and_logs(
+        monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    data = tmp_path / "data"
+    _local_video(data)
+    saved: list[dict[str, Any]] = []
+    events: list[dict[str, Any]] = []
+    monkeypatch.setattr(
+        quality, "default_judge", lambda cache_dir=None: FakeJudge(fail="widget"))
+    monkeypatch.setattr(quality, "save_eval_db", lambda result: saved.append(result) or True)
+    monkeypatch.setattr(quality.db, "log_usage_event", lambda payload: events.append(payload))
+
+    result = quality.score_video(
+        VID, data_dir=data, allow_db=False, allow_remote=False)
+    assert result["status"] == "judge_unavailable"
+    assert result["score"] is None and result["edu_meter"] is None
+    stored = json.loads((data / VID / "eval.json").read_text())
+    assert stored["status"] == "judge_unavailable" and stored["score"] is None
+    assert saved and saved[0]["status"] == "judge_unavailable"
+    assert events[-1]["status"] == "judge_unavailable"
+    assert events[-1]["metadata"]["score"] is None
+    assert not quality.is_fresh_eval(VID, data_dir=data)
+
+
+def test_score_video_survives_db_and_usage_failures(
+        monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    data = tmp_path / "data"
+    _local_video(data)
+    monkeypatch.setattr(
+        quality, "default_judge",
+        lambda cache_dir=None: FakeJudge(correctness=90, usefulness=85))
+
+    def boom(*args: Any, **kwargs: Any) -> Any:
+        raise RuntimeError("db down")
+
+    monkeypatch.setattr(quality, "save_eval_db", boom)
+    monkeypatch.setattr(quality.db, "log_usage_event", boom)
+    result = quality.score_video(
+        VID, data_dir=data, allow_db=False, allow_remote=False)
+    assert result["status"] == "ok"
+    assert (data / VID / "eval.json").is_file()
+    assert any("db save failed" in warning for warning in result["warnings"])
+
+
+def test_is_fresh_eval_checks_rubric_status_and_score(tmp_path: Path) -> None:
+    directory = tmp_path / VID
+    directory.mkdir()
+    path = directory / "eval.json"
+
+    def put(**overrides: Any) -> None:
+        payload: dict[str, Any] = {
+            "vid": VID, "rubric_version": quality.RUBRIC_VERSION,
+            "status": "ok", "score": 80,
+        }
+        payload.update(overrides)
+        path.write_text(json.dumps(payload))
+
+    put()
+    assert quality.is_fresh_eval(VID, data_dir=tmp_path)
+    put(rubric_version="old")
+    assert not quality.is_fresh_eval(VID, data_dir=tmp_path)
+    put(status="judge_unavailable", score=None)
+    assert not quality.is_fresh_eval(VID, data_dir=tmp_path)
+    put(score=None)
+    assert not quality.is_fresh_eval(VID, data_dir=tmp_path)
+    path.unlink()
+    assert not quality.is_fresh_eval(VID, data_dir=tmp_path)
+
+
+def test_write_eval_is_atomic_and_cleans_temp(
+        monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    path = quality.write_eval(VID, {"vid": VID, "score": 1}, data_dir=tmp_path)
+    quality.write_eval(VID, {"vid": VID, "score": 2}, data_dir=tmp_path)
+    assert json.loads(path.read_text()) == {"vid": VID, "score": 2}
+    assert [item.name for item in path.parent.iterdir()] == ["eval.json"]
+    original = path.read_text()
+
+    def fail_replace(*args: Any) -> None:
+        raise OSError("disk full")
+
+    monkeypatch.setattr(quality.os, "replace", fail_replace)
+    with pytest.raises(OSError):
+        quality.write_eval(VID, {"vid": VID, "score": 3}, data_dir=tmp_path)
+    assert path.read_text() == original
+    assert [item.name for item in path.parent.iterdir()] == ["eval.json"]
