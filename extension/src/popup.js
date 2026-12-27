@@ -804,7 +804,7 @@
         return
       }
       editing = ''
-      note.textContent = value ? 'saved for this session' : `${provider.label} cleared`
+      note.textContent = value ? 'saved' : `${provider.label} cleared`
       note.className = 'faint'
       await keysRefresh()
       void loadEngines()

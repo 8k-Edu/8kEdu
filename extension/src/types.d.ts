@@ -146,7 +146,7 @@ interface KeduConfig {
   read: () => Promise<Partial<KeduStorage>>
   write: (patch: Partial<KeduStorage>) => Promise<void>
   info: (api: string) => Promise<KeduFetchResult<KeduInfo>>
-  engines: (api: string) => Promise<KeduFetchResult<KeduEnginesReply>>
+  engines: (api: string, init?: RequestInit) => Promise<KeduFetchResult<KeduEnginesReply>>
   siwcStatus: (api: string) => Promise<KeduFetchResult<KeduSiwcStatus>>
   billing: (api: string, token: string) => Promise<KeduFetchResult<KeduBilling>>
 }
