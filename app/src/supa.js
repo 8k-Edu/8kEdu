@@ -9,8 +9,8 @@
 // guest id so login + voting still work in the demo; votes go through the open /pub/vote
 // endpoint keyed on that stable id. Flipping the toggle upgrades identity to cloud with no
 // code change.
-import { createClient } from '@supabase/supabase-js'
 import { newGuestId } from './guest.js'
+import { hasStoredSupabaseSession } from './session.js'
 
 /** @typedef {import('./api-types').Identity} Identity */
 /** @typedef {import('./api-types').CloudIdentity} CloudIdentity */
@@ -44,9 +44,12 @@ async function client() {
     _clientPromise = (async () => {
       try {
         const cfg = /** @type {unknown} */ (await fetch(P + '/pub/config').then((r) => r.json()))
-        _client = isPubConfig(cfg)
-          ? createClient(cfg.url, cfg.anon_key, { auth: { persistSession: true, autoRefreshToken: true } })
-          : null
+        if (isPubConfig(cfg)) {
+          const { createClient } = await import('@supabase/supabase-js')
+          _client = createClient(cfg.url, cfg.anon_key, { auth: { persistSession: true, autoRefreshToken: true } })
+        } else {
+          _client = null
+        }
       } catch {
         _client = null
       }
@@ -85,10 +88,12 @@ function localGuest() {
 // Restore an existing identity WITHOUT logging in — so a fresh visitor sees a "Sign in" button.
 /** @returns {Promise<Identity | null>} */
 export async function restore() {
-  const c = await client()
-  if (c) {
-    const { data: { session } } = await c.auth.getSession()
-    if (session?.user) return cloud(session, c)
+  if (hasStoredSupabaseSession(localStorage)) {
+    const c = await client()
+    if (c) {
+      const { data: { session } } = await c.auth.getSession()
+      if (session?.user) return cloud(session, c)
+    }
   }
   const existing = localStorage.getItem(LS_GUEST)
   return existing ? { uid: existing, handle: existing, mode: 'local', client: null } : null

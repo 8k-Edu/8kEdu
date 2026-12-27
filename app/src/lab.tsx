@@ -16,9 +16,11 @@ import { RightRail, useRailOpen } from './RightRail'
 import AppShell from './Sidebar'
 import { ALLOW, SOURCES, emptyHint, enginesFor } from './engines.js'
 import { isVideoId } from './nav.js'
+import { encodeSpec, specFromHash } from './remix.js'
 import {
-  CATALOG, P, Pill, Stamp, SurfaceBar, copyText, formatTimelineTime, go, mono, useRailMode, useTheme, watchUrl,
+  CATALOG, P, Pill, SurfaceBar, copyText, formatTimelineTime, go, mono, useRailMode, useTheme, watchUrl,
 } from './surface'
+import { Stamp } from './LiveWidget'
 import { WIDGET_COLORS, WIDGET_ICONS, widgetColor, widgetIcon } from './widgets'
 
 type Theme = import('./surface').Theme
@@ -198,15 +200,6 @@ const ROLES: Record<string, RoleConfig> = {
 const SOURCE_LIST = SOURCES
 
 const INGESTED = CATALOG.map(v => v.id)
-
-const b64enc = (obj: unknown): string => btoa(unescape(encodeURIComponent(JSON.stringify(obj))))
-const b64dec = (s: string): unknown => JSON.parse(decodeURIComponent(escape(atob(s))))
-
-export function specFromHash(): TimedWidgetSpec | null {
-  const m = location.hash.match(/#s=(.+)/)
-  if (!m) return null
-  try { return b64dec(m[1]) as TimedWidgetSpec } catch { return null }
-}
 
 // An uploaded file has no YouTube player, so a plain <video> stands in behind the slice of the
 // YT.Player interface useYouTube relies on.
@@ -1297,7 +1290,7 @@ export function Lecture({ videoId, role }: LectureProps) {
   const share = () => {
     if (!selected) return
     const spec = { ...selected, params: liveParams.current ?? selected.params }
-    const encoded = b64enc(spec)
+    const encoded = encodeSpec(spec)
     setShareUrl(`${location.origin}${location.pathname}#s=${encoded}`)
     // Best-effort: the link already carries the spec, so this only adds it to the community
     // feed. Guarded on the encoded spec so a second click doesn't duplicate the row.

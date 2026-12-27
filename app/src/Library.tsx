@@ -2,6 +2,7 @@ import type { CSSProperties } from 'react'
 import { useEffect, useRef, useState } from 'react'
 import { appRoot } from './route.js'
 import { P, Pill, go, jsonOr, mono, useNarrow, useTheme } from './surface'
+import { prefetchVideo } from './prefetch.js'
 import AppShell from './Sidebar'
 
 type Theme = import('./surface').Theme
@@ -13,8 +14,7 @@ type CatalogOverview = import('./api-types').CatalogOverview
 type Params = Record<string, string>
 type Overview = CatalogOverview & { offline?: boolean }
 
-// The middle-of-video frame rather than the uploader's A/B-tested thumbnail, as HackerTube does.
-const frame = (vid: string) => `https://i.ytimg.com/vi/${vid}/hq2.jpg`
+const frame = (vid: string) => `https://i.ytimg.com/vi/${encodeURIComponent(vid)}/mqdefault.jpg`
 const TIER_COLOR: Record<string, string> = { S: '#ff7a7a', A: '#ffb46b', B: '#ffe066', C: '#9be38a', D: '#7cc4ff' }
 const STANCE: Record<string, string> = { strong_rec: 'loves it', rec: 'recommends', reference: 'cites', critical: 'critical', joke: 'joke' }
 
@@ -43,6 +43,7 @@ interface VideoCardProps {
 function VideoCard({ T, v }: VideoCardProps) {
   return (
     <button onClick={() => navigate({ ...params(), watch: v.vid })}
+      onPointerEnter={() => prefetchVideo(v.vid)} onFocus={() => prefetchVideo(v.vid)}
       style={{ background: 'none', border: 'none', padding: 0, textAlign: 'left', cursor: 'pointer', color: T.text, minWidth: 0 }}>
       <div style={{ position: 'relative', borderRadius: 10, overflow: 'hidden', border: `1px solid ${T.line}`, aspectRatio: '16/9', background: T.panel }}>
         <img src={frame(v.vid)} alt="" loading="lazy" style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }} />
@@ -125,7 +126,7 @@ function Watch({ T, vid, narrow }: WatchProps) {
   const [v, setV] = useState<CatalogVideo | { error: true } | null>(null)
   useEffect(() => {
     setV(null)
-    void jsonOr<CatalogVideo | { error: true }>(`${P}/api/catalog/video?vid=${vid}`, { error: true }).then(setV)
+    void jsonOr<CatalogVideo | { error: true }>(`${P}/api/catalog/video?vid=${encodeURIComponent(vid)}`, { error: true }).then(setV)
   }, [vid])
   if (!v) return <div style={{ color: T.faint, padding: 30 }}>loading…</div>
   if ('error' in v) return <div style={{ color: T.faint, padding: 30 }}>This video is not in the catalog.</div>
@@ -187,6 +188,7 @@ function Watch({ T, vid, narrow }: WatchProps) {
           <div style={{ fontSize: 13.5, fontWeight: 750, marginBottom: 10 }}>The same people also recommend</div>
           {v.related.map(r => (
             <button key={r.vid} onClick={() => navigate({ ...params(), watch: r.vid }, true)}
+              onPointerEnter={() => prefetchVideo(r.vid)} onFocus={() => prefetchVideo(r.vid)}
               style={{ display: 'grid', gridTemplateColumns: '96px 1fr', gap: 9, width: '100%', background: 'none', border: 'none',
                 padding: '5px 0', cursor: 'pointer', textAlign: 'left', color: T.text }}>
               <img src={frame(r.vid)} alt="" loading="lazy" style={{ width: 96, aspectRatio: '16/9', objectFit: 'cover', borderRadius: 6 }} />
@@ -218,10 +220,16 @@ export default function Library() {
   useEffect(() => {
     const sync = () => setP(params())
     addEventListener('popstate', sync)
-    void jsonOr<Overview>(`${P}/api/catalog/overview`, { sources: [], areas: [], queue: {}, offline: true }).then(setOverview)
-    void jsonOr<CatalogChannel[]>(`${P}/api/catalog/channels`, []).then(setChannels)
     return () => removeEventListener('popstate', sync)
   }, [])
+  useEffect(() => {
+    if (p.watch) return
+    let alive = true
+    void jsonOr<Overview>(`${P}/api/catalog/overview`, { sources: [], areas: [], queue: {}, offline: true })
+      .then(o => { if (alive) setOverview(o) })
+    void jsonOr<CatalogChannel[]>(`${P}/api/catalog/channels`, []).then(cs => { if (alive) setChannels(cs) })
+    return () => { alive = false }
+  }, [p.watch])
   useEffect(() => { setQ(p.q || '') }, [p.q])
   useEffect(() => { if (p.watch) window.scrollTo(0, 0) }, [p.watch])
 

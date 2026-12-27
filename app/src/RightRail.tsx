@@ -1,6 +1,7 @@
 import type { CSSProperties, ComponentType, ReactNode, RefObject } from 'react'
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { CATALOG, LiveWidget, P, Stamp, go, mono, thumb, useRailMode, videoData } from './surface'
+import { CATALOG, P, go, mono, thumb, useRailMode, videoData } from './surface'
+import { LiveWidget, Stamp } from './LiveWidget'
 import { buildConceptIndex, searchTranscript, significantTokens } from './studyguide.js'
 import { SignInDialog } from './SignInDialog'
 
