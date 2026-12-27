@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """Run the frozen M3 held-out candidate cohort through the analysis pipeline."""
 
 from __future__ import annotations
