@@ -36,3 +36,10 @@ def fresh_byok_limiters(monkeypatch):
     monkeypatch.setattr(
         serve, "_byok_analysis_limiter",
         serve._WindowLimiter(serve.BYOK_ANALYSIS_LIMIT, serve.BYOK_ANALYSIS_WINDOW))
+
+
+@pytest.fixture(autouse=True)
+def isolated_byok_file(monkeypatch, tmp_path):
+    """Held keys may be persisted encrypted; never write into the repo's data/ dir."""
+    import serve
+    monkeypatch.setattr(serve, "_BYOK_FILE", tmp_path / "data" / ".provider_keys.json")

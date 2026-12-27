@@ -161,10 +161,12 @@ docker exec kedu-gw cat /var/log/squid/access.log | grep -E 'TCP_(TUNNEL|DENIED)
   are read from the environment and used server-side only. `/pub/config` exposes the Supabase
   URL and publishable key by design; the secret key, DB password and provider keys are never
   returned by an endpoint.
-- **Learner credentials.** BYOK API keys, the optional Sign-in-with-ChatGPT session and
-  server-side preferences live in process memory (`serve.py` `_byok_keys`, `_siwc_session`,
-  `_prefs`) and are lost on restart. They are never written to disk and never returned —
-  endpoints report only which providers are held. The operator-set cloud endpoint is the
+- **Learner credentials.** BYOK API keys are persisted encrypted at rest in the gitignored
+  `data/.provider_keys.json` (`0600`, Fernet keyed by handle) when `KEDU_BYOK_SECRET` (at least
+  32 chars) is set — the sole key, with no fallback to `SUPABASE_SECRET_KEY` — and are otherwise
+  held in process memory; the optional Sign-in-with-ChatGPT session and
+  server-side preferences remain memory-only (`serve.py` `_siwc_session`, `_prefs`). Keys are
+  never returned — endpoints report only which providers are held. The operator-set cloud endpoint is the
   exception: its key is written to the gitignored `data/.cloud_endpoint.json`, now created
   `0600`; reads expose only the endpoint and model, and a URL carrying `user:password@` is
   rejected.
@@ -194,6 +196,8 @@ docker exec kedu-gw cat /var/log/squid/access.log | grep -E 'TCP_(TUNNEL|DENIED)
 All rotations end with `pm2 restart kedu-serve kedu-api` (or `./run.sh --stop && ./run.sh`) so
 the process reloads `.env`.
 
+- **BYOK encryption key** — generate a new `KEDU_BYOK_SECRET` (`openssl rand -base64 32`);
+  existing persisted learner keys become unreadable and must be re-entered.
 - **Supabase** — create a new secret key in the dashboard, rotate the database password, then
   update `SUPABASE_SECRET_KEY`, `SUPABASE_PASSWORD` and `SUPABASE_DB_URL`. The publishable key
   is public, but rotate it if it was abused. Old keys stop working immediately.
@@ -241,9 +245,10 @@ only, 6 s timeout, no logging or echoing of the key). The limiter does **not** b
 - multiple server processes — each process has its own counters, so a multi-worker deploy
   multiplies the effective limit.
 
-Keys remain memory-only: never written to disk, never returned by any endpoint, and upstream
-errors pass through `agent/redact.py` plus an exact replacement of any key held by that
-handle before they are logged or stored (`_redacted_error`).
+Keys are persisted only encrypted at rest under `KEDU_BYOK_SECRET` (or kept memory-only without
+a valid key), never
+returned by any endpoint, and upstream errors pass through `agent/redact.py` plus an exact
+replacement of any key held by that handle before they are logged or stored (`_redacted_error`).
 
 ### Residual risks
 

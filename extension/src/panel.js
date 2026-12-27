@@ -97,6 +97,23 @@ async function tab(message) {
  */
 const json = (url, init) => fetch(url, init).then(r => (r.ok ? r.json() : null)).catch(() => null)
 
+/** @returns {Promise<Record<string, string>>} */
+async function authHeaders() {
+  /** @type {Pick<KeduStorage, 'token'>} */
+  const stored = await chrome.storage.local.get(['token'])
+  const { token } = stored
+  return token ? { Authorization: `Bearer ${token}` } : {}
+}
+
+/** @param {{ source: string, engine: string, model: string }} body */
+function savePrefs(body) {
+  void authHeaders().then(headers => fetch(PANEL_ownBase() + '/api/prefs', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...headers },
+    body: JSON.stringify(body),
+  })).catch(() => {})
+}
+
 // Capturing reads the player element, which only exists where the content script runs. On any
 // other tab the two frame actions cannot work, so say so rather than failing silently.
 // The worker answers {ok, result}: `ok` is the bus saying the handler ran, not the handler
@@ -596,7 +613,7 @@ async function PANEL_loadEngines() {
   const model = PANEL_select('#model')
   const saved = await read()
   engine.innerHTML = '<option value="">loading…</option>'
-  const { data } = await enginesCall(PANEL_apiFor(PANEL_source, ownAddress()))
+  const { data } = await enginesCall(PANEL_apiFor(PANEL_source, ownAddress()), { headers: await authHeaders() })
   PANEL_catalogue = PANEL_enginesFor(PANEL_source, data?.engines || [])
   const selectable = PANEL_catalogue.filter(x => !x.needs_sign_in)
   // An older server has no /api/engines, so it can only answer with whatever it was started
@@ -701,16 +718,12 @@ chrome.storage.onChanged.addListener(async (changes, area) => {
 async function PANEL_publishIfUnset() {
   try {
     const shared = /** @type {{ source?: string }} */ (
-      await (await fetch(PANEL_ownBase() + '/api/prefs')).json())
+      await (await fetch(PANEL_ownBase() + '/api/prefs', { headers: await authHeaders() })).json())
     if (shared.source) return
   } catch { return /* an older server has no shared prefs */ }
   const engine = PANEL_select('#engine').value
   if (!engine) return
-  fetch(PANEL_ownBase() + '/api/prefs', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ source: PANEL_source, engine, model: PANEL_select('#model').value }),
-  }).catch(() => {})
+  savePrefs({ source: PANEL_source, engine, model: PANEL_select('#model').value })
 }
 
 // `persist` is false while painting what was already chosen: boot echoing the stored choice
@@ -751,11 +764,7 @@ function PANEL_fillModels(preferred, persist = false) {
   // Storage keeps the extension's own surfaces in step; the server is what the dashboard
   // reads, so a choice made here has to reach it too or the two disagree.
   if (persist) {
-    fetch(PANEL_ownBase() + '/api/prefs', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ source: PANEL_source, engine: PANEL_select('#engine').value, model: model.value }),
-    }).catch(() => {})
+    savePrefs({ source: PANEL_source, engine: PANEL_select('#engine').value, model: model.value })
   }
   engineModel = (model.value || e?.model || serverModel || '').replace(/^.*\//, '')
   paintEngineChip(Boolean(serverModel))
@@ -795,11 +804,7 @@ for (const b of document.querySelectorAll('#sources button')) {
     await write({ source: PANEL_source })
     await saveEndpoints()
     // The dashboard reads the same choice from the server, so the two never disagree.
-    fetch(PANEL_ownBase() + '/api/prefs', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ source: PANEL_source, engine: PANEL_select('#engine').value, model: PANEL_select('#model').value }),
-    }).catch(() => {})
+    savePrefs({ source: PANEL_source, engine: PANEL_select('#engine').value, model: PANEL_select('#model').value })
   })
 }
 
@@ -808,7 +813,7 @@ async function PANEL_keysRefresh() {
   const select = PANEL_select('#keyProvider')
   try {
     /** @type {PanelKeys | null} */
-    const held = await json(`${PANEL_ownBase()}/api/keys`)
+    const held = await json(`${PANEL_ownBase()}/api/keys`, { headers: await authHeaders() })
     if (!select.options.length) {
       for (const provider of held?.providers || []) {
         const o = document.createElement('option')
@@ -835,10 +840,10 @@ PANEL_$('#keySave').addEventListener('click', async () => {
   PANEL_input('#keyValue').value = ''  // never leave a key sitting in the DOM
   const out = await json(`${PANEL_ownBase()}/api/keys`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', ...(await authHeaders()) },
     body: JSON.stringify(body),
   })
-  PANEL_$('#keyNote').textContent = out?.ok ? 'saved for this session' : (out?.error || 'could not save')
+  PANEL_$('#keyNote').textContent = out?.ok ? 'saved' : (out?.error || 'could not save')
   PANEL_$('#keyNote').className = out?.ok ? 'faint' : 'warn'
   if (out?.ok) { PANEL_$('#keyForm').hidden = true; await PANEL_keysRefresh(); void PANEL_loadEngines() }
 })
@@ -849,11 +854,7 @@ PANEL_$('#model').addEventListener('change', () => {
   engineModel = PANEL_select('#model').value.replace(/^.*\//, '')
   paintEngineChip(Boolean(serverModel))
   // Same reason as the engine: the dashboard reads this from the server, not from storage.
-  fetch(PANEL_ownBase() + '/api/prefs', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ source: PANEL_source, engine: PANEL_select('#engine').value, model: PANEL_select('#model').value }),
-  }).catch(() => {})
+  savePrefs({ source: PANEL_source, engine: PANEL_select('#engine').value, model: PANEL_select('#model').value })
 })
 for (const el of [PANEL_$('#api'), PANEL_$('#app')]) el.addEventListener('change', () => { void saveEndpoints() })
 // The panel closes itself the same way the popup toggle does: the worker owns the close, so
