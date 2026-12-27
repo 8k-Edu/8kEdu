@@ -1135,7 +1135,7 @@ def finalize_analysis(
     overview: dict[str, Any] = {}
     try:
         final_map = final_result if isinstance(final_result, dict) else {}
-        write_catalog = bool(os.environ.get("SUPABASE_DB_URL")) and os.environ.get(
+        write_catalog = bool(os.environ.get("KEDU_APP_DB_URL") or os.environ.get("SUPABASE_DB_URL")) and os.environ.get(
             "KEDU_ANALYSIS_SKIP_CATALOG", "0") != "1"
         meta = context.metadata
         result = catalog_meta.apply_catalog_metadata(

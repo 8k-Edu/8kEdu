@@ -20,9 +20,13 @@ def load_env():
                 os.environ.setdefault(k.strip(), v.strip())
 
 
-def conn():
+def database_url() -> str:
     load_env()
-    return psycopg2.connect(os.environ["SUPABASE_DB_URL"], connect_timeout=20)
+    return os.environ.get("KEDU_APP_DB_URL") or os.environ["SUPABASE_DB_URL"]
+
+
+def conn():
+    return psycopg2.connect(database_url(), connect_timeout=20)
 
 
 def _one(cur: Any) -> dict[str, Any] | None:
@@ -293,8 +297,7 @@ _cache_conn_lock = _threading.Lock()
 def _cache_connection():
     global _cache_conn
     if _cache_conn is None or _cache_conn.closed:
-        load_env()
-        _cache_conn = psycopg2.connect(os.environ["SUPABASE_DB_URL"], connect_timeout=20)
+        _cache_conn = psycopg2.connect(database_url(), connect_timeout=20)
     return _cache_conn
 
 
@@ -451,7 +454,7 @@ def _event_writer(q: "_queue.Queue[tuple[str, dict[str, Any]]]") -> None:
             for attempt in (1, 2):  # retry once: the pooler may have dropped an idle connection
                 try:
                     if c is None or c.closed:
-                        c = psycopg2.connect(os.environ["SUPABASE_DB_URL"], connect_timeout=20)
+                        c = psycopg2.connect(database_url(), connect_timeout=20)
                     with c.cursor() as cur:
                         cur.executemany(sql, rows)
                     c.commit()
