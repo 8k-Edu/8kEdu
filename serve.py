@@ -35,6 +35,7 @@ from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
 from starlette.concurrency import run_in_threadpool
 from pydantic import BaseModel
+from cryptography.fernet import Fernet, InvalidToken
 
 import urllib.error
 import urllib.parse
@@ -264,10 +265,11 @@ WIDGET_MAX_PX = int(os.environ.get("KEDU_MAX_PX", "768"))
 _frames_cache: dict[str, list[_Frame]] = {}
 backend: _VisionBackend | None = None  # set in main()
 info: _ServerInfo = {"backend": "?", "model": "?", "mode": "?"}
-# handle -> {provider: key}. Memory only: a learner's own key is never written to disk, never
-# logged, and never returned by any endpoint — only whether one is held.
+# handle -> {provider: key}. Never logged or returned by any endpoint — only which providers
+# are held. Persisted encrypted under _BYOK_FILE when a server secret is configured.
 _byok_keys: dict[str, dict[str, str]] = {}
 _byok_lock = threading.Lock()
+_BYOK_FILE = DATA / ".provider_keys.json"
 
 BYOK_PROVIDERS: dict[str, _ByokProvider] = {
     "openai": {"id": "openai", "label": "OpenAI", "prefix": "sk-",
@@ -365,9 +367,76 @@ def _keys_for(handle: str) -> dict[str, str]:
         return dict(_byok_keys.get(handle) or {})
 
 
+def _byok_fernet() -> Fernet | None:
+    secret = ((os.environ.get("KEDU_BYOK_SECRET") or "").strip()
+              or (os.environ.get("SUPABASE_SECRET_KEY") or "").strip())
+    if not secret:
+        return None
+    digest = hashlib.sha256(secret.encode("utf-8")).digest()
+    return Fernet(base64.urlsafe_b64encode(digest))
+
+
+def _persist_byok_keys_locked() -> None:
+    fernet = _byok_fernet()
+    if fernet is None:
+        return
+    payload: dict[str, dict[str, str]] = {}
+    for handle, providers in _byok_keys.items():
+        tokens = {provider: fernet.encrypt(key.encode("utf-8")).decode("ascii")
+                  for provider, key in providers.items() if key}
+        if tokens:
+            payload[handle] = tokens
+    try:
+        _BYOK_FILE.parent.mkdir(parents=True, exist_ok=True)
+        tmp = _BYOK_FILE.with_name(_BYOK_FILE.name + ".tmp")
+        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "w") as fh:
+            fh.write(json.dumps(payload))
+        os.chmod(tmp, 0o600)
+        os.replace(tmp, _BYOK_FILE)
+        os.chmod(_BYOK_FILE, 0o600)
+    except OSError:
+        pass
+
+
+def _load_byok_keys() -> None:
+    fernet = _byok_fernet()
+    if fernet is None:
+        return
+    try:
+        raw: object = json.loads(_BYOK_FILE.read_text())
+    except (OSError, ValueError):
+        return
+    if not isinstance(raw, dict):
+        return
+    loaded: dict[str, dict[str, str]] = {}
+    for handle, providers in raw.items():
+        if not isinstance(handle, str) or not isinstance(providers, dict):
+            continue
+        held: dict[str, str] = {}
+        for provider, token in providers.items():
+            if not isinstance(provider, str) or not isinstance(token, str):
+                continue
+            try:
+                key = fernet.decrypt(token.encode("ascii")).decode("utf-8")
+            except (InvalidToken, ValueError):
+                continue
+            if key:
+                held[provider] = key
+        if held:
+            loaded[handle] = held
+    with _byok_lock:
+        for handle, providers in loaded.items():
+            _byok_keys.setdefault(handle, {}).update(providers)
+    try:
+        os.chmod(_BYOK_FILE, 0o600)
+    except OSError:
+        pass
+
+
 def _store_key(handle: str, provider: str, key: str) -> None:
-    """An empty key clears that provider. Keys live only as long as the process does, so a
-    restart asks the learner again rather than leaving a credential on disk."""
+    """An empty key clears that provider. Persisted encrypted when a server secret is set;
+    without one, keys last only for the process."""
     with _byok_lock:
         held = _byok_keys.setdefault(handle, {})
         if key:
@@ -376,6 +445,10 @@ def _store_key(handle: str, provider: str, key: str) -> None:
             held.pop(provider, None)
         if not held:
             _byok_keys.pop(handle, None)
+        _persist_byok_keys_locked()
+
+
+_load_byok_keys()
 
 
 def _env_positive_int(name: str, default: int) -> int:
@@ -386,8 +459,8 @@ def _env_positive_int(name: str, default: int) -> int:
 
 
 class _WindowLimiter:
-    """At most `limit` events per identity per `window` seconds. Memory-only, like the keys:
-    the limit is abuse control, not a quota, and a restart is a clean slate."""
+    """At most `limit` events per identity per `window` seconds. Memory-only: the limit is
+    abuse control, not a quota, and a restart is a clean slate."""
 
     def __init__(self, limit: int, window: float, max_identities: int = 10_000):
         self.limit = max(1, int(limit))
@@ -515,7 +588,7 @@ def _public_cloud_cfg() -> _PublicCloudCfg:
 _SIWC_FILE = DATA / ".siwc.json"
 _siwc_lock = threading.Lock()
 _siwc_refresh_lock = threading.Lock()  # a rotated refresh token makes a concurrent second refresh fail
-_siwc_session: _SiwcSession = {}   # tokens — memory only, like BYOK keys
+_siwc_session: _SiwcSession = {}   # tokens — memory only
 _siwc_pending: dict[str, object] = {}   # the one in-flight sign-in
 
 def _siwc_enabled() -> bool:
@@ -3470,9 +3543,9 @@ def billing(authorization: str | None = Header(default=None)):
         return {"credits": 0, "has_own_key": False, "cloud_available": False,
                 "authenticated": False, "error": error.reason}
     b = _db.user_billing(h)
-    with _byok_lock:
-        b["has_own_key"] = bool((_byok_keys.get(h) or {}).get("openrouter"))
-    b["providers"] = sorted(_keys_for(h))
+    held = _keys_for(h)
+    b["has_own_key"] = bool(held)
+    b["providers"] = sorted(held)
     cfg = _public_cloud_cfg()
     b["cloud_endpoint"] = cfg
     b["is_admin"] = bool(ident.get("is_admin", False))
@@ -3491,7 +3564,8 @@ def billing(authorization: str | None = Header(default=None)):
 
 @app.post("/api/openrouter-key")
 def set_openrouter_key(req: KeyReq, authorization: str | None = Header(default=None)):
-    """Hold/clear a BYOK key in process memory. It is never persisted or returned."""
+    """Hold/clear a BYOK key. Persisted encrypted at rest when a secret is configured;
+    never returned."""
     if not _db:
         return {"ok": False, "error": "billing offline"}
     try:
@@ -3506,7 +3580,7 @@ def set_openrouter_key(req: KeyReq, authorization: str | None = Header(default=N
         return {"ok": False, "error": "OpenRouter keys start with sk-or-"}
     _store_key(h, "openrouter", key)
     result = _db.user_billing(h)
-    result["has_own_key"] = bool(key)
+    result["has_own_key"] = bool(_keys_for(h))
     return {"ok": True, **result}
 
 
@@ -3574,7 +3648,8 @@ def key_models(provider: str, authorization: str | None = Header(default=None),
 @app.post("/api/keys")
 def set_key(req: ProviderKeyReq, authorization: str | None = Header(default=None),
             origin: str | None = Header(default=None)):
-    """Hold or clear one provider's key for this learner, in memory only."""
+    """Hold or clear one provider's key for this learner; persisted encrypted at rest when a
+    secret is configured."""
     provider = BYOK_PROVIDERS.get(req.provider)
     if provider is None:
         return {"ok": False, "error": f"unknown provider {req.provider!r}"}
@@ -3597,7 +3672,7 @@ def set_key(req: ProviderKeyReq, authorization: str | None = Header(default=None
 
 # The dashboard and the extension are two faces of the same local server, so the choice of
 # engine belongs to the server rather than to either surface's own storage. Memory-only, like
-# the keys and the ChatGPT session: a restart asks again rather than leaving state behind.
+# the ChatGPT session: a restart asks again rather than leaving state behind.
 _prefs: dict[str, dict[str, str]] = {}
 PREF_FIELDS = ("source", "engine", "model")
 

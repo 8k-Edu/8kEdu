@@ -36,7 +36,7 @@ class CloudKeyTests(unittest.TestCase):
         self.assertFalse(result["ok"])
         self.assertNotIn("auth-guest", serve._byok_keys)
 
-    def test_key_is_kept_in_memory_but_never_returned(self):
+    def test_key_is_held_but_never_returned(self):
         key = "sk-or-v1-test-only"
         with patch.object(serve, "_db", FakeBillingDB()), \
                 patch.object(serve, "_authenticated_handle", return_value="auth-guest"):
@@ -48,10 +48,20 @@ class CloudKeyTests(unittest.TestCase):
         self.assertEqual(serve._byok_keys["auth-guest"], {"openrouter": key})
         self.assertNotIn(key, repr(result))
 
+    def test_billing_reports_any_held_provider_key(self):
+        serve._store_key("auth-guest", "openai", "sk-live-openai")
+        with patch.object(serve, "_db", FakeBillingDB()), \
+                patch.object(serve, "_identify", return_value={"handle": "auth-guest"}):
+            result = _payload(serve.billing("Bearer test"))
+
+        self.assertTrue(result["has_own_key"])
+        self.assertEqual(result["providers"], ["openai"])
+        self.assertNotIn("sk-live-openai", repr(result))
+
 
 class ProviderKeyTests(unittest.TestCase):
-    """One learner may hold several providers' keys at once, and none of them may ever leave
-    the process — the endpoints report which providers are held, never the keys."""
+    """One learner may hold several providers' keys at once. The endpoints report which
+    providers are held and never return the keys themselves."""
 
     @override
     def setUp(self):
