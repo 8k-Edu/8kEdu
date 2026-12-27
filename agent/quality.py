@@ -973,10 +973,10 @@ def load_artifacts(video_id: str, *, data_dir: Path | None = None,
                 artifacts.title = fetched_title
         except Exception as error:
             warnings.append(f"transcript fetch failed: {_short_error(error)}")
+    artifacts.transcript = cues
     if not artifacts.transcript:
         if not any("transcript unavailable" in warning for warning in warnings):
             warnings.append("transcript unavailable; judging without transcript")
-    artifacts.transcript = cues
 
     chapters_path = video_dir / "chapters.json"
     chapters: list[dict[str, Any]] = []
