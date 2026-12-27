@@ -326,12 +326,51 @@ def keyframe(video_id: str, data: Path | None = None) -> Path | None:
     """The first good widget's frame if it's on disk, else any frame. Frames are gitignored
     and may live only in the private bucket; then the post goes out text-only."""
     frames = (data or DATA) / video_id / "frames"
+    candidates: list[str] = []
     for spec in video_page.concepts(video_id, data):
         name = spec.get("frame")
-        if spec.get("has_concept") and name and (frames / name).is_file():
-            return frames / name
+        if spec.get("has_concept") and isinstance(name, str) and name:
+            safe = Path(name).name
+            if safe not in candidates:
+                candidates.append(safe)
+            if (frames / name).is_file():
+                return frames / name
     found = sorted(frames.glob("*.jpg")) if frames.is_dir() else []
-    return found[0] if found else None
+    if found:
+        return found[0]
+    from agent import storage
+    for name in candidates[:3]:
+        try:
+            blob = storage.fetch_frame(video_id, name)
+        except Exception:
+            blob = None
+        if blob is not None and len(blob) > 0:
+            path = frames / name
+            try:
+                frames.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(blob)
+                return path
+            except OSError:
+                pass
+    return _thumbnail_keyframe(video_id, frames)
+
+
+def _thumbnail_keyframe(video_id: str, frames: Path) -> Path | None:
+    try:
+        request = Request(f"https://i.ytimg.com/vi/{video_id}/hqdefault.jpg",
+                          headers={"User-Agent": "8kEdu-xpost-check"})
+        with urlopen(request, timeout=VERIFY_TIMEOUT_S) as response:
+            if getattr(response, "status", 200) != 200:
+                return None
+            blob = response.read(4 * 1024 * 1024)
+        if not blob:
+            return None
+        frames.mkdir(parents=True, exist_ok=True)
+        path = frames / "thumbnail.jpg"
+        path.write_bytes(blob)
+        return path
+    except Exception:
+        return None
 
 
 def _now() -> str:
