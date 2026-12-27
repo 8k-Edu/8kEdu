@@ -218,7 +218,121 @@ def test_feed_ids_become_filters_and_unknown_ones_do_not():
     assert api._feed_clause("ch:tristantube:UCabc", p, 1) == "ch.id = %(f1)s"
     assert p == {"f0": "pure-mathematics", "f1": "tristantube:UCabc"}
     assert api._feed_clause("nonsense", {}, 0) is None
+    assert api._feed_clause("tier:S", {}, 0) is None
     assert api._feed_clause("custom:x", {}, 0) is None
+
+
+def test_card_reads_overview_metadata_without_hackertube_fallbacks():
+    from catalog import api
+    for col in ("ov.summary", "ov.key_points", "nullif(ov.topic, '') as topic", "ov.level"):
+        assert col in api.CARD
+    for col in ("ht.summary", "ht.level", "ht.primary_topic"):
+        assert col not in api.CARD
+    assert "ht.why" in api.CARD
+
+
+def test_explore_has_no_generated_tier_feed_or_ranking():
+    from catalog import api
+    assert "tier:" not in api.FEEDS
+    assert "tier" not in api.KIND_ORDER
+
+
+def test_channel_avatar_prefers_square_and_normalizes_url():
+    from catalog import channels
+    thumbs = [
+        {"id": "banner_uncropped",
+         "url": "https://yt3.googleusercontent.com/banner=w2120-h640-k-c0x00ffffff-no-rj"},
+        {"id": "7", "url": "https://yt3.googleusercontent.com/ytc/abc=s900-c-k-c0x00ffffff-no-rj"},
+    ]
+    assert channels.avatar_url({"thumbnails": thumbs}) == (
+        "https://yt3.googleusercontent.com/ytc/abc=s176-c-k-c0x00ffffff-no-rj")
+    assert channels.avatar_url({"thumbnails": [
+        {"id": "avatar_uncropped", "url": "https://yt3.ggpht.com/ytc/def"}]}) == (
+        "https://yt3.ggpht.com/ytc/def=s176-c-k-c0x00ffffff-no-rj")
+    assert channels.avatar_url({"thumbnails": [
+        {"id": "banner_uncropped", "url": "https://yt3.googleusercontent.com/ytc/banner"}]}) == ""
+    assert channels.avatar_url({"thumbnails": [
+        {"id": "avatar_uncropped", "url": "http://yt3.googleusercontent.com/ytc/abc"}]}) == ""
+    assert channels.avatar_url({"thumbnails": [
+        {"id": "avatar_uncropped", "url": "https://evil.example/ytc/abc"}]}) == ""
+    assert channels.avatar_url({}) == ""
+    assert channels.avatar_url(None) == ""
+
+
+def test_channel_fetch_captures_avatar_and_omits_it_when_missing(monkeypatch):
+    from catalog import channels
+
+    def with_avatar(url):
+        if url.endswith("/videos"):
+            return {"channel_id": "UC" + "x" * 22, "channel": "Chan",
+                    "thumbnails": [{"id": "7", "url": "https://yt3.googleusercontent.com/ytc/a=s88"}],
+                    "entries": [{"id": "abcdefghijk", "title": "T"}]}
+        return None
+
+    monkeypatch.setattr(channels, "_flat", with_avatar)
+    row, videos = channels.fetch("https://www.youtube.com/@chan")
+    assert row["avatar_url"] == "https://yt3.googleusercontent.com/ytc/a=s176-c-k-c0x00ffffff-no-rj"
+    assert [v["vid"] for v in videos] == ["abcdefghijk"]
+
+    def without_avatar(url):
+        return ({"channel_id": "UC" + "y" * 22, "channel": "Bare", "thumbnails": [],
+                 "entries": []} if url.endswith("/videos") else None)
+
+    monkeypatch.setattr(channels, "_flat", without_avatar)
+    row, _ = channels.fetch("https://www.youtube.com/@bare")
+    assert "avatar_url" not in row
+
+
+def test_avatar_backfill_updates_only_successful_channels(monkeypatch):
+    from catalog import avatars, channels, store
+
+    class Cursor:
+        def __init__(self, conn):
+            self.conn, self.result = conn, []
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+        def execute(self, sql, params=None):
+            if sql.startswith("select"):
+                self.result = [{"id": "ch1", "url": "https://www.youtube.com/channel/UC1"},
+                               {"id": "ch2", "url": "https://www.youtube.com/channel/UC2"},
+                               {"id": "ch3", "url": "https://www.youtube.com/channel/UC3"}]
+            elif sql.startswith("update"):
+                self.conn.updates.append(params)
+
+        def fetchall(self):
+            return self.result
+
+    class Conn:
+        def __init__(self):
+            self.updates, self.commits = [], 0
+
+        def cursor(self):
+            return Cursor(self)
+
+        def commit(self):
+            self.commits += 1
+
+    def fake_flat(url):
+        if "UC1" in url:
+            return {"thumbnails": [{"id": "avatar_uncropped",
+                                    "url": "https://yt3.googleusercontent.com/ytc/one"}]}
+        if "UC2" in url:
+            raise RuntimeError("boom")
+        return {"thumbnails": []}
+
+    monkeypatch.setattr(store, "apply_schema", lambda c: None)
+    monkeypatch.setattr(channels, "_flat", fake_flat)
+    conn = Conn()
+    updated, failed = avatars.backfill(conn)
+    assert (updated, failed) == (1, 1)
+    assert conn.updates == [("https://yt3.googleusercontent.com/ytc/one=s176-c-k-c0x00ffffff-no-rj",
+                             "ch1")]
+    assert conn.commits == 1
 
 
 def test_followed_channels_queue_before_tristan_tiers_with_shorts_last():
