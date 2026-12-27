@@ -14,11 +14,10 @@ import { conceptKey, hasTimelineDuration, latestPlayerDuration, mergeConcepts, r
 import { buildRefinementRequest, nextRefinementRevision, widgetInstanceKey } from './refinement.js'
 import { RightRail, useRailOpen } from './RightRail'
 import AppShell from './Sidebar'
-import { ALLOW, SOURCES, emptyHint, enginesFor } from './engines.js'
-import { isVideoId } from './nav.js'
+import { ALLOW, SOURCES, emptyHint, enginesFor, reconcileCloudEngine } from './engines.js'
 import { encodeSpec, specFromHash } from './remix.js'
 import {
-  CATALOG, P, Pill, SurfaceBar, copyText, formatTimelineTime, go, mono, useRailMode, useTheme, watchUrl,
+  CATALOG, P, Pill, SurfaceBar, copyText, formatTimelineTime, go, mono, useRailMode, useTheme,
 } from './surface'
 import { Stamp } from './LiveWidget'
 import { WIDGET_COLORS, WIDGET_ICONS, widgetColor, widgetIcon } from './widgets'
@@ -722,7 +721,7 @@ interface AccountControlProps {
   onFlags: (flags: FeatureFlags) => void
   me: Me | null
   refreshMe: () => void
-  onKeysChanged: () => void
+  onKeysChanged: (providerId: string) => void
 }
 
 function AccountControl({ T, open, onOpenChange, identity, onIdentity, flags, onFlags, me, refreshMe, onKeysChanged }: AccountControlProps) {
@@ -824,7 +823,7 @@ interface CloudControlProps {
   engineId: string
   modelId: string
   onChoose: (next: { source: string; engine: string; model: string }) => void
-  onKeysChanged: () => void
+  onKeysChanged: (providerId: string) => void
 }
 
 function CloudControl({ T, open, onOpenChange, identity, cloud, setCloud, enableCloud, billing, refreshBilling, onIdentity,
@@ -1139,14 +1138,31 @@ export function Lecture({ videoId, role }: LectureProps) {
     'Content-Type': 'application/json',
     ...(identity?.token ? { Authorization: `Bearer ${identity.token}` } : {}),
   }), [identity?.token])
+  const chooseEngine = useCallback((next: { source: string; engine: string; model: string }) => {
+    setSource(next.source); setEngineId(next.engine); setModelId(next.model)
+    fetch(P + '/api/prefs', {
+      method: 'POST', headers: requestHeaders, body: JSON.stringify(next),
+    }).catch(() => {})
+  }, [requestHeaders])
   const refreshBilling = useCallback(() => {
     if (!identity?.token) { setBilling(null); return }
     fetch(P + '/api/billing', { headers: { Authorization: `Bearer ${identity.token}` } })
       .then(r => r.json() as Promise<Billing | null>).then(setBilling).catch(() => setBilling(null))
   }, [identity?.token])
+  const loadEngines = useCallback(() =>
+    jsonOr<EngineCatalogue>(P + '/api/engines', { engines: [] }, { headers: requestHeaders })
+      .then(cat => cat.engines || []), [requestHeaders])
   const reloadEngines = useCallback(() => {
-    void jsonOr<EngineCatalogue>(P + '/api/engines', { engines: [] }).then(cat => setCatalogue(cat.engines || []))
-  }, [])
+    void loadEngines().then(setCatalogue)
+  }, [loadEngines])
+  useEffect(() => { reloadEngines() }, [reloadEngines])
+  const onKeysChanged = useCallback((providerId: string) => {
+    void loadEngines().then(list => {
+      setCatalogue(list)
+      const next = reconcileCloudEngine(source, list, engineId, providerId)
+      if (next) chooseEngine(next)
+    })
+  }, [loadEngines, source, engineId, chooseEngine])
   const refreshMe = useCallback(() => {
     fetch(P + '/api/me', {
       headers: identity?.token ? { Authorization: `Bearer ${identity.token}` } : {},
@@ -1186,39 +1202,30 @@ export function Lecture({ videoId, role }: LectureProps) {
 
   useEffect(() => {
     let alive = true
-    void Promise.all([
-      jsonOr<EngineCatalogue>(P + '/api/engines', { engines: [] }),
-      jsonOr<Prefs>(P + '/api/prefs', {}),
-    ])
-      .then(([cat, prefs]) => {
-        if (!alive) return
-        setCatalogue(cat.engines || [])
-        applyPrefs(prefs)
-      })
+    void jsonOr<Prefs>(P + '/api/prefs', {}, { headers: requestHeaders })
+      .then(prefs => { if (alive) applyPrefs(prefs) })
     return () => { alive = false }
-  }, [applyPrefs])
+  }, [applyPrefs, requestHeaders])
+
+  useEffect(() => {
+    const next = reconcileCloudEngine(source, catalogue, engineId)
+    if (next) chooseEngine(next)
+  }, [source, catalogue, engineId, chooseEngine])
 
   // The extension is the other face of this one choice, so a switch made there has to land in a
   // dashboard that is already open — otherwise the chip keeps naming the engine it booted with.
   useEffect(() => {
     const sync = () => {
       if (document.visibilityState === 'hidden') return
-      void jsonOr<Prefs>(P + '/api/prefs', {}).then(applyPrefs)
+      void jsonOr<Prefs>(P + '/api/prefs', {}, { headers: requestHeaders }).then(applyPrefs)
     }
     addEventListener('focus', sync)
     document.addEventListener('visibilitychange', sync)
     return () => { removeEventListener('focus', sync); document.removeEventListener('visibilitychange', sync) }
-  }, [applyPrefs])
+  }, [applyPrefs, requestHeaders])
 
   // The 8kEdu source is the metered one, so the existing cloud flag follows it.
   useEffect(() => { setCloud(source === 'kedu') }, [source])
-
-  const chooseEngine = useCallback((next: { source: string; engine: string; model: string }) => {
-    setSource(next.source); setEngineId(next.engine); setModelId(next.model)
-    fetch(P + '/api/prefs', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(next),
-    }).catch(() => {})
-  }, [])
 
   // An explicit engine beats the cloud flag on the server, so sending it is what lets this page
   // reach siwc / byok / ollama at all — the flag alone could only say "metered or not".
@@ -1550,10 +1557,10 @@ export function Lecture({ videoId, role }: LectureProps) {
   const controls = (
     <span style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap', justifyContent: 'flex-end', minWidth: 0 }}>
       <AccountControl T={T} open={headerPanel === 'account'} onOpenChange={openAccount} identity={identity} onIdentity={setIdentity} flags={featureFlags} onFlags={setFeatureFlags} me={me} refreshMe={refreshMe}
-        onKeysChanged={reloadEngines} />
+        onKeysChanged={onKeysChanged} />
       <CloudControl T={T} open={headerPanel === 'cloud'} onOpenChange={openCloud} identity={identity} cloud={cloud} setCloud={setCloud} enableCloud={enableCloud} billing={billing} refreshBilling={refreshBilling} onIdentity={setIdentity}
         source={source} catalogue={catalogue} engineId={engineId} modelId={modelId} onChoose={chooseEngine}
-        onKeysChanged={reloadEngines} />
+        onKeysChanged={onKeysChanged} />
       {roleCfg && (
         <span style={{ fontSize: 11.5, color: '#d2a8ff', border: '1px solid #8957e555', borderRadius: 999, padding: '3px 10px', whiteSpace: 'nowrap' }}>
           {roleCfg.icon} {roleCfg.label}
@@ -1603,8 +1610,6 @@ export function Lecture({ videoId, role }: LectureProps) {
           {/* the study guide plays and reads only YouTube-hosted lectures */}
           {!isUpload(videoId) && <button onClick={() => go(`view=study&v=${videoId}`)} style={{ background: 'transparent', border: `1px solid ${T.line}`,
             color: T.muted, borderRadius: 999, padding: '4px 11px', fontSize: 11.5, cursor: 'pointer' }}>read as a study guide →</button>}
-          {isVideoId(videoId) && <a href={watchUrl(videoId)} target="_blank" rel="noreferrer"
-            style={{ fontSize: 11.5, color: T.faint, textDecoration: 'none' }}>watch on YouTube ↗</a>}
         </div>
       </header>
 
