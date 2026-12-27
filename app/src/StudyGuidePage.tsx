@@ -5,10 +5,11 @@ import AppShell from './Sidebar'
 import EduMeter from './EduMeter'
 import { restore } from './supa.js'
 import { isVideoId } from './nav.js'
+import { backLabel, backTarget } from './history.js'
 import { Transcript } from './lab'
 import { buildSections, guideSummary, slugify } from './studyguide.js'
 import {
-  CATALOG, P, Pill, SurfaceBar, copyText, formatTimelineTime, go, jsonOr, mono,
+  CATALOG, P, Pill, SurfaceBar, backOr, copyText, formatTimelineTime, go, jsonOr, mono,
   thumb, useNarrow, useTheme, useYouTube, videoData, watchUrl,
 } from './surface'
 import { LiveWidget, Stamp } from './LiveWidget'
@@ -103,7 +104,6 @@ function Section({ T, section, onSeek, playing }: SectionProps) {
 
 interface StudyGuideProps {
   videoId: string
-  onExit?: () => void
 }
 
 export default function StudyGuide({ videoId }: StudyGuideProps) {
@@ -195,6 +195,8 @@ export default function StudyGuide({ videoId }: StudyGuideProps) {
         gridTemplateColumns: railOpen && wide ? 'minmax(0, 1fr) minmax(340px, 30%)' : 'minmax(0, 1fr)' }}>
       <div style={{ minWidth: 0 }}>
         <SurfaceBar T={T}
+          back={{ label: backLabel(backTarget(history.state, location.search) ?? '?view=explore'),
+            onClick: () => backOr('view=explore') }}
           right={<button onClick={() => go(`v=${videoId}`)} style={{ background: T.panel, border: `1px solid ${T.line}`,
             color: T.text, borderRadius: 999, padding: '6px 12px', fontSize: 12.5, cursor: 'pointer' }}>open the lab →</button>} />
 

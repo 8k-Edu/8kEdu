@@ -74,7 +74,7 @@ export default function App() {
   else if (view === 'perf') page = <PerfDashboard onExit={exitView} />
   else if (view === 'learn') page = <LearnView onExit={exitView} onOpen={open} />
   else if (view === 'community') page = <CommunityView onExit={exitView} onOpen={open} />
-  else if (view === 'study') page = <StudyGuide key={videoId} videoId={videoId || 'kCc8FmEb1nY'} onExit={exitView} />
+  else if (view === 'study') page = <StudyGuide key={videoId} videoId={videoId || 'kCc8FmEb1nY'} />
   else if (view === 'explore') page = <ExploreFeed />
   else if (view === 'guides') page = <ExploreGuides />
   else if (view === 'library') page = <Library />
