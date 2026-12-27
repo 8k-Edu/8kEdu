@@ -12,6 +12,7 @@ import { watchConsole } from './console.js'
  *   path: string,
  *   search: string,
  *   method: string | undefined,
+ *   headers: import('node:http').IncomingHttpHeaders,
  *   body: StubBody | null,
  * }} ReceivedCall
  * @typedef {{
@@ -107,7 +108,7 @@ export async function stubApi(siwc = {}) {
     req.on('end', () => {
       const url = new URL(req.url ?? '/', 'http://localhost')
       received.push({
-        path: url.pathname, search: url.search, method: req.method,
+        path: url.pathname, search: url.search, method: req.method, headers: req.headers,
         body: body ? JSON.parse(body) : null,
       })
       res.setHeader('Access-Control-Allow-Origin', '*')

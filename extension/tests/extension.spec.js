@@ -501,6 +501,7 @@ test('a saved key is never echoed back into the field', async () => {
   // The field clears before the POST reaches the stub on a slow runner, so wait for the request.
   const saved = () => api.received.find((r) => r.path === '/api/keys' && r.method === 'POST')?.body
   await expect.poll(() => saved()?.key, { timeout: 10_000 }).toBe('sk-live-should-not-persist')
+  await expect(popup.locator('#keyNote')).toHaveText('saved')
   await expect(popup.locator('#byoKey')).toHaveCount(0)
   await expect(popup.locator('body')).not.toContainText('sk-live-should-not-persist')
 })
@@ -688,6 +689,44 @@ test('keys keep talking to the local server on every source', async () => {
     await expect(popup.locator('#providerList [data-provider="openai"]')).toHaveCount(1)
     await expect.poll(() => own.received.filter((r) => r.path === '/api/keys').length,
       { timeout: 10_000 }).toBeGreaterThan(0)
+  } finally {
+    await ctx.close()
+    own.close()
+  }
+})
+
+// Keys and prefs are held per account handle, so a signed-in panel that omits the bearer
+// token saves the key under the wrong handle and the engine list never offers it.
+test('the panel sends the signed-in token with keys, engines and prefs', async () => {
+  const own = await stubApi({
+    status: { enabled: true, signed_in: false },
+    keys: { held: [], providers: [{ id: 'openai', label: 'OpenAI' }] },
+  })
+  const { context: ctx, worker: w } = await launch(own.origin)
+  try {
+    await w.evaluate(() => chrome.storage.local.set({ token: 'account-token', handle: 'learner' }))
+    const panel = await openPanel(ctx, w)
+    /** @param {ReceivedCall} r */
+    const auth = (r) => r.headers.authorization
+    const bearer = 'Bearer account-token'
+
+    await expect.poll(() => own.received.find(
+      r => r.path === '/api/engines' && auth(r) === bearer)).toBeTruthy()
+
+    await panel.click('#gear')
+    await panel.click('#sources button[data-source="cloud"]')
+    await expect.poll(() => own.received.find(
+      r => r.path === '/api/keys' && r.method === 'GET' && auth(r) === bearer)).toBeTruthy()
+    await panel.locator('#keyBtn').click()
+    await panel.selectOption('#keyProvider', 'openai')
+    await panel.fill('#keyValue', 'sk-panel-test')
+    await panel.click('#keySave')
+
+    await expect.poll(() => own.received.find(
+      r => r.path === '/api/keys' && r.method === 'POST' && auth(r) === bearer)).toBeTruthy()
+    await expect(panel.locator('#keyNote')).toHaveText('saved')
+    await expect.poll(() => own.received.find(
+      r => r.path === '/api/prefs' && r.method === 'POST' && auth(r) === bearer)).toBeTruthy()
   } finally {
     await ctx.close()
     own.close()
