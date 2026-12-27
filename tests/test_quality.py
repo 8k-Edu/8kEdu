@@ -499,6 +499,7 @@ def test_load_artifacts_local_files_and_missing_warnings(tmp_path: Path) -> None
     assert artifacts.transcript[0]["text"] == "softmax explanation"
     assert artifacts.chapters[0]["title"] == "Intro"
     assert any("1 frame image(s) unavailable" in warning for warning in artifacts.warnings)
+    assert not any("transcript unavailable" in warning for warning in artifacts.warnings)
 
     missing = quality.load_artifacts(
         VID, data_dir=tmp_path / "empty", allow_db=False, allow_remote=False)
@@ -536,6 +537,7 @@ def test_load_artifacts_db_fallback_fills_missing_time_and_frame(
     assert artifacts.specs[0]["frame"] == "f_000042.jpg"
     assert artifacts.transcript_source == "db" and artifacts.chapters_source == "db"
     assert artifacts.duration == 50.0
+    assert not any("transcript unavailable" in warning for warning in artifacts.warnings)
 
 
 def test_evaluate_reports_judge_unavailable_without_grade() -> None:
