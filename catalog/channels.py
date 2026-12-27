@@ -12,9 +12,11 @@ only adds what is new and never resets a job's history.
 """
 import argparse
 import json
+import re
 import subprocess
 import sys
 from typing import Any
+from urllib.parse import urlsplit
 
 from catalog import importer, store
 
@@ -26,6 +28,34 @@ SOURCE = {
     "attribution": "Channels followed whole by 8kEdu",
 }
 TABS = (("videos", "video"), ("shorts", "short"), ("streams", "stream"))
+AVATAR_HOSTS = {"yt3.googleusercontent.com", "yt3.ggpht.com"}
+AVATAR_SIZE = "=s176-c-k-c0x00ffffff-no-rj"
+AVATAR_IDS = ("avatar_uncropped", "7")
+_AVATAR_SUFFIX = re.compile(r"=[^/=]+$")
+
+
+def _normalize_avatar(value: object) -> str:
+    if not isinstance(value, str) or not value:
+        return ""
+    parts = urlsplit(value)
+    if parts.scheme != "https" or parts.hostname not in AVATAR_HOSTS:
+        return ""
+    path = _AVATAR_SUFFIX.sub("", parts.path)
+    if not path or path == "/":
+        return ""
+    return f"https://{parts.hostname}{path}{AVATAR_SIZE}"
+
+
+def avatar_url(data: dict[str, Any] | None) -> str:
+    """Square channel avatar from yt-dlp's channel thumbnails, or ''."""
+    thumbs = (data or {}).get("thumbnails") or []
+    for wanted in AVATAR_IDS:
+        for thumb in thumbs:
+            if isinstance(thumb, dict) and str(thumb.get("id") or "") == wanted:
+                url = _normalize_avatar(thumb.get("url"))
+                if url:
+                    return url
+    return ""
 
 
 def channel_url(ref: str) -> str:
@@ -64,6 +94,9 @@ def fetch(ref: str) -> tuple[dict[str, Any], list[dict[str, Any]]]:
                        "name": data.get("channel") or data.get("uploader") or ref,
                        "url": f"https://www.youtube.com/channel/{data['channel_id']}",
                        "tier": None, "tag": kind, "blurb": None, "featured": False}
+            avatar = avatar_url(data)
+            if avatar:
+                channel["avatar_url"] = avatar
         for e in data.get("entries") or []:
             vid = e.get("id")
             if not vid or len(vid) != 11 or vid in seen:
