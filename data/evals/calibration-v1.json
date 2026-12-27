@@ -29,7 +29,7 @@
   "videos": [
     {
       "expected": {
-        "edu_meter": "7K",
+        "edu_meter": "8K",
         "hard_fail": false,
         "max_score": 88,
         "min_score": 78,
@@ -39,8 +39,7 @@
           "coverage": 83,
           "interactivity": 90,
           "usefulness": 67
-        },
-        "tier": "A"
+        }
       },
       "reason": "top-scoring technical lecture; all four widget families, broad key-moment coverage",
       "verdict": "good",
@@ -48,7 +47,7 @@
     },
     {
       "expected": {
-        "edu_meter": "6K",
+        "edu_meter": "7K",
         "hard_fail": false,
         "max_score": 81,
         "min_score": 71,
@@ -58,8 +57,7 @@
           "coverage": 46,
           "interactivity": 100,
           "usefulness": 55
-        },
-        "tier": "B"
+        }
       },
       "reason": "strong correctness and interactivity; coverage is only partial",
       "verdict": "good",
@@ -67,7 +65,7 @@
     },
     {
       "expected": {
-        "edu_meter": "6K",
+        "edu_meter": "7K",
         "hard_fail": false,
         "max_score": 80,
         "min_score": 70,
@@ -77,8 +75,7 @@
           "coverage": 0,
           "interactivity": 100,
           "usefulness": 80
-        },
-        "tier": "B"
+        }
       },
       "reason": "correct, useful notebook widgets; zero key-moment coverage shows a coverage gap",
       "verdict": "good",
@@ -86,7 +83,7 @@
     },
     {
       "expected": {
-        "edu_meter": "5K",
+        "edu_meter": "6K",
         "hard_fail": false,
         "max_score": 74,
         "min_score": 64,
@@ -96,8 +93,7 @@
           "coverage": 100,
           "interactivity": 75,
           "usefulness": 40
-        },
-        "tier": "C"
+        }
       },
       "reason": "spreadsheet interactivity with full coverage; usefulness is limited",
       "verdict": "good",
@@ -105,7 +101,7 @@
     },
     {
       "expected": {
-        "edu_meter": "5K",
+        "edu_meter": "6K",
         "hard_fail": false,
         "max_score": 69,
         "min_score": 59,
@@ -115,8 +111,7 @@
           "coverage": 28,
           "interactivity": 100,
           "usefulness": 45
-        },
-        "tier": "C"
+        }
       },
       "reason": "high interactivity but low coverage and underspecified attention widget",
       "verdict": "good",
@@ -134,8 +129,7 @@
           "coverage": 100,
           "interactivity": 100,
           "usefulness": 25
-        },
-        "tier": "F"
+        }
       },
       "reason": "hard fail for majority incorrect widgets despite a raw score above 60; mortgage formula errors",
       "verdict": "bad",
@@ -153,8 +147,7 @@
           "coverage": 100,
           "interactivity": 88,
           "usefulness": 22
-        },
-        "tier": "F"
+        }
       },
       "reason": "hard fail for majority incorrect widgets; forward_pass stub and no real gradient descent",
       "verdict": "bad",
@@ -172,8 +165,7 @@
           "coverage": 0,
           "interactivity": 0,
           "usefulness": 0
-        },
-        "tier": "F"
+        }
       },
       "reason": "hard fail with no valid widgets and zero interactivity/usefulness",
       "verdict": "bad",
@@ -191,8 +183,7 @@
           "coverage": 0,
           "interactivity": 83,
           "usefulness": 27
-        },
-        "tier": "F"
+        }
       },
       "reason": "hard fail for majority incorrect widgets plus missing duration and unverifiable formulas",
       "verdict": "bad",
@@ -200,7 +191,7 @@
     },
     {
       "expected": {
-        "edu_meter": "3K",
+        "edu_meter": "4K",
         "hard_fail": false,
         "max_score": 50,
         "min_score": 40,
@@ -210,10 +201,9 @@
           "coverage": 0,
           "interactivity": 75,
           "usefulness": 30
-        },
-        "tier": "F"
+        }
       },
-      "reason": "borderline F without hard fail; no coverage, low usefulness, unverifiable linear plot",
+      "reason": "low-scoring non-hard-fail example; no coverage, low usefulness, unverifiable linear plot",
       "verdict": "bad",
       "vid": "HXJx8j7JpKY"
     }

@@ -399,13 +399,12 @@ def run_one(video_id: str, live: bool = False, title: str = "", use_llm: bool = 
     """Gate → copy → (dry-run) post → verify → log. Always returns the logged entry."""
     entry = {"ts": _now(), "video_id": video_id, "trigger": trigger, "live": live,
              "tweet_id": None, "link": video_page.public_url(video_id), "link_resolved": None,
-             "edu_meter": None, "edu_meter_tier": None, "quality_score": None,
+             "edu_meter": None, "quality_score": None,
              "rubric_version": None, "judge_model": None}
     found = load_eval(video_id)
     if isinstance(found, dict):
         entry.update(
             edu_meter=found.get("edu_meter"),
-            edu_meter_tier=found.get("tier"),
             quality_score=found.get("score"),
             rubric_version=found.get("rubric_version"),
             judge_model=found.get("judge_model") or None,

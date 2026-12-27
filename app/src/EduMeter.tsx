@@ -1,6 +1,6 @@
 import type { CSSProperties, MouseEvent } from 'react'
 import { useId } from 'react'
-import { TOP_GRADE, meterInfo, normalizeTier } from './meter.js'
+import { TOP_GRADE, meterInfo } from './meter.js'
 import { qualityPath } from './route.js'
 import './EduMeter.css'
 
@@ -40,19 +40,17 @@ export const goQuality = (vid?: string | null): void => {
 
 export interface EduMeterProps {
   value: string | number | null | undefined
-  tier?: string | null
   vid?: string
   href?: string
   size?: MeterSize
   T?: Theme
 }
 
-export default function EduMeter({ value, tier, vid, href, size = 'card', T }: EduMeterProps) {
+export default function EduMeter({ value, vid, href, size = 'card', T }: EduMeterProps) {
   const gradId = useId().replace(/[^a-zA-Z0-9_-]/g, '')
   const discId = `${gradId}disc`
   const info = meterInfo(value)
   if (!info) return null
-  const resolvedTier = normalizeTier(tier, info.level) ?? info.tier
   const top = info.level === TOP_GRADE
   const target = href ?? qualityPath(vid ?? undefined)
   const customHref = href !== undefined
@@ -64,7 +62,7 @@ export default function EduMeter({ value, tier, vid, href, size = 'card', T }: E
     '--edu-meter-label': T?.muted ?? '#8b9682',
     '--edu-meter-strong': T?.text ?? '#f2f6ec',
   } as CSSProperties
-  const label = `EDU-METER ${info.label}, ${resolvedTier} tier`
+  const label = `EDU-METER ${info.label}`
   const onClick = (e: MouseEvent<HTMLAnchorElement>) => {
     if (customHref) return
     if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return
@@ -106,18 +104,11 @@ export default function EduMeter({ value, tier, vid, href, size = 'card', T }: E
           })}
           <circle cx={CENTER} cy={CENTER} r={top ? 33 : 34.5} fill={`url(#${discId})`} stroke={top ? ringColour : info.color}
             strokeWidth={top ? 1.8 : 1.2} strokeOpacity={top ? 1 : 0.45} />
-          <text className="edu-meter__numeral" x={CENTER} y={size === 'sm' ? 60 : 56} textAnchor="middle"
+          <text className="edu-meter__numeral" x={CENTER} y={CENTER} textAnchor="middle"
             dominantBaseline="central" fontFamily={mono} fontWeight={800} fontSize={size === 'sm' ? 30 : 29}
             letterSpacing="-1" fill={top ? `url(#${gradId})` : info.color}>
             {info.label}
           </text>
-          {size !== 'sm' && (
-            <text className="edu-meter__tier" x={CENTER} y={78} textAnchor="middle" dominantBaseline="central"
-              fontFamily={mono} fontWeight={700} fontSize="9.5" letterSpacing="1.1"
-              fill={top ? '#ffe6a3' : info.color} opacity="0.95">
-              {`${resolvedTier} TIER`}
-            </text>
-          )}
         </svg>
         {top && <span className="edu-meter__sweep" aria-hidden="true" />}
       </span>

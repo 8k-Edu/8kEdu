@@ -171,17 +171,17 @@ def test_interactivity_scores_and_table() -> None:
 
 
 @pytest.mark.parametrize("score,expected", [
-    (100, ("8K", "S")), (90, ("8K", "S")), (89, ("7K", "A")), (80, ("7K", "A")),
-    (79, ("6K", "B")), (70, ("6K", "B")), (69, ("5K", "C")), (60, ("5K", "C")),
-    (59, ("4K", "D")), (50, ("4K", "D")), (49, ("3K", "F")), (35, ("3K", "F")),
-    (34, ("2K", "F")), (20, ("2K", "F")), (19, ("1K", "F")), (0, ("1K", "F")),
+    (100, "8K"), (80, "8K"), (79, "7K"), (70, "7K"),
+    (69, "6K"), (60, "6K"), (59, "5K"), (50, "5K"),
+    (49, "4K"), (40, "4K"), (39, "3K"), (30, "3K"),
+    (29, "2K"), (20, "2K"), (19, "1K"), (0, "1K"),
 ])
-def test_meter_mapping_boundaries(score: int, expected: tuple[str, str]) -> None:
+def test_meter_mapping_boundaries(score: int, expected: str) -> None:
     assert quality.meter_for(score) == expected
 
 
-def test_hard_fail_forces_1k_f() -> None:
-    assert quality.meter_for(99, hard_fail=True) == ("1K", "F")
+def test_hard_fail_forces_1k() -> None:
+    assert quality.meter_for(99, hard_fail=True) == "1K"
 
 
 def test_evaluate_all_dimensions_and_output_shape() -> None:
@@ -204,7 +204,7 @@ def test_evaluate_all_dimensions_and_output_shape() -> None:
     assert result["subscores"] == {
         "correctness": 83, "interactivity": 92, "usefulness": 73, "coverage": 100}
     assert result["score"] == 85
-    assert result["edu_meter"] == "7K" and result["tier"] == "A"
+    assert result["edu_meter"] == "8K"
     assert result["weights"] == {
         "correctness": 40, "interactivity": 20, "usefulness": 25, "coverage": 15}
     assert result["widgets"] == {
@@ -244,7 +244,7 @@ def test_zero_valid_widgets_hard_fail_and_missing_concepts_error() -> None:
     judge = FakeJudge()
     result = quality.evaluate_video(VID, _artifacts(invalid), judge=judge)
     assert result["status"] == "ok"
-    assert result["edu_meter"] == "1K" and result["tier"] == "F"
+    assert result["edu_meter"] == "1K"
     assert result["subscores"]["interactivity"] == 0
     assert result["evidence"]["hard_fail"] is True
     assert "no valid widgets" in result["evidence"]["hard_fail_reasons"]
@@ -253,7 +253,7 @@ def test_zero_valid_widgets_hard_fail_and_missing_concepts_error() -> None:
 
     missing = quality.evaluate_video(VID, _artifacts([]), judge=judge)
     assert missing["status"] == "error"
-    assert missing["score"] is None and missing["edu_meter"] is None and missing["tier"] is None
+    assert missing["score"] is None and missing["edu_meter"] is None
     assert missing["subscores"] == {
         "correctness": 0, "interactivity": 0, "usefulness": 0, "coverage": 0}
     assert "missing concepts" in missing["evidence"]["error"]
@@ -287,7 +287,7 @@ def test_majority_low_correctness_hard_fails() -> None:
         VID, _artifacts(specs), judge=FakeJudge(correctness=40, usefulness=90))
     assert result["status"] == "ok"
     assert result["score"] > 50
-    assert result["edu_meter"] == "1K" and result["tier"] == "F"
+    assert result["edu_meter"] == "1K"
     assert result["evidence"]["hard_fail"] is True
     assert any("majority" in reason for reason in result["evidence"]["hard_fail_reasons"])
 
@@ -544,7 +544,7 @@ def test_evaluate_reports_judge_unavailable_without_grade() -> None:
     artifacts = _artifacts([_spec("softmax", 60.0, "A")])
     result = quality.evaluate_video(VID, artifacts, judge=FakeJudge(fail="widget"))
     assert result["status"] == "judge_unavailable"
-    assert result["score"] is None and result["edu_meter"] is None and result["tier"] is None
+    assert result["score"] is None and result["edu_meter"] is None
     assert result["subscores"] == {
         "correctness": 0, "interactivity": 0, "usefulness": 0, "coverage": 0}
     assert "widget judge down" in result["evidence"]["error"]
@@ -591,7 +591,7 @@ def test_save_eval_db_upserts_columns_and_skips_without_url(
         monkeypatch: pytest.MonkeyPatch) -> None:
     result = {
         "vid": VID, "rubric_version": quality.RUBRIC_VERSION, "status": "ok",
-        "score": 85, "edu_meter": "7K", "tier": "A",
+        "score": 85, "edu_meter": "8K",
         "subscores": {"correctness": 83, "interactivity": 92,
                       "usefulness": 73, "coverage": 100},
         "important_moments": [], "widgets": {"total": 1, "valid": 1},
@@ -614,19 +614,19 @@ def test_save_eval_db_upserts_columns_and_skips_without_url(
     sql, params = conn.log[0]
     assert "insert into public.video_evals" in sql
     assert "on conflict (vid, rubric_version) do update" in sql
-    for column in ("vid", "rubric_version", "status", "score", "edu_meter", "tier",
+    for column in ("vid", "rubric_version", "status", "score", "edu_meter",
                    "subscores", "important_moments", "widgets", "evidence",
                    "strengths", "issues", "input_hash", "judge_model",
                    "runtime_ms", "created_at"):
         assert column in sql
     assert "strengths=excluded.strengths" in sql and "issues=excluded.issues" in sql
-    assert len(params) == 16
+    assert len(params) == 15
     assert params[0] == VID and params[2] == "ok"
-    assert isinstance(params[6], psycopg2.extras.Json)
+    assert isinstance(params[5], psycopg2.extras.Json)
+    assert isinstance(params[9], psycopg2.extras.Json)
     assert isinstance(params[10], psycopg2.extras.Json)
-    assert isinstance(params[11], psycopg2.extras.Json)
-    assert params[10].adapted == ["good"]
-    assert params[11].adapted == ["minor"]
+    assert params[9].adapted == ["good"]
+    assert params[10].adapted == ["minor"]
 
     db_conn = _FakeConn()
     monkeypatch.setenv("SUPABASE_DB_URL", "postgresql://user:pass@localhost/db")
@@ -733,7 +733,6 @@ def test_score_video_writes_eval_db_row_and_usage_event(
     assert metadata["rubric_version"] == quality.RUBRIC_VERSION
     assert metadata["score"] == result["score"]
     assert metadata["edu_meter"] == result["edu_meter"]
-    assert metadata["tier"] == result["tier"]
     assert metadata["judge_calls"] == result["judge_calls"]
     assert metadata["usage"]["total_tokens"] > 0
     assert isinstance(metadata["warnings"], list)

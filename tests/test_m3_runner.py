@@ -104,8 +104,7 @@ def test_run_candidate_reads_eval_and_maps_scores(tmp_path):
     eval_path.write_text(json.dumps({
         "status": "ok",
         "score": 83,
-        "edu_meter": "7K",
-        "tier": "A",
+        "edu_meter": "8K",
         "subscores": {"correctness": 90, "interactivity": 90,
                       "usefulness": 67, "coverage": 83},
         "runtime_ms": 12345,
@@ -115,7 +114,7 @@ def test_run_candidate_reads_eval_and_maps_scores(tmp_path):
         parsed, backend="openai", data=tmp_path, root=tmp_path,
         execute_fn=lambda argv, timeout: (0, "", ""))
     assert result["status"] == "ok"
-    assert (result["score"], result["edu_meter"], result["tier"]) == (83, "7K", "A")
+    assert (result["score"], result["edu_meter"]) == (83, "8K")
     assert result["runtime_s"] == 12.35
     assert result["errors"] == []
     assert result["returncode"] == 0

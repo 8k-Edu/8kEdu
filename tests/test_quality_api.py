@@ -7,13 +7,13 @@ from catalog import api
 def test_card_query_carries_latest_edu_meter():
     assert "edu_meter" in api.CARD
     assert "video_evals" in api.CARD
-    assert "ev.tier as edu_meter_tier" in api.CARD
+    assert "edu_meter_tier" not in api.CARD
 
 
 def test_quality_eval_returns_public_shape(monkeypatch):
     monkeypatch.setattr(api, "_query", lambda *a, **k: {
         "vid": "fNk_zzaMoSs", "rubric_version": "edu-meter-v1", "score": 84,
-        "edu_meter": "7K", "tier": "A",
+        "edu_meter": "8K",
         "subscores": {"correctness": 85, "interactivity": 80, "usefulness": 83, "coverage": 72},
         "important_moments": [{"start": 0, "end": 60, "label": "Vectors", "weight": 2, "covered": True}],
         "widgets": {"total": 10, "valid": 9, "types": {"function_plot": 4}},
@@ -23,7 +23,7 @@ def test_quality_eval_returns_public_shape(monkeypatch):
     })
     out = cast(dict[str, Any], api.quality_eval("fNk_zzaMoSs"))
     assert out["ok"] is True
-    assert out["edu_meter"] == "7K" and out["tier"] == "A"
+    assert out["edu_meter"] == "8K" and "tier" not in out
     assert out["subscores"]["correctness"] == 85
     assert out["weights"] == {"correctness": 40, "interactivity": 20, "usefulness": 25, "coverage": 15}
     assert out["scored_at"] == "2026-12-26T12:00:00+00:00"

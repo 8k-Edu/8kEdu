@@ -13,7 +13,7 @@
     {
       "channel": "",
       "duration_s": null,
-      "edu_meter": "5K",
+      "edu_meter": "6K",
       "frames_available": 0,
       "hard_fail": false,
       "hard_fail_reasons": [],
@@ -35,7 +35,6 @@
         "interactivity": 90,
         "usefulness": 59
       },
-      "tier": "C",
       "title": "How Much Cash Flow Should Your Rental Properties Produce?",
       "transcript_cues": 0,
       "video_id": "hufXoUBiTY0",
@@ -44,7 +43,7 @@
     {
       "channel": "",
       "duration_s": null,
-      "edu_meter": "5K",
+      "edu_meter": "6K",
       "frames_available": 0,
       "hard_fail": false,
       "hard_fail_reasons": [],
@@ -67,7 +66,6 @@
         "interactivity": 92,
         "usefulness": 57
       },
-      "tier": "C",
       "title": "Are Dividend Investments A Good Idea?",
       "transcript_cues": 0,
       "video_id": "Op022xEZDbk",
@@ -76,7 +74,7 @@
     {
       "channel": "",
       "duration_s": 780.0,
-      "edu_meter": "5K",
+      "edu_meter": "6K",
       "frames_available": 79,
       "hard_fail": false,
       "hard_fail_reasons": [],
@@ -97,7 +95,6 @@
         "interactivity": 100,
         "usefulness": 42
       },
-      "tier": "C",
       "title": "How to Buy a House in 2026 Step By Step - ALL First Time Buyers Need to WATCH THIS!",
       "transcript_cues": 0,
       "video_id": "991Sw9U9nQU",
@@ -106,7 +103,7 @@
     {
       "channel": "",
       "duration_s": 190.17,
-      "edu_meter": "5K",
+      "edu_meter": "6K",
       "frames_available": 0,
       "hard_fail": false,
       "hard_fail_reasons": [],
@@ -127,7 +124,6 @@
         "interactivity": 88,
         "usefulness": 32
       },
-      "tier": "C",
       "title": "How To Cook A Perfect Risotto",
       "transcript_cues": 50,
       "video_id": "NKtR3KpS83w",
@@ -147,7 +143,6 @@
       "judge_model": "",
       "reasons": [
         "quality score 4 below post threshold 60",
-        "EDU-METER F tier (1K)",
         "hard fail: no valid widgets"
       ],
       "rubric_version": "edu-meter-v1",
@@ -159,7 +154,6 @@
         "interactivity": 0,
         "usefulness": 0
       },
-      "tier": "F",
       "title": "Your Guide to Perfect Home Espresso",
       "transcript_cues": 0,
       "video_id": "1HKrqlZmYwM",
@@ -177,7 +171,6 @@
       "judge_model": "glm-5.3-flash",
       "reasons": [
         "quality score 38 below post threshold 60",
-        "EDU-METER F tier (1K)",
         "hard fail: majority of sampled widgets judged incorrect (2/2 below 50)"
       ],
       "rubric_version": "edu-meter-v1",
@@ -189,7 +182,6 @@
         "interactivity": 75,
         "usefulness": 25
       },
-      "tier": "F",
       "title": "How to Make a Classic French Omelette, According to a Michelin-Starred Chef",
       "transcript_cues": 0,
       "video_id": "bF4bp-lRbDg",
@@ -207,7 +199,6 @@
       "judge_model": "glm-5.3-flash",
       "reasons": [
         "quality score 43 below post threshold 60",
-        "EDU-METER F tier (1K)",
         "hard fail: majority of sampled widgets judged incorrect (3/3 below 50)"
       ],
       "rubric_version": "edu-meter-v1",
@@ -219,7 +210,6 @@
         "interactivity": 83,
         "usefulness": 27
       },
-      "tier": "F",
       "title": "Couch to 5K: EVERYTHING You Need To Know (with Training Plans)",
       "transcript_cues": 0,
       "video_id": "_1b-0Vlmfa4",
@@ -228,14 +218,13 @@
     {
       "channel": "",
       "duration_s": null,
-      "edu_meter": "3K",
+      "edu_meter": "4K",
       "frames_available": 0,
       "hard_fail": false,
       "hard_fail_reasons": [],
       "judge_model": "glm-5.3-flash",
       "reasons": [
-        "quality score 44 below post threshold 60",
-        "EDU-METER F tier (3K)"
+        "quality score 44 below post threshold 60"
       ],
       "rubric_version": "edu-meter-v1",
       "score": 44,
@@ -246,7 +235,6 @@
         "interactivity": 75,
         "usefulness": 25
       },
-      "tier": "F",
       "title": "",
       "transcript_cues": 0,
       "video_id": "9-ODDKHRVkA",
@@ -255,14 +243,13 @@
     {
       "channel": " Windsor (aka Full Windsor or Double Windsor) ",
       "duration_s": null,
-      "edu_meter": "3K",
+      "edu_meter": "4K",
       "frames_available": 0,
       "hard_fail": false,
       "hard_fail_reasons": [],
       "judge_model": "glm-5.3-flash",
       "reasons": [
-        "quality score 45 below post threshold 60",
-        "EDU-METER F tier (3K)"
+        "quality score 45 below post threshold 60"
       ],
       "rubric_version": "edu-meter-v1",
       "score": 45,
@@ -273,7 +260,6 @@
         "interactivity": 75,
         "usefulness": 30
       },
-      "tier": "F",
       "title": "How to Tie a Tie ",
       "transcript_cues": 0,
       "video_id": "HXJx8j7JpKY",
@@ -282,7 +268,7 @@
     {
       "channel": " Epicurious 101",
       "duration_s": null,
-      "edu_meter": "4K",
+      "edu_meter": "5K",
       "frames_available": 0,
       "hard_fail": false,
       "hard_fail_reasons": [],
@@ -299,7 +285,6 @@
         "interactivity": 67,
         "usefulness": 38
       },
-      "tier": "D",
       "title": "The Best Way To Make Pasta From Scratch ",
       "transcript_cues": 0,
       "video_id": "EnXb1u9UoBU",
@@ -308,7 +293,7 @@
     {
       "channel": "",
       "duration_s": null,
-      "edu_meter": "4K",
+      "edu_meter": "5K",
       "frames_available": 0,
       "hard_fail": false,
       "hard_fail_reasons": [],
@@ -325,7 +310,6 @@
         "interactivity": 92,
         "usefulness": 30
       },
-      "tier": "D",
       "title": "How To Run YOUR FIRST 5k! (Training and Secret Tips)",
       "transcript_cues": 0,
       "video_id": "ToeioB7tbbQ",
@@ -334,7 +318,7 @@
     {
       "channel": " WSJ",
       "duration_s": null,
-      "edu_meter": "4K",
+      "edu_meter": "5K",
       "frames_available": 0,
       "hard_fail": false,
       "hard_fail_reasons": [],
@@ -351,7 +335,6 @@
         "interactivity": 100,
         "usefulness": 38
       },
-      "tier": "D",
       "title": "Why Bond Yields Are a Key Economic Barometer ",
       "transcript_cues": 0,
       "video_id": "7x8vIvwYzFg",
@@ -360,7 +343,7 @@
     {
       "channel": "",
       "duration_s": 340.0,
-      "edu_meter": "4K",
+      "edu_meter": "5K",
       "frames_available": 1,
       "hard_fail": false,
       "hard_fail_reasons": [],
@@ -377,7 +360,6 @@
         "interactivity": 100,
         "usefulness": 30
       },
-      "tier": "D",
       "title": "How to Buy Your First Rental Property in 2025 (Step-by-Step Guide!)",
       "transcript_cues": 0,
       "video_id": "_yhQg5gFTtQ",
@@ -386,7 +368,7 @@
     {
       "channel": "",
       "duration_s": 14488.0,
-      "edu_meter": "4K",
+      "edu_meter": "5K",
       "frames_available": 0,
       "hard_fail": false,
       "hard_fail_reasons": [],
@@ -403,7 +385,6 @@
         "interactivity": 96,
         "usefulness": 36
       },
-      "tier": "D",
       "title": "Let's reproduce GPT-2 (124M)",
       "transcript_cues": 6049,
       "video_id": "l8pRSuU81PU",
@@ -421,7 +402,6 @@
       "judge_model": "glm-5.3-flash",
       "reasons": [
         "quality score 54 below post threshold 60",
-        "EDU-METER F tier (1K)",
         "hard fail: majority of sampled widgets judged incorrect (2/2 below 50)"
       ],
       "rubric_version": "edu-meter-v1",
@@ -433,7 +413,6 @@
         "interactivity": 88,
         "usefulness": 22
       },
-      "tier": "F",
       "title": "Gradient Descent in 3 minutes",
       "transcript_cues": 44,
       "video_id": "qg4PchTECck",
@@ -442,7 +421,7 @@
     {
       "channel": "",
       "duration_s": null,
-      "edu_meter": "4K",
+      "edu_meter": "5K",
       "frames_available": 0,
       "hard_fail": false,
       "hard_fail_reasons": [],
@@ -459,7 +438,6 @@
         "interactivity": 75,
         "usefulness": 55
       },
-      "tier": "D",
       "title": "How to Start 5k Run Training in 2024: Absolute Beginners Guide",
       "transcript_cues": 0,
       "video_id": "oLjatOYru1k",
@@ -476,7 +454,6 @@
       ],
       "judge_model": "glm-5.3-flash",
       "reasons": [
-        "EDU-METER F tier (1K)",
         "hard fail: majority of sampled widgets judged incorrect (3/3 below 50)"
       ],
       "rubric_version": "edu-meter-v1",
@@ -488,7 +465,6 @@
         "interactivity": 100,
         "usefulness": 25
       },
-      "tier": "F",
       "title": "Dave Ramsey's 7 Tips For First-Time Home Buyers",
       "transcript_cues": 0,
       "video_id": "HLEEwG3dNcg",
@@ -499,7 +475,7 @@
     {
       "channel": "",
       "duration_s": 866.2,
-      "edu_meter": "6K",
+      "edu_meter": "7K",
       "fallback_order": 1,
       "frames_available": 0,
       "hard_fail": false,
@@ -522,7 +498,6 @@
         "interactivity": 100,
         "usefulness": 55
       },
-      "tier": "B",
       "title": "Index Funds for Beginners: A Step-by-Step Guide to Passive Investing",
       "transcript_cues": 160,
       "video_id": "mrKKW3riVIA",
@@ -531,7 +506,7 @@
     {
       "channel": "",
       "duration_s": null,
-      "edu_meter": "6K",
+      "edu_meter": "7K",
       "fallback_order": 2,
       "frames_available": 0,
       "hard_fail": false,
@@ -555,7 +530,6 @@
         "interactivity": 100,
         "usefulness": 80
       },
-      "tier": "B",
       "title": "How to Analyze a Rental Property (No Calculators or Spreadsheets Needed!)",
       "transcript_cues": 0,
       "video_id": "ExFWAYXr11s",
@@ -564,7 +538,7 @@
     {
       "channel": "",
       "duration_s": 320.0,
-      "edu_meter": "5K",
+      "edu_meter": "6K",
       "fallback_order": 3,
       "frames_available": 33,
       "hard_fail": false,
@@ -587,7 +561,6 @@
         "interactivity": 75,
         "usefulness": 40
       },
-      "tier": "C",
       "title": "Excel: Cell Alignment & Formatting",
       "transcript_cues": 0,
       "video_id": "5IgOP7Lpk5g",
@@ -596,7 +569,7 @@
     {
       "channel": "",
       "duration_s": 264.28,
-      "edu_meter": "5K",
+      "edu_meter": "6K",
       "fallback_order": 4,
       "frames_available": 0,
       "hard_fail": false,
@@ -619,7 +592,6 @@
         "interactivity": 75,
         "usefulness": 53
       },
-      "tier": "C",
       "title": "Neural Networks Explained in 5 minutes",
       "transcript_cues": 41,
       "video_id": "jmmW0F0biz0",
@@ -628,7 +600,7 @@
     {
       "channel": "",
       "duration_s": 902.37,
-      "edu_meter": "5K",
+      "edu_meter": "6K",
       "fallback_order": 5,
       "frames_available": 2,
       "hard_fail": false,
@@ -650,7 +622,6 @@
         "interactivity": 100,
         "usefulness": 45
       },
-      "tier": "C",
       "title": "Illustrated Guide to Transformers Neural Network: A step by step explanation",
       "transcript_cues": 191,
       "video_id": "4Bdc55j80l8",
@@ -679,8 +650,7 @@
       "dry_run": {
         "chars": 199,
         "copy_source": "template",
-        "edu_meter": "7K",
-        "edu_meter_tier": "A",
+        "edu_meter": "8K",
         "judge_model": "glm-5.3-flash",
         "link": "https://8kedu.com/v/kCc8FmEb1nY",
         "link_resolved": true,
@@ -697,7 +667,7 @@
         "video_id": "kCc8FmEb1nY"
       },
       "duration_s": 6981.48,
-      "edu_meter": "7K",
+      "edu_meter": "8K",
       "frames_available": 0,
       "hard_fail": false,
       "hard_fail_reasons": [],
@@ -731,7 +701,6 @@
         "interactivity": 90,
         "usefulness": 67
       },
-      "tier": "A",
       "title": "Let's build GPT: from scratch, in code, spelled out.",
       "transcript_cues": 2955,
       "video_id": "kCc8FmEb1nY",

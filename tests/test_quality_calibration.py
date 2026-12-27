@@ -52,14 +52,13 @@ def test_backlog_calibration_verdicts_match_fixture():
         hard_fail = bool(result["evidence"].get("hard_fail"))
         assert hard_fail == metrics["hard_fail"]
         assert result["subscores"] == metrics["subscores"]
-        meter, tier = quality.meter_for(score, hard_fail)
+        meter = quality.meter_for(score, hard_fail)
         assert meter == metrics["edu_meter"] == result["edu_meter"]
-        assert tier == metrics["tier"] == result["tier"]
         assert metrics["min_score"] <= score <= metrics["max_score"]
         if expected["verdict"] == "good":
-            assert not hard_fail and tier in {"S", "A", "B", "C"}
+            assert not hard_fail and int(meter[0]) >= 5
         else:
-            assert tier == "F" or hard_fail
+            assert hard_fail or int(meter[0]) <= 4
 
 
 @pytest.mark.parametrize("vid", [
@@ -69,4 +68,4 @@ def test_bad_examples_do_not_grade_as_good(vid: str):
     fixture = _load("calibration-v1.json")
     item = next(entry for entry in fixture["videos"] if entry["vid"] == vid)
     assert item["verdict"] == "bad"
-    assert item["expected"]["tier"] == "F"
+    assert item["expected"]["edu_meter"][0] in "1234"

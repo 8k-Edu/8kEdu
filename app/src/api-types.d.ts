@@ -90,7 +90,6 @@ export interface CatalogCard {
   transcript: TranscriptState
   sources: string[]
   edu_meter?: string | null
-  edu_meter_tier?: string | null
 }
 
 export interface QualitySubscores {
@@ -126,7 +125,6 @@ export interface QualityReport {
   ok: true
   vid: string
   edu_meter: string
-  tier: string
   score: number
   rubric_version: string
   scored_at: string

@@ -7,7 +7,6 @@ create table if not exists public.video_evals (
   status text not null default 'ok',
   score integer,
   edu_meter text,
-  tier text,
   subscores jsonb not null default '{}'::jsonb,
   important_moments jsonb not null default '[]'::jsonb,
   widgets jsonb not null default '{}'::jsonb,

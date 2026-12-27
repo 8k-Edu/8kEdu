@@ -213,7 +213,7 @@ export default function StudyGuide({ videoId }: StudyGuideProps) {
           </div>
           {card?.edu_meter && (
             <div style={{ flex: '0 0 auto' }}>
-              <EduMeter T={T} value={card.edu_meter} tier={card.edu_meter_tier} vid={videoId} size={narrow ? 'sm' : 'card'} />
+              <EduMeter T={T} value={card.edu_meter} vid={videoId} size={narrow ? 'sm' : 'card'} />
             </div>
           )}
         </div>

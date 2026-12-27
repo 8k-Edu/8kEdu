@@ -62,8 +62,7 @@ def _write_eval(root, vid=VID, **overrides):
         "rubric_version": quality.RUBRIC_VERSION,
         "status": "ok",
         "score": 83,
-        "edu_meter": "7K",
-        "tier": "A",
+        "edu_meter": "8K",
         "subscores": {"correctness": 90, "usefulness": 67,
                       "interactivity": 90, "coverage": 83},
         "judge_model": "fake-judge",
@@ -129,7 +128,7 @@ def test_gate_falls_back_to_transcript_for_duration(data):
 
 def test_gate_refuses_a_low_quality_score(data):
     _video(data)
-    _write_eval(data, score=54, edu_meter="4K", tier="D")
+    _write_eval(data, score=54, edu_meter="5K")
     assert xpost.gate(VID) == ["quality score 54 below minimum 60"]
 
 
@@ -151,13 +150,13 @@ def test_gate_refuses_a_stale_rubric_score(data):
 
 def test_gate_refuses_judge_unavailable_without_a_grade(data):
     _video(data)
-    _write_eval(data, status="judge_unavailable", score=None, edu_meter=None, tier=None)
+    _write_eval(data, status="judge_unavailable", score=None, edu_meter=None)
     assert xpost.gate(VID) == ["EDU-METER eval status is judge_unavailable"]
 
 
 def test_gate_refuses_missing_or_invalid_score(data):
     _video(data)
-    _write_eval(data, score=None, edu_meter=None, tier=None)
+    _write_eval(data, score=None, edu_meter=None)
     reasons = xpost.gate(VID)
     assert reasons and "score" in reasons[0]
     _write_eval(data, score=101)
@@ -179,7 +178,7 @@ def test_gate_threshold_is_configurable_by_env(data, monkeypatch):
 
 def test_gate_passes_at_default_threshold_boundary(data):
     _video(data)
-    _write_eval(data, score=60, edu_meter="5K", tier="C")
+    _write_eval(data, score=60, edu_meter="6K")
     assert xpost.gate(VID) == []
 
 
@@ -358,12 +357,11 @@ def test_gate_failure_skips_logs_and_never_touches_x(data):
 
 def test_low_score_is_skipped_and_logged_with_eval_fields(data):
     _video(data)
-    _write_eval(data, score=54, edu_meter="4K", tier="D", judge_model="judge-x")
+    _write_eval(data, score=54, edu_meter="5K", judge_model="judge-x")
     entry = xpost.run_one(VID, live=True, use_llm=False, log=lambda _: None)
     assert entry["status"] == "skipped"
     assert entry["reasons"] == ["quality score 54 below minimum 60"]
-    assert entry["quality_score"] == 54 and entry["edu_meter"] == "4K"
-    assert entry["edu_meter_tier"] == "D"
+    assert entry["quality_score"] == 54 and entry["edu_meter"] == "5K"
     assert entry["rubric_version"] == quality.RUBRIC_VERSION
     assert entry["judge_model"] == "judge-x"
     assert xpost.recent()[0]["status"] == "skipped"
@@ -371,21 +369,21 @@ def test_low_score_is_skipped_and_logged_with_eval_fields(data):
 
 def test_judge_unavailable_skip_carries_no_score(data):
     _video(data)
-    _write_eval(data, status="judge_unavailable", score=None, edu_meter=None, tier=None,
+    _write_eval(data, status="judge_unavailable", score=None, edu_meter=None,
                 judge_model="")
     entry = xpost.run_one(VID, live=True, use_llm=False, log=lambda _: None)
     assert entry["status"] == "skipped"
     assert entry["reasons"] == ["EDU-METER eval status is judge_unavailable"]
     assert entry["quality_score"] is None and entry["edu_meter"] is None
-    assert entry["edu_meter_tier"] is None and entry["judge_model"] is None
+    assert entry["judge_model"] is None
 
 
 def test_high_score_dry_run_logs_eval_metadata(data):
     _video(data)
-    _write_eval(data, score=95, edu_meter="8K", tier="S", judge_model="glm-5.3-flash")
+    _write_eval(data, score=95, edu_meter="8K", judge_model="glm-5.3-flash")
     entry = xpost.run_one(VID, use_llm=False, log=lambda _: None)
     assert entry["status"] == "dry_run"
-    assert entry["edu_meter"] == "8K" and entry["edu_meter_tier"] == "S"
+    assert entry["edu_meter"] == "8K"
     assert entry["quality_score"] == 95
     assert entry["rubric_version"] == quality.RUBRIC_VERSION
     assert entry["judge_model"] == "glm-5.3-flash"

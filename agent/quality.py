@@ -45,15 +45,15 @@ TRANSCRIPT_WINDOW_CHARS = 1500
 MOMENT_TRANSCRIPT_CHARS = 20000
 DURATION_SLACK_S = 5.0
 
-METER_BANDS: tuple[tuple[int, str, str], ...] = (
-    (90, "8K", "S"),
-    (80, "7K", "A"),
-    (70, "6K", "B"),
-    (60, "5K", "C"),
-    (50, "4K", "D"),
-    (35, "3K", "F"),
-    (20, "2K", "F"),
-    (0, "1K", "F"),
+METER_BANDS: tuple[tuple[int, str], ...] = (
+    (80, "8K"),
+    (70, "7K"),
+    (60, "6K"),
+    (50, "5K"),
+    (40, "4K"),
+    (30, "3K"),
+    (20, "2K"),
+    (0, "1K"),
 )
 METER_ORDER = ("8K", "7K", "6K", "5K", "4K", "3K", "2K", "1K")
 
@@ -207,14 +207,14 @@ def _short_error(error: BaseException) -> str:
     return redact(error, 240)
 
 
-def meter_for(score: int | float, hard_fail: bool = False) -> tuple[str, str]:
+def meter_for(score: int | float, hard_fail: bool = False) -> str:
     if hard_fail:
-        return "1K", "F"
+        return "1K"
     value = float(score)
-    for floor, meter, tier in METER_BANDS:
+    for floor, meter in METER_BANDS:
         if value >= floor:
-            return meter, tier
-    return "1K", "F"
+            return meter
+    return "1K"
 
 
 edu_meter_for = meter_for
@@ -1129,7 +1129,6 @@ def _base_result(video_id: str, created_at: str, input_hash: str) -> dict[str, A
         "status": "ok",
         "score": None,
         "edu_meter": None,
-        "tier": None,
         "subscores": {"correctness": 0, "interactivity": 0, "usefulness": 0, "coverage": 0},
         "weights": dict(WEIGHTS),
         "widgets": {"total": 0, "valid": 0, "types": {}, "judged": 0, "sampled": []},
@@ -1231,7 +1230,6 @@ def _judge_unavailable(result: dict[str, Any], error: str, evidence: dict[str, A
     result["status"] = "judge_unavailable"
     result["score"] = None
     result["edu_meter"] = None
-    result["tier"] = None
     result["subscores"] = {"correctness": 0, "interactivity": 0, "usefulness": 0, "coverage": 0}
     result["issues"] = [f"judge unavailable: {error}"]
     result["strengths"] = []
@@ -1331,7 +1329,6 @@ def evaluate_video(video_id: str, artifacts: Artifacts | None = None, *,
         result["status"] = "error"
         result["score"] = None
         result["edu_meter"] = None
-        result["tier"] = None
         result["issues"] = [error]
         evidence["error"] = error
         if not any("concepts" in warning.lower() for warning in warnings):
@@ -1363,7 +1360,6 @@ def evaluate_video(video_id: str, artifacts: Artifacts | None = None, *,
         result["subscores"] = subscores
         result["score"] = _weighted_total(subscores)
         result["edu_meter"] = "1K"
-        result["tier"] = "F"
         result["issues"] = _build_issues(reasons, flags, structural, [])
         result["strengths"] = _build_strengths(
             structural_score, len(specs), 0, [], None, None, 0.0)
@@ -1523,11 +1519,10 @@ def evaluate_video(video_id: str, artifacts: Artifacts | None = None, *,
     }
     total = _weighted_total(subscores)
     hard_fail = bool(reasons)
-    meter, tier = meter_for(total, hard_fail=hard_fail)
+    meter = meter_for(total, hard_fail=hard_fail)
     result["status"] = "ok"
     result["score"] = total
     result["edu_meter"] = meter
-    result["tier"] = tier
     result["subscores"] = subscores
     result["judge_model"] = ",".join(models_used)
     result["judge_calls"] = judge_calls
@@ -1577,12 +1572,12 @@ def save_eval_db(result: Mapping[str, Any], conn: Any | None = None) -> bool:
     jsonb = psycopg2.extras.Json
     sql = (
         "insert into public.video_evals "
-        "(vid, rubric_version, status, score, edu_meter, tier, subscores, important_moments, "
+        "(vid, rubric_version, status, score, edu_meter, subscores, important_moments, "
         "widgets, evidence, strengths, issues, input_hash, judge_model, runtime_ms, created_at) "
-        "values (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) "
+        "values (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) "
         "on conflict (vid, rubric_version) do update set "
         "status=excluded.status, score=excluded.score, edu_meter=excluded.edu_meter, "
-        "tier=excluded.tier, subscores=excluded.subscores, "
+        "subscores=excluded.subscores, "
         "important_moments=excluded.important_moments, widgets=excluded.widgets, "
         "evidence=excluded.evidence, strengths=excluded.strengths, issues=excluded.issues, "
         "input_hash=excluded.input_hash, judge_model=excluded.judge_model, "
@@ -1594,7 +1589,6 @@ def save_eval_db(result: Mapping[str, Any], conn: Any | None = None) -> bool:
         result.get("status"),
         result.get("score"),
         result.get("edu_meter"),
-        result.get("tier"),
         jsonb(result.get("subscores") or {}),
         jsonb(result.get("important_moments") or []),
         jsonb(result.get("widgets") or {}),
@@ -1716,7 +1710,6 @@ def _log_eval_usage(result: Mapping[str, Any], video_id: str) -> None:
                 "rubric_version": result.get("rubric_version", RUBRIC_VERSION),
                 "score": result.get("score"),
                 "edu_meter": result.get("edu_meter"),
-                "tier": result.get("tier"),
                 "judge_calls": result.get("judge_calls", 0),
                 "usage": dict(usage),
                 "warnings": list(warnings_raw) if isinstance(warnings_raw, list) else [],
@@ -1813,7 +1806,6 @@ def _eval_summary(found: Mapping[str, Any], fallback_vid: str,
         "status": status,
         "score": found.get("score") if ok else None,
         "edu_meter": found.get("edu_meter") if ok else None,
-        "tier": found.get("tier") if ok else None,
         "subscores": dict(subscores) if ok and isinstance(subscores, Mapping) else {},
         "judge_model": found.get("judge_model"),
         "created_at": found.get("created_at"),
@@ -2058,9 +2050,9 @@ def render_report(aggregate: Mapping[str, Any]) -> str:
     top = sorted(
         [item for item in results if item.get("status") == "ok"],
         key=lambda item: int(item.get("score") or 0), reverse=True)[:10]
-    lines += ["", "## Top videos", "", "| Video | Meter | Tier | Score |", "|---|---|---|---|"]
+    lines += ["", "## Top videos", "", "| Video | Meter | Score |", "|---|---|---|"]
     for item in top:
-        lines.append(f"| {item.get('vid')} | {item.get('edu_meter')} | {item.get('tier')} | {item.get('score')} |")
+        lines.append(f"| {item.get('vid')} | {item.get('edu_meter')} | {item.get('score')} |")
     issue_counts: dict[str, int] = {}
     for item in results:
         issues = item.get("issues")
@@ -2078,7 +2070,7 @@ def render_report(aggregate: Mapping[str, Any]) -> str:
         "",
         "## All videos",
         "",
-        "| Video | Status | Meter | Tier | Score | C | I | U | Cov | Calls | s | Warnings |",
+        "| Video | Status | Meter | Score | C | I | U | Cov | Calls | s | Warnings |",
         "|---|---|---|---|---|---|---|---|---|---|---|---|",
     ]
     for item in results:
@@ -2086,12 +2078,11 @@ def render_report(aggregate: Mapping[str, Any]) -> str:
         subscores: Mapping[str, Any] = subscores_raw if isinstance(subscores_raw, Mapping) else {}
         score = item.get("score")
         meter = item.get("edu_meter") or "-"
-        tier = item.get("tier") or "-"
         seconds = round(int(item.get("runtime_ms") or 0) / 1000, 1) if _number(item.get("runtime_ms")) else 0.0
         warnings_raw = item.get("warnings")
         warning_len = len(warnings_raw) if isinstance(warnings_raw, list) else 0
         lines.append(
-            f"| {item.get('vid')} | {item.get('status')} | {meter} | {tier} | "
+            f"| {item.get('vid')} | {item.get('status')} | {meter} | "
             f"{score if score is not None else '-'} | {subscores.get('correctness', '-')} | "
             f"{subscores.get('interactivity', '-')} | {subscores.get('usefulness', '-')} | "
             f"{subscores.get('coverage', '-')} | {item.get('judge_calls', 0)} | {seconds} | "
@@ -2102,16 +2093,15 @@ def render_report(aggregate: Mapping[str, Any]) -> str:
 def _print_summary(aggregate: Mapping[str, Any]) -> None:
     results_raw = aggregate.get("results")
     results: list[Mapping[str, Any]] = [item for item in results_raw if isinstance(item, Mapping)] if isinstance(results_raw, list) else []
-    print(f"{'vid':<12} {'meter':<5} {'tier':<4} {'score':<5} {'C/I/U/Cov':<11} {'calls':<5} {'sec':>5}")
+    print(f"{'vid':<12} {'meter':<5} {'score':<5} {'C/I/U/Cov':<11} {'calls':<5} {'sec':>5}")
     for item in results:
         subscores_raw = item.get("subscores")
         subscores: Mapping[str, Any] = subscores_raw if isinstance(subscores_raw, Mapping) else {}
         score = item.get("score")
         meter = str(item.get("edu_meter") or "-")
-        tier = str(item.get("tier") or "-")
         comp = f"{subscores.get('correctness', 0)}/{subscores.get('interactivity', 0)}/{subscores.get('usefulness', 0)}/{subscores.get('coverage', 0)}"
         secs = int(item.get("runtime_ms") or 0) / 1000 if _number(item.get("runtime_ms")) else 0.0
-        print(f"{str(item.get('vid')):<12} {meter:<5} {tier:<4} {str(score if score is not None else '-'):<5} "
+        print(f"{str(item.get('vid')):<12} {meter:<5} {str(score if score is not None else '-'):<5} "
               f"{comp:<11} {str(item.get('judge_calls', 0)):<5} {secs:>5.1f}")
         warnings = item.get("warnings")
         if isinstance(warnings, list):

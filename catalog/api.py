@@ -71,7 +71,7 @@ select v.vid, v.title, v.channel_name, v.duration_s, v.views, v.published,
   ht.why, ht.content_type, coalesce(ht.level, ov.level) as level, ht.shelf_life, ht.score, ht.quote,
   (ht.stats->>'recommenders')::int as recommenders,
   ch.id as channel_id, ch.tier,
-  ev.edu_meter, ev.tier as edu_meter_tier,
+  ev.edu_meter,
   coalesce(j.state, 'pending') as transcript,
   array_remove(array[case when ht.vid is not null then 'hackertube' end,
                      case when tt.vid is not null then 'tristantube' end,
@@ -84,7 +84,7 @@ left join catalog_channel ch on ch.id = coalesce(tt.channel_id, yt.channel_id)
 left join transcript_job j on j.vid = v.vid
 left join catalog_overview ov on ov.vid = v.vid
 left join lateral (
-  select e.edu_meter, e.tier
+  select e.edu_meter
   from public.video_evals e
   where e.vid = v.vid and e.status = 'ok' and e.edu_meter is not null
   order by e.rubric_version desc, e.created_at desc
@@ -432,7 +432,7 @@ def quality_eval(vid: str):
         return JSONResponse(status_code=404, content={"ok": False, "error": "not scored"})
     try:
         row = _query(
-            "select vid, rubric_version, score, edu_meter, tier, subscores, "
+            "select vid, rubric_version, score, edu_meter, subscores, "
             "important_moments, widgets, strengths, issues, judge_model, created_at "
             "from public.video_evals "
             "where vid = %(vid)s and status = 'ok' and edu_meter is not null "
@@ -447,7 +447,6 @@ def quality_eval(vid: str):
         "ok": True,
         "vid": vid,
         "edu_meter": row.get("edu_meter"),
-        "tier": row.get("tier"),
         "score": row.get("score"),
         "rubric_version": row.get("rubric_version"),
         "scored_at": scored.isoformat() if hasattr(scored, "isoformat") else str(scored or ""),

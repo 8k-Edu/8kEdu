@@ -114,7 +114,7 @@ function Card({ T, v, narrow, saved, onSave }: CardProps) {
       display: 'grid', gridTemplateColumns: columns, gap: narrow ? 14 : 22 }}>
       {meter && (
         <div style={{ alignSelf: 'start', display: 'flex', justifyContent: 'center', alignItems: 'flex-start' }}>
-          <EduMeter T={T} value={meter.label} tier={v.edu_meter_tier} vid={v.vid} size={narrow ? 'sm' : 'card'} />
+          <EduMeter T={T} value={meter.label} vid={v.vid} size={narrow ? 'sm' : 'card'} />
         </div>
       )}
       <div style={{ minWidth: 0 }}>

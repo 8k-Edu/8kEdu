@@ -521,7 +521,6 @@ def analysis_report_summary(report: dict[str, Any]) -> dict[str, Any]:
             "status": judge_map.get("status"),
             "score": judge_map.get("score"),
             "edu_meter": judge_map.get("edu_meter"),
-            "tier": judge_map.get("tier"),
         },
         "created_at": report.get("created_at"),
     }
@@ -592,7 +591,6 @@ def _judge_unavailable_result(video_id: str, error: str) -> dict[str, Any]:
         "status": "judge_unavailable",
         "score": None,
         "edu_meter": None,
-        "tier": None,
         "subscores": {"correctness": 0, "interactivity": 0, "usefulness": 0, "coverage": 0},
         "widgets": {"total": 0, "valid": 0, "types": {}, "judged": 0, "sampled": []},
         "important_moments": [],
@@ -1022,7 +1020,6 @@ def finalize_analysis(
                 "status": result.get("status"),
                 "score": result.get("score"),
                 "edu_meter": result.get("edu_meter"),
-                "tier": result.get("tier"),
                 "hard_fail": bool(
                     isinstance(result.get("evidence"), dict)
                     and result["evidence"].get("hard_fail")),
@@ -1097,7 +1094,6 @@ def finalize_analysis(
         "status": judge_status,
         "score": final_result.get("score") if isinstance(final_result, dict) else None,
         "edu_meter": final_result.get("edu_meter") if isinstance(final_result, dict) else None,
-        "tier": final_result.get("tier") if isinstance(final_result, dict) else None,
         "subscores": final_result.get("subscores") if isinstance(final_result, dict) else {},
         "issues": (
             [str(item) for item in final_result.get("issues", [])][:15]
@@ -1219,7 +1215,7 @@ def invalid_inputs_result(
             "required": config.min_widgets, "found": 0, "met": config.min_widgets <= 0,
         },
         "judge": {"status": "not_run", "score": None, "edu_meter": None,
-                  "tier": None, "subscores": {}, "issues": [], "usage": {}},
+                  "subscores": {}, "issues": [], "usage": {}},
     }
     report_path: Path | None = None
     if config.write_report:

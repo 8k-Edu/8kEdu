@@ -18,7 +18,6 @@ def test_release_queue_only_names_scored_videos_with_reasons():
         if item["status"] == "ready":
             result = results[item["video_id"]]
             assert result["edu_meter"] == item["edu_meter"]
-            assert result["tier"] == item["tier"]
             assert result["score"] == item["score"] >= 60
             assert item["dry_run"]["status"] == "dry_run"
             assert item["dry_run"]["link_resolved"] is True

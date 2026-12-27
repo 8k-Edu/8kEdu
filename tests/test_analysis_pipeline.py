@@ -391,7 +391,7 @@ def test_analyze_main_repairs_invalid_spec_and_keeps_schema(
     def fake_score(video_id: str, *, data_dir: Path | None = None,
                    **kwargs: Any) -> dict[str, Any]:
         calls.append((video_id, data_dir))
-        return {"status": "ok", "score": 85, "edu_meter": "7K", "tier": "A",
+        return {"status": "ok", "score": 85, "edu_meter": "8K",
                 "rubric_version": quality.RUBRIC_VERSION}
 
     monkeypatch.setattr(quality, "score_video", fake_score)
