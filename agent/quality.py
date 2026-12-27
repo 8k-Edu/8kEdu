@@ -10,6 +10,7 @@ import json
 import math
 import os
 import sys
+import threading
 import time
 from collections.abc import Callable, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
@@ -37,6 +38,7 @@ DEFAULT_FALLBACK_MODELS = ("qwen3.8-flash",)
 DEFAULT_JUDGE_BASE_URL = "https://opencode.ai/inference/go/openai/v1"
 DEFAULT_JUDGE_TIMEOUT_S = 90.0
 JUDGE_SESSION = "8kedu-edu-meter"
+_FRAME_FETCH_LOCK = threading.Lock()
 MAX_MOMENT_FRAMES = 16
 TRANSCRIPT_WINDOW_RADIUS_S = 45.0
 TRANSCRIPT_WINDOW_CHARS = 1500
@@ -922,7 +924,8 @@ def load_artifacts(video_id: str, *, data_dir: Path | None = None,
                 data = None
         if data is None and allow_remote:
             try:
-                data = storage.fetch_frame(video_id, name)
+                with _FRAME_FETCH_LOCK:
+                    data = storage.fetch_frame(video_id, name)
             except Exception:
                 data = None
         if data is not None and len(data) > 0:
