@@ -57,12 +57,6 @@
   filter: drop-shadow(0 0 6px rgba(255, 209, 102, 0.55)) drop-shadow(0 0 16px rgba(79, 227, 255, 0.35));
 }
 
-.edu-meter__petals {
-  transform-origin: 60px 60px;
-  transform-box: view-box;
-  animation: eduMeterBloom 4.4s ease-in-out infinite;
-}
-
 .edu-meter__halo {
   position: absolute;
   inset: -12%;
@@ -71,7 +65,7 @@
   pointer-events: none;
   background: radial-gradient(circle, rgba(255, 209, 102, 0.34) 0%, rgba(79, 227, 255, 0.24) 46%, transparent 70%);
   filter: blur(6px);
-  animation: eduMeterGlow 3.2s ease-in-out infinite;
+  opacity: 0.85;
 }
 
 .edu-meter__sweep {
@@ -84,8 +78,7 @@
   -webkit-mask: radial-gradient(farthest-side, transparent 0 73%, #000 77% 94%, transparent 97%);
   mask: radial-gradient(farthest-side, transparent 0 73%, #000 77% 94%, transparent 97%);
   mix-blend-mode: screen;
-  opacity: 0.85;
-  animation: eduMeterShimmer 3.4s linear infinite;
+  opacity: 0.35;
 }
 
 .edu-meter__label {
@@ -115,20 +108,6 @@
   color: var(--edu-meter-strong, #f2f6ec);
 }
 
-@keyframes eduMeterShimmer {
-  to { transform: rotate(360deg); }
-}
-
-@keyframes eduMeterBloom {
-  0%, 100% { transform: scale(.94) rotate(-2deg); }
-  50% { transform: scale(1.03) rotate(2deg); }
-}
-
-@keyframes eduMeterGlow {
-  0%, 100% { opacity: 0.65; }
-  50% { opacity: 1; }
-}
-
 @media (prefers-reduced-motion: reduce) {
   .edu-meter__dial,
   .edu-meter__label {
@@ -137,16 +116,5 @@
   .edu-meter:hover .edu-meter__dial,
   .edu-meter:focus-visible .edu-meter__dial {
     transform: none;
-  }
-  .edu-meter__halo,
-  .edu-meter__sweep,
-  .edu-meter__petals {
-    animation: none;
-  }
-  .edu-meter__halo {
-    opacity: 0.85;
-  }
-  .edu-meter__sweep {
-    opacity: 0.25;
   }
 }
