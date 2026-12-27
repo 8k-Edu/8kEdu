@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import Any, Callable, cast
 
 import analyze
-from agent import contracts, widget_checks
+from agent import catalog_meta, contracts, widget_checks
 from agent.contracts import (
     Diagnostic,
     SCHEMA_VERSION,
@@ -1132,6 +1132,24 @@ def finalize_analysis(
         "diagnostics": report_diagnostics,
         "runtime_ms": int((time.perf_counter() - started) * 1000),
     })
+    overview: dict[str, Any] = {}
+    try:
+        final_map = final_result if isinstance(final_result, dict) else {}
+        write_catalog = bool(os.environ.get("KEDU_APP_DB_URL") or os.environ.get("SUPABASE_DB_URL")) and os.environ.get(
+            "KEDU_ANALYSIS_SKIP_CATALOG", "0") != "1"
+        meta = context.metadata
+        result = catalog_meta.apply_catalog_metadata(
+            video_id, base, cues=context.cues, specs=specs,
+            moments=final_map.get("important_moments") or [],
+            strengths=final_map.get("strengths") or [],
+            title=str(meta.get("title") or ""), channel=str(meta.get("channel") or ""),
+            genre=str(extra_report.get("genre") or "") if isinstance(extra_report, dict) else "",
+            backend=backend, write_db=write_catalog, resolve_remote=write_catalog)
+        overview_raw: Any = result.get("overview")
+        overview = cast(dict[str, Any], overview_raw) if isinstance(overview_raw, dict) else {}
+        report["overview"] = overview
+    except Exception as error:
+        report["overview_error"] = _redact_short(error)
     report_path: Path | None = None
     if config.write_report:
         try:
@@ -1152,6 +1170,7 @@ def finalize_analysis(
         "judge_attempts": judge_attempts,
         "counts": counts,
         "minimum_widgets": report["minimum_widgets"],
+        "overview": overview,
     }
 
 

@@ -16,8 +16,8 @@ ROOT=$(cd -- "$SCRIPT_DIR/.." && pwd)
 . "$SCRIPT_DIR/db-backup-lib.sh"
 
 db_load_env "${KEDU_ENV_FILE:-$ROOT/.env}"
-DB_URL=${SUPABASE_DB_URL:-${BACKUP_DB_URL:-}}
-[ -n "$DB_URL" ] || { printf 'record-ops-event: no SUPABASE_DB_URL\n' >&2; exit 1; }
+DB_URL=${KEDU_APP_DB_URL:-${SUPABASE_DB_URL:-${BACKUP_DB_URL:-}}}
+[ -n "$DB_URL" ] || { printf 'record-ops-event: no KEDU_APP_DB_URL\n' >&2; exit 1; }
 command -v psql >/dev/null 2>&1 || { printf 'record-ops-event: psql not found\n' >&2; exit 1; }
 
 psql "$DB_URL" -X -q -v ON_ERROR_STOP=1 \

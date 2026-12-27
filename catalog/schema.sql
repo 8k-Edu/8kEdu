@@ -188,6 +188,29 @@ create table if not exists catalog_follow (
 );
 create index if not exists catalog_follow_follower on catalog_follow(follower);
 
+create table if not exists public.video_evals (
+  vid text not null,
+  rubric_version text not null,
+  status text not null default 'ok',
+  score integer,
+  edu_meter text,
+  subscores jsonb not null default '{}'::jsonb,
+  important_moments jsonb not null default '[]'::jsonb,
+  widgets jsonb not null default '{}'::jsonb,
+  strengths jsonb not null default '[]'::jsonb,
+  issues jsonb not null default '[]'::jsonb,
+  evidence jsonb not null default '{}'::jsonb,
+  input_hash text,
+  judge_model text,
+  runtime_ms integer,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  primary key (vid, rubric_version)
+);
+create index if not exists video_evals_ok_idx
+  on public.video_evals (vid, rubric_version desc, created_at desc)
+  where status = 'ok' and edu_meter is not null;
+
 -- In Supabase, `public` is reachable through the REST API: RLS with no policy
 -- keeps these backend-only. `transcripts` is left as the production migrations define it.
 alter table catalog_source enable row level security;
@@ -204,3 +227,4 @@ alter table transcript_attempt enable row level security;
 alter table catalog_overview enable row level security;
 alter table catalog_feed enable row level security;
 alter table catalog_follow enable row level security;
+alter table public.video_evals enable row level security;

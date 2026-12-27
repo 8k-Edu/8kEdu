@@ -358,5 +358,8 @@ def test_catalog_can_point_at_supabase_only_when_explicitly_enabled(monkeypatch)
     monkeypatch.delenv("KEDU_CATALOG_IN_SUPABASE", raising=False)
     with pytest.raises(store.NotConfigured):
         store.url()
+    monkeypatch.setenv("KEDU_APP_DB_URL", url)
+    assert store.url() == url
+    monkeypatch.delenv("KEDU_APP_DB_URL")
     monkeypatch.setenv("KEDU_CATALOG_IN_SUPABASE", "1")
     assert store.url() == url

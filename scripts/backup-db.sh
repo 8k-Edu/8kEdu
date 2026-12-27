@@ -22,7 +22,7 @@ usage: backup-db.sh [--dry-run] [--dir DIR] [--keep N]
   --dir DIR   dump directory (default: KEDU_BACKUP_DIR or /home/ubuntu/src/8kEdu/backups/db)
   --keep N    newest dumps to keep (default: KEDU_BACKUP_KEEP or 14)
 
-Source URL: BACKUP_DB_URL, else SUPABASE_DB_URL. `.env` is loaded from the repo root.
+Source URL: BACKUP_DB_URL, else KEDU_APP_DB_URL, else SUPABASE_DB_URL. `.env` is loaded from the repo root.
 EOF
 }
 
@@ -49,9 +49,9 @@ db_load_env "${KEDU_ENV_FILE:-$ROOT/.env}"
 DIR=${DIR:-${KEDU_BACKUP_DIR:-/home/ubuntu/src/8kEdu/backups/db}}
 KEEP=${KEEP:-${KEDU_BACKUP_KEEP:-14}}
 PG_DUMP=${KEDU_PG_DUMP:-pg_dump}
-DB_URL=${BACKUP_DB_URL:-${SUPABASE_DB_URL:-}}
+DB_URL=${BACKUP_DB_URL:-${KEDU_APP_DB_URL:-${SUPABASE_DB_URL:-}}}
 
-[[ -n $DB_URL ]] || db_die "SUPABASE_DB_URL is not set (or pass BACKUP_DB_URL)"
+[[ -n $DB_URL ]] || db_die "KEDU_APP_DB_URL is not set (or pass BACKUP_DB_URL)"
 [[ $DB_URL =~ ^postgres(ql)?:// ]] || db_die "database URL must start with postgresql://"
 [[ $KEEP =~ ^[1-9][0-9]*$ ]] || db_die "retention must be a positive integer, got $KEEP"
 db_require_cmd "$PG_DUMP" "pg_dump not found; install postgresql-client"
