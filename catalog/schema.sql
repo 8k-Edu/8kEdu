@@ -34,10 +34,12 @@ create table if not exists catalog_channel (
   url      text not null default '',
   tier     text,
   tag      text,
+  avatar_url text not null default '',
   blurb    text,
   featured boolean not null default false,
   seq      int not null
 );
+alter table catalog_channel add column if not exists avatar_url text not null default '';
 
 -- One row per YouTube video, whichever source listed it; the sources' views of it live in
 -- catalog_listing, so a video both sites recommend is still one video.
