@@ -32,7 +32,8 @@ def url() -> str:
 
 def connect():
     return psycopg2.connect(url(), connect_timeout=10,
-                            cursor_factory=psycopg2.extras.RealDictCursor)
+                            cursor_factory=psycopg2.extras.RealDictCursor,
+                            options="-c search_path=public")
 
 
 def apply_schema(c) -> None:

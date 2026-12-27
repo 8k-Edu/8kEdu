@@ -144,7 +144,9 @@ def _query(sql: str, params: dict[str, object] | None = None, one: bool = False,
     global _pool
     with _pool_lock:
         if _pool is None:
-            _pool = ThreadedConnectionPool(1, 6, store.url(), cursor_factory=RealDictCursor)
+            _pool = ThreadedConnectionPool(
+                1, 6, store.url(), cursor_factory=RealDictCursor,
+                options="-c search_path=public")
     c = _pool.getconn()
     try:
         with c.cursor() as cur:
