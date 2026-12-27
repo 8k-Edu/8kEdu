@@ -1,0 +1,418 @@
+import json
+import sys
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+import analyze
+
+from agent import analysis_pipeline as pipeline
+from agent import quality
+
+
+VID = "vidTEST1234"
+
+
+def _video(base: Path, *, transcript: bool = True, frame_times: list[float] | None = None,
+           vid: str = VID) -> Path:
+    directory = base / vid
+    (directory / "frames").mkdir(parents=True)
+    if transcript:
+        (directory / "transcript.json").write_text(json.dumps([
+            {"start": 0.0, "end": 400.0,
+             "text": "The formula multiplies the rate by two to compute the result."}]))
+    (directory / "metadata.json").write_text(json.dumps({"duration": 400.0}))
+    times = frame_times if frame_times is not None else [0.0]
+    frames: list[dict[str, Any]] = []
+    for index, time_value in enumerate(times):
+        name = f"f_{int(time_value):06d}.jpg"
+        (directory / "frames" / name).write_bytes(b"\xff\xd8\xff\xd9")
+        frames.append({"time": time_value, "file": name})
+    (directory / "frames.json").write_text(json.dumps(frames))
+    return directory
+
+
+def _notebook_spec(title: str = "Rate", cells: str | None = None,
+                   sliders: list[dict[str, Any]] | None = None) -> dict[str, Any]:
+    return {
+        "has_concept": True,
+        "widget": "notebook",
+        "title": title,
+        "explanation": "The lecture formula multiplies the rate by two.",
+        "params": {
+            "cells": [cells if cells is not None else "print(rate * 2)"],
+            "sliders": sliders if sliders is not None else [
+                {"name": "rate", "min": 1.0, "max": 5.0, "value": 2.0}],
+        },
+    }
+
+
+def _function_spec(title: str = "Rate plot", time_offset: float = 0.0) -> dict[str, Any]:
+    return {
+        "has_concept": True,
+        "widget": "function_plot",
+        "title": title,
+        "explanation": "Shows the rate scaling x over the lecture range.",
+        "params": {
+            "expr": "rate * x + 1",
+            "sliders": [{"name": "rate", "min": 1.0, "max": 5.0, "value": 2.0}],
+        },
+        "time": time_offset,
+    }
+
+
+def _softmax_spec(title: str = "Softmax") -> dict[str, Any]:
+    return {
+        "has_concept": True,
+        "widget": "softmax",
+        "title": title,
+        "explanation": "Logits become probabilities in the lecture example.",
+        "params": {"logits": [1.0, 2.0], "temperature": 1.0},
+    }
+
+
+class FakeBackend:
+    def __init__(self, responder: Any) -> None:
+        self.responder = responder
+        self.calls: list[dict[str, Any]] = []
+        self.call_count = 0
+        self.model_name = "fake"
+
+    def ask(self, frame: Path, context: str, max_px: int | None = None,
+            system: str | None = None) -> str:
+        self.call_count += 1
+        call = {
+            "frame": Path(frame).name,
+            "context": context,
+            "system": system or "",
+            "number": self.call_count,
+        }
+        self.calls.append(call)
+        result = self.responder(call)
+        if isinstance(result, str):
+            return result
+        return json.dumps(result)
+
+
+class FakeJudge:
+    models = ["fake-judge"]
+
+    def __init__(self, *, correctness: int = 90, usefulness: int = 85,
+                 moments: list[quality.Moment] | None = None,
+                 fail: bool = False,
+                 title_scores: dict[str, tuple[int, int]] | None = None) -> None:
+        self.correctness = correctness
+        self.usefulness = usefulness
+        self.moments = moments if moments is not None else [
+            quality.Moment(start=0.0, end=400.0, label="core", reason="main", weight=2)]
+        self.fail = fail
+        self.title_scores = title_scores or {}
+        self.widget_calls = 0
+        self.moment_calls = 0
+
+    def widget_verdict(self, prompt: quality.WidgetPrompt, *,
+                        force: bool = False) -> quality.WidgetVerdict:
+        self.widget_calls += 1
+        if self.fail:
+            raise quality.JudgeUnavailable("judge down")
+        scores = self.title_scores.get(str(prompt.spec.get("title")))
+        if scores is not None:
+            correctness, usefulness = scores
+        else:
+            correctness, usefulness = self.correctness, self.usefulness
+        issues = [] if correctness >= 70 else ["formula does not match the lecture"]
+        return quality.WidgetVerdict(
+            correctness=correctness, usefulness=usefulness,
+            correctness_issues=issues, usefulness_issues=[],
+            model="fake-judge", usage={"total_tokens": 5}, calls=1)
+
+    def moments_verdict(self, prompt: quality.MomentsPrompt, *,
+                        force: bool = False) -> quality.MomentsVerdict:
+        self.moment_calls += 1
+        if self.fail:
+            raise quality.JudgeUnavailable("judge down")
+        return quality.MomentsVerdict(
+            moments=list(self.moments), model="fake-judge",
+            usage={"total_tokens": 5}, calls=1)
+
+
+@pytest.fixture
+def pipeline_env(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("KEDU_ANALYSIS_MIN_WIDGETS", "1")
+    monkeypatch.setenv("KEDU_ANALYSIS_REPAIR_ROUNDS", "2")
+    monkeypatch.setenv("KEDU_ANALYSIS_JUDGE_REPAIR_ROUNDS", "0")
+    monkeypatch.setenv("KEDU_ANALYSIS_TARGET_SCORE", "70")
+
+
+def test_inputs_invalid_missing_transcript_is_visible(
+    pipeline_env: None, tmp_path: Path) -> None:
+    _video(tmp_path, transcript=False)
+    backend = FakeBackend(lambda call: _softmax_spec())
+    result = pipeline.run_analysis_pipeline(
+        VID, data_dir=tmp_path, backend=backend, judge=FakeJudge())
+    assert result["ok"] is False
+    assert result["status"] == "inputs_invalid"
+    assert "missing_transcript" in result["report"]["input_readiness"]["error_codes"]
+    assert backend.call_count == 0
+    report_path = tmp_path / VID / "analysis_report.json"
+    assert report_path.is_file()
+    assert json.loads(report_path.read_text())["status"] == "inputs_invalid"
+
+
+def test_deterministic_repair_to_valid_persists_report_and_schema(
+    pipeline_env: None, tmp_path: Path) -> None:
+    directory = _video(tmp_path)
+    bad = _notebook_spec(cells="print(rate * 0)")
+    good = _notebook_spec(cells="print(rate * 2)")
+
+    def respond(call: dict[str, Any]) -> dict[str, Any] | str:
+        if "unbound_control" in call["context"]:
+            return good
+        return bad
+
+    backend = FakeBackend(respond)
+    judge = FakeJudge()
+    result = pipeline.run_analysis_pipeline(
+        VID, data_dir=tmp_path, backend=backend, judge=judge)
+    assert result["ok"] is True
+    assert result["status"] == "ok"
+    assert len(result["specs"]) == 1
+    assert result["specs"][0]["schema_version"] == pipeline.SCHEMA_VERSION
+    assert result["specs"][0]["time"] == 0.0
+    assert result["specs"][0]["frame"] == "f_000000.jpg"
+    assert any(item["stage"] == "deterministic" and item["accepted"]
+               for item in result["repair_attempts"])
+    report = json.loads((directory / "analysis_report.json").read_text())
+    assert report["contract_version"] == pipeline.SCHEMA_VERSION
+    assert report["prompt_version"] == analyze.PROMPT_VERSION
+    assert len(report["prompt_hash"]) == 12
+    assert report["input_readiness"]["ok"] is True
+    assert report["counts"]["repaired"] == 1
+    assert report["judge"]["status"] == "ok"
+    assert "system_prompt" not in report
+    assert "You turn lecture stills" not in json.dumps(report)
+    concepts = json.loads((directory / "concepts.json").read_text())
+    assert concepts == result["specs"]
+    eval_payload = json.loads((directory / "eval.json").read_text())
+    assert eval_payload["status"] == "ok"
+
+
+def test_exhausted_deterministic_retries_drop_invalid_spec(
+    monkeypatch: pytest.MonkeyPatch, pipeline_env: None, tmp_path: Path) -> None:
+    monkeypatch.setenv("KEDU_ANALYSIS_MIN_WIDGETS", "1")
+    monkeypatch.setenv("KEDU_ANALYSIS_REPAIR_ROUNDS", "2")
+    directory = _video(tmp_path)
+    backend = FakeBackend(lambda call: _notebook_spec(cells="print(rate * 0)"))
+    result = pipeline.run_analysis_pipeline(
+        VID, data_dir=tmp_path, backend=backend, judge=FakeJudge())
+    assert result["ok"] is False
+    assert result["status"] == "below_minimum"
+    assert result["specs"] == []
+    assert backend.call_count == 3
+    assert len(result["repair_attempts"]) == 2
+    assert result["report"]["dropped"]
+    dropped_codes = {
+        item["code"] for item in result["report"]["dropped"][0]["diagnostics"]}
+    assert "unbound_control" in dropped_codes
+    assert json.loads((directory / "concepts.json").read_text()) == []
+
+
+def test_minimum_widgets_expansion_pass_reaches_minimum(
+    monkeypatch: pytest.MonkeyPatch, pipeline_env: None, tmp_path: Path) -> None:
+    monkeypatch.setenv("KEDU_ANALYSIS_MIN_WIDGETS", "3")
+    _video(tmp_path, frame_times=[0.0, 100.0, 200.0, 300.0])
+
+    def respond(call: dict[str, Any]) -> dict[str, Any]:
+        if call["frame"] == "f_000000.jpg":
+            return _softmax_spec("Initial softmax")
+        if "EXPANSION REQUEST" not in call["context"]:
+            return {"has_concept": False, "widget": "none", "title": "", "explanation": "",
+                    "params": {}, "time": 0, "frame": call["frame"]}
+        if call["frame"] == "f_000100.jpg":
+            return _function_spec("Rate plot")
+        if call["frame"] == "f_000200.jpg":
+            return {
+                "has_concept": True, "widget": "matrix_mul", "title": "Matrix rate",
+                "explanation": "Shows the lecture rate matrix product.",
+                "params": {"a": [[1.0, 2.0]], "b": [[2.0], [1.0]]},
+            }
+        return {"has_concept": False, "widget": "none", "title": "", "explanation": "",
+                "params": {}, "time": 0, "frame": call["frame"]}
+
+    result = pipeline.run_analysis_pipeline(
+        VID, data_dir=tmp_path, backend=FakeBackend(respond), judge=FakeJudge())
+    assert result["ok"] is True
+    assert len(result["specs"]) == 3
+    assert result["minimum_widgets"] == {"required": 3, "found": 3, "met": True}
+    accepted = [item for item in result["repair_attempts"]
+                if item["stage"] == "expansion" and item["accepted"]]
+    assert len(accepted) == 2
+    assert result["report"]["counts"]["expanded"] == 2
+
+
+def test_judge_repair_round_sends_feedback_and_rescores(
+    monkeypatch: pytest.MonkeyPatch, pipeline_env: None, tmp_path: Path) -> None:
+    monkeypatch.setenv("KEDU_ANALYSIS_JUDGE_REPAIR_ROUNDS", "2")
+    _video(tmp_path)
+
+    def respond(call: dict[str, Any]) -> dict[str, Any]:
+        if "judge_feedback" in call["context"] or "JUDGE REPAIR MODE" in call["system"]:
+            return _notebook_spec(title="Good", cells="print(rate * 2)")
+        return _notebook_spec(title="Bad", cells="print(rate * 2)")
+
+    backend = FakeBackend(respond)
+    judge = FakeJudge(title_scores={"Bad": (40, 40), "Good": (90, 85)})
+    result = pipeline.run_analysis_pipeline(
+        VID, data_dir=tmp_path, backend=backend, judge=judge)
+    assert result["ok"] is True
+    assert result["specs"][0]["title"] == "Good"
+    assert result["report"]["judge"]["score"] >= 80
+    assert len(result["judge_attempts"]) == 2
+    assert result["judge_attempts"][0]["repair_changed"] is True
+    assert any(item["stage"] == "judge" and item["accepted"]
+               for item in result["repair_attempts"])
+    feedback_calls = [call for call in backend.calls
+                      if "judge_feedback" in call["context"]]
+    assert feedback_calls
+    assert "formula does not match the lecture" in feedback_calls[0]["context"]
+
+
+def test_judge_repair_is_bounded_when_score_stays_low(
+    monkeypatch: pytest.MonkeyPatch, pipeline_env: None, tmp_path: Path) -> None:
+    monkeypatch.setenv("KEDU_ANALYSIS_JUDGE_REPAIR_ROUNDS", "1")
+    _video(tmp_path)
+    counter = {"n": 0}
+
+    def respond(call: dict[str, Any]) -> dict[str, Any]:
+        counter["n"] += 1
+        return {
+            "has_concept": True, "widget": "softmax",
+            "title": f"Attempt {counter['n']}",
+            "explanation": "The lecture formula multiplies the rate by two.",
+            "params": {"logits": [1.0, 2.0]},
+        }
+
+    judge = FakeJudge(correctness=40, usefulness=30)
+    result = pipeline.run_analysis_pipeline(
+        VID, data_dir=tmp_path, backend=FakeBackend(respond), judge=judge)
+    assert len(result["judge_attempts"]) == 2
+    assert result["judge_attempts"][0]["repair_changed"] is True
+    assert result["judge_attempts"][1]["score"] < 70
+    assert result["report"]["final_score"] == result["judge_attempts"][1]["score"]
+
+
+def test_judge_unavailable_is_explicit_and_visible(
+    pipeline_env: None, tmp_path: Path) -> None:
+    directory = _video(tmp_path)
+    backend = FakeBackend(lambda call: _notebook_spec())
+    result = pipeline.run_analysis_pipeline(
+        VID, data_dir=tmp_path, backend=backend, judge=FakeJudge(fail=True))
+    assert result["ok"] is False
+    assert result["status"] == "judge_unavailable"
+    assert result["report"]["judge"]["status"] == "judge_unavailable"
+    eval_payload = json.loads((directory / "eval.json").read_text())
+    assert eval_payload["status"] == "judge_unavailable"
+    assert backend.call_count == 1
+
+
+def test_missed_important_moment_triggers_repair_widget(
+    monkeypatch: pytest.MonkeyPatch, pipeline_env: None, tmp_path: Path) -> None:
+    monkeypatch.setenv("KEDU_ANALYSIS_JUDGE_REPAIR_ROUNDS", "1")
+    _video(tmp_path, frame_times=[0.0, 250.0])
+
+    def respond(call: dict[str, Any]) -> dict[str, Any]:
+        if call["frame"] == "f_000000.jpg" and "missed_moment" not in call["context"]:
+            return _notebook_spec()
+        if call["frame"] == "f_000250.jpg" and "missed_moment" in call["context"]:
+            return _function_spec("Closing plot")
+        return {"has_concept": False, "widget": "none", "title": "", "explanation": "",
+                "params": {}, "time": 0, "frame": call["frame"]}
+
+    judge = FakeJudge(
+        moments=[quality.Moment(start=250.0, end=280.0, label="closing",
+                                reason="core closing example", weight=3)])
+    result = pipeline.run_analysis_pipeline(
+        VID, data_dir=tmp_path, backend=FakeBackend(respond), judge=judge)
+    assert result["ok"] is True
+    assert len(result["specs"]) == 2
+    assert any(item["stage"] == "judge_moment" and item["accepted"]
+               for item in result["repair_attempts"])
+    assert result["judge_attempts"][0]["repair_changed"] is True
+
+
+def test_batch_runner_returns_structured_results(
+    monkeypatch: pytest.MonkeyPatch, pipeline_env: None, tmp_path: Path) -> None:
+    _video(tmp_path, vid="vidGOOD1234")
+    _video(tmp_path, vid="vidBAD12345", transcript=False)
+    factory_calls: list[str] = []
+
+    def factory(video_id: str) -> FakeBackend:
+        factory_calls.append(video_id)
+        return FakeBackend(lambda call: _softmax_spec())
+
+    result = pipeline.run_batch(
+        ["vidGOOD1234", "vidBAD12345"], data_dir=tmp_path,
+        backend_factory=factory, judge=FakeJudge())
+    assert result["summary"]["total"] == 2
+    assert result["summary"]["ok"] == 1
+    assert result["summary"]["failed"] == 1
+    assert result["summary"]["statuses"] == {"inputs_invalid": 1, "ok": 1}
+    assert result["results"][0]["status"] == "ok"
+    assert result["results"][1]["status"] == "inputs_invalid"
+    assert factory_calls == ["vidGOOD1234", "vidBAD12345"]
+
+
+def test_analyze_main_refuses_inputs_without_transcript(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    _video(tmp_path, transcript=False)
+    monkeypatch.setattr(sys, "argv", [
+        "analyze.py", "--backend", "mlx", "--data", str(tmp_path),
+        "--video", VID, "--genre", "general"])
+    with pytest.raises(SystemExit):
+        analyze.main()
+    report = json.loads((tmp_path / VID / "analysis_report.json").read_text())
+    assert report["status"] == "inputs_invalid"
+
+
+def test_analyze_main_repairs_invalid_spec_and_keeps_schema(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    _video(tmp_path)
+    monkeypatch.setenv("KEDU_ANALYSIS_MIN_WIDGETS", "1")
+    monkeypatch.setenv("KEDU_ANALYSIS_REPAIR_ROUNDS", "1")
+    bad = _notebook_spec(cells="print(rate * 0)")
+    good = _notebook_spec(cells="print(rate * 2)")
+    backend = FakeBackend(
+        lambda call: good if "unbound_control" in call["context"] else bad)
+    monkeypatch.setattr(analyze, "make_backend", lambda name: backend)
+    monkeypatch.setattr(analyze, "SYSTEM", analyze.SYSTEM)
+    calls: list[tuple[str, Path | None]] = []
+
+    def fake_score(video_id: str, *, data_dir: Path | None = None,
+                   **kwargs: Any) -> dict[str, Any]:
+        calls.append((video_id, data_dir))
+        return {"status": "ok", "score": 85, "edu_meter": "7K", "tier": "A",
+                "rubric_version": quality.RUBRIC_VERSION}
+
+    monkeypatch.setattr(quality, "score_video", fake_score)
+    monkeypatch.setattr(sys, "argv", [
+        "analyze.py", "--backend", "mlx", "--data", str(tmp_path),
+        "--video", VID, "--genre", "general"])
+    analyze.main()
+    concepts = json.loads((tmp_path / VID / "concepts.json").read_text())
+    assert len(concepts) == 1
+    assert concepts[0]["schema_version"] == pipeline.SCHEMA_VERSION
+    assert concepts[0]["params"]["cells"] == ["print(rate * 2)"]
+    assert calls == [(VID, tmp_path)]
+    report = json.loads((tmp_path / VID / "analysis_report.json").read_text())
+    assert report["counts"]["repaired"] == 1
+
+
+def test_cli_manifest_reader_accepts_json_and_lines(tmp_path: Path) -> None:
+    json_manifest = tmp_path / "manifest.json"
+    json_manifest.write_text(json.dumps({"videos": [{"video_id": "aaaaaaaaaaa"},
+                                                    "bbbbbbbbbbb"]}))
+    assert pipeline.read_manifest_ids(json_manifest) == ["aaaaaaaaaaa", "bbbbbbbbbbb"]
+    text_manifest = tmp_path / "manifest.txt"
+    text_manifest.write_text("# comment\naaaaaaaaaaa\nbbbbbbbbbbb\n")
+    assert pipeline.read_manifest_ids(text_manifest) == ["aaaaaaaaaaa", "bbbbbbbbbbb"]

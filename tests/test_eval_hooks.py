@@ -138,6 +138,7 @@ def _analyze_setup(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
 
     monkeypatch.setattr(analyze, "make_backend", lambda name: Backend())
     monkeypatch.setattr(analyze, "SYSTEM", analyze.SYSTEM)
+    monkeypatch.setenv("KEDU_ANALYSIS_SKIP_READINESS", "1")
     monkeypatch.setattr(sys, "argv", [
         "analyze.py", "--backend", "mlx", "--data", str(tmp_path),
         "--video", VID, "--genre", "general"])

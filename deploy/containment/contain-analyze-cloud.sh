@@ -56,8 +56,8 @@ if [ "$VID" = "containdemo" ] && ! ls data/"$VID"/frames/*.jpg >/dev/null 2>&1; 
 import json, os
 from PIL import Image, ImageDraw
 d="/out"; os.makedirs(d+"/frames", exist_ok=True)
-json.dump([{"start":0.0,"text":"Backpropagation computes gradients by the chain rule, layer by layer."},
-           {"start":58.0,"text":"The softmax turns logits into a probability distribution over tokens."}],
+json.dump([{"start":0.0,"end":58.0,"text":"Backpropagation computes gradients by the chain rule, layer by layer."},
+           {"start":58.0,"end":120.0,"text":"The softmax turns logits into a probability distribution over tokens."}],
           open(d+"/transcript.json","w"))
 frames=[{"time":0.0,"file":"f_000000.jpg"},{"time":58.0,"file":"f_000058.jpg"}]
 json.dump(frames, open(d+"/frames.json","w"))

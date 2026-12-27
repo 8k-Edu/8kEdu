@@ -25,9 +25,23 @@ import urllib.request
 
 import siwc
 from agent import free_models
+from agent.contracts import (
+    SCHEMA_VERSION,
+    Diagnostic,
+    check_analysis_inputs,
+    error_diagnostics,
+    validate_params,
+    validate_spec,
+)
+from agent.widget_checks import (
+    check_claim_grounding,
+    check_coverage,
+    verify_spec,
+    verify_specs,
+)
 import threading
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any, Callable, Sequence, cast, override
@@ -96,42 +110,32 @@ def _as_matrix(x: object) -> list[list[Any]] | None:
     return cast(list[list[Any]], x)
 
 
+def _params_valid(kind: str, params: dict[str, Any]) -> bool:
+    return not error_diagnostics(validate_params(kind, params))
+
+
 def _valid_notebook(params: dict[str, Any]) -> bool:
-    cells = params.get("cells")
-    if not (isinstance(cells, list) and cells and all(isinstance(c, str) and c.strip() for c in cells)):
-        return False
-    try:
-        for cell in cells:
-            ast.parse(cell)
-    except (SyntaxError, TypeError, ValueError):
-        return False
-    return True
+    return _params_valid("notebook", params)
 
 
 def _valid_matrix_mul(params: dict[str, Any]) -> bool:
-    a, b = _as_matrix(params.get("a")), _as_matrix(params.get("b"))
-    return a is not None and b is not None and len(a[0]) == len(b)
+    return _params_valid("matrix_mul", params)
 
 
 def _valid_attention(params: dict[str, Any]) -> bool:
-    q, k = _as_matrix(params.get("q")), _as_matrix(params.get("k"))
-    return q is not None and k is not None and len(q[0]) == len(k[0])
+    return _params_valid("attention", params)
 
 
 def _valid_softmax(params: dict[str, Any]) -> bool:
-    logits = params.get("logits")
-    return isinstance(logits, list) and len(logits) >= 2 and all(_is_number(v) for v in logits)
+    return _params_valid("softmax", params)
 
 
 def _valid_function_plot(params: dict[str, Any]) -> bool:
-    expr = params.get("expr")
-    return isinstance(expr, str) and bool(expr.strip())
+    return _params_valid("function_plot", params)
 
 
 def _valid_spreadsheet(params: dict[str, Any]) -> bool:
-    cells = params.get("cells")
-    return isinstance(cells, list) and len(cells) > 0 and all(
-        isinstance(row, list) and len(row) > 0 for row in cells)
+    return _params_valid("spreadsheet", params)
 
 
 BUILTIN_WIDGETS: dict[str, BuiltinWidget] = {
@@ -287,20 +291,30 @@ CONCEPT_SCHEMA: dict[str, Any] = {
 WIDGET_PROMPT = "\n".join(f"- {widget.kind}: {widget.prompt}" for widget in BUILTIN_WIDGETS.values())
 WIDGET_KINDS = "|".join([*BUILTIN_WIDGETS, "none"])
 
+PROMPT_VERSION = "analysis-prompt-v2"
+
 SYSTEM = f"""You turn lecture stills into interactive widget specs. You see one frame from a
 technical lecture plus what the teacher said around that moment.
 
-If the frame teaches a concept a student could MANIPULATE, emit a spec:
+Identify the single key teachable moment at this timestamp using both the frame and the
+transcript window. Build the most interactive widget kind that genuinely explains that
+concept, not a generic frame summary, filler, or trivial calculator. If the moment teaches a
+concept a student could MANIPULATE, emit a spec:
 {WIDGET_PROMPT}
 
-Prefer notebook when the teacher is showing runnable code; prefer the simpler widgets when
-the concept is a single manipulable object.
+Choose the simplest widget that is conceptually right: prefer notebook when the teacher is
+showing runnable code or the concept needs real computation/simulation/plotting, and prefer
+the simpler widgets when the concept is a single manipulable object. Widgets should be
+distinct and non-redundant: one strong widget per teachable moment.
 
-For ADVICE/FINANCE/TUTORIAL videos (real estate, investing, business): the manipulable
-concept is the CALCULATION behind the claim. Emit a notebook calculator — sliders for the
-numbers the viewer would change (price, down payment %, interest rate, rent, years, fees),
-cells that compute the outcome (monthly payment, cash flow, compound growth) and plot it.
-Ground every default in the numbers the speaker actually uses.
+The title and explanation must be tied to the lecture's specific concept and state why
+manipulating the widget builds intuition. Ground every default, symbol, and number in the
+frame or transcript; do not invent numbers or arbitrary relations. For ADVICE/FINANCE/TUTORIAL
+videos (real estate, investing, business): the manipulable concept is the CALCULATION behind
+the claim. Emit a notebook calculator with sliders for the numbers the viewer would change
+(price, down payment %, interest rate, rent, years, fees) and cells that compute the outcome
+(monthly payment, cash flow, compound growth) and plot it. Ground every default in the
+numbers the speaker actually uses.
 Use the ACTUAL numbers visible in the frame when readable; otherwise small didactic values
 faithful to the moment (2x3 matrices, 4 logits). Matrices <= 4x4.
 If the frame is just the speaker, prose slides, or code with no manipulable math:
@@ -312,6 +326,10 @@ and what the teacher said) in the "explanation" field.
 Reply with ONLY a JSON object:
 {{"has_concept": bool, "widget": "{WIDGET_KINDS}",
  "title": str, "explanation": str (one sentence, why it matters), "params": {{...}}}}"""
+
+
+def prompt_hash(system: str | None = None) -> str:
+    return hashlib.sha256((system if system is not None else SYSTEM).encode()).hexdigest()[:12]
 
 # S_g — genre-conditioned system prompts. The artifact equation:
 #   A_i = M(S_g, m_i ⊕ {f_i..f_n} ⊕ Tr_i), cached on (video, i, g) and reused for every learner.
@@ -414,15 +432,9 @@ def extract_json(text: str) -> dict[str, Any] | None:
 
 
 def valid(spec: dict[str, Any] | None) -> bool:
-    if spec is None or not spec.get("has_concept"):
+    if not isinstance(spec, dict) or not spec.get("has_concept"):
         return False
-    widget = BUILTIN_WIDGETS.get(spec.get("widget"))
-    if widget is None:
-        return False
-    p = spec.get("params")
-    if not (isinstance(p, dict) and len(p) > 0):
-        return False
-    return widget.validate(p)
+    return not error_diagnostics(validate_spec(spec, require_placement=False))
 
 
 # ---------- backends ----------
@@ -1164,17 +1176,37 @@ def main() -> None:
     ap.add_argument("--exploration-rate", type=float, default=0.125)
     ap.add_argument("--max-px", type=int, default=0)
     args = ap.parse_args()
-    data = Path(args.data) / args.video if args.video else Path(args.data)
 
-    cues = json.loads((data / "transcript.json").read_text())
-    all_frames = json.loads((data / "frames.json").read_text())
-    frames = all_frames
-    frames = frames[args.start:]
+    from agent import analysis_pipeline, video_page
+
+    if args.video:
+        video_id = args.video
+        base_data = Path(args.data)
+        data = base_data / video_id
+    else:
+        data = Path(args.data)
+        video_id = data.name
+        base_data = data.parent
+
+    config = analysis_pipeline.config_from_env(
+        video_id, base_data, backend_name=args.backend, genre=args.genre)
+    context, readiness = analysis_pipeline.prepare_analysis_inputs(
+        video_id, base_data, skip_readiness=config.skip_readiness)
+    if context is None:
+        result = analysis_pipeline.invalid_inputs_result(
+            video_id, base_data, readiness, config, system=SYSTEM)
+        print(f"[analyze] analysis inputs not ready for {video_id}: "
+              f"{', '.join(str(code) for code in readiness.get('error_codes', []))}")
+        raise SystemExit(2)
+
+    cues = context.cues
+    all_frames = context.frames
+    frames = all_frames[args.start:]
     if args.limit:
         frames = frames[: args.limit]
 
     genre = apply_genre(detect_genre(cues) if args.genre == "auto" else args.genre)
-    prompt_hash = hashlib.sha256(SYSTEM.encode()).hexdigest()[:12]
+    prompt_digest = prompt_hash(SYSTEM)
     print(f"genre lens: {genre}")
     backend = make_backend(args.backend)
 
@@ -1216,7 +1248,7 @@ def main() -> None:
         except Exception as e:  # one bad frame must not kill the run — surfaced in the summary
             return ("error", i, plan, str(e))
         spec = extract_json(raw)
-        if spec is not None and valid(spec):
+        if isinstance(spec, dict) and spec and not analysis_pipeline._is_no_concept(spec):
             spec["time"] = fr["time"]
             spec["frame"] = fr["file"]
             return ("ok", i, plan, spec)
@@ -1227,7 +1259,7 @@ def main() -> None:
         if status == "reuse":
             print(f"{head}  ↻ {payload['widget']}: {payload.get('title', '')[:60]}")
         elif status == "ok":
-            print(f"{head}  ✓ {payload['widget']}: {payload.get('title', '')[:60]}")
+            print(f"{head}  ✓ {payload.get('widget', '?')}: {payload.get('title', '')[:60]}")
         elif status == "none":
             print(f"{head}  – no concept")
         else:
@@ -1250,37 +1282,37 @@ def main() -> None:
             results[i] = r
             show(*r)
 
-    concepts = [r[3] for r in results if r and r[0] in ("reuse", "ok")]
+    candidates = [
+        analysis_pipeline.Candidate(
+            frame=r[2]["frame"], context=r[2]["context"], spec=r[3],
+            source="reuse" if r[0] == "reuse" else "generated")
+        for r in results if r and r[0] in ("reuse", "ok")]
     widgets_reused = sum(1 for r in results if r and r[0] == "reuse")
     frame_attempts = sum(1 for r in results if r and r[0] in ("ok", "none", "error"))
-    vlm_calls = int(getattr(backend, "call_count", frame_attempts))
     errors = sum(1 for r in results if r and r[0] == "error")
+    raw_concepts = len(candidates)
 
-    merged = []
-    for c in concepts:
-        if merged and merged[-1]["widget"] == c["widget"] and c["time"] - merged[-1]["time"] < 90:
-            continue
-        merged.append(c)
+    score_enabled = (
+        args.out_name == "concepts.json" and bool(args.video)
+        and video_page.is_video_id(args.video))
+    final_config = replace(
+        config, max_px=sweep_max_px, start=args.start, limit=args.limit,
+        out_name=args.out_name, score=score_enabled)
+    outcome = analysis_pipeline.finalize_analysis(
+        video_id, data_dir=base_data, candidates=candidates, backend=backend,
+        config=final_config, context=context, system=SYSTEM,
+        out_path=data / args.out_name,
+        extra_report={"genre": genre})
+    merged = outcome["specs"]
+    vlm_calls = int(getattr(backend, "call_count", frame_attempts))
 
-    (data / args.out_name).write_text(json.dumps(merged, indent=1))
-    print(f"done: {len(merged)} concepts (of {len(concepts)} raw) → {data}/{args.out_name}")
+    print(f"done: {len(merged)} concepts (of {raw_concepts} raw) → {data}/{args.out_name}")
     elapsed = time.perf_counter() - started
     fps = len(plans) / elapsed if elapsed else 0.0
     print(f"swept {len(plans)} in {elapsed:.1f}s ({fps:.2f}/s, concurrency={concurrency}, "
           f"max_px={sweep_max_px}, vlm={vlm_calls}, reused={widgets_reused}, errors={errors})")
-    if errors and not concepts:  # total failure → fail loud so the curator's check=True catches it
+    if errors and not candidates:
         raise SystemExit(f"all {len(plans)} frames errored — check the vllm-mlx server / timeout")
-
-    if args.out_name == "concepts.json" and args.video:
-        try:
-            from agent import quality, video_page
-            if video_page.is_video_id(args.video) and not quality.is_fresh_eval(
-                    args.video, data_dir=Path(args.data)):
-                result = quality.score_video(args.video, data_dir=Path(args.data))
-                print(f"[analyze] EDU-METER {args.video}: {result.get('status')} "
-                      f"{result.get('edu_meter') or '-'} {result.get('score')}")
-        except Exception as e:
-            print(f"[analyze] EDU-METER scoring skipped: {str(e)[:160]}")
 
     if recursive and args.recursive_mode != "off":
         elapsed_ms = round((time.perf_counter() - started) * 1000)
@@ -1306,13 +1338,15 @@ def main() -> None:
             "concept_recall": None,
             "retrieval_precision": None,
             "model": getattr(backend, "model_name", args.backend),
-            "prompt_version": prompt_hash,
+            "prompt_version": prompt_digest,
             "metadata": {
                 "measurement": "executed paired condition" if args.run_kind == "paired" else "executed live run",
                 "output": args.out_name,
                 "backend": args.backend,
                 "genre": genre,
-                "prompt_hash": prompt_hash,
+                "prompt_hash": prompt_digest,
+                "prompt_version": PROMPT_VERSION,
+                "contract_version": SCHEMA_VERSION,
                 "max_px": sweep_max_px,
                 "jpeg_quality": 85,
                 "max_tokens": KEDU_MAX_TOKENS,
@@ -1326,7 +1360,6 @@ def main() -> None:
         })
         if args.recursive_mode == "warm" and not args.defer_admission:
             recursive.ingest_specs(args.recursive_topic, args.video, merged)
-
 
 if __name__ == "__main__":
     main()
