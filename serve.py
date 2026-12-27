@@ -266,7 +266,7 @@ _frames_cache: dict[str, list[_Frame]] = {}
 backend: _VisionBackend | None = None  # set in main()
 info: _ServerInfo = {"backend": "?", "model": "?", "mode": "?"}
 # handle -> {provider: key}. Never logged or returned by any endpoint — only which providers
-# are held. Persisted encrypted under _BYOK_FILE when a server secret is configured.
+# are held. Persisted encrypted under _BYOK_FILE when KEDU_BYOK_SECRET is configured.
 _byok_keys: dict[str, dict[str, str]] = {}
 _byok_lock = threading.Lock()
 _BYOK_FILE = DATA / ".provider_keys.json"
@@ -368,9 +368,9 @@ def _keys_for(handle: str) -> dict[str, str]:
 
 
 def _byok_fernet() -> Fernet | None:
-    secret = ((os.environ.get("KEDU_BYOK_SECRET") or "").strip()
-              or (os.environ.get("SUPABASE_SECRET_KEY") or "").strip())
-    if not secret:
+    """Single dedicated key (KEDU_BYOK_SECRET, >=32 chars); missing/short means memory-only."""
+    secret = (os.environ.get("KEDU_BYOK_SECRET") or "").strip()
+    if len(secret) < 32:
         return None
     digest = hashlib.sha256(secret.encode("utf-8")).digest()
     return Fernet(base64.urlsafe_b64encode(digest))
@@ -435,8 +435,8 @@ def _load_byok_keys() -> None:
 
 
 def _store_key(handle: str, provider: str, key: str) -> None:
-    """An empty key clears that provider. Persisted encrypted when a server secret is set;
-    without one, keys last only for the process."""
+    """An empty key clears that provider. Persisted encrypted when KEDU_BYOK_SECRET is set;
+    without it, keys last only for the process."""
     with _byok_lock:
         held = _byok_keys.setdefault(handle, {})
         if key:
@@ -3564,7 +3564,7 @@ def billing(authorization: str | None = Header(default=None)):
 
 @app.post("/api/openrouter-key")
 def set_openrouter_key(req: KeyReq, authorization: str | None = Header(default=None)):
-    """Hold/clear a BYOK key. Persisted encrypted at rest when a secret is configured;
+    """Hold/clear a BYOK key. Persisted encrypted at rest when KEDU_BYOK_SECRET is set;
     never returned."""
     if not _db:
         return {"ok": False, "error": "billing offline"}
