@@ -161,10 +161,11 @@ docker exec kedu-gw cat /var/log/squid/access.log | grep -E 'TCP_(TUNNEL|DENIED)
   are read from the environment and used server-side only. `/pub/config` exposes the Supabase
   URL and publishable key by design; the secret key, DB password and provider keys are never
   returned by an endpoint.
-- **Learner credentials.** BYOK API keys, the optional Sign-in-with-ChatGPT session and
-  server-side preferences live in process memory (`serve.py` `_byok_keys`, `_siwc_session`,
-  `_prefs`) and are lost on restart. They are never written to disk and never returned —
-  endpoints report only which providers are held. The operator-set cloud endpoint is the
+- **Learner credentials.** BYOK API keys are persisted encrypted at rest in the gitignored
+  `data/.provider_keys.json` (`0600`, Fernet keyed by handle) when a server secret is set, and
+  are otherwise held in process memory; the optional Sign-in-with-ChatGPT session and
+  server-side preferences remain memory-only (`serve.py` `_siwc_session`, `_prefs`). Keys are
+  never returned — endpoints report only which providers are held. The operator-set cloud endpoint is the
   exception: its key is written to the gitignored `data/.cloud_endpoint.json`, now created
   `0600`; reads expose only the endpoint and model, and a URL carrying `user:password@` is
   rejected.
@@ -241,9 +242,9 @@ only, 6 s timeout, no logging or echoing of the key). The limiter does **not** b
 - multiple server processes — each process has its own counters, so a multi-worker deploy
   multiplies the effective limit.
 
-Keys remain memory-only: never written to disk, never returned by any endpoint, and upstream
-errors pass through `agent/redact.py` plus an exact replacement of any key held by that
-handle before they are logged or stored (`_redacted_error`).
+Keys are persisted only encrypted at rest (or kept memory-only with no server secret), never
+returned by any endpoint, and upstream errors pass through `agent/redact.py` plus an exact
+replacement of any key held by that handle before they are logged or stored (`_redacted_error`).
 
 ### Residual risks
 
