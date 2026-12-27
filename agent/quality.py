@@ -1948,6 +1948,8 @@ def _score_one(video_id: str, rubric_version: str, resume: bool, force: bool,
             warnings = result.setdefault("warnings", [])
             if isinstance(warnings, list):
                 warnings.append(f"db save failed: {_short_error(error)}")
+    if video_page.is_video_id(video_id):
+        _log_eval_usage(result, video_id)
     return result
 
 
