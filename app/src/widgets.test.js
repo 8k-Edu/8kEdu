@@ -63,6 +63,15 @@ describe('every widget spec renders', () => {
     console.log(`# rendered ${specs.length} widgets from ${conceptsPath}`)
   })
 
+  test('notebook cell code starts hidden behind an accessible toggle', () => {
+    const markup = renderToStaticMarkup(React.createElement(WIDGETS.notebook.component, {
+      params: { cells: ['print(1)'] }, onState: () => {},
+    }))
+    assert.match(markup, /aria-expanded="false"/)
+    assert.match(markup, /&lt;\/&gt; code/)
+    assert.doesNotMatch(markup, /<textarea/)
+  })
+
   test('pipeline widgets match the built-in kinds in the concept schema', async () => {
     const schema = JSON.parse(await readFile(
       new URL('../../docs/plugin-api/concept.schema.json', import.meta.url), 'utf8'))

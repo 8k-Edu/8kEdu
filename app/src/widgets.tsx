@@ -564,23 +564,52 @@ import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 
-def _capture(code, env):
+# Matplotlib runs in Pyodide and cannot read CSS variables, so these mirror widgets.css.
+_THEME_RC = {
+    True: {
+        "figure.facecolor": "#161b22",
+        "axes.facecolor": "#161b22",
+        "savefig.facecolor": "#161b22",
+        "text.color": "#e6edf3",
+        "axes.labelcolor": "#e6edf3",
+        "axes.titlecolor": "#e6edf3",
+        "xtick.color": "#e6edf3",
+        "ytick.color": "#e6edf3",
+        "axes.edgecolor": "#30363d",
+        "grid.color": "#30363d",
+        "legend.edgecolor": "#30363d",
+    },
+    False: {
+        "figure.facecolor": "#ffffff",
+        "axes.facecolor": "#ffffff",
+        "savefig.facecolor": "#ffffff",
+        "text.color": "#1f2328",
+        "axes.labelcolor": "#1f2328",
+        "axes.titlecolor": "#1f2328",
+        "xtick.color": "#1f2328",
+        "ytick.color": "#1f2328",
+        "axes.edgecolor": "#d0d7de",
+        "grid.color": "#d0d7de",
+        "legend.edgecolor": "#d0d7de",
+    },
+}
+
+def _capture(code, env, dark):
     out = io.StringIO()
     old = sys.stdout
-    sys.stdout = out
-    try:
-        exec(code, env)
-    finally:
-        sys.stdout = old
     imgs = []
-    for n in plt.get_fignums():
-        buf = io.BytesIO()
-        # matplotlib runs in Pyodide and cannot read a CSS variable, so this one stays a literal
-        # and notebook plots keep a dark backing in the light theme.
-        plt.figure(n).savefig(buf, format="png", dpi=80, bbox_inches="tight",
-                              facecolor="#161b22", edgecolor="none")
-        imgs.append(base64.b64encode(buf.getvalue()).decode())
-    plt.close("all")
+    with matplotlib.rc_context(_THEME_RC[bool(dark)]):
+        try:
+            sys.stdout = out
+            exec(code, env)
+            for n in plt.get_fignums():
+                buf = io.BytesIO()
+                plt.figure(n).savefig(buf, format="png", dpi=80, bbox_inches="tight",
+                                      edgecolor="none")
+                imgs.append(base64.b64encode(buf.getvalue()).decode())
+        finally:
+            sys.stdout = old
+            plt.close("all")
     return out.getvalue(), imgs
 `)
       return py
@@ -595,30 +624,45 @@ interface NotebookOutput { text: string, imgs: string[], error?: true }
 interface PyResult { get: (index: number) => unknown, destroy?: () => void }
 interface PyList { toJs: () => string[] }
 
+const pageIsDark = () =>
+  typeof document === 'undefined' || document.documentElement.dataset.theme !== 'light'
+
 export function Notebook({ params, onState }: { params: NotebookParams, onState?: OnState }) {
   const [cells, setCells] = useState<string[]>(params.cells ?? ['import numpy as np\nprint(np.eye(3))'])
   const [vals, setVals] = useState<Record<string, number>>(
     Object.fromEntries((params.sliders ?? []).map(s => [s.name, s.value]))
   )
   const [outputs, setOutputs] = useState<NotebookOutput[]>([])
+  const [shown, setShown] = useState<Set<number>>(() => new Set())
+  const [dark, setDark] = useState(pageIsDark)
   const [status, setStatus] = useState<string | null>('loading python… (~10s first time)')
   const runId = useRef(0)
   useEffect(() => { onState?.({ ...params, cells, sliders: (params.sliders ?? []).map(s => ({ ...s, value: vals[s.name] ?? s.value })) }) },
     [cells, vals]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  const run = useCallback(async (curCells: string[], curVals: Record<string, number>) => {
+  useEffect(() => {
+    const root = document.documentElement
+    const sync = () => setDark(root.dataset.theme !== 'light')
+    sync()
+    if (typeof MutationObserver === 'undefined') return
+    const observer = new MutationObserver(sync)
+    observer.observe(root, { attributes: true, attributeFilter: ['data-theme'] })
+    return () => observer.disconnect()
+  }, [])
+
+  const run = useCallback(async (curCells: string[], curVals: Record<string, number>, isDark: boolean) => {
     const id = ++runId.current
     try {
       const py = await getPyodide()
       if (id !== runId.current) return
       setStatus('running…')
-      const env = py.toPy({ ...curVals })
+      const env = py.toPy({ ...curVals, dark_mode: isDark })
       await py.runPythonAsync('import builtins')
       const results: NotebookOutput[] = []
       for (const cell of curCells) {
         try {
-          const capture = py.globals.get('_capture') as (code: string, env: unknown) => unknown
-          const res = capture(cell, env) as PyResult
+          const capture = py.globals.get('_capture') as (code: string, env: unknown, dark: boolean) => unknown
+          const res = capture(cell, env, isDark) as PyResult
           const text = String(res.get(0))
           const imgs = (res.get(1) as PyList).toJs()
           results.push({ text, imgs })
@@ -635,9 +679,16 @@ export function Notebook({ params, onState }: { params: NotebookParams, onState?
   }, [])
 
   useEffect(() => {
-    const t = setTimeout(() => { void run(cells, vals) }, 350) // debounce slider drags
+    const t = setTimeout(() => { void run(cells, vals, dark) }, 350) // debounce slider drags
     return () => clearTimeout(t)
-  }, [cells, vals, run])
+  }, [cells, vals, dark, run])
+
+  const toggleCell = (index: number) => setShown(s => {
+    const next = new Set(s)
+    if (next.has(index)) next.delete(index)
+    else next.add(index)
+    return next
+  })
 
   return (
     <div style={{ ...card }}>
@@ -651,14 +702,21 @@ export function Notebook({ params, onState }: { params: NotebookParams, onState?
       ))}
       {cells.map((c, i) => (
         <div key={i} style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-          <textarea value={c} spellCheck={false}
-            onChange={e => setCells(cs => cs.map((x, j) => (j === i ? e.target.value : x)))}
-            rows={Math.min(10, c.split('\n').length + 1)}
+          <button type="button" aria-expanded={shown.has(i)} onClick={() => toggleCell(i)}
             style={{
-              width: '100%', background: 'var(--kw-inset)', color: 'var(--kw-text)', border: '1px solid var(--kw-line)',
-              borderRadius: 8, padding: 10, fontSize: 12.5, fontFamily: 'ui-monospace, monospace',
-              lineHeight: 1.5, resize: 'vertical',
-            }} />
+              alignSelf: 'flex-start', background: 'none', border: '1px solid var(--kw-line)',
+              color: 'var(--kw-muted)', borderRadius: 4, padding: '2px 7px', fontSize: 11, cursor: 'pointer',
+            }}>{shown.has(i) ? 'hide code' : '</> code'}</button>
+          {shown.has(i) && (
+            <textarea value={c} spellCheck={false}
+              onChange={e => setCells(cs => cs.map((x, j) => (j === i ? e.target.value : x)))}
+              rows={Math.min(10, c.split('\n').length + 1)}
+              style={{
+                width: '100%', background: 'var(--kw-inset)', color: 'var(--kw-text)', border: '1px solid var(--kw-line)',
+                borderRadius: 8, padding: 10, fontSize: 12.5, fontFamily: 'ui-monospace, monospace',
+                lineHeight: 1.5, resize: 'vertical',
+              }} />
+          )}
           {outputs[i] && (
             <div style={{ fontSize: 12, fontFamily: 'ui-monospace, monospace', whiteSpace: 'pre-wrap',
                           color: outputs[i].error ? 'var(--kw-error)' : 'var(--kw-ok)', padding: '0 4px' }}>
