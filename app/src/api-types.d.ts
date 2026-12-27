@@ -89,6 +89,52 @@ export interface CatalogCard {
   tier: string | null
   transcript: TranscriptState
   sources: string[]
+  edu_meter?: string | null
+}
+
+export interface QualitySubscores {
+  correctness: number
+  interactivity: number
+  usefulness: number
+  coverage: number
+}
+
+export interface QualityWeights {
+  correctness: number
+  interactivity: number
+  usefulness: number
+  coverage: number
+}
+
+export interface QualityWidgets {
+  total: number
+  valid: number
+  types: Record<string, number>
+}
+
+export interface QualityMoment {
+  start: number
+  end: number
+  label: string
+  reason?: string
+  weight?: number
+  covered: boolean
+}
+
+export interface QualityReport {
+  ok: true
+  vid: string
+  edu_meter: string
+  score: number
+  rubric_version: string
+  scored_at: string
+  subscores: QualitySubscores
+  weights: QualityWeights
+  widgets: QualityWidgets
+  important_moments: QualityMoment[]
+  strengths: string[]
+  issues: string[]
+  judge_model: string
 }
 
 export interface CatalogCategoryRef {

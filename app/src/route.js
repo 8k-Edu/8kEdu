@@ -1,5 +1,6 @@
 // @ts-check
 const SHARE_PATH = /^\/v\/([\w-]{11})\/?$/
+const QUALITY_PATH = /^\/quality\/?$/
 
 export function videoFromLocation(pathname = '', search = '') {
   const q = new URLSearchParams(search).get('v')
@@ -8,7 +9,14 @@ export function videoFromLocation(pathname = '', search = '') {
   return m ? m[1] : null
 }
 
-// Leaving a share page must drop its /v/<id> path, or the lecture would reopen from the path.
+export function isQualityPath(pathname = '') {
+  return QUALITY_PATH.test(pathname)
+}
+
+export function qualityPath(vid = '') {
+  return vid ? `/quality?v=${encodeURIComponent(vid)}` : '/quality'
+}
+
 export function appRoot(pathname = '/') {
-  return pathname.replace(SHARE_PATH, '/') || '/'
+  return pathname.replace(SHARE_PATH, '/').replace(QUALITY_PATH, '/') || '/'
 }

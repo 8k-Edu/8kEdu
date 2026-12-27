@@ -9,6 +9,7 @@ curator heartbeat (agent/curator.py) and posts exactly one video per week.
 """
 import argparse
 import json
+import math
 import os
 import re
 import sys
@@ -38,8 +39,78 @@ RETRY_S = 24 * 3600
 VERIFY_TIMEOUT_S = 10
 
 
+RUBRIC_THRESHOLDS: dict[str, int] = {"edu-meter-v1": 60}
+DEFAULT_MIN_EVAL_SCORE = 60
+
+
 def min_widgets() -> int:
     return int(os.environ.get("KEDU_XPOST_MIN_WIDGETS", "5"))
+
+
+def _env_min_score() -> int | None:
+    raw = os.environ.get("KEDU_XPOST_MIN_SCORE", "").strip()
+    if not raw:
+        return None
+    try:
+        return max(0, min(100, int(raw)))
+    except ValueError:
+        return None
+
+
+def min_eval_score(rubric_version: str | None = None) -> int:
+    override = _env_min_score()
+    if override is not None:
+        return override
+    if rubric_version is None:
+        from agent import quality
+        rubric_version = quality.RUBRIC_VERSION
+    return RUBRIC_THRESHOLDS.get(rubric_version, DEFAULT_MIN_EVAL_SCORE)
+
+
+def eval_threshold(rubric_version: str | None = None) -> int:
+    return min_eval_score(rubric_version)
+
+
+def load_eval(video_id: str, data: Path | None = None) -> dict[str, Any] | None:
+    if not video_page.is_video_id(video_id):
+        return None
+    path = (data or DATA) / video_id / "eval.json"
+    try:
+        parsed = json.loads(path.read_text())
+    except (OSError, ValueError):
+        return None
+    return parsed if isinstance(parsed, dict) else None
+
+
+def _eval_score(value: Any) -> float | None:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    score = float(value)
+    if not math.isfinite(score) or score < 0 or score > 100:
+        return None
+    return score
+
+
+def eval_reasons(video_id: str, data: Path | None = None) -> list[str]:
+    from agent import quality
+    found = load_eval(video_id, data)
+    if found is None:
+        return ["no EDU-METER eval — score the video before posting"]
+    rubric = found.get("rubric_version")
+    current = quality.RUBRIC_VERSION
+    if rubric != current:
+        return [f"stale EDU-METER eval: rubric {rubric} != {current}"]
+    status = found.get("status")
+    if status != "ok":
+        label = status if isinstance(status, str) and status.strip() else "unknown"
+        return [f"EDU-METER eval status is {label}"]
+    score = _eval_score(found.get("score"))
+    if score is None:
+        return ["EDU-METER eval has a missing or invalid score"]
+    minimum = eval_threshold(current)
+    if score < minimum:
+        return [f"quality score {score:g} below minimum {minimum}"]
+    return []
 
 
 # ---------- quality gate (8KE-10) ----------
@@ -61,6 +132,7 @@ def gate(video_id: str, data: Path | None = None, need: int | None = None) -> li
     if not any(str(c.get("text", "")).strip() for c in video_page.transcript(video_id, data)):
         reasons.append("no transcript")
     reasons += red_flags(specs, video_page.duration(video_id, data))
+    reasons += eval_reasons(video_id, data)
     return reasons
 
 
@@ -254,12 +326,51 @@ def keyframe(video_id: str, data: Path | None = None) -> Path | None:
     """The first good widget's frame if it's on disk, else any frame. Frames are gitignored
     and may live only in the private bucket; then the post goes out text-only."""
     frames = (data or DATA) / video_id / "frames"
+    candidates: list[str] = []
     for spec in video_page.concepts(video_id, data):
         name = spec.get("frame")
-        if spec.get("has_concept") and name and (frames / name).is_file():
-            return frames / name
+        if spec.get("has_concept") and isinstance(name, str) and name:
+            safe = Path(name).name
+            if safe not in candidates:
+                candidates.append(safe)
+            if (frames / name).is_file():
+                return frames / name
     found = sorted(frames.glob("*.jpg")) if frames.is_dir() else []
-    return found[0] if found else None
+    if found:
+        return found[0]
+    from agent import storage
+    for name in candidates[:3]:
+        try:
+            blob = storage.fetch_frame(video_id, name)
+        except Exception:
+            blob = None
+        if blob is not None and len(blob) > 0:
+            path = frames / name
+            try:
+                frames.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(blob)
+                return path
+            except OSError:
+                pass
+    return _thumbnail_keyframe(video_id, frames)
+
+
+def _thumbnail_keyframe(video_id: str, frames: Path) -> Path | None:
+    try:
+        request = Request(f"https://i.ytimg.com/vi/{video_id}/hqdefault.jpg",
+                          headers={"User-Agent": "8kEdu-xpost-check"})
+        with urlopen(request, timeout=VERIFY_TIMEOUT_S) as response:
+            if getattr(response, "status", 200) != 200:
+                return None
+            blob = response.read(4 * 1024 * 1024)
+        if not blob:
+            return None
+        frames.mkdir(parents=True, exist_ok=True)
+        path = frames / "thumbnail.jpg"
+        path.write_bytes(blob)
+        return path
+    except Exception:
+        return None
 
 
 def _now() -> str:
@@ -287,7 +398,17 @@ def run_one(video_id: str, live: bool = False, title: str = "", use_llm: bool = 
             log: Callable[[str], None] = print, opener=urlopen) -> dict[str, Any]:
     """Gate → copy → (dry-run) post → verify → log. Always returns the logged entry."""
     entry = {"ts": _now(), "video_id": video_id, "trigger": trigger, "live": live,
-             "tweet_id": None, "link": video_page.public_url(video_id), "link_resolved": None}
+             "tweet_id": None, "link": video_page.public_url(video_id), "link_resolved": None,
+             "edu_meter": None, "quality_score": None,
+             "rubric_version": None, "judge_model": None}
+    found = load_eval(video_id)
+    if isinstance(found, dict):
+        entry.update(
+            edu_meter=found.get("edu_meter"),
+            quality_score=found.get("score"),
+            rubric_version=found.get("rubric_version"),
+            judge_model=found.get("judge_model") or None,
+        )
     if title and video_page.is_video_id(video_id) and (DATA / video_id).is_dir():
         video_page.remember_title(video_id, title)
     reasons = gate(video_id)

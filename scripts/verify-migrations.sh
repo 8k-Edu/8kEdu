@@ -52,8 +52,8 @@ values=${values%,}
 
 private_tables="('artifacts_pub'),('concepts'),('curriculum'),('credit_ledger'),('frames'),
   ('goals'),('inference_cache'),('learners'),('mastery'),('monitored_channels'),('paths'),
-  ('runs'),('transcripts'),('usage_events'),('widget_events'),('kg_concept'),('kg_frame_link'),
-  ('kg_edge'),('kg_widget_prior'),('topic_runs')"
+  ('runs'),('transcripts'),('usage_events'),('video_evals'),('widget_events'),('kg_concept'),
+  ('kg_frame_link'),('kg_edge'),('kg_widget_prior'),('topic_runs')"
 
 echo "checking $DB_URL against ${#files[@]} migrations"
 check "migration history table exists" "
@@ -68,7 +68,7 @@ check "expected tables exist" "
     ('artifacts_pub'),('concepts'),('credit_ledger'),('curriculum'),('frames'),('goals'),
     ('inference_cache'),('kg_concept'),('kg_edge'),('kg_frame_link'),('kg_widget_prior'),
     ('learners'),('mastery'),('monitored_channels'),('paths'),('runs'),('topic_runs'),
-    ('transcripts'),('usage_events'),('videos'),('votes'),('widget_events')) as t(name)
+    ('transcripts'),('usage_events'),('video_evals'),('videos'),('votes'),('widget_events')) as t(name)
   where to_regclass('public.' || t.name) is null"
 check "columns added by later migrations exist" "
   select c.tbl || '.' || c.col from (values
@@ -81,7 +81,10 @@ check "columns added by later migrations exist" "
     ('widget_events','t_frame_fetch_ms'),('widget_events','frame_source'),
     ('widget_events','inference_method'),('widget_events','country_code'),
     ('widget_events','provider'),('widget_events','cost_usd'),('widget_events','usage'),
-    ('widget_events','cooldown_skips')) as c(tbl,col)
+    ('widget_events','cooldown_skips'),
+    ('video_evals','edu_meter'),('video_evals','subscores'),
+    ('video_evals','important_moments'),('video_evals','strengths'),('video_evals','issues'),
+    ('video_evals','evidence'),('video_evals','judge_model')) as c(tbl,col)
   where not exists (
     select 1 from information_schema.columns
     where table_schema = 'public' and table_name = c.tbl and column_name = c.col)"

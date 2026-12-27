@@ -71,6 +71,7 @@ select v.vid, v.title, v.channel_name, v.duration_s, v.views, v.published,
   ht.why, ht.content_type, coalesce(ht.level, ov.level) as level, ht.shelf_life, ht.score, ht.quote,
   (ht.stats->>'recommenders')::int as recommenders,
   ch.id as channel_id, ch.tier,
+  ev.edu_meter,
   coalesce(j.state, 'pending') as transcript,
   array_remove(array[case when ht.vid is not null then 'hackertube' end,
                      case when tt.vid is not null then 'tristantube' end,
@@ -82,6 +83,13 @@ left join catalog_listing yt on yt.vid = v.vid and yt.source = 'youtube'
 left join catalog_channel ch on ch.id = coalesce(tt.channel_id, yt.channel_id)
 left join transcript_job j on j.vid = v.vid
 left join catalog_overview ov on ov.vid = v.vid
+left join lateral (
+  select e.edu_meter
+  from public.video_evals e
+  where e.vid = v.vid and e.status = 'ok' and e.edu_meter is not null
+  order by e.rubric_version desc, e.created_at desc
+  limit 1
+) ev on true
 """
 
 SORTS = {
@@ -413,3 +421,40 @@ def video(vid: str):
     card["job"] = _query("""select state, attempts, last_status, last_attempt from transcript_job
         where vid = %(v)s""", p, one=True)
     return card
+
+
+quality_router = APIRouter(prefix="/api/quality")
+
+
+@quality_router.get("/{vid}")
+def quality_eval(vid: str):
+    if not VID.fullmatch(vid or ""):
+        return JSONResponse(status_code=404, content={"ok": False, "error": "not scored"})
+    try:
+        row = _query(
+            "select vid, rubric_version, score, edu_meter, subscores, "
+            "important_moments, widgets, strengths, issues, judge_model, created_at "
+            "from public.video_evals "
+            "where vid = %(vid)s and status = 'ok' and edu_meter is not null "
+            "order by rubric_version desc, created_at desc limit 1",
+            {"vid": vid}, one=True)
+    except Exception:
+        return JSONResponse(status_code=503, content={"ok": False, "error": "quality store unavailable"})
+    if row is None:
+        return JSONResponse(status_code=404, content={"ok": False, "error": "not scored"})
+    scored = row.get("created_at")
+    return {
+        "ok": True,
+        "vid": vid,
+        "edu_meter": row.get("edu_meter"),
+        "score": row.get("score"),
+        "rubric_version": row.get("rubric_version"),
+        "scored_at": scored.isoformat() if hasattr(scored, "isoformat") else str(scored or ""),
+        "subscores": row.get("subscores") or {},
+        "weights": {"correctness": 40, "interactivity": 20, "usefulness": 25, "coverage": 15},
+        "widgets": row.get("widgets") or {},
+        "important_moments": row.get("important_moments") or [],
+        "strengths": row.get("strengths") or [],
+        "issues": row.get("issues") or [],
+        "judge_model": row.get("judge_model"),
+    }

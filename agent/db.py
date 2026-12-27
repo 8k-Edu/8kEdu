@@ -577,6 +577,12 @@ def concepts_count(video_id: str) -> int:
 def upsert_concepts(video_id: str, concepts: list[Any], model: str = "nemotron-3-nano-omni",
                     title: str = "") -> int:
     """Replace a video's cached concepts. Shared by tools._upsert_from_disk (host + sandbox)."""
+    from agent.contracts import diagnostic_codes, error_diagnostics, validate_spec
+    for index, concept in enumerate(concepts):
+        errors = error_diagnostics(validate_spec(concept, index=index))
+        if errors:
+            raise ValueError(
+                f"invalid concept spec at index {index}: {', '.join(diagnostic_codes(errors))}")
     ensure_video(video_id, title)
     with conn() as c, c.cursor() as cur:
         cur.execute("delete from concepts where video_id=%s", (video_id,))
