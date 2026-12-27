@@ -473,12 +473,21 @@ def due(now: float | None = None, log: Path | None = None) -> bool:
     return not any(now - _ts(e) < RETRY_S for e in weekly)
 
 
+def _trending_candidates() -> list[dict[str, Any]]:
+    from agent import trending
+    manifest = trending.select(now=datetime.now(timezone.utc), days=7, count=10,
+                               per_query_limit=6, max_workers=4)
+    return list(manifest.get("candidates") or [])
+
+
 def pick_video(find: Callable[[str, int], list[dict[str, Any]]] | None = None,
                week: int | None = None,
-               log: Path | None = None) -> dict[str, Any] | None:
-    """One technical lecture not posted before. Rotates the curator's ai_stem queries by week
-    so consecutive weeks search different topics."""
+               log: Path | None = None,
+               selector: Callable[[], list[dict[str, Any]]] | None = None,
+               ) -> dict[str, Any] | None:
+    """Pick the best unposted recent trending lecture, falling back to curator seeds."""
     from agent import curator, tools
+    legacy_find = find is not None
     find = find or tools.find_video
     seeds = curator.GENRES["ai_stem"]
     week = datetime.now(timezone.utc).isocalendar().week if week is None else week
@@ -486,6 +495,21 @@ def pick_video(find: Callable[[str, int], list[dict[str, Any]]] | None = None,
     # an error (a yt-dlp 403, an X 5xx) may be transient, so it stays eligible.
     posted = {e.get("video_id") for e in recent(1000, log)
               if e.get("status") in ("posted", "dry_run", "skipped")}
+    if not legacy_find or selector is not None:
+        try:
+            candidates = (selector or _trending_candidates)()
+        except Exception:
+            candidates = []
+        for item in candidates:
+            vid = str(item.get("vid") or item.get("id") or "")
+            if video_page.is_video_id(vid) and vid not in posted:
+                return {
+                    "id": vid,
+                    "title": str(item.get("title") or ""),
+                    "channel": str(item.get("channel") or item.get("channel_name") or ""),
+                    "query": f"trending:{item.get('category') or 'recent'}",
+                    "trending": item,
+                }
     for i in range(len(seeds)):
         query = seeds[(week + i) % len(seeds)]
         for video in find(query, 5):
