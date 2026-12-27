@@ -1,0 +1,286 @@
+{
+  "cohort_version": 2,
+  "cohort": "m3-candidates-v2",
+  "method": "youtube-search-this-week-view-velocity",
+  "generated_at": "2026-12-27T20:06:09+00:00",
+  "selection_window_days": 7,
+  "filters": {
+    "min_views": 1000,
+    "duration_seconds": [
+      180.0,
+      1800.0
+    ],
+    "preferred_youtube_categories": [
+      "Education",
+      "Howto & Style",
+      "Science & Technology"
+    ],
+    "ranking": "view_count / age_hours since upload",
+    "category_queries": {
+      "math": [
+        "math",
+        "math explained",
+        "calculus",
+        "linear algebra",
+        "geometry explained",
+        "probability",
+        "statistics explained",
+        "number theory"
+      ],
+      "science": [
+        "physics",
+        "chemistry",
+        "science explained",
+        "biology explained",
+        "astronomy explained",
+        "quantum mechanics",
+        "neuroscience",
+        "climate science"
+      ],
+      "engineering": [
+        "engineering",
+        "mechanical engineering",
+        "electrical engineering",
+        "robotics",
+        "civil engineering",
+        "circuit explained",
+        "aerospace engineering"
+      ],
+      "computer_science": [
+        "computer science",
+        "algorithms",
+        "programming explained",
+        "neural network",
+        "cryptography",
+        "operating system",
+        "machine learning explained",
+        "software engineering"
+      ]
+    }
+  },
+  "excluded_ids": [],
+  "pool_count": 15,
+  "candidates": [
+    {
+      "vid": "Pv1J7eaj8ho",
+      "title": "Physicists Break The Most Famous Rule Of Quantum Physics",
+      "channel": "Sabine Hossenfelder",
+      "category": "science",
+      "query": "physics",
+      "url": "https://www.youtube.com/watch?v=Pv1J7eaj8ho",
+      "published_at": "2026-12-22T16:00:25+00:00",
+      "upload_date": "20261222",
+      "age_hours": 124.1,
+      "view_count": 972518,
+      "views_per_hour": 7836.8,
+      "duration_s": 399.0,
+      "youtube_categories": [
+        "Science & Technology"
+      ],
+      "selection_window_days": 7,
+      "selected_at": "2026-12-27T20:06:09+00:00",
+      "transcript_cues": 69,
+      "frame_count": 40,
+      "frame_bytes_available": 40
+    },
+    {
+      "vid": "kb2Z0mZryNI",
+      "title": "Local AI Explained - How to Actually Use It",
+      "channel": "Tech With Tim",
+      "category": "computer_science",
+      "query": "programming explained",
+      "url": "https://www.youtube.com/watch?v=kb2Z0mZryNI",
+      "published_at": "2026-12-25T13:00:11+00:00",
+      "upload_date": "20261225",
+      "age_hours": 55.1,
+      "view_count": 87548,
+      "views_per_hour": 1588.9,
+      "duration_s": 1415.0,
+      "youtube_categories": [
+        "Education"
+      ],
+      "selection_window_days": 7,
+      "selected_at": "2026-12-27T20:06:09+00:00",
+      "transcript_cues": 743,
+      "frame_count": 120,
+      "frame_bytes_available": 120
+    },
+    {
+      "vid": "MwZyfvhHTmk",
+      "title": "Opus 5.6 Is Getting Scarily Good at Engineering",
+      "channel": "203x Uplink",
+      "category": "engineering",
+      "query": "engineering",
+      "url": "https://www.youtube.com/watch?v=MwZyfvhHTmk",
+      "published_at": "2026-12-22T16:10:15+00:00",
+      "upload_date": "20261222",
+      "age_hours": 123.93,
+      "view_count": 148889,
+      "views_per_hour": 1201.4,
+      "duration_s": 969.0,
+      "youtube_categories": [
+        "Science & Technology"
+      ],
+      "selection_window_days": 7,
+      "selected_at": "2026-12-27T20:06:09+00:00",
+      "transcript_cues": 296,
+      "frame_count": 97,
+      "frame_bytes_available": 97
+    },
+    {
+      "vid": "kiInssG6dwk",
+      "title": "Physics from Symmetry?",
+      "channel": "Mr. Physik Advanced",
+      "category": "science",
+      "query": "physics",
+      "url": "https://www.youtube.com/watch?v=kiInssG6dwk",
+      "published_at": "2026-12-23T17:15:19+00:00",
+      "upload_date": "20261223",
+      "age_hours": 98.85,
+      "view_count": 96898,
+      "views_per_hour": 980.3,
+      "duration_s": 1683.0,
+      "youtube_categories": [
+        "Education"
+      ],
+      "selection_window_days": 7,
+      "selected_at": "2026-12-27T20:06:09+00:00",
+      "transcript_cues": 632,
+      "frame_count": 120,
+      "frame_bytes_available": 120
+    },
+    {
+      "vid": "bByFW9k6M5U",
+      "title": "All Dimensions Explained With One Orange (0D to 12,288D)",
+      "channel": "Everyday Science",
+      "category": "math",
+      "query": "geometry explained",
+      "url": "https://www.youtube.com/watch?v=bByFW9k6M5U",
+      "published_at": "2026-12-24T22:30:31+00:00",
+      "upload_date": "20261224",
+      "age_hours": 69.59,
+      "view_count": 43493,
+      "views_per_hour": 625.0,
+      "duration_s": 448.0,
+      "youtube_categories": [
+        "Education"
+      ],
+      "selection_window_days": 7,
+      "selected_at": "2026-12-27T20:06:09+00:00",
+      "transcript_cues": 202,
+      "frame_count": 45,
+      "frame_bytes_available": 45
+    },
+    {
+      "vid": "e3bXJ4fm1PM",
+      "title": "All of Inorganic Chemistry Explained (The Other 117 Elements)",
+      "channel": "The Animated Chemistry",
+      "category": "science",
+      "query": "chemistry",
+      "url": "https://www.youtube.com/watch?v=e3bXJ4fm1PM",
+      "published_at": "2026-12-24T08:15:20+00:00",
+      "upload_date": "20261224",
+      "age_hours": 83.85,
+      "view_count": 30942,
+      "views_per_hour": 369.0,
+      "duration_s": 1325.0,
+      "youtube_categories": [
+        "Science & Technology"
+      ],
+      "selection_window_days": 7,
+      "selected_at": "2026-12-27T20:06:09+00:00",
+      "transcript_cues": 476,
+      "frame_count": 120,
+      "frame_bytes_available": 120
+    },
+    {
+      "vid": "x18sVZ5fnQU",
+      "title": "The Blood Programming Language Explained in 10 Minutes",
+      "channel": "Ms Tatiana | AI",
+      "category": "computer_science",
+      "query": "programming explained",
+      "url": "https://www.youtube.com/watch?v=x18sVZ5fnQU",
+      "published_at": "2026-12-24T14:00:24+00:00",
+      "upload_date": "20261224",
+      "age_hours": 78.1,
+      "view_count": 28073,
+      "views_per_hour": 359.5,
+      "duration_s": 673.0,
+      "youtube_categories": [
+        "Science & Technology"
+      ],
+      "selection_window_days": 7,
+      "selected_at": "2026-12-27T20:06:09+00:00",
+      "transcript_cues": 325,
+      "frame_count": 67,
+      "frame_bytes_available": 67
+    },
+    {
+      "vid": "PToDvmo2gsQ",
+      "title": "2026 Was an Insane Year for Chemistry",
+      "channel": "The Animated Chemistry",
+      "category": "science",
+      "query": "chemistry",
+      "url": "https://www.youtube.com/watch?v=PToDvmo2gsQ",
+      "published_at": "2026-12-26T16:47:51+00:00",
+      "upload_date": "20261226",
+      "age_hours": 27.31,
+      "view_count": 7458,
+      "views_per_hour": 273.1,
+      "duration_s": 1299.0,
+      "youtube_categories": [
+        "Science & Technology"
+      ],
+      "selection_window_days": 7,
+      "selected_at": "2026-12-27T20:06:09+00:00",
+      "transcript_cues": 525,
+      "frame_count": 120,
+      "frame_bytes_available": 120
+    },
+    {
+      "vid": "XQkC6OOa6jY",
+      "title": "Quantum Mechanics: How Did We Even Get Here?",
+      "channel": "Physics Gene",
+      "category": "science",
+      "query": "quantum mechanics",
+      "url": "https://www.youtube.com/watch?v=XQkC6OOa6jY",
+      "published_at": "2026-12-21T20:45:10+00:00",
+      "upload_date": "20261221",
+      "age_hours": 143.35,
+      "view_count": 8762,
+      "views_per_hour": 61.1,
+      "duration_s": 1021.0,
+      "youtube_categories": [
+        "Science & Technology"
+      ],
+      "selection_window_days": 7,
+      "selected_at": "2026-12-27T20:06:09+00:00",
+      "transcript_cues": 501,
+      "frame_count": 102,
+      "frame_bytes_available": 102
+    },
+    {
+      "vid": "Bu7BQvTzfTc",
+      "title": "All Of Statistics Explained in 11 Minutes",
+      "channel": "Simplex Academy",
+      "category": "math",
+      "query": "statistics explained",
+      "url": "https://www.youtube.com/watch?v=Bu7BQvTzfTc",
+      "published_at": "2026-12-24T17:00:24+00:00",
+      "upload_date": "20261224",
+      "age_hours": 75.1,
+      "view_count": 1054,
+      "views_per_hour": 14.0,
+      "duration_s": 691.0,
+      "youtube_categories": [
+        "Education"
+      ],
+      "selection_window_days": 7,
+      "selected_at": "2026-12-27T20:06:09+00:00",
+      "transcript_cues": 290,
+      "frame_count": 69,
+      "frame_bytes_available": 69
+    }
+  ],
+  "selection_note": "All selected videos were published within 7 days of 2026-12-27, have English captions, and were ranked by views per hour within math/science/engineering/computer_science queries."
+}
