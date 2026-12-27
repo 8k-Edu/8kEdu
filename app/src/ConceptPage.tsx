@@ -3,10 +3,12 @@ import { useEffect, useMemo, useState } from 'react'
 import { RightRail } from './RightRail'
 import { buildConceptIndex, slugify } from './studyguide.js'
 import {
-  CATALOG, LiveWidget, P, Pill, Stamp, SurfaceBar, formatTimelineTime, go, jsonOr, mono,
+  CATALOG, P, Pill, SurfaceBar, formatTimelineTime, go, jsonOr, mono,
   thumb, useNarrow, useTheme, useYouTube, videoData,
 } from './surface'
+import { LiveWidget, Stamp } from './LiveWidget'
 import { widgetColor } from './widgets'
+
 
 type Theme = import('./surface').Theme
 type TimedConcept = import('./studyguide.js').TimedConcept

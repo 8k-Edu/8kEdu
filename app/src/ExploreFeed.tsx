@@ -5,6 +5,7 @@ import EduMeter from './EduMeter'
 import { meterInfo } from './meter.js'
 import { appRoot } from './route.js'
 import { P, Pill, browserFollowerId, go, jsonOr, mono, useNarrow, useTheme } from './surface'
+import { prefetchVideo } from './prefetch.js'
 import AppShell from './Sidebar'
 
 type Theme = import('./surface').Theme
@@ -46,7 +47,14 @@ const readSaved = (): Set<string> => {
   } catch { return new Set() }
 }
 
-const frame = (vid: string): string => `https://i.ytimg.com/vi/${vid}/hqdefault.jpg`
+const frame = (vid: string): string => `https://i.ytimg.com/vi/${encodeURIComponent(vid)}/mqdefault.jpg`
+let libraryWarm = false
+const warm = (vid: string): void => {
+  prefetchVideo(vid)
+  if (libraryWarm) return
+  libraryWarm = true
+  void import('./Library')
+}
 const clock = (s: number | null | undefined): string => {
   if (!s) return ''
   const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60)
@@ -110,7 +118,8 @@ function Card({ T, v, narrow, saved, onSave }: CardProps) {
     ? (narrow ? '72px minmax(0,1fr)' : '96px minmax(0,1fr) 280px')
     : (narrow ? 'minmax(0,1fr)' : 'minmax(0,1fr) 280px')
   return (
-    <article style={{ background: T.panel, border: `1px solid ${T.line}`, borderRadius: 18, padding: narrow ? 16 : 22,
+    <article onPointerEnter={() => warm(v.vid)} onFocus={() => warm(v.vid)}
+      style={{ background: T.panel, border: `1px solid ${T.line}`, borderRadius: 18, padding: narrow ? 16 : 22,
       display: 'grid', gridTemplateColumns: columns, gap: narrow ? 14 : 22 }}>
       {meter && (
         <div style={{ alignSelf: 'start', display: 'flex', justifyContent: 'center', alignItems: 'flex-start' }}>

@@ -31,6 +31,7 @@ import uvicorn
 from fastapi import FastAPI, Header, Query
 from fastapi import Request as IncomingRequest  # urllib.request.Request is already `Request` here
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
 from starlette.concurrency import run_in_threadpool
 from pydantic import BaseModel
@@ -152,6 +153,7 @@ class _GenRequest(Protocol):
 
 
 app = FastAPI()
+app.add_middleware(GZipMiddleware, minimum_size=500)
 app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
 app.include_router(catalog_api.router)
 app.include_router(catalog_api.quality_router)
