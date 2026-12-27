@@ -32,6 +32,33 @@ export const enginesFor = (source, catalogue) =>
   (catalogue || []).filter((e) => ALLOW[source]?.(e.id))
 
 /**
+ * @typedef {{ id: string, model?: string, models?: string[], available?: boolean }} EngineOption
+ */
+
+/**
+ * @param {string} source
+ * @param {EngineOption[] | null | undefined} catalogue
+ * @param {string} engineId
+ * @param {string} [providerId]
+ * @returns {{ source: string, engine: string, model: string } | null}
+ */
+export function reconcileCloudEngine(source, catalogue, engineId, providerId) {
+  if (source !== 'cloud') return null
+  const available = (catalogue || []).filter((e) => ALLOW[source]?.(e.id))
+  const saved = providerId
+    ? available.find((e) => e.id === `byok:${providerId}` && e.available !== false)
+    : undefined
+  if (!saved && available.some((e) => e.id === engineId)) return null
+  const target = saved ?? available.find((e) => e.available !== false)
+  if (!target) return null
+  return {
+    source,
+    engine: target.id,
+    model: target.model || target.models?.[0] || '',
+  }
+}
+
+/**
  * @param {string} source
  * @returns {string}
  */

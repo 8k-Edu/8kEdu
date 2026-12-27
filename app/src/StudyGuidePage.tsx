@@ -4,13 +4,12 @@ import { RightRail, openAssistant, useRailOpen } from './RightRail'
 import AppShell from './Sidebar'
 import EduMeter from './EduMeter'
 import { restore } from './supa.js'
-import { isVideoId } from './nav.js'
 import { backLabel, backTarget } from './history.js'
 import { Transcript } from './lab'
 import { buildSections, guideSummary, slugify } from './studyguide.js'
 import {
   CATALOG, P, Pill, SurfaceBar, backOr, copyText, formatTimelineTime, go, jsonOr, mono,
-  thumb, useNarrow, useTheme, useYouTube, videoData, watchUrl,
+  useNarrow, useTheme, useYouTube, videoData,
 } from './surface'
 import { LiveWidget, Stamp } from './LiveWidget'
 import { widgetColor } from './widgets'
@@ -310,11 +309,6 @@ export default function StudyGuide({ videoId }: StudyGuideProps) {
                 every teacher who covers these, side by side
               </div>
             </div>}
-            {isVideoId(videoId) && <a href={watchUrl(videoId)} target="_blank" rel="noreferrer"
-              style={{ ...railCard, display: 'flex', gap: 10, alignItems: 'center', textDecoration: 'none', color: T.muted }}>
-              <img src={thumb(videoId)} alt="" style={{ width: 84, borderRadius: 7 }} />
-              <span style={{ fontSize: 12 }}>watch on YouTube ↗</span>
-            </a>}
           </aside>
         </div>
       </div>
