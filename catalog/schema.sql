@@ -26,6 +26,7 @@ create table if not exists catalog_category (
   description text not null default '',
   seq         int  not null
 );
+create index if not exists catalog_category_area on catalog_category(area_id);
 
 create table if not exists catalog_channel (
   id       text primary key,
@@ -51,6 +52,9 @@ create table if not exists catalog_video (
   views        bigint,
   published    timestamptz
 );
+create index if not exists catalog_video_views on catalog_video(views desc nulls last);
+create index if not exists catalog_video_published on catalog_video(published desc nulls last);
+create index if not exists catalog_video_duration on catalog_video(duration_s desc nulls last);
 
 create table if not exists catalog_listing (
   source        text not null references catalog_source(id),
@@ -70,6 +74,7 @@ create table if not exists catalog_listing (
   primary key (source, vid)
 );
 create index if not exists catalog_listing_channel on catalog_listing(channel_id);
+create index if not exists catalog_listing_vid on catalog_listing(vid, channel_id);
 
 create table if not exists catalog_video_category (
   vid         text not null references catalog_video(vid),
@@ -85,6 +90,7 @@ create table if not exists catalog_related (
   shared      int  not null,
   primary key (vid, related_vid)
 );
+create index if not exists catalog_related_shared on catalog_related(vid, shared desc);
 
 -- HN comments that link a video: the seed of the discussion shown beside it. ODC-BY, so every
 -- row keeps its permalink and author for attribution.
@@ -129,6 +135,7 @@ create table if not exists transcript_job (
   next_try     timestamptz
 );
 create index if not exists transcript_job_due on transcript_job(state, next_try, priority);
+create index if not exists transcript_job_priority on transcript_job(priority);
 
 create table if not exists transcript_attempt (
   id      bigint generated always as identity primary key,
@@ -170,6 +177,7 @@ create table if not exists catalog_feed (
   owner       text not null,
   created_at  timestamptz not null default now()
 );
+create index if not exists catalog_feed_owner on catalog_feed(owner);
 
 -- `follower` is a per-browser id until accounts reach the catalog.
 create table if not exists catalog_follow (
