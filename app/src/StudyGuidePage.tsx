@@ -2,6 +2,7 @@ import type { CSSProperties, ReactNode } from 'react'
 import { useEffect, useMemo, useState } from 'react'
 import { RightRail, openAssistant, useRailOpen } from './RightRail'
 import AppShell from './Sidebar'
+import EduMeter from './EduMeter'
 import { restore } from './supa.js'
 import { isVideoId } from './nav.js'
 import { Transcript } from './lab'
@@ -196,18 +197,25 @@ export default function StudyGuide({ videoId }: StudyGuideProps) {
           right={<button onClick={() => go(`v=${videoId}`)} style={{ background: T.panel, border: `1px solid ${T.line}`,
             color: T.text, borderRadius: 999, padding: '6px 12px', fontSize: 12.5, cursor: 'pointer' }}>open the lab →</button>} />
 
-        <div style={{ marginTop: 26 }}>
-          <div style={{ fontFamily: mono, fontSize: 12, letterSpacing: '.2em', textTransform: 'uppercase', color: T.acc }}>
-            8kEdu study guide
+        <div style={{ marginTop: 26, display: 'flex', gap: 18, alignItems: 'flex-start', justifyContent: 'space-between' }}>
+          <div style={{ minWidth: 0 }}>
+            <div style={{ fontFamily: mono, fontSize: 12, letterSpacing: '.2em', textTransform: 'uppercase', color: T.acc }}>
+              8kEdu study guide
+            </div>
+            <h1 style={{ fontSize: 'clamp(26px,3.6vw,38px)', letterSpacing: '-.03em', margin: '8px 0 0', textWrap: 'balance' }}>
+              {meta?.title || `Lecture ${videoId}`}
+            </h1>
+            <div style={{ display: 'flex', gap: 10, alignItems: 'center', marginTop: 10, flexWrap: 'wrap' }}>
+              {meta && <Pill T={T} color={T.acc}>{meta.channel}</Pill>}
+              {meta && <Pill T={T}>{meta.tag}</Pill>}
+              {(summary?.kinds || []).map(([k, n]) => <Pill key={k} T={T} color={widgetColor(k)}>{k} ×{n}</Pill>)}
+            </div>
           </div>
-          <h1 style={{ fontSize: 'clamp(26px,3.6vw,38px)', letterSpacing: '-.03em', margin: '8px 0 0', textWrap: 'balance' }}>
-            {meta?.title || `Lecture ${videoId}`}
-          </h1>
-          <div style={{ display: 'flex', gap: 10, alignItems: 'center', marginTop: 10, flexWrap: 'wrap' }}>
-            {meta && <Pill T={T} color={T.acc}>{meta.channel}</Pill>}
-            {meta && <Pill T={T}>{meta.tag}</Pill>}
-            {(summary?.kinds || []).map(([k, n]) => <Pill key={k} T={T} color={widgetColor(k)}>{k} ×{n}</Pill>)}
-          </div>
+          {card?.edu_meter && (
+            <div style={{ flex: '0 0 auto' }}>
+              <EduMeter T={T} value={card.edu_meter} tier={card.edu_meter_tier} vid={videoId} size={narrow ? 'sm' : 'card'} />
+            </div>
+          )}
         </div>
 
         <div style={{ display: 'grid', gridTemplateColumns: narrow ? '1fr' : 'minmax(0,1fr) minmax(280px,360px)', gap: 28, marginTop: 24, alignItems: 'start' }}>
