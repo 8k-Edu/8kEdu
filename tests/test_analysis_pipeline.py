@@ -445,3 +445,44 @@ def test_limit_samples_frames_evenly_across_the_video(tmp_path: Path) -> None:
             min_widgets=1, skip_readiness=True, score=False))
     assert backend.frames == ["f_000000.jpg", "f_000030.jpg", "f_000070.jpg", "f_000110.jpg"]
     assert directory.name == VID
+
+
+def test_expansion_samples_unused_frames_across_timeline(tmp_path: Path) -> None:
+    data = tmp_path / "data"
+    directory = _video(data, frame_times=[float(i * 10) for i in range(12)])
+    (directory / "transcript.json").write_text(json.dumps([
+        {"start": float(i * 10), "end": float(i * 10 + 10),
+         "text": f"Segment {i} rate formula explains concept {i}."} for i in range(12)]))
+
+    class Backend:
+        def __init__(self) -> None:
+            self.calls = 0
+            self.frames: list[str] = []
+
+        def ask(self, frame: Path, context: str, max_px: int | None = None,
+                system: str | None = None) -> str:
+            self.calls += 1
+            name = Path(frame).name
+            self.frames.append(name)
+            if self.calls == 1:
+                return json.dumps(_notebook_spec("Only widget", "print(rate * 2)"))
+            if self.calls == 2:
+                return json.dumps({"has_concept": False, "widget": "none"})
+            return json.dumps({
+                "has_concept": True, "widget": "notebook",
+                "title": f"Expansion {self.calls}",
+                "explanation": "The rate formula times two computes the result.",
+                "params": {"cells": ["print(rate * 2)"], "sliders": [
+                    {"name": "rate", "min": 1.0, "max": 5.0, "value": 2.0}]},
+            })
+
+    backend = Backend()
+    outcome = pipeline.run_analysis_pipeline(
+        VID, data_dir=data, backend=backend,
+        config=pipeline.PipelineConfig(
+            video_id=VID, data_dir=data, limit=1, min_widgets=2,
+            skip_readiness=True, score=False))
+    assert outcome["ok"]
+    assert len(outcome["specs"]) == 2
+    assert len(backend.frames) == 3
+    assert int(Path(backend.frames[2]).stem.split("_")[-1]) > 50

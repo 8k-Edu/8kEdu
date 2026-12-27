@@ -934,8 +934,15 @@ def finalize_analysis(
         used_frames.update(str(item.frame.get("file")) for item in candidates)
         unused = [frame for frame in context.frames
                   if str(frame.get("file")) not in used_frames]
-        max_attempts = min(len(unused), max(needed * 2, needed))
-        for frame in unused[:max_attempts]:
+        max_attempts = min(len(unused), max(needed * 3, needed))
+        if max_attempts > 0 and len(unused) > max_attempts:
+            last_unused = len(unused) - 1
+            if max_attempts == 1:
+                unused = [unused[0]]
+            else:
+                unused = [unused[k * last_unused // (max_attempts - 1)]
+                          for k in range(max_attempts)]
+        for frame in unused:
             if len(merged) >= config.min_widgets:
                 break
             frame_time = float(frame["time"])
