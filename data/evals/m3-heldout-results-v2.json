@@ -1,0 +1,421 @@
+{
+  "cohort_version": 1,
+  "generated_at": "2026-12-27T21:12:28+00:00",
+  "manifest": "/Users/nick/Developer/Personal/8kEdu/data/evals/m3-candidates-v2.json",
+  "backend": "openrouter",
+  "summary": {
+    "count": 10,
+    "ok": 10,
+    "status_counts": {
+      "ok": 10
+    },
+    "avg_score": 83.5,
+    "elapsed_s": 792.94
+  },
+  "histogram": {
+    "8K": 10
+  },
+  "results": [
+    {
+      "vid": "Pv1J7eaj8ho",
+      "status": "ok",
+      "score": 81,
+      "edu_meter": "8K",
+      "subscores": {
+        "correctness": 80,
+        "coverage": 84,
+        "interactivity": 100,
+        "usefulness": 66
+      },
+      "runtime_s": 9.24,
+      "errors": [],
+      "timing": {
+        "started_at": "2026-12-27T20:08:04.148594+00:00",
+        "finished_at": "2026-12-27T20:11:13.187176+00:00",
+        "elapsed_s": 189.04
+      },
+      "analyzer": [
+        "uv",
+        "run",
+        "python",
+        "-m",
+        "agent.analysis_pipeline",
+        "--backend",
+        "openrouter",
+        "--video",
+        "Pv1J7eaj8ho",
+        "--data",
+        "data",
+        "--limit",
+        "12",
+        "--target-score",
+        "80",
+        "--judge-repair-rounds",
+        "1"
+      ],
+      "analyzer_source": "KEDU_M3_ANALYZER",
+      "returncode": 0
+    },
+    {
+      "vid": "kb2Z0mZryNI",
+      "status": "ok",
+      "score": 81,
+      "edu_meter": "8K",
+      "subscores": {
+        "correctness": 90,
+        "coverage": 56,
+        "interactivity": 100,
+        "usefulness": 65
+      },
+      "runtime_s": 10.59,
+      "errors": [],
+      "timing": {
+        "started_at": "2026-12-27T20:08:04.150149+00:00",
+        "finished_at": "2026-12-27T20:11:12.679652+00:00",
+        "elapsed_s": 188.53
+      },
+      "analyzer": [
+        "uv",
+        "run",
+        "python",
+        "-m",
+        "agent.analysis_pipeline",
+        "--backend",
+        "openrouter",
+        "--video",
+        "kb2Z0mZryNI",
+        "--data",
+        "data",
+        "--limit",
+        "12",
+        "--target-score",
+        "80",
+        "--judge-repair-rounds",
+        "1"
+      ],
+      "analyzer_source": "KEDU_M3_ANALYZER",
+      "returncode": 0
+    },
+    {
+      "vid": "MwZyfvhHTmk",
+      "status": "ok",
+      "score": 84,
+      "edu_meter": "8K",
+      "subscores": {
+        "correctness": 82,
+        "coverage": 100,
+        "interactivity": 100,
+        "usefulness": 63
+      },
+      "runtime_s": 18.76,
+      "errors": [],
+      "timing": {
+        "started_at": "2026-12-27T20:08:04.150350+00:00",
+        "finished_at": "2026-12-27T20:11:36.213792+00:00",
+        "elapsed_s": 212.06
+      },
+      "analyzer": [
+        "uv",
+        "run",
+        "python",
+        "-m",
+        "agent.analysis_pipeline",
+        "--backend",
+        "openrouter",
+        "--video",
+        "MwZyfvhHTmk",
+        "--data",
+        "data",
+        "--limit",
+        "12",
+        "--target-score",
+        "80",
+        "--judge-repair-rounds",
+        "1"
+      ],
+      "analyzer_source": "KEDU_M3_ANALYZER",
+      "returncode": 0
+    },
+    {
+      "vid": "kiInssG6dwk",
+      "status": "ok",
+      "score": 83,
+      "edu_meter": "8K",
+      "subscores": {
+        "correctness": 86,
+        "coverage": 87,
+        "interactivity": 97,
+        "usefulness": 63
+      },
+      "runtime_s": 22.32,
+      "errors": [],
+      "timing": {
+        "started_at": "2026-12-27T20:11:12.679953+00:00",
+        "finished_at": "2026-12-27T20:14:37.704928+00:00",
+        "elapsed_s": 205.02
+      },
+      "analyzer": [
+        "uv",
+        "run",
+        "python",
+        "-m",
+        "agent.analysis_pipeline",
+        "--backend",
+        "openrouter",
+        "--video",
+        "kiInssG6dwk",
+        "--data",
+        "data",
+        "--limit",
+        "12",
+        "--target-score",
+        "80",
+        "--judge-repair-rounds",
+        "1"
+      ],
+      "analyzer_source": "KEDU_M3_ANALYZER",
+      "returncode": 0
+    },
+    {
+      "vid": "bByFW9k6M5U",
+      "status": "ok",
+      "score": 86,
+      "edu_meter": "8K",
+      "subscores": {
+        "correctness": 86,
+        "coverage": 94,
+        "interactivity": 100,
+        "usefulness": 72
+      },
+      "runtime_s": 13.19,
+      "errors": [],
+      "timing": {
+        "started_at": "2026-12-27T20:11:13.187460+00:00",
+        "finished_at": "2026-12-27T20:14:24.501016+00:00",
+        "elapsed_s": 191.31
+      },
+      "analyzer": [
+        "uv",
+        "run",
+        "python",
+        "-m",
+        "agent.analysis_pipeline",
+        "--backend",
+        "openrouter",
+        "--video",
+        "bByFW9k6M5U",
+        "--data",
+        "data",
+        "--limit",
+        "12",
+        "--target-score",
+        "80",
+        "--judge-repair-rounds",
+        "1"
+      ],
+      "analyzer_source": "KEDU_M3_ANALYZER",
+      "returncode": 0
+    },
+    {
+      "vid": "e3bXJ4fm1PM",
+      "status": "ok",
+      "score": 83,
+      "edu_meter": "8K",
+      "subscores": {
+        "correctness": 79,
+        "coverage": 92,
+        "interactivity": 100,
+        "usefulness": 69
+      },
+      "runtime_s": 20.12,
+      "errors": [],
+      "timing": {
+        "started_at": "2026-12-27T20:11:36.214074+00:00",
+        "finished_at": "2026-12-27T20:15:21.793179+00:00",
+        "elapsed_s": 225.58
+      },
+      "analyzer": [
+        "uv",
+        "run",
+        "python",
+        "-m",
+        "agent.analysis_pipeline",
+        "--backend",
+        "openrouter",
+        "--video",
+        "e3bXJ4fm1PM",
+        "--data",
+        "data",
+        "--limit",
+        "12",
+        "--target-score",
+        "80",
+        "--judge-repair-rounds",
+        "1"
+      ],
+      "analyzer_source": "KEDU_M3_ANALYZER",
+      "returncode": 0
+    },
+    {
+      "vid": "x18sVZ5fnQU",
+      "status": "ok",
+      "score": 86,
+      "edu_meter": "8K",
+      "subscores": {
+        "correctness": 90,
+        "coverage": 84,
+        "interactivity": 100,
+        "usefulness": 71
+      },
+      "runtime_s": 14.32,
+      "errors": [],
+      "timing": {
+        "started_at": "2026-12-27T20:14:24.501337+00:00",
+        "finished_at": "2026-12-27T20:18:50.803234+00:00",
+        "elapsed_s": 266.3
+      },
+      "analyzer": [
+        "uv",
+        "run",
+        "python",
+        "-m",
+        "agent.analysis_pipeline",
+        "--backend",
+        "openrouter",
+        "--video",
+        "x18sVZ5fnQU",
+        "--data",
+        "data",
+        "--limit",
+        "12",
+        "--target-score",
+        "80",
+        "--judge-repair-rounds",
+        "1"
+      ],
+      "analyzer_source": "KEDU_M3_ANALYZER",
+      "returncode": 0
+    },
+    {
+      "vid": "PToDvmo2gsQ",
+      "status": "ok",
+      "score": 83,
+      "edu_meter": "8K",
+      "subscores": {
+        "correctness": 84,
+        "coverage": 85,
+        "interactivity": 100,
+        "usefulness": 65
+      },
+      "runtime_s": 25.78,
+      "errors": [],
+      "timing": {
+        "started_at": "2026-12-27T20:14:37.705264+00:00",
+        "finished_at": "2026-12-27T20:21:17.085645+00:00",
+        "elapsed_s": 25.78
+      },
+      "analyzer": [
+        "uv",
+        "run",
+        "python",
+        "-m",
+        "agent.analysis_pipeline",
+        "--backend",
+        "openrouter",
+        "--video",
+        "PToDvmo2gsQ",
+        "--data",
+        "data",
+        "--limit",
+        "12",
+        "--target-score",
+        "80",
+        "--judge-repair-rounds",
+        "1"
+      ],
+      "analyzer_source": "KEDU_M3_ANALYZER",
+      "returncode": 1
+    },
+    {
+      "vid": "XQkC6OOa6jY",
+      "status": "ok",
+      "score": 84,
+      "edu_meter": "8K",
+      "subscores": {
+        "correctness": 85,
+        "coverage": 92,
+        "interactivity": 97,
+        "usefulness": 66
+      },
+      "runtime_s": 18.94,
+      "errors": [],
+      "timing": {
+        "started_at": "2026-12-27T20:15:21.793494+00:00",
+        "finished_at": "2026-12-27T20:18:52.506878+00:00",
+        "elapsed_s": 210.71
+      },
+      "analyzer": [
+        "uv",
+        "run",
+        "python",
+        "-m",
+        "agent.analysis_pipeline",
+        "--backend",
+        "openrouter",
+        "--video",
+        "XQkC6OOa6jY",
+        "--data",
+        "data",
+        "--limit",
+        "12",
+        "--target-score",
+        "80",
+        "--judge-repair-rounds",
+        "1"
+      ],
+      "analyzer_source": "KEDU_M3_ANALYZER",
+      "returncode": 0
+    },
+    {
+      "vid": "Bu7BQvTzfTc",
+      "status": "ok",
+      "score": 84,
+      "edu_meter": "8K",
+      "subscores": {
+        "correctness": 84,
+        "coverage": 91,
+        "interactivity": 100,
+        "usefulness": 66
+      },
+      "runtime_s": 28.93,
+      "errors": [],
+      "timing": {
+        "started_at": "2026-12-27T20:18:50.803521+00:00",
+        "finished_at": "2026-12-27T20:20:44.074231+00:00",
+        "elapsed_s": 113.27
+      },
+      "analyzer": [
+        "uv",
+        "run",
+        "python",
+        "-m",
+        "agent.analysis_pipeline",
+        "--backend",
+        "openrouter",
+        "--video",
+        "Bu7BQvTzfTc",
+        "--data",
+        "data",
+        "--limit",
+        "12",
+        "--target-score",
+        "80",
+        "--judge-repair-rounds",
+        "1"
+      ],
+      "analyzer_source": "KEDU_M3_ANALYZER",
+      "returncode": 0
+    }
+  ],
+  "selection_note": "Batch 2 selected by agent.trending: YouTube this-week search, published within 7 days, English captions required, views/hour ranking, categories math/science/engineering/computer_science."
+}
