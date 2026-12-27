@@ -150,8 +150,6 @@ function Watch({ T, vid, narrow }: WatchProps) {
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', margin: '14px 0' }}>
           <button onClick={() => go(`view=study&v=${vid}`)} style={button(true)}>study with the assistant →</button>
           <button onClick={() => go(`v=${vid}`)} style={button(false)}>make widgets in the lab</button>
-          <a href={`https://www.youtube.com/watch?v=${vid}`} target="_blank" rel="noopener" style={{ ...button(false), textDecoration: 'none' }}>
-            open on YouTube ↗</a>
         </div>
         <div style={{ fontFamily: mono, fontSize: 11, color: v.transcript === 'done' ? T.acc : T.faint, marginBottom: 12 }}>
           {v.transcript === 'done' ? 'transcript collected: the assistant reads the whole lecture'

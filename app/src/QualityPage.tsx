@@ -334,9 +334,6 @@ function QualityDetail({ T, narrow, videoId }: DetailProps) {
             <button onClick={() => go(`view=study&v=${encodeURIComponent(videoId)}`)} style={buttonStyle(T, true)}>
               study this lecture →
             </button>
-            <a href={`https://www.youtube.com/watch?v=${encodeURIComponent(videoId)}`} target="_blank" rel="noreferrer" style={buttonStyle(T)}>
-              watch on YouTube ↗
-            </a>
           </div>
         </div>
       </section>
