@@ -134,11 +134,19 @@ function Card({ T, v, narrow, saved, showHn, onSave }: CardProps) {
   useEffect(() => () => { if (shareTimer.current) clearTimeout(shareTimer.current) }, [])
   const watchQuery = `view=library&watch=${encodeURIComponent(v.vid)}`
   const watchHref = `${appRoot(location.pathname)}?${watchQuery}`
+  const labQuery = `v=${encodeURIComponent(v.vid)}`
+  const labHref = `${appRoot(location.pathname)}?${labQuery}`
   const open = () => go(watchQuery)
+  const openLab = () => go(labQuery)
   const openLink = (e: MouseEvent<HTMLAnchorElement>) => {
     if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return
     e.preventDefault()
     open()
+  }
+  const openLabLink = (e: MouseEvent<HTMLAnchorElement>) => {
+    if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return
+    e.preventDefault()
+    openLab()
   }
   const share = async () => {
     const url = `${location.origin}${appRoot(location.pathname)}?${watchQuery}`
@@ -167,7 +175,7 @@ function Card({ T, v, narrow, saved, showHn, onSave }: CardProps) {
         </div>
       )}
       <div style={{ minWidth: 0 }}>
-        <a href={watchHref} onClick={openLink} style={{ background: 'none', border: 'none', padding: 0, textAlign: 'left',
+        <a href={labHref} onClick={openLabLink} style={{ background: 'none', border: 'none', padding: 0, textAlign: 'left',
           cursor: 'pointer', color: 'inherit', textDecoration: 'none', display: 'block' }}>
           <h2 style={{ fontSize: narrow ? 19 : 23, lineHeight: 1.25, fontWeight: 780, letterSpacing: '-.02em', margin: 0, color: T.text }}>
             {v.title}
