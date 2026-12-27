@@ -348,7 +348,7 @@ def _video_row(video_id: str) -> dict[str, Any] | None:
 
 def _eval_row(video_id: str) -> dict[str, Any] | None:
     rows = _db_rows(
-        "select vid, rubric_version, status, score, edu_meter, tier, evidence "
+        "select vid, rubric_version, status, score, edu_meter, evidence "
         "from public.video_evals where vid=%s and status='ok' and edu_meter is not null "
         "order by (rubric_version = %s) desc, created_at desc limit 1",
         (video_id, current_rubric()))

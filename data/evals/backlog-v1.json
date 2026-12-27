@@ -3,12 +3,12 @@
   "histogram": {
     "1K": 5,
     "2K": 0,
-    "3K": 2,
-    "4K": 6,
-    "5K": 7,
-    "6K": 2,
-    "7K": 1,
-    "8K": 0
+    "3K": 0,
+    "4K": 2,
+    "5K": 6,
+    "6K": 7,
+    "7K": 2,
+    "8K": 1
   },
   "results": [
     {
@@ -242,7 +242,6 @@
         "interactivity": 83,
         "usefulness": 27
       },
-      "tier": "F",
       "usage": {
         "completion_tokens": 0,
         "cost_usd": 0.0,
@@ -279,7 +278,7 @@
     },
     {
       "created_at": "2026-12-27T01:18:14+00:00",
-      "edu_meter": "4K",
+      "edu_meter": "5K",
       "evidence": {
         "artifacts": {
           "chapters": 0,
@@ -464,7 +463,6 @@
         "interactivity": 100,
         "usefulness": 30
       },
-      "tier": "D",
       "usage": {
         "completion_tokens": 0,
         "cost_usd": 0.0,
@@ -607,7 +605,6 @@
         "interactivity": 0,
         "usefulness": 0
       },
-      "tier": "F",
       "usage": {
         "completion_tokens": 0,
         "cost_usd": 0.0,
@@ -638,7 +635,7 @@
     },
     {
       "created_at": "2026-12-27T01:18:15+00:00",
-      "edu_meter": "5K",
+      "edu_meter": "6K",
       "evidence": {
         "artifacts": {
           "chapters": 0,
@@ -906,7 +903,6 @@
         "interactivity": 100,
         "usefulness": 45
       },
-      "tier": "C",
       "usage": {
         "completion_tokens": 0,
         "cost_usd": 0.0,
@@ -935,7 +931,7 @@
     },
     {
       "created_at": "2026-12-27T01:18:47+00:00",
-      "edu_meter": "5K",
+      "edu_meter": "6K",
       "evidence": {
         "artifacts": {
           "chapters": 0,
@@ -1268,7 +1264,6 @@
         "interactivity": 75,
         "usefulness": 40
       },
-      "tier": "C",
       "usage": {
         "completion_tokens": 0,
         "cost_usd": 0.0,
@@ -1302,7 +1297,7 @@
     },
     {
       "created_at": "2026-12-27T01:18:18+00:00",
-      "edu_meter": "4K",
+      "edu_meter": "5K",
       "evidence": {
         "artifacts": {
           "chapters": 0,
@@ -1496,7 +1491,6 @@
         "interactivity": 100,
         "usefulness": 38
       },
-      "tier": "D",
       "usage": {
         "completion_tokens": 0,
         "cost_usd": 0.0,
@@ -1531,7 +1525,7 @@
     },
     {
       "created_at": "2026-12-27T01:18:19+00:00",
-      "edu_meter": "3K",
+      "edu_meter": "4K",
       "evidence": {
         "artifacts": {
           "chapters": 0,
@@ -1696,7 +1690,6 @@
         "interactivity": 75,
         "usefulness": 25
       },
-      "tier": "F",
       "usage": {
         "completion_tokens": 0,
         "cost_usd": 0.0,
@@ -1731,7 +1724,7 @@
     },
     {
       "created_at": "2026-12-27T01:19:26+00:00",
-      "edu_meter": "5K",
+      "edu_meter": "6K",
       "evidence": {
         "artifacts": {
           "chapters": 0,
@@ -1982,7 +1975,6 @@
         "interactivity": 100,
         "usefulness": 42
       },
-      "tier": "C",
       "usage": {
         "completion_tokens": 0,
         "cost_usd": 0.0,
@@ -2210,7 +2202,6 @@
         "interactivity": 75,
         "usefulness": 25
       },
-      "tier": "F",
       "usage": {
         "completion_tokens": 0,
         "cost_usd": 0.0,
@@ -2245,7 +2236,7 @@
     },
     {
       "created_at": "2026-12-27T01:18:27+00:00",
-      "edu_meter": "4K",
+      "edu_meter": "5K",
       "evidence": {
         "artifacts": {
           "chapters": 0,
@@ -2584,7 +2575,6 @@
         "interactivity": 67,
         "usefulness": 38
       },
-      "tier": "D",
       "usage": {
         "completion_tokens": 0,
         "cost_usd": 0.0,
@@ -2624,7 +2614,7 @@
     },
     {
       "created_at": "2026-12-27T01:18:30+00:00",
-      "edu_meter": "6K",
+      "edu_meter": "7K",
       "evidence": {
         "artifacts": {
           "chapters": 0,
@@ -2773,7 +2763,6 @@
         "interactivity": 100,
         "usefulness": 80
       },
-      "tier": "B",
       "usage": {
         "completion_tokens": 0,
         "cost_usd": 0.0,
@@ -3087,7 +3076,6 @@
         "interactivity": 100,
         "usefulness": 25
       },
-      "tier": "F",
       "usage": {
         "completion_tokens": 0,
         "cost_usd": 0.0,
@@ -3120,7 +3108,7 @@
     },
     {
       "created_at": "2026-12-27T01:18:52+00:00",
-      "edu_meter": "5K",
+      "edu_meter": "6K",
       "evidence": {
         "artifacts": {
           "chapters": 0,
@@ -3409,7 +3397,6 @@
         "interactivity": 90,
         "usefulness": 59
       },
-      "tier": "C",
       "usage": {
         "completion_tokens": 0,
         "cost_usd": 0.0,
@@ -3448,7 +3435,7 @@
     },
     {
       "created_at": "2026-12-27T01:18:55+00:00",
-      "edu_meter": "3K",
+      "edu_meter": "4K",
       "evidence": {
         "artifacts": {
           "chapters": 0,
@@ -3604,7 +3591,6 @@
         "interactivity": 75,
         "usefulness": 30
       },
-      "tier": "F",
       "usage": {
         "completion_tokens": 0,
         "cost_usd": 0.0,
@@ -3638,7 +3624,7 @@
     },
     {
       "created_at": "2026-12-27T01:18:58+00:00",
-      "edu_meter": "5K",
+      "edu_meter": "6K",
       "evidence": {
         "artifacts": {
           "chapters": 0,
@@ -3948,7 +3934,6 @@
         "interactivity": 75,
         "usefulness": 53
       },
-      "tier": "C",
       "usage": {
         "completion_tokens": 0,
         "cost_usd": 0.0,
@@ -3983,7 +3968,7 @@
     },
     {
       "created_at": "2026-12-27T01:19:59+00:00",
-      "edu_meter": "7K",
+      "edu_meter": "8K",
       "evidence": {
         "artifacts": {
           "chapters": 30,
@@ -5101,7 +5086,6 @@
         "interactivity": 90,
         "usefulness": 67
       },
-      "tier": "A",
       "usage": {
         "completion_tokens": 0,
         "cost_usd": 0.0,
@@ -5149,7 +5133,7 @@
     },
     {
       "created_at": "2026-12-27T01:19:17+00:00",
-      "edu_meter": "4K",
+      "edu_meter": "5K",
       "evidence": {
         "artifacts": {
           "chapters": 0,
@@ -6261,7 +6245,6 @@
         "interactivity": 96,
         "usefulness": 36
       },
-      "tier": "D",
       "usage": {
         "completion_tokens": 0,
         "cost_usd": 0.0,
@@ -6307,7 +6290,7 @@
     },
     {
       "created_at": "2026-12-27T01:19:21+00:00",
-      "edu_meter": "6K",
+      "edu_meter": "7K",
       "evidence": {
         "artifacts": {
           "chapters": 0,
@@ -6542,7 +6525,6 @@
         "interactivity": 100,
         "usefulness": 55
       },
-      "tier": "B",
       "usage": {
         "completion_tokens": 0,
         "cost_usd": 0.0,
@@ -6574,7 +6556,7 @@
     },
     {
       "created_at": "2026-12-27T01:19:24+00:00",
-      "edu_meter": "5K",
+      "edu_meter": "6K",
       "evidence": {
         "artifacts": {
           "chapters": 0,
@@ -6873,7 +6855,6 @@
         "interactivity": 88,
         "usefulness": 32
       },
-      "tier": "C",
       "usage": {
         "completion_tokens": 0,
         "cost_usd": 0.0,
@@ -6907,7 +6888,7 @@
     },
     {
       "created_at": "2026-12-27T01:19:27+00:00",
-      "edu_meter": "4K",
+      "edu_meter": "5K",
       "evidence": {
         "artifacts": {
           "chapters": 0,
@@ -7058,7 +7039,6 @@
         "interactivity": 75,
         "usefulness": 55
       },
-      "tier": "D",
       "usage": {
         "completion_tokens": 0,
         "cost_usd": 0.0,
@@ -7092,7 +7072,7 @@
     },
     {
       "created_at": "2026-12-27T01:19:30+00:00",
-      "edu_meter": "5K",
+      "edu_meter": "6K",
       "evidence": {
         "artifacts": {
           "chapters": 0,
@@ -7316,7 +7296,6 @@
         "interactivity": 92,
         "usefulness": 57
       },
-      "tier": "C",
       "usage": {
         "completion_tokens": 0,
         "cost_usd": 0.0,
@@ -7620,7 +7599,6 @@
         "interactivity": 88,
         "usefulness": 22
       },
-      "tier": "F",
       "usage": {
         "completion_tokens": 0,
         "cost_usd": 0.0,
@@ -7654,7 +7632,7 @@
     },
     {
       "created_at": "2026-12-27T01:19:34+00:00",
-      "edu_meter": "4K",
+      "edu_meter": "5K",
       "evidence": {
         "artifacts": {
           "chapters": 0,
@@ -7878,7 +7856,6 @@
         "interactivity": 92,
         "usefulness": 30
       },
-      "tier": "D",
       "usage": {
         "completion_tokens": 0,
         "cost_usd": 0.0,

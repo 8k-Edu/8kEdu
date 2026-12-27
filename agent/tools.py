@@ -59,7 +59,7 @@ def _score_if_needed(video_id: str, data: Path | None = None) -> dict[str, Any] 
     if quality.is_fresh_eval(video_id, data_dir=base):
         found = quality.load_eval(video_id, data_dir=base) or {}
         return {"status": found.get("status", "ok"), "score": found.get("score"),
-                "edu_meter": found.get("edu_meter"), "tier": found.get("tier"),
+                "edu_meter": found.get("edu_meter"),
                 "rubric_version": found.get("rubric_version"), "skipped": True}
     try:
         result = quality.score_video(video_id, data_dir=base)
@@ -67,7 +67,7 @@ def _score_if_needed(video_id: str, data: Path | None = None) -> dict[str, Any] 
         print(f"[tools] EDU-METER scoring failed for {video_id}: {redact(e, 160)}")
         return {"status": "error", "error": redact(e, 200)}
     info: dict[str, Any] = {key: result.get(key) for key in
-                            ("status", "score", "edu_meter", "tier", "rubric_version")}
+                            ("status", "score", "edu_meter", "rubric_version")}
     if info.get("status") != "ok":
         print(f"[tools] EDU-METER {video_id}: {info.get('status')}")
     return info

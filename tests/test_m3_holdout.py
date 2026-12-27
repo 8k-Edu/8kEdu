@@ -79,20 +79,18 @@ def test_known_calibration_extremes_still_match_backlog(calibration, backlog):
     results = {result["vid"]: result for result in backlog["results"]}
     top = next(item for item in calibration["videos"] if item["vid"] == "kCc8FmEb1nY")
     assert top["verdict"] == "good"
-    assert (top["expected"]["score"], top["expected"]["edu_meter"],
-            top["expected"]["tier"]) == (83, "7K", "A")
+    assert (top["expected"]["score"], top["expected"]["edu_meter"]) == (83, "8K")
     assert results["kCc8FmEb1nY"]["score"] == 83
-    assert results["kCc8FmEb1nY"]["edu_meter"] == "7K"
-    assert results["kCc8FmEb1nY"]["tier"] == "A"
+    assert results["kCc8FmEb1nY"]["edu_meter"] == "8K"
 
     for vid in ("HLEEwG3dNcg", "qg4PchTECck", "1HKrqlZmYwM", "_1b-0Vlmfa4"):
         item = next(entry for entry in calibration["videos"] if entry["vid"] == vid)
         result = results[vid]
         assert item["verdict"] == "bad"
-        assert item["expected"]["tier"] == "F"
+        assert "tier" not in item["expected"]
         assert result["subscores"] == item["expected"]["subscores"]
         assert quality._weighted_total(result["subscores"]) == result["score"]
         assert quality.meter_for(result["score"], bool(result["evidence"]["hard_fail"])) \
-            == (result["edu_meter"], result["tier"])
+            == result["edu_meter"]
         assert result["edu_meter"] == item["expected"]["edu_meter"]
-        assert result["tier"] == item["expected"]["tier"]
+        assert "tier" not in result

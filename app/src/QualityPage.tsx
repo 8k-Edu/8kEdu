@@ -141,13 +141,13 @@ function QualityExplainer({ T, narrow }: { T: Theme; narrow: boolean }) {
           </p>
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', marginTop: 16 }}>
             <Pill T={T} color={T.acc}>1K–8K scale</Pill>
-            <Pill T={T} color="#ffd166">8K = S tier</Pill>
+            <Pill T={T} color="#ffd166">80+ = 8K</Pill>
             <Pill T={T}>analyzed videos only</Pill>
             <button onClick={() => go('view=explore')} style={buttonStyle(T, true)}>browse scored lectures →</button>
           </div>
         </div>
         <div style={{ display: 'flex', justifyContent: 'center' }}>
-          <EduMeter T={T} value="8K" tier="S" size="lg" />
+          <EduMeter T={T} value="8K" size="lg" />
         </div>
       </section>
 
@@ -284,7 +284,7 @@ function QualityDetail({ T, narrow, videoId }: DetailProps) {
 
   const report = load.report
   const info = meterInfo(report.edu_meter)
-  const tierColor = info?.color ?? T.acc
+  const meterColor = info?.color ?? T.acc
   const moments = asMoments(report.important_moments)
   const strengths = asStrings(report.strengths)
   const issues = asStrings(report.issues)
@@ -303,16 +303,16 @@ function QualityDetail({ T, narrow, videoId }: DetailProps) {
       {topbar}
 
       <section style={{ borderRadius: 24, border: `1px solid ${T.line}`,
-        background: `radial-gradient(520px 240px at 12% 30%, ${tierColor}1c, transparent 70%), ${T.panel}`,
+        background: `radial-gradient(520px 240px at 12% 30%, ${meterColor}1c, transparent 70%), ${T.panel}`,
         padding: narrow ? 20 : 30, display: 'grid', gap: narrow ? 18 : 32,
         gridTemplateColumns: narrow ? 'minmax(0,1fr)' : 'auto minmax(0,1fr)', alignItems: 'center' }}>
         <div style={{ display: 'flex', justifyContent: 'center' }}>
-          <EduMeter T={T} value={report.edu_meter} tier={report.tier} vid={videoId} size="lg" />
+          <EduMeter T={T} value={report.edu_meter} vid={videoId} size="lg" />
         </div>
         <div style={{ minWidth: 0 }}>
           <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
-            <span style={{ fontFamily: mono, fontSize: 11.5, letterSpacing: '.18em', textTransform: 'uppercase', color: tierColor }}>
-              {report.tier} tier · {report.edu_meter}
+            <span style={{ fontFamily: mono, fontSize: 11.5, letterSpacing: '.18em', textTransform: 'uppercase', color: meterColor }}>
+              {report.edu_meter}
             </span>
             <Pill T={T}>score {score}/100</Pill>
           </div>

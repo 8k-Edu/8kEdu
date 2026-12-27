@@ -1,43 +1,21 @@
 {
+  "backend": "openrouter",
   "cohort_version": 1,
   "generated_at": "2026-12-27T03:33:37+00:00",
-  "manifest": "/Users/nick/Developer/Personal/8kEdu/data/evals/m3-candidates-v1.json",
-  "backend": "openrouter",
-  "summary": {
-    "count": 10,
-    "ok": 10,
-    "status_counts": {
-      "ok": 10
-    },
-    "avg_score": 84.3,
-    "elapsed_s": 722.13,
-    "rerun_elapsed_s": 162.77
-  },
   "histogram": {
-    "7K": 8,
-    "6K": 1,
-    "8K": 1
+    "7K": 1,
+    "8K": 9
+  },
+  "manifest": "/Users/nick/Developer/Personal/8kEdu/data/evals/m3-candidates-v1.json",
+  "notes": "Initial 10-candidate batch ran in 722.1s; sMHzfigUxz4 and _MoRcYLN-7U were rerun after the expansion frame-sampling fix (162.8s).",
+  "pipeline": {
+    "contract_version": "widget-spec-v2",
+    "judge_model": "glm-5.3-flash",
+    "prompt_version": "analysis-prompt-v2",
+    "rubric_version": "edu-meter-v1"
   },
   "results": [
     {
-      "vid": "CfW845LNObM",
-      "status": "ok",
-      "score": 81,
-      "edu_meter": "7K",
-      "tier": "A",
-      "subscores": {
-        "correctness": 85,
-        "coverage": 82,
-        "interactivity": 93,
-        "usefulness": 66
-      },
-      "runtime_s": 8.74,
-      "errors": [],
-      "timing": {
-        "started_at": "2026-12-27T03:16:35.356679+00:00",
-        "finished_at": "2026-12-27T03:21:14.547297+00:00",
-        "elapsed_s": 279.19
-      },
       "analyzer": [
         "uv",
         "run",
@@ -58,27 +36,26 @@
         "1"
       ],
       "analyzer_source": "KEDU_M3_ANALYZER",
-      "returncode": 0
+      "edu_meter": "8K",
+      "errors": [],
+      "returncode": 0,
+      "runtime_s": 8.74,
+      "score": 81,
+      "status": "ok",
+      "subscores": {
+        "correctness": 85,
+        "coverage": 82,
+        "interactivity": 93,
+        "usefulness": 66
+      },
+      "timing": {
+        "elapsed_s": 279.19,
+        "finished_at": "2026-12-27T03:21:14.547297+00:00",
+        "started_at": "2026-12-27T03:16:35.356679+00:00"
+      },
+      "vid": "CfW845LNObM"
     },
     {
-      "vid": "QL4_4GAWvPs",
-      "status": "ok",
-      "score": 88,
-      "edu_meter": "7K",
-      "tier": "A",
-      "subscores": {
-        "correctness": 92,
-        "coverage": 100,
-        "interactivity": 92,
-        "usefulness": 72
-      },
-      "runtime_s": 17.63,
-      "errors": [],
-      "timing": {
-        "started_at": "2026-12-27T03:16:35.358620+00:00",
-        "finished_at": "2026-12-27T03:19:32.053743+00:00",
-        "elapsed_s": 176.7
-      },
       "analyzer": [
         "uv",
         "run",
@@ -99,27 +76,26 @@
         "1"
       ],
       "analyzer_source": "KEDU_M3_ANALYZER",
-      "returncode": 0
+      "edu_meter": "8K",
+      "errors": [],
+      "returncode": 0,
+      "runtime_s": 17.63,
+      "score": 88,
+      "status": "ok",
+      "subscores": {
+        "correctness": 92,
+        "coverage": 100,
+        "interactivity": 92,
+        "usefulness": 72
+      },
+      "timing": {
+        "elapsed_s": 176.7,
+        "finished_at": "2026-12-27T03:19:32.053743+00:00",
+        "started_at": "2026-12-27T03:16:35.358620+00:00"
+      },
+      "vid": "QL4_4GAWvPs"
     },
     {
-      "vid": "4csuTO7UTMo",
-      "status": "ok",
-      "score": 80,
-      "edu_meter": "7K",
-      "tier": "A",
-      "subscores": {
-        "correctness": 80,
-        "coverage": 95,
-        "interactivity": 98,
-        "usefulness": 58
-      },
-      "runtime_s": 53.12,
-      "errors": [],
-      "timing": {
-        "started_at": "2026-12-27T03:16:35.360227+00:00",
-        "finished_at": "2026-12-27T03:19:51.497542+00:00",
-        "elapsed_s": 196.14
-      },
       "analyzer": [
         "uv",
         "run",
@@ -140,27 +116,26 @@
         "1"
       ],
       "analyzer_source": "KEDU_M3_ANALYZER",
-      "returncode": 0
+      "edu_meter": "8K",
+      "errors": [],
+      "returncode": 0,
+      "runtime_s": 53.12,
+      "score": 80,
+      "status": "ok",
+      "subscores": {
+        "correctness": 80,
+        "coverage": 95,
+        "interactivity": 98,
+        "usefulness": 58
+      },
+      "timing": {
+        "elapsed_s": 196.14,
+        "finished_at": "2026-12-27T03:19:51.497542+00:00",
+        "started_at": "2026-12-27T03:16:35.360227+00:00"
+      },
+      "vid": "4csuTO7UTMo"
     },
     {
-      "vid": "DvTQ7h6-m5I",
-      "status": "ok",
-      "score": 83,
-      "edu_meter": "7K",
-      "tier": "A",
-      "subscores": {
-        "correctness": 89,
-        "coverage": 92,
-        "interactivity": 86,
-        "usefulness": 67
-      },
-      "runtime_s": 21.97,
-      "errors": [],
-      "timing": {
-        "started_at": "2026-12-27T03:19:32.054083+00:00",
-        "finished_at": "2026-12-27T03:22:22.347492+00:00",
-        "elapsed_s": 170.29
-      },
       "analyzer": [
         "uv",
         "run",
@@ -181,27 +156,26 @@
         "1"
       ],
       "analyzer_source": "KEDU_M3_ANALYZER",
-      "returncode": 0
+      "edu_meter": "8K",
+      "errors": [],
+      "returncode": 0,
+      "runtime_s": 21.97,
+      "score": 83,
+      "status": "ok",
+      "subscores": {
+        "correctness": 89,
+        "coverage": 92,
+        "interactivity": 86,
+        "usefulness": 67
+      },
+      "timing": {
+        "elapsed_s": 170.29,
+        "finished_at": "2026-12-27T03:22:22.347492+00:00",
+        "started_at": "2026-12-27T03:19:32.054083+00:00"
+      },
+      "vid": "DvTQ7h6-m5I"
     },
     {
-      "vid": "6hfOvs8pY1k",
-      "status": "ok",
-      "score": 89,
-      "edu_meter": "7K",
-      "tier": "A",
-      "subscores": {
-        "correctness": 91,
-        "coverage": 100,
-        "interactivity": 100,
-        "usefulness": 69
-      },
-      "runtime_s": 12.88,
-      "errors": [],
-      "timing": {
-        "started_at": "2026-12-27T03:19:51.497931+00:00",
-        "finished_at": "2026-12-27T03:21:29.914138+00:00",
-        "elapsed_s": 98.42
-      },
       "analyzer": [
         "uv",
         "run",
@@ -222,27 +196,26 @@
         "1"
       ],
       "analyzer_source": "KEDU_M3_ANALYZER",
-      "returncode": 0
-    },
-    {
-      "vid": "sMHzfigUxz4",
+      "edu_meter": "8K",
+      "errors": [],
+      "returncode": 0,
+      "runtime_s": 12.88,
+      "score": 89,
       "status": "ok",
-      "score": 78,
-      "edu_meter": "6K",
-      "tier": "B",
       "subscores": {
-        "correctness": 79,
+        "correctness": 91,
         "coverage": 100,
         "interactivity": 100,
-        "usefulness": 45
+        "usefulness": 69
       },
-      "runtime_s": 5.57,
-      "errors": [],
       "timing": {
-        "started_at": "2026-12-27T03:30:41.500518+00:00",
-        "finished_at": "2026-12-27T03:32:24.347766+00:00",
-        "elapsed_s": 102.85
+        "elapsed_s": 98.42,
+        "finished_at": "2026-12-27T03:21:29.914138+00:00",
+        "started_at": "2026-12-27T03:19:51.497931+00:00"
       },
+      "vid": "6hfOvs8pY1k"
+    },
+    {
       "analyzer": [
         "uv",
         "run",
@@ -263,27 +236,26 @@
         "1"
       ],
       "analyzer_source": "KEDU_M3_ANALYZER",
-      "returncode": 0
+      "edu_meter": "7K",
+      "errors": [],
+      "returncode": 0,
+      "runtime_s": 5.57,
+      "score": 78,
+      "status": "ok",
+      "subscores": {
+        "correctness": 79,
+        "coverage": 100,
+        "interactivity": 100,
+        "usefulness": 45
+      },
+      "timing": {
+        "elapsed_s": 102.85,
+        "finished_at": "2026-12-27T03:32:24.347766+00:00",
+        "started_at": "2026-12-27T03:30:41.500518+00:00"
+      },
+      "vid": "sMHzfigUxz4"
     },
     {
-      "vid": "_MoRcYLN-7U",
-      "status": "ok",
-      "score": 85,
-      "edu_meter": "7K",
-      "tier": "A",
-      "subscores": {
-        "correctness": 85,
-        "coverage": 91,
-        "interactivity": 100,
-        "usefulness": 68
-      },
-      "runtime_s": 12.56,
-      "errors": [],
-      "timing": {
-        "started_at": "2026-12-27T03:30:41.501639+00:00",
-        "finished_at": "2026-12-27T03:33:24.273951+00:00",
-        "elapsed_s": 162.77
-      },
       "analyzer": [
         "uv",
         "run",
@@ -304,27 +276,26 @@
         "1"
       ],
       "analyzer_source": "KEDU_M3_ANALYZER",
-      "returncode": 0
+      "edu_meter": "8K",
+      "errors": [],
+      "returncode": 0,
+      "runtime_s": 12.56,
+      "score": 85,
+      "status": "ok",
+      "subscores": {
+        "correctness": 85,
+        "coverage": 91,
+        "interactivity": 100,
+        "usefulness": 68
+      },
+      "timing": {
+        "elapsed_s": 162.77,
+        "finished_at": "2026-12-27T03:33:24.273951+00:00",
+        "started_at": "2026-12-27T03:30:41.501639+00:00"
+      },
+      "vid": "_MoRcYLN-7U"
     },
     {
-      "vid": "jhXCTbFnK8o",
-      "status": "ok",
-      "score": 87,
-      "edu_meter": "7K",
-      "tier": "A",
-      "subscores": {
-        "correctness": 89,
-        "coverage": 90,
-        "interactivity": 100,
-        "usefulness": 71
-      },
-      "runtime_s": 22.85,
-      "errors": [],
-      "timing": {
-        "started_at": "2026-12-27T03:22:22.347860+00:00",
-        "finished_at": "2026-12-27T03:24:21.954488+00:00",
-        "elapsed_s": 119.61
-      },
       "analyzer": [
         "uv",
         "run",
@@ -345,27 +316,26 @@
         "1"
       ],
       "analyzer_source": "KEDU_M3_ANALYZER",
-      "returncode": 0
-    },
-    {
-      "vid": "WUvTyaaNkzM",
-      "status": "ok",
-      "score": 90,
       "edu_meter": "8K",
-      "tier": "S",
+      "errors": [],
+      "returncode": 0,
+      "runtime_s": 22.85,
+      "score": 87,
+      "status": "ok",
       "subscores": {
-        "correctness": 93,
+        "correctness": 89,
         "coverage": 90,
         "interactivity": 100,
-        "usefulness": 76
+        "usefulness": 71
       },
-      "runtime_s": 30.23,
-      "errors": [],
       "timing": {
-        "started_at": "2026-12-27T03:22:44.775426+00:00",
-        "finished_at": "2026-12-27T03:25:00.079745+00:00",
-        "elapsed_s": 135.3
+        "elapsed_s": 119.61,
+        "finished_at": "2026-12-27T03:24:21.954488+00:00",
+        "started_at": "2026-12-27T03:22:22.347860+00:00"
       },
+      "vid": "jhXCTbFnK8o"
+    },
+    {
       "analyzer": [
         "uv",
         "run",
@@ -386,27 +356,26 @@
         "1"
       ],
       "analyzer_source": "KEDU_M3_ANALYZER",
-      "returncode": 0
+      "edu_meter": "8K",
+      "errors": [],
+      "returncode": 0,
+      "runtime_s": 30.23,
+      "score": 90,
+      "status": "ok",
+      "subscores": {
+        "correctness": 93,
+        "coverage": 90,
+        "interactivity": 100,
+        "usefulness": 76
+      },
+      "timing": {
+        "elapsed_s": 135.3,
+        "finished_at": "2026-12-27T03:25:00.079745+00:00",
+        "started_at": "2026-12-27T03:22:44.775426+00:00"
+      },
+      "vid": "WUvTyaaNkzM"
     },
     {
-      "vid": "f8CXG7dS-D0",
-      "status": "ok",
-      "score": 82,
-      "edu_meter": "7K",
-      "tier": "A",
-      "subscores": {
-        "correctness": 88,
-        "coverage": 93,
-        "interactivity": 91,
-        "usefulness": 58
-      },
-      "runtime_s": 30.41,
-      "errors": [],
-      "timing": {
-        "started_at": "2026-12-27T03:23:57.430086+00:00",
-        "finished_at": "2026-12-27T03:28:37.485521+00:00",
-        "elapsed_s": 280.05
-      },
       "analyzer": [
         "uv",
         "run",
@@ -427,30 +396,49 @@
         "1"
       ],
       "analyzer_source": "KEDU_M3_ANALYZER",
-      "returncode": 0
+      "edu_meter": "8K",
+      "errors": [],
+      "returncode": 0,
+      "runtime_s": 30.41,
+      "score": 82,
+      "status": "ok",
+      "subscores": {
+        "correctness": 88,
+        "coverage": 93,
+        "interactivity": 91,
+        "usefulness": 58
+      },
+      "timing": {
+        "elapsed_s": 280.05,
+        "finished_at": "2026-12-27T03:28:37.485521+00:00",
+        "started_at": "2026-12-27T03:23:57.430086+00:00"
+      },
+      "vid": "f8CXG7dS-D0"
     }
   ],
-  "notes": "Initial 10-candidate batch ran in 722.1s; sMHzfigUxz4 and _MoRcYLN-7U were rerun after the expansion frame-sampling fix (162.8s).",
   "selected_post_candidate": {
-    "vid": "WUvTyaaNkzM",
-    "title": "The essence of calculus",
+    "dry_run": "dry_run (link_resolved=true, media=f_000090.jpg)",
     "edu_meter": "8K",
-    "tier": "S",
+    "reason": "Highest EDU-METER in the held-out cohort and passes the internal X post readiness gate.",
     "score": 90,
     "subscores": {
       "correctness": 93,
-      "usefulness": 76,
+      "coverage": 90,
       "interactivity": 100,
-      "coverage": 90
+      "usefulness": 76
     },
-    "xpost_gate": "pass",
-    "dry_run": "dry_run (link_resolved=true, media=f_000090.jpg)",
-    "reason": "Highest EDU-METER in the held-out cohort and passes the internal X post readiness gate."
+    "title": "The essence of calculus",
+    "vid": "WUvTyaaNkzM",
+    "xpost_gate": "pass"
   },
-  "pipeline": {
-    "contract_version": "widget-spec-v2",
-    "prompt_version": "analysis-prompt-v2",
-    "rubric_version": "edu-meter-v1",
-    "judge_model": "glm-5.3-flash"
+  "summary": {
+    "avg_score": 84.3,
+    "count": 10,
+    "elapsed_s": 722.13,
+    "ok": 10,
+    "rerun_elapsed_s": 162.77,
+    "status_counts": {
+      "ok": 10
+    }
   }
 }

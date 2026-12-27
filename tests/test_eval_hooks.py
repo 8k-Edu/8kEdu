@@ -31,14 +31,14 @@ def test_tools_process_video_auto_scores_local_concepts(
     def fake_score(video_id: str, *, data_dir: Path | None = None,
                    **kwargs: Any) -> dict[str, Any]:
         calls.append((video_id, data_dir))
-        return {"status": "ok", "score": 83, "edu_meter": "7K", "tier": "A",
+        return {"status": "ok", "score": 83, "edu_meter": "8K",
                 "rubric_version": quality.RUBRIC_VERSION}
 
     monkeypatch.setattr(quality, "score_video", fake_score)
     out = tools.process_video(VID)
     assert out["source"] == "disk→cache" and out["concepts"] == 7
     assert calls == [(VID, data)]
-    assert out["eval"]["status"] == "ok" and out["edu_meter"] == "7K"
+    assert out["eval"]["status"] == "ok" and out["edu_meter"] == "8K"
 
 
 def test_tools_process_video_survives_scoring_failure(
@@ -66,7 +66,7 @@ def test_tools_process_video_skips_fresh_eval(
     directory = _concepts_only(data)
     (directory / "eval.json").write_text(json.dumps({
         "vid": VID, "rubric_version": quality.RUBRIC_VERSION, "status": "ok",
-        "score": 80, "edu_meter": "7K", "tier": "A"}))
+        "score": 80, "edu_meter": "8K"}))
     monkeypatch.setattr(tools, "DATA", data)
     monkeypatch.setattr(tools, "_cache_count", lambda video_id: 0)
     monkeypatch.setattr(tools, "_upsert_from_disk", lambda video_id: 7)
@@ -79,7 +79,7 @@ def test_tools_process_video_skips_fresh_eval(
     monkeypatch.setattr(quality, "score_video", fake_score)
     out = tools.process_video(VID)
     assert calls == []
-    assert out["eval"]["score"] == 80 and out["edu_meter"] == "7K"
+    assert out["eval"]["score"] == 80 and out["edu_meter"] == "8K"
 
 
 def _curator_setup(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
@@ -183,7 +183,7 @@ def test_agent_evals_lists_local_evals_newest_first_safely(
         directory.mkdir(parents=True)
         payload: dict[str, Any] = {
             "vid": vid, "rubric_version": quality.RUBRIC_VERSION, "status": "ok",
-            "score": 83, "edu_meter": "7K", "tier": "A",
+            "score": 83, "edu_meter": "8K",
             "subscores": {"correctness": 90}, "judge_model": "glm",
             "created_at": "2026-12-27T01:17:42+00:00", "runtime_ms": 123,
             "important_moments": [{"label": "core"}], "evidence": {"secret": "no"},
@@ -192,10 +192,10 @@ def test_agent_evals_lists_local_evals_newest_first_safely(
         (directory / "eval.json").write_text(json.dumps(payload))
 
     put("aaaaaaaaaaa", created_at="2026-12-26T00:00:00+00:00", score=70,
-        edu_meter="6K", tier="B")
+        edu_meter="6K")
     put("bbbbbbbbbbb")
     put("ccccccccccc", status="judge_unavailable", score=None, edu_meter=None,
-        tier=None, created_at="2026-12-28T00:00:00+00:00",
+        created_at="2026-12-28T00:00:00+00:00",
         evidence={"error": "down"})
     monkeypatch.setattr(quality, "DATA_DIR", data)
 
@@ -209,7 +209,7 @@ def test_agent_evals_lists_local_evals_newest_first_safely(
     everything = TestClient(api.app).get("/agent/evals").json()["evals"]
     assert [row["vid"] for row in everything] == [
         "ccccccccccc", "bbbbbbbbbbb", "aaaaaaaaaaa"]
-    assert everything[1]["edu_meter"] == "7K"
+    assert everything[1]["edu_meter"] == "8K"
     assert everything[1]["important_moments_count"] == 1
     assert everything[2]["score"] == 70
 

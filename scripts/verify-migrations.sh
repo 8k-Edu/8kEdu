@@ -82,7 +82,7 @@ check "columns added by later migrations exist" "
     ('widget_events','inference_method'),('widget_events','country_code'),
     ('widget_events','provider'),('widget_events','cost_usd'),('widget_events','usage'),
     ('widget_events','cooldown_skips'),
-    ('video_evals','edu_meter'),('video_evals','tier'),('video_evals','subscores'),
+    ('video_evals','edu_meter'),('video_evals','subscores'),
     ('video_evals','important_moments'),('video_evals','strengths'),('video_evals','issues'),
     ('video_evals','evidence'),('video_evals','judge_model')) as c(tbl,col)
   where not exists (
