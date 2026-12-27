@@ -156,18 +156,22 @@ function Card({ T, v, narrow, saved, showHn, onSave }: CardProps) {
   const points = v.key_points || []
   const shown = more ? points : points.slice(0, 3)
   const meter = meterInfo(v.edu_meter)
-  const columns = meter
-    ? (narrow ? '72px minmax(0,1fr)' : '96px minmax(0,1fr) 280px')
-    : (narrow ? 'minmax(0,1fr)' : 'minmax(0,1fr) 280px')
+  const media = (
+    <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 12,
+      minWidth: 0, alignSelf: narrow ? undefined : 'start', marginTop: narrow ? 12 : 0 }}>
+      <a href={labHref} onClick={openLabLink} aria-label={`Open ${v.title}`}
+        style={{ display: 'block', padding: 0, border: narrow ? 'none' : `1px solid ${T.line}`, borderRadius: 12, overflow: 'hidden',
+          cursor: 'pointer', background: 'none', alignSelf: 'stretch' }}>
+        <img src={frame(v.vid)} alt="" loading="lazy"
+          style={{ width: '100%', borderRadius: narrow ? 12 : 0, display: 'block', aspectRatio: '16/9', objectFit: 'cover' }} />
+      </a>
+      {meter && <EduMeter T={T} value={meter.label} vid={v.vid} size={narrow ? 'sm' : 'card'} />}
+    </div>
+  )
   return (
     <article onPointerEnter={() => warm(v.vid)} onFocus={() => warm(v.vid)}
       style={{ background: T.panel, border: `1px solid ${T.line}`, borderRadius: 18, padding: narrow ? 16 : 22,
-      display: 'grid', gridTemplateColumns: columns, gap: narrow ? 14 : 22 }}>
-      {meter && (
-        <div style={{ alignSelf: 'start', display: 'flex', justifyContent: 'center', alignItems: 'flex-start' }}>
-          <EduMeter T={T} value={meter.label} vid={v.vid} size={narrow ? 'sm' : 'card'} />
-        </div>
-      )}
+      display: 'grid', gridTemplateColumns: narrow ? 'minmax(0,1fr)' : 'minmax(0,1fr) 280px', gap: narrow ? 14 : 22 }}>
       <div style={{ minWidth: 0 }}>
         <a href={labHref} onClick={openLabLink} style={{ background: 'none', border: 'none', padding: 0, textAlign: 'left',
           cursor: 'pointer', color: 'inherit', textDecoration: 'none', display: 'block' }}>
@@ -188,12 +192,7 @@ function Card({ T, v, narrow, saved, showHn, onSave }: CardProps) {
           {v.topic && <Pill T={T}>{v.topic}</Pill>}
           {v.level && <Pill T={T}>{v.level}</Pill>}
         </div>
-        {narrow && (
-          <a href={labHref} onClick={openLabLink} aria-label={`Open ${v.title}`}
-            style={{ display: 'block', padding: 0, border: 'none', background: 'none', marginTop: 12, width: '100%', cursor: 'pointer' }}>
-            <img src={frame(v.vid)} alt="" loading="lazy" style={{ width: '100%', borderRadius: 12, display: 'block', aspectRatio: '16/9', objectFit: 'cover' }} />
-          </a>
-        )}
+        {narrow && media}
         {v.summary && <p style={{ fontSize: 15.5, lineHeight: 1.6, color: T.sub, margin: '12px 0 0' }}>{v.summary}</p>}
         {shown.length > 0 && (
           <ul style={{ margin: '10px 0 0', paddingLeft: 18, color: T.sub, fontSize: 14, lineHeight: 1.6 }}>
@@ -227,13 +226,7 @@ function Card({ T, v, narrow, saved, showHn, onSave }: CardProps) {
           {v.transcript === 'done' && <Pill T={T} color={T.acc}>transcript ready</Pill>}
         </div>
       </div>
-      {!narrow && (
-        <a href={labHref} onClick={openLabLink} aria-label={`Open ${v.title}`}
-          style={{ display: 'block', padding: 0, border: `1px solid ${T.line}`, borderRadius: 12, overflow: 'hidden',
-            cursor: 'pointer', background: 'none', alignSelf: 'start' }}>
-          <img src={frame(v.vid)} alt="" loading="lazy" style={{ width: '100%', display: 'block', aspectRatio: '16/9', objectFit: 'cover' }} />
-        </a>
-      )}
+      {!narrow && media}
     </article>
   )
 }
