@@ -416,3 +416,32 @@ def test_cli_manifest_reader_accepts_json_and_lines(tmp_path: Path) -> None:
     text_manifest = tmp_path / "manifest.txt"
     text_manifest.write_text("# comment\naaaaaaaaaaa\nbbbbbbbbbbb\n")
     assert pipeline.read_manifest_ids(text_manifest) == ["aaaaaaaaaaa", "bbbbbbbbbbb"]
+
+
+def test_limit_samples_frames_evenly_across_the_video(tmp_path: Path) -> None:
+    directory = _video(tmp_path / "data", frame_times=[float(i * 10) for i in range(12)])
+
+    class Backend:
+        def __init__(self) -> None:
+            self.frames: list[str] = []
+            self.call_count = 0
+            self.model_name = "fake"
+
+        def ask(self, frame: Path, context: str, max_px: int | None = None,
+                system: str | None = None) -> str:
+            self.call_count += 1
+            self.frames.append(Path(frame).name)
+            return json.dumps({
+                "has_concept": True, "widget": "softmax",
+                "title": "Softmax", "explanation": "Rate scaling formula.",
+                "params": {"logits": [1.0, 2.0]},
+            })
+
+    backend = Backend()
+    pipeline.run_analysis_pipeline(
+        VID, data_dir=tmp_path / "data", backend=backend,
+        config=pipeline.PipelineConfig(
+            video_id=VID, data_dir=tmp_path / "data", limit=4,
+            min_widgets=1, skip_readiness=True, score=False))
+    assert backend.frames == ["f_000000.jpg", "f_000030.jpg", "f_000070.jpg", "f_000110.jpg"]
+    assert directory.name == VID
