@@ -1,6 +1,3 @@
--- EDU-METER scores per analyzed video (8KE-185/186): latest rubric row per vid drives the
--- public Explore meter and /api/quality/<vid>. Service-role only; clients never read this table.
-
 create table if not exists public.video_evals (
   vid text not null,
   rubric_version text not null,
