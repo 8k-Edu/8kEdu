@@ -221,6 +221,35 @@ def test_overlong_llm_copy_sheds_parts_then_falls_back(data):
     assert xpost.generate_copy(VID, LINK, lambda s, u: hopeless)["source"] == "template"
 
 
+def test_keyframe_falls_back_to_storage(data, monkeypatch):
+    _video(data, GOOD)
+    from agent import storage
+    seen = []
+    def fake_fetch(video_id, name):
+        seen.append((video_id, name))
+        return b"jpeg-bytes"
+    monkeypatch.setattr(storage, "fetch_frame", fake_fetch)
+    path = xpost.keyframe(VID)
+    assert path is not None and path.name == "f_000060.jpg"
+    assert path.read_bytes() == b"jpeg-bytes"
+    assert seen == [(VID, "f_000060.jpg")]
+
+
+def test_keyframe_falls_back_to_thumbnail_when_storage_misses(data, monkeypatch):
+    _video(data, GOOD)
+    from agent import storage
+    monkeypatch.setattr(storage, "fetch_frame", lambda video_id, name: None)
+    class Page:
+        status = 200
+        def __enter__(self): return self
+        def __exit__(self, *exc): return False
+        def read(self, n=-1): return b"thumbnail-bytes"
+    monkeypatch.setattr(xpost, "urlopen", lambda req, timeout: Page())
+    path = xpost.keyframe(VID)
+    assert path is not None and path.name == "thumbnail.jpg"
+    assert path.read_bytes() == b"thumbnail-bytes"
+
+
 def test_template_when_the_llm_is_down(data):
     _video(data)
 
