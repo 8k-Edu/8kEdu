@@ -44,7 +44,7 @@ PSQL=${KEDU_PSQL:-psql}
 [[ -n ${RESTORE_DB_URL:-} ]] || db_die \
   "RESTORE_DB_URL is required: point it at a scratch database, never at production"
 [[ $RESTORE_DB_URL =~ ^postgres(ql)?:// ]] || db_die "RESTORE_DB_URL must start with postgresql://"
-for guarded in "${SUPABASE_DB_URL:-}" "${BACKUP_DB_URL:-}"; do
+for guarded in "${KEDU_APP_DB_URL:-}" "${SUPABASE_DB_URL:-}" "${BACKUP_DB_URL:-}"; do
   if [[ -n $guarded && $RESTORE_DB_URL == "$guarded" ]]; then
     db_die "refusing to restore over the source database (RESTORE_DB_URL matches SUPABASE_DB_URL/BACKUP_DB_URL)"
   fi

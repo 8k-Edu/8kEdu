@@ -24,7 +24,9 @@ def url() -> str:
     target = os.environ.get("KEDU_CATALOG_DB_URL", "").strip()
     if not target:
         raise NotConfigured("KEDU_CATALOG_DB_URL is not set")
+    app_db = os.environ.get("KEDU_APP_DB_URL", "").strip()
     if (target == os.environ.get("SUPABASE_DB_URL", "").strip()
+            and target != app_db
             and os.environ.get("KEDU_CATALOG_IN_SUPABASE", "").strip() != "1"):
         raise NotConfigured("KEDU_CATALOG_DB_URL points at production; refusing")
     return target

@@ -232,7 +232,7 @@ def _db_sync(video_id: str, data_dir: Path | str, overview: Mapping[str, Any],
     try:
         from agent import db
         db.load_env()
-        db_url = os.environ.get("SUPABASE_DB_URL")
+        db_url = os.environ.get("KEDU_APP_DB_URL") or os.environ.get("SUPABASE_DB_URL")
         if db_url is None or db_url == "":
             return False
         meta = _read_json(Path(data_dir) / video_id / "metadata.json")

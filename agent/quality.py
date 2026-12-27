@@ -1565,7 +1565,7 @@ def _call_moments_judge(judge: Judge, prompt: MomentsPrompt, force: bool) -> Mom
 def save_eval_db(result: Mapping[str, Any], conn: Any | None = None) -> bool:
     if conn is None:
         db.load_env()
-        env_url = os.environ.get("SUPABASE_DB_URL")
+        env_url = os.environ.get("KEDU_APP_DB_URL") or os.environ.get("SUPABASE_DB_URL")
         if env_url is None or env_url == "":
             return False
         conn = db.conn()

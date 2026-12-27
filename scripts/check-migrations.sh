@@ -20,9 +20,9 @@ MIGRATIONS="$ROOT/supabase/migrations"
 
 db_load_env "${KEDU_ENV_FILE:-$ROOT/.env}"
 
-DB_URL=${SUPABASE_DB_URL:-}
-[[ -n $DB_URL ]] || db_die "SUPABASE_DB_URL is not set; cannot confirm the server schema is current (see docs/DEPLOY_ON_SERVER.md §4)"
-[[ $DB_URL =~ ^postgres(ql)?:// ]] || db_die "SUPABASE_DB_URL must start with postgresql://"
+DB_URL=${KEDU_APP_DB_URL:-${SUPABASE_DB_URL:-}}
+[[ -n $DB_URL ]] || db_die "KEDU_APP_DB_URL is not set; cannot confirm the server schema is current (see docs/DEPLOY_ON_SERVER.md §4)"
+[[ $DB_URL =~ ^postgres(ql)?:// ]] || db_die "KEDU_APP_DB_URL must start with postgresql://"
 db_require_cmd "$PSQL" "psql not found; install postgresql-client (the deploy gate needs it)"
 export PGCONNECT_TIMEOUT=${PGCONNECT_TIMEOUT:-20}
 

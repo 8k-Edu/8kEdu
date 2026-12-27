@@ -319,15 +319,6 @@ export function CommunityView({ onExit, onOpen }: CommunityViewProps) {
       setAuthBusy(true)
       try { voter = await signInGuest(); setMe(voter) } finally { setAuthBusy(false) }
     }
-    if (voter.client && voter.mode === 'cloud') {
-      try {
-        const { error } = await voter.client.from('votes').insert({ artifact_id: id, voter: voter.uid })
-        if (error && error.code !== '23505') return upvoteVia(id, voter)
-        const { count } = await voter.client.from('votes').select('*', { count: 'exact', head: true }).eq('artifact_id', id)
-        if (typeof count === 'number') setVotes(id, count)
-        return
-      } catch { return upvoteVia(id, voter) }
-    }
     try { await upvoteVia(id, voter) } catch {}
   }
   const remix = async (id: number) => {
