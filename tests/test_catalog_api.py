@@ -207,3 +207,16 @@ def test_large_catalog_json_is_gzipped(monkeypatch):
     assert response.status_code == 200
     assert response.headers.get("content-encoding") == "gzip"
     assert response.json() == rows
+
+
+def test_video_returns_offline_payload_when_catalog_db_is_not_configured(monkeypatch):
+    from catalog import store
+
+    def query(*_args, **_kwargs):
+        raise store.NotConfigured("KEDU_CATALOG_DB_URL is not set")
+
+    monkeypatch.setattr(catalog_api, "_query", query)
+    response = _client().get("/api/catalog/video?vid=fNk_zzaMoSs")
+
+    assert response.status_code == 200
+    assert response.json() == {"error": "catalog offline", "vid": "fNk_zzaMoSs"}
