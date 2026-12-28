@@ -6,7 +6,7 @@ import { entryFor } from './history.js'
 import './EduMeter.css'
 
 type Theme = import('./surface').Theme
-type MeterSize = 'sm' | 'card' | 'lg'
+type MeterSize = 'sm' | 'card' | 'md' | 'lg'
 
 const SVG_VIEW = 120
 const CENTER = SVG_VIEW / 2
