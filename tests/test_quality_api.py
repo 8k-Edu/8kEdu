@@ -11,24 +11,29 @@ def test_card_query_carries_latest_edu_meter():
 
 
 def test_quality_eval_returns_public_shape(monkeypatch):
-    monkeypatch.setattr(api, "_query", lambda *a, **k: {
-        "vid": "fNk_zzaMoSs", "rubric_version": "edu-meter-v1", "score": 84,
-        "edu_meter": "8K",
-        "subscores": {"correctness": 85, "interactivity": 80, "usefulness": 83, "coverage": 72},
-        "important_moments": [{"start": 0, "end": 60, "label": "Vectors", "weight": 2, "covered": True}],
-        "widgets": {"total": 10, "valid": 9, "types": {"function_plot": 4}},
-        "strengths": ["grounded widgets"], "issues": ["coverage gap"],
-        "judge_model": "glm-5.3-flash",
-        "created_at": datetime(2026, 12, 26, 12, 0, tzinfo=timezone.utc),
-    })
+    sqls: list[str] = []
+
+    def query(sql, *a, **k):
+        sqls.append(sql)
+        return {
+            "vid": "fNk_zzaMoSs", "rubric_version": "edu-meter-v1", "score": 84,
+            "edu_meter": "8K",
+            "subscores": {"correctness": 85, "interactivity": 80, "usefulness": 83, "coverage": 72},
+            "judge_model": "glm-5.3-flash",
+            "created_at": datetime(2026, 12, 26, 12, 0, tzinfo=timezone.utc),
+        }
+
+    monkeypatch.setattr(api, "_query", query)
     out = cast(dict[str, Any], api.quality_eval("fNk_zzaMoSs"))
     assert out["ok"] is True
     assert out["edu_meter"] == "8K" and "tier" not in out
     assert out["subscores"]["correctness"] == 85
     assert out["weights"] == {"correctness": 40, "interactivity": 20, "usefulness": 25, "coverage": 15}
     assert out["scored_at"] == "2026-12-26T12:00:00+00:00"
-    assert out["important_moments"][0]["covered"] is True
     assert out["judge_model"] == "glm-5.3-flash"
+    for removed in ("important_moments", "widgets", "strengths", "issues"):
+        assert removed not in out
+        assert removed not in sqls[0]
 
 
 def test_quality_eval_unscored_and_bad_ids_are_404(monkeypatch):

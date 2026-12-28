@@ -671,9 +671,7 @@ def _judge_unavailable_result(video_id: str, error: str) -> dict[str, Any]:
         "score": None,
         "edu_meter": None,
         "subscores": {"correctness": 0, "interactivity": 0, "usefulness": 0, "coverage": 0},
-        "widgets": {"total": 0, "valid": 0, "types": {}, "judged": 0, "sampled": []},
         "important_moments": [],
-        "strengths": [],
         "issues": [f"judge unavailable: {error}"],
         "evidence": {"error": error},
         "warnings": [],
@@ -1229,7 +1227,6 @@ def finalize_analysis(
         result = catalog_meta.apply_catalog_metadata(
             video_id, base, cues=context.cues, specs=specs,
             moments=final_map.get("important_moments") or [],
-            strengths=final_map.get("strengths") or [],
             title=str(meta.get("title") or ""), channel=str(meta.get("channel") or ""),
             genre=str(extra_report.get("genre") or "") if isinstance(extra_report, dict) else "",
             backend=backend, write_db=write_catalog, resolve_remote=write_catalog)

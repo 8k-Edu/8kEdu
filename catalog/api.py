@@ -625,8 +625,7 @@ def quality_eval(vid: str):
         return JSONResponse(status_code=404, content={"ok": False, "error": "not scored"})
     try:
         row = _query(
-            "select vid, rubric_version, score, edu_meter, subscores, "
-            "important_moments, widgets, strengths, issues, judge_model, created_at "
+            "select vid, rubric_version, score, edu_meter, subscores, judge_model, created_at "
             "from public.video_evals "
             "where vid = %(vid)s and status = 'ok' and edu_meter is not null "
             "order by rubric_version desc, created_at desc limit 1",
@@ -645,9 +644,5 @@ def quality_eval(vid: str):
         "scored_at": scored.isoformat() if hasattr(scored, "isoformat") else str(scored or ""),
         "subscores": row.get("subscores") or {},
         "weights": {"correctness": 40, "interactivity": 20, "usefulness": 25, "coverage": 15},
-        "widgets": row.get("widgets") or {},
-        "important_moments": row.get("important_moments") or [],
-        "strengths": row.get("strengths") or [],
-        "issues": row.get("issues") or [],
         "judge_model": row.get("judge_model"),
     }

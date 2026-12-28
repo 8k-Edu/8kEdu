@@ -1403,9 +1403,7 @@ def _base_result(video_id: str, created_at: str, input_hash: str) -> dict[str, A
         "edu_meter": None,
         "subscores": {"correctness": 0, "interactivity": 0, "usefulness": 0, "coverage": 0},
         "weights": dict(WEIGHTS),
-        "widgets": {"total": 0, "valid": 0, "types": {}, "judged": 0, "sampled": []},
         "important_moments": [],
-        "strengths": [],
         "issues": [],
         "evidence": {},
         "judge_model": "",
@@ -1444,25 +1442,6 @@ def _weighted_total(subscores: Mapping[str, Any]) -> int:
     return _clamp_score(total / 100.0)
 
 
-def _build_strengths(structural_score: float, total_specs: int, valid_count: int,
-                     kinds: Sequence[str], mean_c: float | None, mean_u: float | None,
-                     coverage: float) -> list[str]:
-    strengths: list[str] = []
-    if structural_score >= 80:
-        strengths.append(f"structural checks pass at {round(structural_score)}%")
-    if valid_count > 0:
-        strengths.append(f"{valid_count}/{total_specs} widget specs valid")
-    if kinds:
-        strengths.append("widget variety: " + ", ".join(kinds))
-    if mean_c is not None and mean_c >= 75:
-        strengths.append(f"judge correctness averages {round(mean_c)}")
-    if mean_u is not None and mean_u >= 75:
-        strengths.append(f"judge usefulness averages {round(mean_u)}")
-    if coverage >= 70:
-        strengths.append(f"key moments covered (coverage F1 {round(coverage)}%)")
-    return strengths[:6]
-
-
 def _build_issues(hard_fail_reasons: Sequence[str], flags: Sequence[str],
                   structural: Mapping[str, Any], judged: Sequence[Mapping[str, Any]],
                   extra: Sequence[str] = ()) -> list[str]:
@@ -1497,20 +1476,17 @@ def _build_issues(hard_fail_reasons: Sequence[str], flags: Sequence[str],
 
 def _judge_unavailable(result: dict[str, Any], error: str, evidence: dict[str, Any],
                        usage: Mapping[str, Any], judge_calls: int,
-                       models_used: Sequence[str], started: float,
-                       widgets_summary: Mapping[str, Any]) -> dict[str, Any]:
+                       models_used: Sequence[str], started: float) -> dict[str, Any]:
     result["status"] = "judge_unavailable"
     result["score"] = None
     result["edu_meter"] = None
     result["subscores"] = {"correctness": 0, "interactivity": 0, "usefulness": 0, "coverage": 0}
     result["issues"] = [f"judge unavailable: {error}"]
-    result["strengths"] = []
     result["important_moments"] = []
     result["judge_calls"] = judge_calls
     result["judge_model"] = ",".join(models_used)
     result["usage"] = dict(usage)
     result["runtime_ms"] = int((time.perf_counter() - started) * 1000)
-    result["widgets"] = dict(widgets_summary)
     evidence["error"] = error
     evidence["judge"]["models"] = list(models_used)
     evidence["judge"]["calls"] = judge_calls
@@ -1549,17 +1525,6 @@ def evaluate_video(video_id: str, artifacts: Artifacts | None = None, *,
     structural_score = (sum(rates.values()) / len(rates) * 100.0) if rates else 0.0
     flags = red_flags(specs, artifacts.duration)
     valid_indices = [index for index, spec in enumerate(specs) if analyze.valid(spec)]
-    raw_types = structural.get("widgets")
-    widget_types = ({str(kind): int(count) for kind, count in raw_types.items()}
-                    if isinstance(raw_types, Mapping) else {})
-    widgets_summary: dict[str, Any] = {
-        "total": len(specs),
-        "valid": len(valid_indices),
-        "types": widget_types,
-        "judged": 0,
-        "sampled": [],
-    }
-    result["widgets"] = widgets_summary
     evidence: dict[str, Any] = {
         "rubric_version": RUBRIC_VERSION,
         "prompt_versions": {
@@ -1639,8 +1604,6 @@ def evaluate_video(video_id: str, artifacts: Artifacts | None = None, *,
         result["score"] = _weighted_total(subscores)
         result["edu_meter"] = "1K"
         result["issues"] = _build_issues(reasons, flags, structural, [], quality_issues)
-        result["strengths"] = _build_strengths(
-            structural_score, len(specs), 0, [], None, None, 0.0)
         result["runtime_ms"] = int((time.perf_counter() - started) * 1000)
         return result
 
@@ -1653,7 +1616,6 @@ def evaluate_video(video_id: str, artifacts: Artifacts | None = None, *,
         limit = int(sample_limit)
     limit = max(1, limit)
     sampled = sample_widget_indices(specs, valid_indices, limit)
-    widgets_summary["sampled"] = sampled
 
     judged_entries: list[dict[str, Any]] = []
     for index in sampled:
@@ -1681,11 +1643,9 @@ def evaluate_video(video_id: str, artifacts: Artifacts | None = None, *,
                 WidgetPrompt(spec=spec, transcript=window, frame=frame_data, notes=tuple(notes)),
                 force)
         except JudgeUnavailable as error:
-            widgets_summary["judged"] = len(judged_entries)
             evidence["judge"]["widgets"] = judged_entries
             return _judge_unavailable(
-                result, str(error), evidence, usage, judge_calls, models_used, started,
-                widgets_summary)
+                result, str(error), evidence, usage, judge_calls, models_used, started)
         correctness = _clamp_score(verdict.correctness)
         usefulness = _clamp_score(verdict.usefulness)
         correctness_issues = [str(issue).strip()[:300]
@@ -1710,7 +1670,6 @@ def evaluate_video(video_id: str, artifacts: Artifacts | None = None, *,
         judge_calls += max(0, int(verdict.calls))
         _add_model(models_used, verdict.model)
         _merge_usage(usage, verdict.usage)
-    widgets_summary["judged"] = len(judged_entries)
     evidence["judge"]["widgets"] = judged_entries
 
     sampled_frames = sample_frames(artifacts.frames, artifacts.frame_bytes)
@@ -1733,8 +1692,7 @@ def evaluate_video(video_id: str, artifacts: Artifacts | None = None, *,
             force)
     except JudgeUnavailable as error:
         return _judge_unavailable(
-            result, str(error), evidence, usage, judge_calls, models_used, started,
-            widgets_summary)
+            result, str(error), evidence, usage, judge_calls, models_used, started)
     judge_calls += max(0, int(moments_verdict.calls))
     _add_model(models_used, moments_verdict.model)
     _merge_usage(usage, moments_verdict.usage)
@@ -1817,14 +1775,7 @@ def evaluate_video(video_id: str, artifacts: Artifacts | None = None, *,
     evidence["judge"]["calls"] = judge_calls
     evidence["hard_fail"] = hard_fail
     evidence["hard_fail_reasons"] = reasons
-    kinds = sorted({str(specs[index].get("widget")) for index in valid_indices
-                    if isinstance(specs[index].get("widget"), str)})
     result["issues"] = _build_issues(reasons, flags, structural, judged_entries, quality_issues)
-    result["strengths"] = _build_strengths(
-        structural_score, len(specs), len(valid_indices), kinds,
-        mean_c if judged_entries else None,
-        mean_u if judged_entries else None,
-        coverage_detail["coverage"])
     result["runtime_ms"] = int((time.perf_counter() - started) * 1000)
     return result
 
@@ -1859,14 +1810,12 @@ def save_eval_db(result: Mapping[str, Any], conn: Any | None = None) -> bool:
     jsonb = psycopg2.extras.Json
     sql = (
         "insert into public.video_evals "
-        "(vid, rubric_version, status, score, edu_meter, subscores, important_moments, "
-        "widgets, evidence, strengths, issues, input_hash, judge_model, runtime_ms, created_at) "
-        "values (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) "
+        "(vid, rubric_version, status, score, edu_meter, subscores, evidence, input_hash, "
+        "judge_model, runtime_ms, created_at) "
+        "values (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) "
         "on conflict (vid, rubric_version) do update set "
         "status=excluded.status, score=excluded.score, edu_meter=excluded.edu_meter, "
-        "subscores=excluded.subscores, "
-        "important_moments=excluded.important_moments, widgets=excluded.widgets, "
-        "evidence=excluded.evidence, strengths=excluded.strengths, issues=excluded.issues, "
+        "subscores=excluded.subscores, evidence=excluded.evidence, "
         "input_hash=excluded.input_hash, judge_model=excluded.judge_model, "
         "runtime_ms=excluded.runtime_ms, created_at=excluded.created_at"
     )
@@ -1877,11 +1826,7 @@ def save_eval_db(result: Mapping[str, Any], conn: Any | None = None) -> bool:
         result.get("score"),
         result.get("edu_meter"),
         jsonb(result.get("subscores") or {}),
-        jsonb(result.get("important_moments") or []),
-        jsonb(result.get("widgets") or {}),
         jsonb(result.get("evidence") or {}),
-        jsonb(result.get("strengths") or []),
-        jsonb(result.get("issues") or []),
         str(result.get("input_hash") or ""),
         str(result.get("judge_model") or ""),
         int(result.get("runtime_ms") or 0),
