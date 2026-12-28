@@ -93,9 +93,9 @@ NOTEBOOK_RUNNER = "\n".join([
     "        figure.savefig(buffer, format='png', bbox_inches='tight')",
     "        hashes.append(hashlib.sha256(buffer.getvalue()).hexdigest()[:16])",
     "    return hashes",
-    "def run(overrides):",
+    "def run(overrides, dark=True):",
     "    htmls = []",
-    "    namespace = {'__name__': '__main__', 'dark_mode': True,",
+    "    namespace = {'__name__': '__main__', 'dark_mode': dark,",
     "                 'display_html': lambda html: htmls.append(str(html)[:50000])}",
     "    for slider in sliders:",
     "        namespace[slider['name']] = overrides.get(slider['name'], slider['value'])",
@@ -148,6 +148,7 @@ NOTEBOOK_RUNNER = "\n".join([
     "    if alternate != value:",
     "        scenarios[slider['name']] = {slider['name']: alternate}",
     "results = {name: run(overrides) for name, overrides in scenarios.items()}",
+    "results['__light__'] = run({}, dark=False)",
     "print('__KEDU_RESULT__' + json.dumps(results))",
 ])
 
@@ -511,6 +512,45 @@ def check_unintroduced_terms(
                     f"control '{name}' is not explained by the video or the widget text",
                     index, check="audience", control=name,
                     evidence={"control": name, "missing": missing}))
+    return diagnostics
+
+
+_META_EXPLANATION_RE = re.compile(
+    r"\b(?:this|the)\s+(?:self-contained\s+)?(?:interactive|widget|notebook|simulation)\b"
+    r"|\blets?\s+the\s+learner\b|\bno\s+static\s+slide\b|\binteractive\s+recreates\b"
+    r"|\bthis\s+self-contained\b",
+    re.IGNORECASE,
+)
+_MISATTRIBUTION_RE = re.compile(
+    r"\bteacher\s+(?:is\s+|was\s+)?argu(?:es|ing|ed)\b|\bteacher\s+claims?\b",
+    re.IGNORECASE,
+)
+
+
+def check_explanation_style(
+    spec: Mapping[str, Any], *, index: int | None = None,
+) -> list[Diagnostic]:
+    diagnostics: list[Diagnostic] = []
+    for field_name in ("title", "explanation"):
+        value = spec.get(field_name)
+        if not isinstance(value, str):
+            continue
+        meta = _META_EXPLANATION_RE.search(value)
+        if meta:
+            diagnostics.append(_diag(
+                "meta_explanation",
+                f"{field_name} advertises/justifies the widget instead of explaining the concept: "
+                f"{meta.group(0)!r}",
+                index, check="copy", field=field_name,
+                evidence={"phrase": meta.group(0)}))
+        misattributed = _MISATTRIBUTION_RE.search(value)
+        if misattributed:
+            diagnostics.append(_diag(
+                "misattributed_explanation",
+                f"{field_name} attributes an argument/claim to the teacher that may be someone "
+                f"else's: {misattributed.group(0)!r}",
+                index, check="copy", field=field_name,
+                evidence={"phrase": misattributed.group(0)}))
     return diagnostics
 
 
@@ -1206,6 +1246,23 @@ def _verify_notebook(
                 "noninteractive_html",
                 "display_html output has no visible interactive controls, events, or animation",
                 index, check="notebook"))
+        light = results.get("__light__")
+        if isinstance(light, dict):
+            if light.get("error"):
+                diagnostics.append(_diag(
+                    "non_functional",
+                    f"notebook fails in light mode: {light.get('error')}",
+                    index, check="notebook", evidence={"error": light.get("error")}))
+            else:
+                light_raw = light.get("htmls")
+                light_htmls = ([item for item in light_raw if isinstance(item, str)]
+                               if isinstance(light_raw, list) else [])
+                if light_htmls == htmls:
+                    diagnostics.append(_diag(
+                        "missing_dark_mode",
+                        "HTML output is identical in dark and light themes; branch on dark_mode "
+                        "so text, background and canvas colors stay readable",
+                        index, check="notebook"))
     if not sliders:
         if not htmls and not _has_diag(diagnostics, "non_functional"):
             diagnostics.append(_diag(
@@ -1503,6 +1560,7 @@ def verify_spec(
             diagnostics.extend(_verify_notebook(params, index or 0, run_code=run_code))
         elif widget == "spreadsheet":
             diagnostics.extend(_verify_spreadsheet(params, index or 0))
+    diagnostics.extend(check_explanation_style(data, index=index))
     if require_placement:
         diagnostics.extend(check_placement(
             data, index, duration=duration, frames=frames, frame_bytes=frame_bytes,
@@ -1564,7 +1622,8 @@ def check_slider_bindings(
             dict(spec), index=index, run_code=run_code, check_claims=False)
         if item.get("code") in ("unbound_control", "non_functional", "stub_or_placeholder",
                                  "noninteractive_cell", "cell_without_output",
-                                 "noninteractive_html", "not_interactive")
+                                 "noninteractive_html", "not_interactive", "missing_dark_mode",
+                                 "meta_explanation", "misattributed_explanation")
     ]
 
 
@@ -1576,6 +1635,9 @@ def notebook_interaction_style(spec: Mapping[str, Any]) -> str:
     cells = params_map.get("cells")
     if isinstance(cells, list) and any(
             isinstance(cell, str) and "display_html" in cell for cell in cells):
+        joined = "\n".join(cell for cell in cells if isinstance(cell, str))
+        if re.search(r"type\s*=\s*['\"]?range|type\s*=\s*[a-z]+\s+[^>]*range", joined, re.I):
+            return "html-sliders"
         return "html"
     sliders = params_map.get("sliders")
     if isinstance(sliders, list) and sliders:

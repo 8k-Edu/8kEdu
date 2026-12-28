@@ -43,7 +43,7 @@ def test_transcript_window_excludes_future_cues():
 
 def test_prompt_tunes_difficulty_terminology_and_notebook_cells() -> None:
     system = analyze.compose_system("general")
-    assert analyze.PROMPT_VERSION == "analysis-prompt-v6"
+    assert analyze.PROMPT_VERSION == "analysis-prompt-v7"
     assert "AUDIENCE & DIFFICULTY" in system
     assert "VISUAL RECREATION" in system
     assert "generic interactive-notebook template" in system
@@ -51,6 +51,9 @@ def test_prompt_tunes_difficulty_terminology_and_notebook_cells() -> None:
     assert "never a static recap" in system
     assert "Design the interaction yourself" in system
     assert "display_html" in system
+    assert "theme-aware" in system
+    assert "do not assert \"the teacher is" in system
+    assert "Respect the video's claim bounds" in system
     cues = [{"start": 0.0, "end": 30.0,
              "text": "Imagine a simple ball. Nothing fancy, just everyday motion."}]
     label, guide = analyze.section_difficulty(cues, 25.0, duration=300.0)
