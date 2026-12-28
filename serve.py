@@ -49,7 +49,7 @@ except Exception:
 import anki
 import siwc
 import transcripts
-from agent import flags, free_models, health, video_page, widget_store
+from agent import bf16, flags, free_models, health, video_page, widget_store
 from agent.redact import redact
 from agent.usage import auth_method_from_user, country_from_headers, sanitize_country
 from catalog import api as catalog_api
@@ -1037,6 +1037,8 @@ def _record_attempts(ev: dict[str, object], use: object) -> None:
 
 
 def _platform_provider() -> str:
+    if bf16.configured() and bf16.available():
+        return "bf16"
     return "opencode-go" if opencode_configured() else "openrouter"
 
 
@@ -1612,7 +1614,7 @@ def _cloud_ctx(handle: str) -> tuple[_VisionBackend, bool, str]:
         mdl = free_models.primary_model()
         return openrouter_backend(key, mdl), False, mdl
     platform = os.environ.get("OPENROUTER_API_KEY", "")
-    if not platform and not opencode_configured():
+    if not platform and not opencode_configured() and not bf16.configured():
         raise CloudUnavailable("cloud not configured (no OPENROUTER_API_KEY)")
     if _credits(handle) <= 0:
         raise CloudUnavailable("out of credits — add your own OpenRouter key or use the local model")
@@ -1787,7 +1789,7 @@ def engine_catalogue() -> list[dict[str, object]]:
         # what keeps it out of a picker's selectable list: a request would still be refused.
         out.append({"id": "siwc", "label": "ChatGPT plan · BYOS", "model": "", "models": [],
                     "metered": False, "auth": True, "available": False, "needs_sign_in": True})
-    if os.environ.get("OPENROUTER_API_KEY", "") or opencode_configured():
+    if os.environ.get("OPENROUTER_API_KEY", "") or opencode_configured() or bf16.configured():
         label = "OpenCode Go · metered" if opencode_configured() else "OpenRouter · metered"
         out.append({"id": "openrouter", "label": label,
                     "model": _platform_model(),
@@ -1885,7 +1887,7 @@ def _resolve_engine(engine: str, model: str, authorization: str | None,
         return ResponsesBackend(_siwc_token, chosen), False, chosen
     if engine == "openrouter":
         handle = _paying_handle(authorization, "OpenRouter")
-        if not opencode_configured() and not os.environ.get("OPENROUTER_API_KEY", ""):
+        if not opencode_configured() and not os.environ.get("OPENROUTER_API_KEY", "") and not bf16.configured():
             raise CloudUnavailable("cloud not configured (no OPENROUTER_API_KEY)")
         if _db is None:
             raise CloudUnavailable("out of credits")
@@ -3385,7 +3387,7 @@ def _release_ingest(ident: _Identity) -> None:
 def _ingest_backend() -> str:
     # prefer cloud for live ingest (fast, concurrent); fall back to whatever's configured locally
     return (os.environ.get("KEDU_INGEST_BACKEND", "")
-            or ("openrouter" if os.environ.get("OPENROUTER_API_KEY", "") or opencode_configured()
+            or ("openrouter" if os.environ.get("OPENROUTER_API_KEY", "") or opencode_configured() or bf16.configured()
                 else (os.environ.get("KEDU_BACKEND", "") or "vllm")))
 
 
@@ -3599,7 +3601,8 @@ def billing(authorization: str | None = Header(default=None)):
     b["cloud_endpoint"] = cfg
     b["is_admin"] = bool(ident.get("is_admin", False))
     b["cloud_available"] = (cfg["configured"] or b["has_own_key"]
-                            or bool(os.environ.get("OPENROUTER_API_KEY")) or opencode_configured())
+                            or bool(os.environ.get("OPENROUTER_API_KEY")) or opencode_configured()
+                            or bf16.configured())
     b["authenticated"] = True
     try:
         used = _ingest_used(h)

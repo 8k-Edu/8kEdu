@@ -27,7 +27,10 @@ if [ -z "$OPENCODE_KEY" ]; then
 fi
 OPENCODE_MODEL_VAL="${OPENCODE_MODEL:-$(grep -E '^OPENCODE_MODEL=' .env | cut -d= -f2- || true)}"
 OPENCODE_FALLBACK_VAL="${OPENCODE_FALLBACK_MODELS:-$(grep -E '^OPENCODE_FALLBACK_MODELS=' .env | cut -d= -f2- || true)}"
-[ -n "${KEY:-}" ] || [ -n "${OPENCODE_KEY:-}" ] || { echo "analyze-contained: no OPENCODE_API_KEY(_SHARED) or OPENROUTER_API_KEY" >&2; exit 1; }
+BF16_KEY="${BF16_API_KEY:-$(grep -E '^BF16_API_KEY=' .env | cut -d= -f2- || true)}"
+BF16_MODEL_VAL="${BF16_MODEL:-$(grep -E '^BF16_MODEL=' .env | cut -d= -f2- || true)}"
+BF16_FALLBACK_VAL="${BF16_FALLBACK_MODELS:-$(grep -E '^BF16_FALLBACK_MODELS=' .env | cut -d= -f2- || true)}"
+[ -n "${KEY:-}" ] || [ -n "${OPENCODE_KEY:-}" ] || [ -n "${BF16_KEY:-}" ] || { echo "analyze-contained: no BF16_API_KEY, OPENCODE_API_KEY(_SHARED) or OPENROUTER_API_KEY" >&2; exit 1; }
 
 build_image "$SB" deploy/containment/Dockerfile.analyze
 build_image "$GW_IMG" deploy/containment/Dockerfile.egress
@@ -56,5 +59,7 @@ exec docker run --rm --network "$NET_INT" \
   -e KEDU_ALLOW_CLOUD=1 -e OPENROUTER_API_KEY="$KEY" -e OPENROUTER_MODEL="$MODEL" \
   -e OPENCODE_API_KEY="$OPENCODE_KEY" -e OPENCODE_MODEL="$OPENCODE_MODEL_VAL" \
   -e OPENCODE_FALLBACK_MODELS="$OPENCODE_FALLBACK_VAL" \
+  -e BF16_API_KEY="$BF16_KEY" -e BF16_MODEL="$BF16_MODEL_VAL" \
+  -e BF16_FALLBACK_MODELS="$BF16_FALLBACK_VAL" \
   -v "$PWD/data/$VID:/sandbox/data/$VID" \
   "$SB" --backend openrouter --data /sandbox/data --video "$VID" --limit "$LIMIT"
