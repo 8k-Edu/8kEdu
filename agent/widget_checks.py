@@ -71,6 +71,12 @@ _PLOT_ATTRS = {
     "hist", "plot_surface", "show", "pcolormesh", "contour", "contourf", "matshow",
 }
 _NONFINITE_RE = re.compile(r"(?<![\w.])(?:nan|inf|-inf)(?![\w.])", re.IGNORECASE)
+_INTERACTIVE_HTML_RE = re.compile(
+    r"(<canvas|<svg|<input|<button|<select|<textarea|addEventListener|onclick|oninput|"
+    r"onchange|onpointer|onmousedown|onmousemove|ontouch|requestAnimationFrame|<script)",
+    re.IGNORECASE)
+_EXTERNAL_ASSET_RE = re.compile(r"<(?:script|link)[^>]*(?:src|href)\s*=\s*[\"']https?://",
+                                re.IGNORECASE)
 
 NOTEBOOK_RUNNER = "\n".join([
     "import contextlib, hashlib, io, json, sys",
@@ -88,7 +94,9 @@ NOTEBOOK_RUNNER = "\n".join([
     "        hashes.append(hashlib.sha256(buffer.getvalue()).hexdigest()[:16])",
     "    return hashes",
     "def run(overrides):",
-    "    namespace = {'__name__': '__main__', 'dark_mode': True}",
+    "    htmls = []",
+    "    namespace = {'__name__': '__main__', 'dark_mode': True,",
+    "                 'display_html': lambda html: htmls.append(str(html)[:50000])}",
     "    for slider in sliders:",
     "        namespace[slider['name']] = overrides.get(slider['name'], slider['value'])",
     "    plt = None",
@@ -103,6 +111,7 @@ NOTEBOOK_RUNNER = "\n".join([
     "    cell_outputs = []",
     "    error = None",
     "    for index, cell in enumerate(cells):",
+    "        before_html = len(htmls)",
     "        cell_captured = io.StringIO()",
     "        with contextlib.redirect_stdout(cell_captured):",
     "            try:",
@@ -115,7 +124,8 @@ NOTEBOOK_RUNNER = "\n".join([
     "            if error is None:",
     "                error = f'figure: {type(exc).__name__}: {str(exc)[:200]}'",
     "            hashes = []",
-    "        cell_outputs.append({'stdout': cell_captured.getvalue()[-2000:], 'figures': hashes})",
+    "        cell_outputs.append({'stdout': cell_captured.getvalue()[-2000:],",
+    "                             'figures': hashes, 'html': htmls[before_html:]})",
     "        if error is not None:",
     "            break",
     "    figures = []",
@@ -127,8 +137,8 @@ NOTEBOOK_RUNNER = "\n".join([
     "            if error is None:",
     "                error = f'figure: {type(exc).__name__}: {str(exc)[:200]}'",
     "    stdout = ''.join(item['stdout'] for item in cell_outputs)[-4000:]",
-    "    return {'stdout': stdout, 'figures': figures, 'cells': cell_outputs,",
-    "            'error': error}",
+    "    return {'stdout': stdout, 'figures': figures, 'htmls': htmls,",
+    "            'cells': cell_outputs, 'error': error}",
     "scenarios = {'__baseline__': {}}",
     "for slider in sliders:",
     "    low, high, value = slider['min'], slider['max'], slider['value']",
@@ -411,7 +421,7 @@ def check_claim_grounding(
     return diagnostics
 
 
-_GREEK_MATH_RE = re.compile(r"[\u0370-\u03ff\u2200-\u22ff]+")
+_GREEK_MATH_RE = re.compile(r"[\u0370-\u03ff\u2202\u2211\u221a\u221e\u2248\u2260\u2264\u2265\u2192\u2190\u2194\u00b1]+")
 _RAW_WORD_RE = re.compile(r"[a-z][a-z0-9]+")
 
 
@@ -465,7 +475,8 @@ def check_unintroduced_terms(
                         index, check="audience", field=field_name,
                         evidence={"term": token, "missing": missing}))
             elif not title_case and token[0].isupper() and not sentence_start \
-                    and len(token) >= 4 and token.lower() not in transcript_vocab:
+                    and (len(token) >= 7 or any(ch.isupper() for ch in token[1:])) \
+                    and token.lower() not in transcript_vocab:
                 diagnostics.append(_diag(
                     "unintroduced_term",
                     f"{field_name} uses technical term {token!r} not introduced in the lecture",
@@ -994,7 +1005,7 @@ def _verify_notebook_static(
             if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Load):
                 loads.add(node.id)
             if isinstance(node, ast.Call):
-                if isinstance(node.func, ast.Name) and node.func.id in ("print", "display"):
+                if isinstance(node.func, ast.Name) and node.func.id in ("print", "display", "display_html"):
                     has_output_call = True
                 if isinstance(node.func, ast.Attribute) and (
                         node.func.attr in _OUTPUT_ATTRS or node.func.attr in _PLOT_ATTRS):
@@ -1049,7 +1060,7 @@ def _verify_notebook_static(
             cell_has_output = False
             for node in ast.walk(tree):
                 if isinstance(node, ast.Call):
-                    if isinstance(node.func, ast.Name) and node.func.id in ("print", "display"):
+                    if isinstance(node.func, ast.Name) and node.func.id in ("print", "display", "display_html"):
                         cell_has_output = True
                     if isinstance(node.func, ast.Attribute) and (
                             node.func.attr in _OUTPUT_ATTRS or node.func.attr in _PLOT_ATTRS):
@@ -1173,16 +1184,34 @@ def _verify_notebook(
     stdout_text = baseline.get("stdout")
     stdout_str = stdout_text if isinstance(stdout_text, str) else ""
     figures = baseline.get("figures")
-    if not stdout_str.strip() and not (isinstance(figures, list) and figures):
+    htmls_raw = baseline.get("htmls")
+    htmls = [item for item in htmls_raw if isinstance(item, str)] if isinstance(htmls_raw, list) else []
+    if not stdout_str.strip() and not (isinstance(figures, list) and figures) and not htmls:
         if not _has_diag(diagnostics, "non_functional"):
             diagnostics.append(_diag(
-                "non_functional", "notebook produced no printed or plotted output",
+                "non_functional", "notebook produced no printed, plotted, or interactive HTML output",
                 index, check="notebook"))
     if _NONFINITE_RE.search(stdout_str):
         diagnostics.append(_diag(
             "non_functional", "notebook printed NaN or infinite output", index,
             check="notebook", evidence={"snippet": stdout_str[:200]}))
+    if htmls:
+        joined_html = "\n".join(htmls)
+        if _EXTERNAL_ASSET_RE.search(joined_html):
+            diagnostics.append(_diag(
+                "non_functional", "interactive HTML must be self-contained without external scripts/styles",
+                index, check="notebook"))
+        if not _INTERACTIVE_HTML_RE.search(joined_html):
+            diagnostics.append(_diag(
+                "noninteractive_html",
+                "display_html output has no visible interactive controls, events, or animation",
+                index, check="notebook"))
     if not sliders:
+        if not htmls and not _has_diag(diagnostics, "non_functional"):
+            diagnostics.append(_diag(
+                "not_interactive",
+                "notebook is not interactive: expose learner controls or render interactive HTML",
+                index, check="notebook"))
         return diagnostics
     for slider in sliders:
         name = slider["name"]
@@ -1199,7 +1228,7 @@ def _verify_notebook(
             continue
         changed = any(
             baseline.get(key) != alternate.get(key)
-            for key in ("stdout", "figures")
+            for key in ("stdout", "figures", "htmls")
         )
         if not changed and not _has_diag(diagnostics, "unbound_control", name):
             diagnostics.append(_diag(
@@ -1534,5 +1563,21 @@ def check_slider_bindings(
         item for item in verify_spec(
             dict(spec), index=index, run_code=run_code, check_claims=False)
         if item.get("code") in ("unbound_control", "non_functional", "stub_or_placeholder",
-                                 "noninteractive_cell", "cell_without_output")
+                                 "noninteractive_cell", "cell_without_output",
+                                 "noninteractive_html", "not_interactive")
     ]
+
+
+def notebook_interaction_style(spec: Mapping[str, Any]) -> str:
+    if spec.get("widget") != "notebook":
+        return str(spec.get("widget") or "unknown")
+    params = spec.get("params")
+    params_map: Mapping[str, Any] = params if isinstance(params, Mapping) else {}
+    cells = params_map.get("cells")
+    if isinstance(cells, list) and any(
+            isinstance(cell, str) and "display_html" in cell for cell in cells):
+        return "html"
+    sliders = params_map.get("sliders")
+    if isinstance(sliders, list) and sliders:
+        return "sliders"
+    return "static"
