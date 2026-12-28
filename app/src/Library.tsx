@@ -396,7 +396,7 @@ export default function Library() {
             <main style={{ minWidth: 0 }}>
               <h1 style={{ fontSize: 'clamp(22px,3vw,30px)', letterSpacing: '-.03em', margin: '0 0 6px' }}>{heading}</h1>
               {channel?.blurb && <p style={{ color: T.sub, fontSize: 13.5, lineHeight: 1.6, maxWidth: 820, margin: '0 0 8px' }}>
-                {channel.blurb} <a href={channel.url ?? undefined} target="_blank" rel="noopener" style={{ color: T.muted }}>channel ↗</a></p>}
+                {channel.blurb}{src !== 'youtube' && <> <a href={channel.url ?? undefined} target="_blank" rel="noopener" style={{ color: T.muted }}>channel ↗</a></>}</p>}
               <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', margin: '8px 0 16px' }}>
                 {[['long', 'Longs (40m+)'], ['ready', 'transcript ready']].map(([k, label]) => (
                   <button key={k} onClick={() => toggle(k)} style={{ ...tab(!!p[k]), padding: '4px 11px', fontSize: 12 }}>{label}</button>
@@ -406,7 +406,7 @@ export default function Library() {
                   <option value="best">best first</option><option value="views">most viewed</option>
                   <option value="recent">newest</option><option value="long">longest</option>
                 </select>
-                {source && <span style={{ fontSize: 11.5, color: T.faint }}>
+                {source && src !== 'youtube' && <span style={{ fontSize: 11.5, color: T.faint }}>
                   {source.videos.toLocaleString()} videos · <a href={source.url ?? undefined} target="_blank" rel="noopener" style={{ color: T.faint }}>{source.attribution}</a></span>}
               </div>
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(230px, 1fr))', gap: '22px 16px' }}>
