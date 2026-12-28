@@ -211,6 +211,8 @@ interface TimelineProps {
   typeIcons: Record<string, string>
   typeColors: Record<string, string>
   onPick: (concept: TimedWidgetSpec) => void
+  onSeek?: (time: number) => void
+  variant?: 'page' | 'player'
 }
 
 const TimelineView = Timeline as unknown as ComponentType<TimelineProps>
@@ -1419,6 +1421,12 @@ interface PlayerControlsProps {
   qualityLevels: string[]
   quality: string
   fullscreen: boolean
+  chapters: Chapter[]
+  concepts: TimedWidgetSpec[]
+  active: TimedWidgetSpec | null
+  typeIcons: Record<string, string>
+  typeColors: Record<string, string>
+  onPick: (concept: TimedWidgetSpec) => void
   onTogglePlay: () => void
   onSeek: (t: number) => void
   onToggleMute: () => void
@@ -1435,7 +1443,7 @@ interface PlayerControlsProps {
 function PlayerControls({
   T, visible, playing, time, duration, muted, volume, touchMode,
   playbackRate, playbackRates, captionsSupported, captionTracks, activeCaption,
-  qualityLevels, quality, fullscreen,
+  qualityLevels, quality, fullscreen, chapters, concepts, active, typeIcons, typeColors, onPick,
   onTogglePlay, onSeek, onToggleMute, onVolume, onToggleTouch,
   onPlaybackRate, onToggleCaptions, onSelectCaption, onQuality, onToggleFullscreen, onMenuChange,
 }: PlayerControlsProps) {
@@ -1508,7 +1516,6 @@ function PlayerControls({
   }, [onMenuChange])
 
   if (!visible) return null
-  const seekValue = duration > 0 ? Math.min(Math.max(time, 0), duration) : 0
   const captionsOn = Boolean(activeCaption)
   const activeTrack = findActiveCaptionTrack(captionTracks, activeCaption)
   const captionValue = captionsOn ? (activeTrack ? captionTrackLabel(activeTrack) : activeCaption?.languageCode || 'On') : 'Off'
@@ -1673,15 +1680,14 @@ function PlayerControls({
         display: 'flex', flexDirection: 'column', gap: 6, minWidth: 0,
       }}>
         <style>{`
-          .kedu-player-ctl:focus-visible,.kedu-player-range:focus-visible,.kedu-player-menu-item:focus-visible{outline:2px solid ${T.acc};outline-offset:2px}
+          .kedu-player-ctl:focus-visible,.kedu-player-range:focus-visible,.kedu-player-menu-item:focus-visible,.kedu-player-controls [data-timeline-plot]:focus-visible,.kedu-player-controls [data-timeline-tick]:focus-visible{outline:2px solid ${T.acc};outline-offset:2px}
           .kedu-player-ctl:hover:not(:disabled){filter:brightness(1.15)}
           .kedu-player-ctl:disabled{opacity:.45;cursor:default}
           .kedu-player-menu-item:hover:not(:disabled){background:rgba(255,255,255,.14)}
         `}</style>
-        <input type="range" className="kedu-player-range" aria-label="Seek" min={0} max={duration > 0 ? duration : 0}
-          step={0.1} value={seekValue} disabled={duration <= 0}
-          onChange={e => onSeek(Number(e.target.value))}
-          style={{ width: '100%', margin: 0, accentColor: T.acc, cursor: duration > 0 ? 'pointer' : 'default' }} />
+        <TimelineView theme={T} chapters={chapters} concepts={concepts} duration={duration} time={time}
+          active={active} typeIcons={typeIcons} typeColors={typeColors}
+          variant="player" onSeek={onSeek} onPick={onPick} />
         <div style={{ display: 'flex', alignItems: 'center', gap: 6, rowGap: 6, flexWrap: 'wrap', color: '#fff', fontSize: 12, minWidth: 0 }}>
           <button type="button" className="kedu-player-ctl" onClick={onTogglePlay}
             aria-label={playing ? 'Pause video' : 'Play video'} title={playing ? 'Pause (k)' : 'Play (k)'} style={buttonStyle}>
@@ -1749,7 +1755,7 @@ function PlayerControls({
           aria-label={openMenu === 'settings' ? 'Settings' : 'Captions'}
           onKeyDown={onMenuKeyDown}
           style={{
-            position: 'absolute', right: 8, bottom: 88, zIndex: 8,
+            position: 'absolute', right: 8, bottom: 108, zIndex: 8,
             width: 232, maxWidth: 'calc(100% - 16px)', maxHeight: 'calc(100% - 96px)', overflowY: 'auto',
             background: 'rgba(20,20,20,.96)', color: '#fff', border: '1px solid rgba(255,255,255,.18)',
             borderRadius: 10, padding: 6, boxShadow: '0 10px 30px rgba(0,0,0,.55)',
@@ -1809,6 +1815,7 @@ export function Lecture({ videoId, role }: LectureProps) {
   const playingRef = useRef(playing)
   playingRef.current = playing
   const pointerTypeRef = useRef('mouse')
+  const keyboardNavRef = useRef(false)
   const playerMenuOpen = useRef(false)
   const skipSurfaceClick = useRef(false)
   const revealControls = useCallback((autoHide: boolean) => {
@@ -1818,7 +1825,13 @@ export function Lecture({ videoId, role }: LectureProps) {
   }, [])
   const keyboardFocusInside = useCallback(() => {
     const el = document.activeElement
-    return el instanceof HTMLElement && Boolean(playerBoxRef.current?.contains(el)) && el.matches(':focus-visible')
+    return keyboardNavRef.current && el instanceof HTMLElement &&
+      Boolean(playerBoxRef.current?.contains(el)) && el.matches(':focus-visible')
+  }, [])
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => { if (e.key === 'Tab') keyboardNavRef.current = true }
+    document.addEventListener('keydown', onKeyDown, true)
+    return () => document.removeEventListener('keydown', onKeyDown, true)
   }, [])
   const shouldAutoHide = useCallback(
     () => playingRef.current && !keyboardFocusInside() && !playerMenuOpen.current,
@@ -2342,6 +2355,13 @@ export function Lecture({ videoId, role }: LectureProps) {
 
   const active = selected
   const Widget = useWidget(active?.widget)
+  const onTimelinePick = useCallback((concept: TimedWidgetSpec) => {
+    setSelected(concept)
+    liveParams.current = null
+    setFollowVideo(true)
+    pinnedUntil.current = Date.now() + 60000
+    seek(concept.time)
+  }, [seek])
 
   const exportActions: Array<[string, () => void]> = [
     ['📓 notebook', () => download('educlaw-notes.ipynb',
@@ -2426,8 +2446,9 @@ export function Lecture({ videoId, role }: LectureProps) {
             onKeyDown={handlePlayerKeyDown}
             onPointerMove={() => revealControls(shouldAutoHide())}
             onPointerDown={(e) => {
+              keyboardNavRef.current = false
               const target = e.target instanceof Element ? e.target : null
-              if (!uploadVideo && !target?.closest('input, textarea, select, button, a, [contenteditable]:not([contenteditable="false"]), [role="menu"], [role="menuitem"], [role="menuitemradio"]')) {
+              if (!uploadVideo && !target?.closest('input, textarea, select, button, a, [contenteditable]:not([contenteditable="false"]), [role="menu"], [role="menuitem"], [role="menuitemradio"], [role="slider"]')) {
                 playerBoxRef.current?.focus({ preventScroll: true })
               }
               revealControls(false)
@@ -2471,6 +2492,8 @@ export function Lecture({ videoId, role }: LectureProps) {
                   touchMode={touchMode} playbackRate={playbackRate} playbackRates={playbackRates}
                   captionsSupported={captionsSupported} captionTracks={captionTracks} activeCaption={activeCaption}
                   qualityLevels={qualityLevels} quality={quality} fullscreen={fullscreen}
+                  chapters={chapters} concepts={concepts} active={active}
+                  typeIcons={WIDGET_ICONS} typeColors={WIDGET_COLORS} onPick={onTimelinePick}
                   onTogglePlay={togglePlay} onSeek={seek} onToggleMute={toggleMute}
                   onVolume={setVolume} onToggleTouch={() => setTouchMode(m => !m)}
                   onPlaybackRate={setPlaybackRate} onToggleCaptions={toggleCaptions}
@@ -2491,15 +2514,11 @@ export function Lecture({ videoId, role }: LectureProps) {
             {touchMode && <TouchOverlay T={T} onRegion={askRegion} busy={busy} />}
           </div>
 
-          <TimelineView theme={T} chapters={chapters} concepts={concepts} duration={duration} time={time}
-            active={active} typeIcons={WIDGET_ICONS} typeColors={WIDGET_COLORS}
-            onPick={(concept) => {
-              setSelected(concept)
-              liveParams.current = null
-              setFollowVideo(true)
-              pinnedUntil.current = Date.now() + 60000
-              seek(concept.time)
-            }} />
+          {uploadVideo && (
+            <TimelineView theme={T} chapters={chapters} concepts={concepts} duration={duration} time={time}
+              active={active} typeIcons={WIDGET_ICONS} typeColors={WIDGET_COLORS}
+              onPick={onTimelinePick} />
+          )}
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 10 }}>
             {['transcript', 'moments'].map(t => (
               <button key={t} onClick={() => setTab(t)} style={{
