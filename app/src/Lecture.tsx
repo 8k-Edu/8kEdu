@@ -1815,6 +1815,7 @@ export function Lecture({ videoId, role }: LectureProps) {
   const playingRef = useRef(playing)
   playingRef.current = playing
   const pointerTypeRef = useRef('mouse')
+  const keyboardNavRef = useRef(false)
   const playerMenuOpen = useRef(false)
   const skipSurfaceClick = useRef(false)
   const revealControls = useCallback((autoHide: boolean) => {
@@ -1824,7 +1825,13 @@ export function Lecture({ videoId, role }: LectureProps) {
   }, [])
   const keyboardFocusInside = useCallback(() => {
     const el = document.activeElement
-    return el instanceof HTMLElement && Boolean(playerBoxRef.current?.contains(el)) && el.matches(':focus-visible')
+    return keyboardNavRef.current && el instanceof HTMLElement &&
+      Boolean(playerBoxRef.current?.contains(el)) && el.matches(':focus-visible')
+  }, [])
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => { if (e.key === 'Tab') keyboardNavRef.current = true }
+    document.addEventListener('keydown', onKeyDown, true)
+    return () => document.removeEventListener('keydown', onKeyDown, true)
   }, [])
   const shouldAutoHide = useCallback(
     () => playingRef.current && !keyboardFocusInside() && !playerMenuOpen.current,
@@ -2439,6 +2446,7 @@ export function Lecture({ videoId, role }: LectureProps) {
             onKeyDown={handlePlayerKeyDown}
             onPointerMove={() => revealControls(shouldAutoHide())}
             onPointerDown={(e) => {
+              keyboardNavRef.current = false
               const target = e.target instanceof Element ? e.target : null
               if (!uploadVideo && !target?.closest('input, textarea, select, button, a, [contenteditable]:not([contenteditable="false"]), [role="menu"], [role="menuitem"], [role="menuitemradio"], [role="slider"]')) {
                 playerBoxRef.current?.focus({ preventScroll: true })
