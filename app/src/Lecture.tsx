@@ -26,6 +26,7 @@ import {
 } from './surface'
 import { Stamp } from './LiveWidget'
 import { WIDGET_COLORS, WIDGET_ICONS, widgetColor, widgetIcon } from './widgets'
+import { Discussion, RelatedVideos } from './VideoExtras'
 
 type Theme = import('./surface').Theme
 type Chapter = import('./api-types').Chapter
@@ -33,7 +34,7 @@ type TranscriptCue = import('./api-types').TranscriptCue
 type TranscriptResponse = import('./api-types').TranscriptResponse
 type WidgetResponse = import('./api-types').WidgetResponse
 type WidgetPayload = import('./api-types').WidgetPayload
-type CatalogCard = import('./api-types').CatalogCard
+type CatalogVideo = import('./api-types').CatalogVideo
 type Identity = import('./api-types').Identity
 type Me = import('./api-types').Me
 type UserRole = import('./api-types').UserRole
@@ -1783,7 +1784,7 @@ export function Lecture({ videoId, role }: LectureProps) {
   const [cues, setCues] = useState<TranscriptCue[]>([])
   const [chapters, setChapters] = useState<Chapter[]>([])
   const [metadata, setMetadata] = useState<VideoMetadata | null>(null)
-  const [catalogCard, setCatalogCard] = useState<CatalogCard | null>(null)
+  const [catalogCard, setCatalogCard] = useState<CatalogVideo | null>(null)
   const [selected, setSelected] = useState<TimedWidgetSpec | null>(null)
   const [refinementRevision, setRefinementRevision] = useState(0)
   const [followVideo, setFollowVideo] = useState(true)
@@ -1793,7 +1794,7 @@ export function Lecture({ videoId, role }: LectureProps) {
   const [toast, setToast] = useState<string | null>(null)
   const [engine, setEngine] = useState<EngineInfo | null>(null)
   const [railOpen] = useRailOpen()
-  const [tab, setTab] = useState(roleCfg?.tab ?? 'transcript')
+  const [tab, setTab] = useState<'transcript' | 'moments' | null>(null)
   const [checked, setChecked] = useState<Set<number>>(new Set())
   const [touchMode, setTouchMode] = useState(false)
   const liveParams = useRef<WidgetParams | null>(null)
@@ -1893,6 +1894,7 @@ export function Lecture({ videoId, role }: LectureProps) {
     return () => ro.disconnect()
   }, [])
   const splitBody = !touchMode && pageWidth >= 1000
+  const splitExtras = !touchMode && pageWidth >= 640
   const duration = useMemo(
     () => resolveTimelineDuration({
       ingestDuration: metadata?.duration,
@@ -2072,7 +2074,7 @@ export function Lecture({ videoId, role }: LectureProps) {
     setConcepts([])
     setCatalogCard(null)
     if (!isUpload(videoId)) {
-      void jsonOr<CatalogCard | null>(
+      void jsonOr<CatalogVideo | null>(
         P + '/api/catalog/video?vid=' + encodeURIComponent(videoId), null, { signal })
         .then(card => { if (!signal.aborted) setCatalogCard(card) })
     }
@@ -2354,6 +2356,7 @@ export function Lecture({ videoId, role }: LectureProps) {
   }
 
   const active = selected
+  const related = catalogCard?.related ?? []
   const Widget = useWidget(active?.widget)
   const onTimelinePick = useCallback((concept: TimedWidgetSpec) => {
     setSelected(concept)
@@ -2439,7 +2442,7 @@ export function Lecture({ videoId, role }: LectureProps) {
           in a quarter-width player, so touch mode gives the video the whole row. The split also
           waits until the column is wide enough to carry it (see pageRef above). */}
       <div style={{ display: 'grid', gap: 18, alignItems: 'start',
-        gridTemplateColumns: splitBody ? 'minmax(0, 1fr) minmax(0, 1.25fr)' : '1fr' }}>
+        gridTemplateColumns: splitBody ? 'minmax(0, 1fr) minmax(320px, 440px)' : '1fr' }}>
         <div style={{ minWidth: 0 }}>
           <div id="player-box" ref={playerBoxRef} tabIndex={uploadVideo ? undefined : 0}
             aria-label={uploadVideo ? undefined : 'Video player'}
@@ -2517,56 +2520,74 @@ export function Lecture({ videoId, role }: LectureProps) {
           {uploadVideo && (
             <TimelineView theme={T} chapters={chapters} concepts={concepts} duration={duration} time={time}
               active={active} typeIcons={WIDGET_ICONS} typeColors={WIDGET_COLORS}
-              onPick={onTimelinePick} />
+              onPick={(concept) => {
+                setSelected(concept)
+                liveParams.current = null
+                setFollowVideo(true)
+                pinnedUntil.current = Date.now() + 60000
+                seek(concept.time)
+              }} />
           )}
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 10 }}>
-            {['transcript', 'moments'].map(t => (
-              <button key={t} onClick={() => setTab(t)} style={{
-                background: tab === t ? `${T.acc}33` : 'none',
-                border: `1px solid ${tab === t ? `${T.acc}66` : T.line}`,
-                color: tab === t ? T.text : T.muted,
-                borderRadius: 8, padding: '4px 12px', fontSize: 12.5,
-              }}>{t === 'moments' ? `☰ moments (${concepts.length})` : 'transcript'}</button>
-            ))}
-            <span style={{ color: T.muted, fontSize: 11.5, marginLeft: 'auto' }}>gold ✦ = made by a viewer</span>
-          </div>
+          <div style={{ marginTop: 8, display: 'grid', gap: 18, alignItems: 'start',
+            gridTemplateColumns: splitExtras && related.length > 0 ? 'minmax(0, 1fr) minmax(190px, 240px)' : '1fr' }}>
+            <div style={{ minWidth: 0 }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                {(['transcript', 'moments'] as const).map(t => (
+                  <button key={t} onClick={() => setTab(cur => cur === t ? null : t)} aria-expanded={tab === t} style={{
+                    background: tab === t ? `${T.acc}33` : 'none',
+                    border: `1px solid ${tab === t ? `${T.acc}66` : T.line}`,
+                    color: tab === t ? T.text : T.muted,
+                    borderRadius: 8, padding: '4px 12px', fontSize: 12.5, cursor: 'pointer',
+                  }}>{t === 'moments' ? `☰ moments (${concepts.length})` : `${tab === 'transcript' ? '▾' : '▸'} transcript`}</button>
+                ))}
+                <span style={{ color: T.muted, fontSize: 11.5, marginLeft: 'auto' }}>gold ✦ = made by a viewer</span>
+              </div>
 
-          {checked.size > 0 && (
-            <div style={{
-              display: 'flex', gap: 8, alignItems: 'center', margin: '8px 0 0', padding: '8px 10px',
-              background: `${T.acc}14`, border: `1px solid ${T.acc}44`, borderRadius: 10, flexWrap: 'wrap',
-            }}>
-              <span style={{ fontSize: 12.5, color: T.text }}>{checked.size} selected →</span>
-              {exportActions.sort(([a], [b]) =>
-                (b === roleCfg?.primary ? 1 : 0) - (a === roleCfg?.primary ? 1 : 0)
-              ).map(([label, fn]) => {
-                const isPrimary = !roleCfg || label === roleCfg.primary
-                return (
-                  <button key={label} onClick={fn} style={{
-                    background: isPrimary ? T.acc : 'none',
-                    color: isPrimary ? T.accText : T.muted,
-                    border: isPrimary ? 'none' : `1px solid ${T.line}`,
-                    borderRadius: 8, padding: '6px 12px', fontSize: 12.5, fontWeight: 600,
-                  }}>{label}</button>
-                )
-              })}
-              <button onClick={() => setChecked(new Set())} style={{ background: 'none', border: 'none', color: T.muted, fontSize: 12 }}>clear</button>
-            </div>
-          )}
-          {role === 'researcher' && (
-            <div style={{ marginTop: 8, fontSize: 12, color: T.muted, border: `1px dashed ${T.line}`, borderRadius: 10, padding: '8px 12px' }}>
-              🔬 researcher gateway — coming soon: trace a concept across lectures (cross-video graph), citation export, side-by-side sources
-            </div>
-          )}
+              {checked.size > 0 && (
+                <div style={{
+                  display: 'flex', gap: 8, alignItems: 'center', margin: '8px 0 0', padding: '8px 10px',
+                  background: `${T.acc}14`, border: `1px solid ${T.acc}44`, borderRadius: 10, flexWrap: 'wrap',
+                }}>
+                  <span style={{ fontSize: 12.5, color: T.text }}>{checked.size} selected →</span>
+                  {exportActions.sort(([a], [b]) =>
+                    (b === roleCfg?.primary ? 1 : 0) - (a === roleCfg?.primary ? 1 : 0)
+                  ).map(([label, fn]) => {
+                    const isPrimary = !roleCfg || label === roleCfg.primary
+                    return (
+                      <button key={label} onClick={fn} style={{
+                        background: isPrimary ? T.acc : 'none',
+                        color: isPrimary ? T.accText : T.muted,
+                        border: isPrimary ? 'none' : `1px solid ${T.line}`,
+                        borderRadius: 8, padding: '6px 12px', fontSize: 12.5, fontWeight: 600,
+                      }}>{label}</button>
+                    )
+                  })}
+                  <button onClick={() => setChecked(new Set())} style={{ background: 'none', border: 'none', color: T.muted, fontSize: 12 }}>clear</button>
+                </div>
+              )}
+              {role === 'researcher' && (
+                <div style={{ marginTop: 8, fontSize: 12, color: T.muted, border: `1px dashed ${T.line}`, borderRadius: 10, padding: '8px 12px' }}>
+                  🔬 researcher gateway — coming soon: trace a concept across lectures (cross-video graph), citation export, side-by-side sources
+                </div>
+              )}
 
-          <div style={{ marginTop: 8 }}>
-            {tab === 'moments' ? (
-              <Moments T={T} concepts={concepts} chapters={chapters} active={selected}
-                checked={checked} setChecked={setChecked}
-                onPick={(c) => { setSelected(c); liveParams.current = null; setFollowVideo(true); pinnedUntil.current = Date.now() + 60000; seek(c.time) }} />
-            ) : cues.length > 0 ? (
-              <Transcript T={T} cues={cues} chapters={chapters} time={time} seek={seek} onAsk={setAsk} />
-            ) : null}
+              {tab === 'transcript' && cues.length > 0 && (
+                <div style={{ marginTop: 8 }}>
+                  <Transcript T={T} cues={cues} chapters={chapters} time={time} seek={seek} onAsk={setAsk} />
+                </div>
+              )}
+              {tab === 'moments' && (
+                <div style={{ marginTop: 8 }}>
+                  <Moments T={T} concepts={concepts} chapters={chapters} active={selected}
+                    checked={checked} setChecked={setChecked}
+                    onPick={(c) => { setSelected(c); liveParams.current = null; setFollowVideo(true); pinnedUntil.current = Date.now() + 60000; seek(c.time) }} />
+                </div>
+              )}
+              {catalogCard && (catalogCard.mentions?.length ?? 0) > 0 && (
+                <Discussion T={T} mentions={catalogCard.mentions} />
+              )}
+            </div>
+            {related.length > 0 && <RelatedVideos T={T} related={related} />}
           </div>
         </div>
 

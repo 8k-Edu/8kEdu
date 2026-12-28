@@ -22,8 +22,6 @@ def test_video_loads_card_and_nested_fields_in_one_query(monkeypatch):
             "vid": "fNk_zzaMoSs",
             "title": "Vectors",
             "published": datetime(2026, 1, 2, 3, 4, 5, tzinfo=timezone.utc),
-            "categories": [{"id": "pure", "name": "Pure", "area": "math", "area_name": "Math"}],
-            "channel": {"id": "ch1", "name": "3Blue1Brown"},
             "mentions": [{"author": "a", "stance": "rec", "body": "b"}],
             "related": [{"vid": "NEWSNEWSNEW", "shared": 2}],
             "job": {"state": "done", "attempts": 1},
@@ -36,11 +34,11 @@ def test_video_loads_card_and_nested_fields_in_one_query(monkeypatch):
     sql = calls[0]
     assert "json_agg" in sql and "row_to_json" in sql
     assert "catalog_related" in sql and "hn_mention" in sql
+    assert "catalog_video_category" not in sql and "ch.blurb" not in sql
     body = response.json()
     assert body["title"] == "Vectors"
     assert body["published"].startswith("2026-01-02T03:04:05")
-    assert body["categories"] == [{"id": "pure", "name": "Pure", "area": "math", "area_name": "Math"}]
-    assert body["channel"] == {"id": "ch1", "name": "3Blue1Brown"}
+    assert "categories" not in body and "channel" not in body
     assert body["mentions"] == [{"author": "a", "stance": "rec", "body": "b"}]
     assert body["related"] == [{"vid": "NEWSNEWSNEW", "shared": 2}]
     assert body["job"] == {"state": "done", "attempts": 1}
