@@ -416,3 +416,57 @@ def test_find_duplicate_specs_reports_one_diagnostic_per_later_duplicate() -> No
     assert all(item.get("code") == "duplicate_widget" for item in diagnostics)
     assert all(item.get("severity") == "error" for item in diagnostics)
     assert all(0.0 <= item["evidence"]["similarity"] <= 1.0 for item in diagnostics)
+
+
+def test_unintroduced_jargon_and_controls_are_rejected() -> None:
+    transcript = [
+        {"start": 0.0, "end": 40.0,
+         "text": "The teacher explains spreading measurements and the lower limit."},
+    ]
+    bad = _spec(
+        "notebook",
+        title="Gaussian packet spread",
+        explanation="A Gaussian wavepacket obeys a quantum floor.",
+        cells=["print(sigma_x * 2)"],
+        sliders=[{"name": "sigma_x", "min": 1.0, "max": 3.0, "value": 2.0}],
+        time=50.0,
+        frame="f_000050.jpg")
+    codes = _codes(widget_checks.verify_spec(
+        bad, index=0, transcript=transcript, run_code=False))
+    assert "unintroduced_term" in codes
+    assert "unexplained_control" in codes
+    grounded = _spec(
+        "notebook",
+        title="Measurement spread",
+        explanation="The teacher explains spreading measurements and the lower limit.",
+        cells=["print(measurement_spread * 2)"],
+        sliders=[{"name": "measurement_spread", "min": 1.0, "max": 3.0, "value": 2.0}],
+        time=50.0,
+        frame="f_000050.jpg")
+    grounded_codes = _codes(widget_checks.verify_spec(
+        grounded, index=0, transcript=transcript, run_code=False))
+    assert "unintroduced_term" not in grounded_codes
+    assert "unexplained_control" not in grounded_codes
+
+
+def test_static_second_notebook_cell_is_rejected() -> None:
+    spec = _spec(
+        "notebook",
+        title="Rate plot",
+        explanation="Show how changing the rate scales the result.",
+        cells=["print(rate * 2)", "print('that is the summary')"],
+        cell_titles=["Interactive output", "Static summary"],
+        sliders=[{"name": "rate", "min": 1.0, "max": 5.0, "value": 2.0}])
+    codes = _codes(widget_checks.verify_spec(
+        spec, index=0, transcript=_transcript()))
+    assert "noninteractive_cell" in codes
+
+    no_output = _spec(
+        "notebook",
+        title="Rate plot",
+        explanation="Show how changing the rate scales the result.",
+        cells=["setup = rate * 2", "print(setup)"],
+        cell_titles=["Setup variables", "Print the result"],
+        sliders=[{"name": "rate", "min": 1.0, "max": 5.0, "value": 2.0}])
+    assert "cell_without_output" in _codes(widget_checks.verify_spec(
+        no_output, index=0, transcript=_transcript()))

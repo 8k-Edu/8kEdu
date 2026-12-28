@@ -37,3 +37,22 @@ def test_transcript_window_excludes_future_cues():
     assert "at the moment" in window
     assert "future explanation" not in window
     assert "much later" not in window
+
+
+def test_prompt_tunes_difficulty_terminology_and_notebook_cells() -> None:
+    system = analyze.compose_system("general")
+    assert analyze.PROMPT_VERSION == "analysis-prompt-v5"
+    assert "AUDIENCE & DIFFICULTY" in system
+    assert "VISUAL RECREATION" in system
+    assert "usually ONE python cell" in system
+    assert "never add a static recap" in system
+    assert "position_spread" in system
+    cues = [{"start": 0.0, "end": 30.0,
+             "text": "Imagine a simple ball. Nothing fancy, just everyday motion."}]
+    label, guide = analyze.section_difficulty(cues, 25.0, duration=300.0)
+    assert label == "intro"
+    assert "beginner" in guide
+    advanced_cues = [{"start": 0.0, "end": 30.0,
+                      "text": "The operator eigenvalue equation and tensor amplitude derivation yield a polynomial."}]
+    label2, _ = analyze.section_difficulty(advanced_cues, 25.0, duration=60.0)
+    assert label2 == "advanced"

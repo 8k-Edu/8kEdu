@@ -532,20 +532,20 @@ def test_dead_slider_is_repaired_out_of_the_widget(
     pipeline_env: None, tmp_path: Path) -> None:
     _video(tmp_path)
     dead = _notebook_spec(
-        cells="live_out = live * 2\nunused = dead * 2\nprint(live_out)",
+        cells="formula_out = rate * 2\nunused = formula * 2\nprint(formula_out)",
         sliders=[
-            {"name": "live", "min": 1.0, "max": 4.0, "value": 2.0},
-            {"name": "dead", "min": 1.0, "max": 5.0, "value": 3.0},
+            {"name": "rate", "min": 1.0, "max": 4.0, "value": 2.0},
+            {"name": "formula", "min": 1.0, "max": 5.0, "value": 3.0},
         ])
     good = _notebook_spec(
-        cells="print(live * 2)",
-        sliders=[{"name": "live", "min": 1.0, "max": 4.0, "value": 2.0}])
+        cells="print(rate * 2)",
+        sliders=[{"name": "rate", "min": 1.0, "max": 4.0, "value": 2.0}])
     backend = FakeBackend(
         lambda call: good if "unbound_control" in call["context"] else dead)
     result = pipeline.run_analysis_pipeline(
         VID, data_dir=tmp_path, backend=backend, judge=FakeJudge())
     assert len(result["specs"]) == 1
-    assert [slider["name"] for slider in result["specs"][0]["params"]["sliders"]] == ["live"]
+    assert [slider["name"] for slider in result["specs"][0]["params"]["sliders"]] == ["rate"]
     assert result["report"]["counts"]["repaired"] == 1
     assert result["report"]["dropped"] == []
     assert any("unbound_control" in call["context"] for call in backend.calls)

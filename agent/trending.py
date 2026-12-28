@@ -3,6 +3,7 @@ from __future__ import annotations
 import argparse
 import json
 import math
+import os
 import re
 import shutil
 import subprocess
@@ -17,12 +18,15 @@ from typing import Any, Callable, Mapping, Sequence
 from urllib.parse import quote_plus
 
 ROOT = Path(__file__).resolve().parent.parent
-DEFAULT_OUT = ROOT / "data" / "evals" / "m3-candidates-v3.json"
+DEFAULT_OUT = ROOT / "data" / "evals" / "m3-candidates-v4.json"
+DEFAULT_CHANNEL_CREATED_BEFORE = "2023-01-01"
 CHANNEL_CREATED_BEFORE = datetime(2023, 1, 1, tzinfo=timezone.utc)
 CHANNEL_ABOUT_TIMEOUT_S = 30.0
 DEFAULT_EXCLUDE = (
     ROOT / "data" / "evals" / "backlog-v1.json",
     ROOT / "data" / "evals" / "m3-candidates-v1.json",
+    ROOT / "data" / "evals" / "m3-candidates-v2.json",
+    ROOT / "data" / "evals" / "m3-candidates-v3.json",
 )
 THIS_WEEK_FILTER = "EgIIAw%3D%3D"
 PRINT_FIELDS = "\t".join([
@@ -54,6 +58,21 @@ CATEGORY_QUERIES: dict[str, tuple[str, ...]] = {
         "computer science", "algorithms", "programming explained", "neural network",
         "cryptography", "operating system", "machine learning explained", "software engineering",
     ),
+    "cooking": (
+        "cooking explained", "recipe tutorial", "baking explained", "knife skills", "sauce recipe",
+    ),
+    "real_estate": (
+        "real estate explained", "how to buy a house", "mortgage explained", "rental property",
+        "property investment",
+    ),
+    "personal_finance": (
+        "investing explained", "compound interest explained", "index funds explained",
+        "budgeting explained", "retirement planning",
+    ),
+    "practical_skills": (
+        "home repair", "woodworking beginner", "plumbing explained", "gardening explained",
+        "car maintenance",
+    ),
 }
 NEGATIVE_TERMS = (
     "news", "podcast", "interview", "livestream", "reaction", "trailer", "highlights",
@@ -68,9 +87,14 @@ EDUCATIONAL_TERMS = (
     "engineering", "algorithm", "computer", "programming", "code", "calculus",
     "algebra", "geometry", "probability", "chemistry", "biology", "astronomy",
     "robotics", "neural", "crypto", "circuit", "mechanics", "quantum",
+    "recipe", "cooking", "baking", "bread", "sauce", "knife", "mortgage",
+    "real estate", "property", "rental", "home buying", "investing", "investment",
+    "compound interest", "retirement", "budgeting", "index funds", "repair",
+    "woodworking", "plumbing", "gardening", "maintenance", "diy", "car",
+    "nutrition", "workout", "fitness", "sleep science",
 )
 PREFERRED_CATEGORIES = {
-    "Education", "Science & Technology", "Howto & Style",
+    "Education", "Science & Technology", "Howto & Style", "People & Blogs",
 }
 
 
@@ -138,6 +162,18 @@ def _as_categories(raw: str) -> tuple[str, ...]:
     if not isinstance(parsed, list):
         return ()
     return tuple(str(item) for item in parsed if isinstance(item, str))
+
+
+def configured_channel_created_before() -> datetime:
+    raw = os.environ.get("KEDU_CHANNEL_CREATED_BEFORE", "").strip() \
+        or DEFAULT_CHANNEL_CREATED_BEFORE
+    try:
+        parsed = datetime.fromisoformat(raw)
+    except ValueError:
+        return CHANNEL_CREATED_BEFORE
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=timezone.utc)
+    return parsed
 
 
 def parse_output(text: str, *, query: str, category: str) -> list[dict[str, Any]]:
@@ -329,7 +365,7 @@ def select(
     yt_dlp: Sequence[str] = ("uv", "run", "yt-dlp"),
     require_captions: bool = True,
     caption_checker: Callable[[str], bool] | None = None,
-    channel_created_before: datetime | None = CHANNEL_CREATED_BEFORE,
+    channel_created_before: datetime | None = None,
     channel_age_lookup: Callable[[str, str], datetime | None] | None = None,
 ) -> dict[str, Any]:
     current = now or datetime.now(timezone.utc)
@@ -361,32 +397,32 @@ def select(
         if candidate is not None:
             pool_candidates.append(candidate)
     pool_candidates.sort(key=lambda item: (-item.views_per_hour, -item.views, item.vid))
-    cutoff = channel_created_before
-    if cutoff is not None and cutoff.tzinfo is None:
+    cutoff = (configured_channel_created_before()
+              if channel_created_before is None else channel_created_before)
+    if cutoff.tzinfo is None:
         cutoff = cutoff.replace(tzinfo=timezone.utc)
-    if cutoff is not None:
-        unique_channels: dict[str, tuple[str, str]] = {}
-        for item in pool_candidates:
-            key = item.channel_id or item.channel_url
-            if key and key not in unique_channels:
-                unique_channels[key] = (item.channel_id, item.channel_url)
-        lookup = channel_age_lookup or (
-            lambda channel_id, channel_url: channel_created_at(
-                channel_id, channel_url, timeout=timeout))
-        with ThreadPoolExecutor(max_workers=max_workers) as pool:
-            looked_up = list(pool.map(lambda pair: lookup(*pair), unique_channels.values()))
-        created_by_key = dict(zip(unique_channels, looked_up))
-        aged: list[Candidate] = []
-        for item in pool_candidates:
-            key = item.channel_id or item.channel_url
-            created = created_by_key.get(key)
-            if created is None:
-                continue
-            if created.tzinfo is None:
-                created = created.replace(tzinfo=timezone.utc)
-            if created < cutoff:
-                aged.append(replace(item, channel_created_at=created))
-        pool_candidates = aged
+    unique_channels: dict[str, tuple[str, str]] = {}
+    for item in pool_candidates:
+        key = item.channel_id or item.channel_url
+        if key and key not in unique_channels:
+            unique_channels[key] = (item.channel_id, item.channel_url)
+    lookup = channel_age_lookup or (
+        lambda channel_id, channel_url: channel_created_at(
+            channel_id, channel_url, timeout=timeout))
+    with ThreadPoolExecutor(max_workers=max_workers) as pool:
+        looked_up = list(pool.map(lambda pair: lookup(*pair), unique_channels.values()))
+    created_by_key = dict(zip(unique_channels, looked_up))
+    aged: list[Candidate] = []
+    for item in pool_candidates:
+        key = item.channel_id or item.channel_url
+        created = created_by_key.get(key)
+        if created is None:
+            continue
+        if created.tzinfo is None:
+            created = created.replace(tzinfo=timezone.utc)
+        if created < cutoff:
+            aged.append(replace(item, channel_created_at=created))
+    pool_candidates = aged
     if require_captions:
         check = caption_checker or (lambda vid: has_english_captions(vid, yt_dlp=yt_dlp, timeout=timeout))
         checked_limit = min(len(pool_candidates), max(count * 4, 24))
@@ -408,8 +444,8 @@ def select(
         take(candidate)
     selected.sort(key=lambda item: (-item.views_per_hour, -item.views, item.vid))
     return {
-        "cohort_version": 3,
-        "cohort": "m3-candidates-v3",
+        "cohort_version": 4,
+        "cohort": "m3-candidates-v4",
         "method": "youtube-search-this-week-view-velocity",
         "generated_at": current.isoformat(timespec="seconds"),
         "selection_window_days": days,
@@ -418,7 +454,7 @@ def select(
             "duration_seconds": [min_duration, max_duration],
             "preferred_youtube_categories": sorted(PREFERRED_CATEGORIES),
             "ranking": "view_count / age_hours since upload",
-            "channel_created_before": cutoff.isoformat() if cutoff is not None else None,
+            "channel_created_before": cutoff.isoformat(),
             "category_queries": {key: list(value) for key, value in categories.items()},
         },
         "excluded_ids": sorted(blocked),
@@ -440,12 +476,14 @@ def main(argv: Sequence[str] | None = None) -> int:
     ap.add_argument("--workers", type=int, default=4)
     ap.add_argument("--timeout", type=float, default=120.0)
     ap.add_argument("--skip-caption-check", action="store_true")
-    ap.add_argument("--channel-created-before", default="2023-01-01")
+    ap.add_argument("--channel-created-before", default=None)
     ap.add_argument("--exclude", type=Path, action="append", default=None)
     args = ap.parse_args(argv)
-    cutoff = datetime.fromisoformat(args.channel_created_before)
-    if cutoff.tzinfo is None:
-        cutoff = cutoff.replace(tzinfo=timezone.utc)
+    cutoff = configured_channel_created_before()
+    if args.channel_created_before:
+        cutoff = datetime.fromisoformat(args.channel_created_before)
+        if cutoff.tzinfo is None:
+            cutoff = cutoff.replace(tzinfo=timezone.utc)
     paths = tuple(args.exclude) if args.exclude else DEFAULT_EXCLUDE
     manifest = select(now=datetime.now(timezone.utc), days=args.days, count=args.count,
                       per_query_limit=args.per_query_limit, min_views=args.min_views,

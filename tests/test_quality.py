@@ -20,7 +20,8 @@ DEFAULT_CUES: list[dict[str, Any]] = [
 
 
 def _spec(widget: str = "softmax", time: float = 60.0, title: str = "Widget",
-          frame: str | None = None, **params: Any) -> dict[str, Any]:
+          frame: str | None = None, explanation: str = "Explains the concept.",
+          **params: Any) -> dict[str, Any]:
     defaults: dict[str, dict[str, Any]] = {
         "softmax": {"logits": [1.0, 2.0], "temperature": 1.0},
         "attention": {"q": [[1.0, 0.0]], "k": [[0.0, 1.0]]},
@@ -36,7 +37,7 @@ def _spec(widget: str = "softmax", time: float = 60.0, title: str = "Widget",
         "has_concept": True,
         "widget": widget,
         "title": title,
-        "explanation": "Explains the concept.",
+        "explanation": explanation,
         "params": widget_params,
         "time": time,
         "frame": frame if frame is not None else f"f_{int(time):06d}.jpg",
@@ -362,17 +363,19 @@ def test_duplicate_widget_is_penalized() -> None:
 
 def test_dead_control_is_penalized() -> None:
     dead = _spec("function_plot", 60.0, "Plot", expr="x*x",
-                 sliders=[{"name": "n_dims", "min": 1.0, "max": 4.0, "value": 2.0}])
+                 explanation="This section explains the core concept: the rate control sets the count.",
+                 sliders=[{"name": "rate", "min": 1.0, "max": 4.0, "value": 2.0}])
     result = quality.evaluate_video(VID, _artifacts([dead]),
                                     judge=FakeJudge(correctness=85, usefulness=80))
     checks = result["evidence"]["quality_checks"]
     assert [(entry["code"], entry["control"]) for entry in checks["dead_controls"]] == [
-        ("unbound_control", "n_dims")]
+        ("unbound_control", "rate")]
     assert checks["penalties"] == {"correctness": 10}
     assert any("dead control" in issue for issue in result["issues"])
 
-    live = _spec("function_plot", 60.0, "Plot", expr="n_dims*x*x",
-                 sliders=[{"name": "n_dims", "min": 1.0, "max": 4.0, "value": 2.0}])
+    live = _spec("function_plot", 60.0, "Plot", expr="rate*x*x",
+                 explanation="This section explains the core concept: the rate control scales the curve.",
+                 sliders=[{"name": "rate", "min": 1.0, "max": 4.0, "value": 2.0}])
     healthy = quality.evaluate_video(VID, _artifacts([live]),
                                      judge=FakeJudge(correctness=85, usefulness=80))
     assert healthy["evidence"]["quality_checks"]["dead_controls"] == []
@@ -381,7 +384,7 @@ def test_dead_control_is_penalized() -> None:
 
 def test_untitled_multicell_notebook_is_penalized() -> None:
     untitled = _spec("notebook", 60.0, "Notebook",
-                     cells=["n = 2", "print(n * n)"])
+                     cells=["n = 2\nprint(n)", "print(n * n)"])
     result = quality.evaluate_video(VID, _artifacts([untitled]),
                                     judge=FakeJudge(correctness=85, usefulness=80))
     checks = result["evidence"]["quality_checks"]
@@ -390,7 +393,7 @@ def test_untitled_multicell_notebook_is_penalized() -> None:
     assert checks["penalties"] == {"usefulness": 4}
     assert any("untitled cells" in issue for issue in result["issues"])
 
-    titled = _spec("notebook", 60.0, "Notebook", cells=["n = 2", "print(n * n)"],
+    titled = _spec("notebook", 60.0, "Notebook", cells=["n = 2\nprint(n)", "print(n * n)"],
                    cell_titles=["Set the input", "Print the square"])
     healthy = quality.evaluate_video(VID, _artifacts([titled]),
                                      judge=FakeJudge(correctness=85, usefulness=80))
