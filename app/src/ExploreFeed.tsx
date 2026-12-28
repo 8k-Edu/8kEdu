@@ -157,15 +157,19 @@ function Card({ T, v, narrow, saved, showHn, onSave }: CardProps) {
   const shown = more ? points : points.slice(0, 3)
   const meter = meterInfo(v.edu_meter)
   const media = (
-    <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 12,
-      minWidth: 0, alignSelf: narrow ? undefined : 'start', marginTop: narrow ? 12 : 0 }}>
+    <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 16,
+      minWidth: 0, alignSelf: narrow ? undefined : 'stretch', marginTop: narrow ? 16 : 0 }}>
       <a href={labHref} onClick={openLabLink} aria-label={`Open ${v.title}`}
         style={{ display: 'block', padding: 0, border: narrow ? 'none' : `1px solid ${T.line}`, borderRadius: 12, overflow: 'hidden',
           cursor: 'pointer', background: 'none', alignSelf: 'stretch' }}>
         <img src={frame(v.vid)} alt="" loading="lazy"
           style={{ width: '100%', borderRadius: narrow ? 12 : 0, display: 'block', aspectRatio: '16/9', objectFit: 'cover' }} />
       </a>
-      {meter && <EduMeter T={T} value={meter.label} vid={v.vid} size={narrow ? 'sm' : 'card'} />}
+      {meter && (
+        <div style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', minWidth: 0 }}>
+          <EduMeter T={T} value={meter.label} vid={v.vid} size={narrow ? 'sm' : 'md'} />
+        </div>
+      )}
     </div>
   )
   return (
