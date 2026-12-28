@@ -2905,7 +2905,7 @@ def _store_transcript(video: str, found: dict[str, object]) -> None:
 
 
 def _window_around(video: str, time_s: float, span: float = 35.0) -> str:
-    """What the teacher was saying around this moment. The lab usually sends this, but on a
+    """What the teacher was saying around this moment. The video page usually sends this, but on a
     lecture nobody has processed it loads an empty transcript and sends nothing — so the first
     question on a fresh video would otherwise reach the model with no context at all."""
     try:

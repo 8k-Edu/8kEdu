@@ -70,7 +70,7 @@ sidebar (collapsible, a hamburger menu on phones) links the main views.
 
 | URL | View |
 |---|---|
-| `/?v=<videoId>` | the lab: player, timeline, widgets, transcript, and remix/export tools for one lecture |
+| `/?v=<videoId>` | the video page: player, timeline, widgets, transcript, and remix/export tools for one lecture |
 | `/?view=about` | public landing page |
 | `/?view=explore` | feed of catalog lectures |
 | `/?view=library` | the HackerTube and TristanTube library |
@@ -115,7 +115,7 @@ cd app && npm install && npm run dev
 ```
 
 Vite serves on `http://localhost:5173`, or on `http://dev.localhost:5174` when the checked-out
-branch is `dev`. One prepared lecture ships (`kCc8FmEb1nY`), so the lab, study guide, and graph
+branch is `dev`. One prepared lecture ships (`kCc8FmEb1nY`), so the video page, study guide, and graph
 work without new model calls. Views that need the APIs (widget generation, agent, community,
 catalog) need the backend processes too.
 
@@ -168,7 +168,7 @@ notebook widgets are excluded by default because their Python runs when the widg
 `GET /api/anki?video=<id>&t=<sec>[&t=<sec>...]` returns an Anki `.apkg` deck (built with
 `genanki`) with one note per moment: the quote (the transcript around the moment), the widget
 title and explanation, a timestamped YouTube link, and the keyframe image when one is available.
-Omit `t` to export every moment of the lecture. In the lab, **Export to Anki** sits next to
+Omit `t` to export every moment of the lecture. On the video page, **Export to Anki** sits next to
 **share remix**, and the selected-moments export bar has an **anki** button.
 
 ### Serving a local model on Apple Silicon

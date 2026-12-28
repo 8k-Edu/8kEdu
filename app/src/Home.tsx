@@ -55,7 +55,7 @@ const CATEGORIES: GalleryCategory[] = [
 const VIDEOS = CATEGORIES.flatMap(c => c.videos.map(v => ({ ...v, tag: c.name })))
 
 const MARKETS: [string, string, string, string, string, string, string, number, string][] = [
-  ['student', '🎓', 'Students', '$400B', 'e-learning', '1.5B learners', 'tonight\'s lab, from tonight\'s lecture', .92, '#79c0ff'],
+  ['student', '🎓', 'Students', '$400B', 'e-learning', '1.5B learners', 'tonight\'s widgets, from tonight\'s lecture', .92, '#79c0ff'],
   ['teacher', '👩‍🏫', 'Teachers', '$160B', 'edtech tools', '85M educators', 'one-click decks, live in class', .55, '#ffab70'],
   ['creator', '✍️', 'Creators', '$250B', 'creator economy', '200M creators', 'one lecture → endless content', .72, '#ff9bce'],
   ['researcher', '🔬', 'Researchers', '$35B', 'research tools', '10M researchers', 'mint the widget you need', .3, '#b48eff'],

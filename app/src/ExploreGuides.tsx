@@ -111,7 +111,7 @@ function Card({ T, item, votes, feedReady, onVote, narrow }: CardProps) {
           </button>
           <button onClick={() => go(`v=${item.id}`)} style={{ background: 'transparent', border: `1px solid ${T.line}`,
             color: T.text, borderRadius: 999, padding: '6px 14px', fontSize: 12.5, cursor: 'pointer' }}>
-            open the lab
+            open video
           </button>
         </div>
       </div>

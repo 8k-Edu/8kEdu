@@ -5,7 +5,7 @@ import AppShell from './Sidebar'
 import EduMeter from './EduMeter'
 import { restore } from './supa.js'
 import { backLabel, backTarget } from './history.js'
-import { Transcript } from './lab'
+import { Transcript } from './Lecture'
 import { buildSections, guideSummary, slugify } from './studyguide.js'
 import {
   CATALOG, P, Pill, SurfaceBar, backOr, copyText, formatTimelineTime, go, jsonOr, mono,
@@ -144,7 +144,7 @@ export default function StudyGuide({ videoId }: StudyGuideProps) {
   const cues = data && data.cues.length ? data.cues : (fetched || [])
 
   // Without this the assistant could only list matching transcript lines; with it the server
-  // answers from the lecture, the same way the lab's assistant does. The session rides along
+  // answers from the lecture, the same way the video page's assistant does. The session rides along
   // because a cloud model is only spent for a signed-in account.
   const askLecture = async (question: string): Promise<string> => {
     const who = await restore().catch(() => null)
@@ -197,7 +197,7 @@ export default function StudyGuide({ videoId }: StudyGuideProps) {
           back={{ label: backLabel(backTarget(history.state, location.search) ?? '?view=explore'),
             onClick: () => backOr('view=explore') }}
           right={<button onClick={() => go(`v=${videoId}`)} style={{ background: T.panel, border: `1px solid ${T.line}`,
-            color: T.text, borderRadius: 999, padding: '6px 12px', fontSize: 12.5, cursor: 'pointer' }}>open the lab →</button>} />
+            color: T.text, borderRadius: 999, padding: '6px 12px', fontSize: 12.5, cursor: 'pointer' }}>open video →</button>} />
 
         <div style={{ marginTop: 26, display: 'flex', gap: 18, alignItems: 'flex-start', justifyContent: 'space-between' }}>
           <div style={{ minWidth: 0 }}>
@@ -268,7 +268,7 @@ export default function StudyGuide({ videoId }: StudyGuideProps) {
                 {cues.length ? 'The assistant has its transcript, so you can already ask about it. ' : ''}
                 <button onClick={() => go(`v=${videoId}`)} style={{ background: 'none', border: 'none', padding: 0,
                   color: T.acc, fontSize: 13.5, cursor: 'pointer', textDecoration: 'underline' }}>
-                  Open it in the lab
+                  Open the video
                 </button>{' '}to build them.
               </div>
             )}

@@ -6,7 +6,7 @@ import { appRoot, isQualityPath, videoFromLocation } from './route.js'
 const Landing = lazy(() => import('./Home').then(m => ({ default: m.Landing })))
 const CommunityView = lazy(() => import('./Home').then(m => ({ default: m.CommunityView })))
 const LearnView = lazy(() => import('./Home').then(m => ({ default: m.LearnView })))
-const LectureView = lazy(() => import('./lab').then(m => ({ default: m.Lecture })))
+const LectureView = lazy(() => import('./Lecture').then(m => ({ default: m.Lecture })))
 const AgentDashboard = lazy(() => import('./dashboards').then(m => ({ default: m.AgentDashboard })))
 const RecursiveDashboard = lazy(() => import('./dashboards').then(m => ({ default: m.RecursiveDashboard })))
 const PerfDashboard = lazy(() => import('./dashboards').then(m => ({ default: m.PerfDashboard })))

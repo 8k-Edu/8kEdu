@@ -8,8 +8,6 @@ import { videoFromLocation } from './route.js'
  * @typedef {{ getItem(key: string): string | null, setItem(key: string, value: string): void }} WebStorage
  */
 
-export const DEFAULT_LECTURE = 'kCc8FmEb1nY'
-
 /** @type {NavItem[]} */
 export const NAV_ITEMS = [
   { id: 'home', label: 'Home', icon: '⌂', query: '' },
@@ -17,7 +15,6 @@ export const NAV_ITEMS = [
   { id: 'feeds', label: 'Feeds', icon: '≋', query: 'view=explore&feeds=1' },
   { id: 'library', label: 'Library', icon: '▤', query: 'view=library' },
   { id: 'guides', label: 'Study guides', icon: '❏', query: 'view=guides' },
-  { id: 'lab', label: 'Lab', icon: '⚗', query: `v=${DEFAULT_LECTURE}` },  // see labQuery
 ]
 
 // Older surfaces that stay reachable but do not earn a top-level slot.
@@ -45,32 +42,7 @@ export function activeItem(search, pathname = '') {
   const view = p.get('view')
   if (view === 'explore' && p.get('feeds')) return 'feeds'
   if (view) return VIEW_TO_ITEM[view] || null
-  return videoFromLocation(pathname, search) ? 'lab' : 'home'
-}
-
-const LECTURE_KEY = 'kedu.lastLecture'
-
-/**
- * @param {unknown} v
- * @returns {v is string}
- */
-export const isVideoId = (v) => typeof v === 'string' && /^[\w-]{11}$/.test(v)
-
-// The lab item reopens the lecture you were last in rather than always the sample.
-/**
- * @param {string} search
- * @param {WebStorage} [storage]
- * @returns {string}
- */
-export function labQuery(search, storage = globalThis.localStorage, pathname = '') {
-  const here = videoFromLocation(pathname, search)
-  if (isVideoId(here)) {
-    try { storage?.setItem(LECTURE_KEY, here) } catch { /* private window */ }
-    return `v=${here}`
-  }
-  let last = null
-  try { last = storage?.getItem(LECTURE_KEY) } catch { /* private window */ }
-  return `v=${isVideoId(last) ? last : DEFAULT_LECTURE}`
+  return videoFromLocation(pathname, search) ? null : 'home'
 }
 
 const COLLAPSE_KEY = 'kedu.sidebar.collapsed'

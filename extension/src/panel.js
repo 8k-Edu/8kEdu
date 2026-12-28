@@ -233,10 +233,10 @@ function renderMoments() {
     const kind = /** @type {HTMLElement} */ (b.querySelector('.mk'))
     title.textContent = c.title || c.widget || ''
     kind.textContent = c.user_made ? `${c.widget} · yours` : c.widget || ''
-    // Seeking needs the player; with no YouTube tab to seek, open the lab at that moment.
+    // Seeking needs the player; with no YouTube tab to seek, open the video page at that moment.
     // oxlint-disable-next-line typescript/no-misused-promises -- async DOM listener; the browser ignores the returned promise.
     b.addEventListener('click', async () => {
-      if (!(await tab({ kind: 'seek', time: c.time || 0 }))) void openDashboard('lab', c)
+      if (!(await tab({ kind: 'seek', time: c.time || 0 }))) void openDashboard('video', c)
     })
     box.appendChild(b)
   }
@@ -456,7 +456,7 @@ function showSpec(spec) {
 // is serving locally the answer is the hosted site, not a dead port.
 const appBase = async () => (await askWorker({ kind: 'dashboard', source: PANEL_source }))?.url || cfg.app
 
-// Opening the lab from a result should land on the frame the widget was made from, with that
+// Opening the video page from a result should land on the frame the widget was made from, with that
 // widget already selected — otherwise the learner arrives at the top of a two-hour lecture.
 /**
  * @param {string} where
@@ -507,7 +507,7 @@ document.addEventListener('click', (e) => {
 })
 
 PANEL_$('#rClose').addEventListener('click', () => { PANEL_$('#result').hidden = true })
-PANEL_$('#rOpen').addEventListener('click', () => { void openDashboard('lab', shownSpec) })
+PANEL_$('#rOpen').addEventListener('click', () => { void openDashboard('video', shownSpec) })
 
 PANEL_$('#toYouTube').addEventListener('click', () => {
   if (state.video) void chrome.tabs.create({ url: `https://www.youtube.com/watch?v=${state.video}` })
@@ -867,7 +867,7 @@ async function boot() {
   const extra = await chrome.storage.local.get(['video', 'spec'])
   cfg = { ...cfg, ...stored }
   state.video = extra.video || ''
-  // Remember the last widget without re-showing it, so Open the lab still lands on its moment
+  // Remember the last widget without re-showing it, so Open video still lands on its moment
   // after the panel has been closed and reopened.
   shownSpec = extra.spec || null
   PANEL_input('#panelOnClick').checked = Boolean(stored.panelOnClick)

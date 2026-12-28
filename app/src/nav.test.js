@@ -7,7 +7,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import react from '@vitejs/plugin-react'
 import { createServer } from 'vite'
 import {
-  DEFAULT_LECTURE, MORE_ITEMS, NAV_ITEMS, RAIL_DOCK_PX, RAIL_WIDTH, activeItem, clampWidth, labQuery,
+  MORE_ITEMS, NAV_ITEMS, RAIL_DOCK_PX, RAIL_WIDTH, activeItem, clampWidth,
   railMode, readCollapsed, readHidden, readWidth, writeCollapsed, writeHidden, writeWidth,
 } from './nav.js'
 
@@ -24,8 +24,8 @@ test('every deep link resolves to the sidebar item that owns it', () => {
   /** @type {Array<[string, string | null]>} */
   const cases = [
     ['', 'home'],
-    ['?v=kCc8FmEb1nY', 'lab'],
-    ['?v=kCc8FmEb1nY&role=student', 'lab'],
+    ['?v=kCc8FmEb1nY', null],
+    ['?v=kCc8FmEb1nY&role=student', null],
     ['?view=explore', 'explore'],
     ['?view=explore&tab=trending&q=attention', 'explore'],
     ['?view=explore&feed=feed-id', 'explore'],
@@ -41,7 +41,7 @@ test('every deep link resolves to the sidebar item that owns it', () => {
     ['?view=embed', null],
   ]
   for (const [search, id] of cases) assert.equal(activeItem(search), id, search)
-  assert.equal(activeItem('', '/v/kCc8FmEb1nY'), 'lab')
+  assert.equal(activeItem('', '/v/kCc8FmEb1nY'), null)
 })
 
 test('every item id is unique and every query is a view the app routes', () => {
@@ -51,16 +51,6 @@ test('every item id is unique and every query is a view the app routes', () => {
     if (item.id === 'home') continue
     assert.equal(activeItem(`?${item.query}`), item.id, item.query)
   }
-})
-
-test('the lab item reopens the last lecture and falls back to the sample', () => {
-  const store = memory()
-  assert.equal(labQuery('?view=explore', store), `v=${DEFAULT_LECTURE}`)
-  assert.equal(labQuery('?v=aircAruvnKk', store), 'v=aircAruvnKk')
-  assert.equal(labQuery('?view=library', store), 'v=aircAruvnKk')
-  assert.equal(labQuery('?v=not-an-id', store), 'v=aircAruvnKk')
-  assert.equal(labQuery('?view=library', broken), `v=${DEFAULT_LECTURE}`)
-  assert.equal(labQuery('', store, '/v/kCc8FmEb1nY'), 'v=kCc8FmEb1nY')
 })
 
 test('collapse state round-trips and survives a storage that throws', () => {

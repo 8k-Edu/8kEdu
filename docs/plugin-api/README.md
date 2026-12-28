@@ -74,7 +74,7 @@ The app renders the entry in an `<iframe sandbox="allow-scripts">` and talks to 
 | plugin → app | `{ "type": "kedu:ready" }` | the page is listening; the app answers with `kedu:init` |
 | app → plugin | `{ "type": "kedu:init", "kind", "params", "theme" }` | the spec's `params`, and `"dark"` or `"light"` |
 | plugin → app | `{ "type": "kedu:resize", "height": 240 }` | resize the frame (clamped to 80 to 1200) |
-| plugin → app | `{ "type": "kedu:state", "state": { ... } }` | the current params after the learner's edits; "share remix" in the lab puts them in the link, so use the same shape as `params` |
+| plugin → app | `{ "type": "kedu:state", "state": { ... } }` | the current params after the learner's edits; "share remix" on the video page puts them in the link, so use the same shape as `params` |
 
 The app ignores anything else, and ignores messages from any window other than the frame it
 created. `kedu:init` can arrive more than once (when params change); render from scratch each
@@ -108,7 +108,7 @@ VITE_KEDU_PLUGINS="https://plugins.example.org/bars/manifest.json" npx vite buil
 
 A manifest that fails to load or validate is skipped with a console warning; the rest of the
 app is unaffected. Lookups go through `useWidget(kind)` in `app/src/PluginWidget.tsx`, used by
-the lab, the study guides and the embed view alike.
+the video page, the study guides and the embed view alike.
 
 ## Running the example
 

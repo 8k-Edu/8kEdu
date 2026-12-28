@@ -50,7 +50,7 @@ export default function About() {
     <AppShell T={T} theme={theme} setTheme={setTheme}>
       <div style={{ maxWidth: 980, margin: '0 auto', padding: narrow ? '18px 16px 80px' : '48px 28px 96px' }}>
         <div style={{ fontFamily: mono, fontSize: 12, letterSpacing: '.2em', textTransform: 'uppercase', color: T.acc }}>
-          open-source lecture lab
+          open-source lecture widgets
         </div>
         <h1 style={{ fontSize: 'clamp(32px,5vw,54px)', lineHeight: 1.05, letterSpacing: '-.03em', margin: '12px 0 0', maxWidth: '18ch' }}>
           Lectures you can touch.
@@ -101,7 +101,7 @@ export default function About() {
         <Section T={T} kicker="the catalog" title="The lectures worth your time, already sorted">
           The Explore feed and Library index talks that Hacker News commenters keep recommending (HackerTube) and a
           hand-tiered list of educational channels (TristanTube), with summaries and key points as transcripts are
-          collected. Follow feeds by area, topic or channel, and send any lecture to the lab or a study guide.
+          collected. Follow feeds by area, topic or channel, and open any lecture as a video page or a study guide.
           <div style={{ marginTop: 14 }}><Cta T={T} onClick={() => go('view=library')}>Open the library</Cta></div>
         </Section>
 
