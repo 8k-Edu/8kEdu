@@ -150,94 +150,6 @@
       "frame_bytes_available": 120
     },
     {
-      "vid": "bByFW9k6M5U",
-      "title": "All Dimensions Explained With One Orange (0D to 12,288D)",
-      "channel": "Everyday Science",
-      "category": "math",
-      "query": "geometry explained",
-      "url": "https://www.youtube.com/watch?v=bByFW9k6M5U",
-      "published_at": "2026-12-24T22:30:31+00:00",
-      "upload_date": "20261224",
-      "age_hours": 69.59,
-      "view_count": 43493,
-      "views_per_hour": 625.0,
-      "duration_s": 448.0,
-      "youtube_categories": [
-        "Education"
-      ],
-      "selection_window_days": 7,
-      "selected_at": "2026-12-27T20:06:09+00:00",
-      "transcript_cues": 202,
-      "frame_count": 45,
-      "frame_bytes_available": 45
-    },
-    {
-      "vid": "e3bXJ4fm1PM",
-      "title": "All of Inorganic Chemistry Explained (The Other 117 Elements)",
-      "channel": "The Animated Chemistry",
-      "category": "science",
-      "query": "chemistry",
-      "url": "https://www.youtube.com/watch?v=e3bXJ4fm1PM",
-      "published_at": "2026-12-24T08:15:20+00:00",
-      "upload_date": "20261224",
-      "age_hours": 83.85,
-      "view_count": 30942,
-      "views_per_hour": 369.0,
-      "duration_s": 1325.0,
-      "youtube_categories": [
-        "Science & Technology"
-      ],
-      "selection_window_days": 7,
-      "selected_at": "2026-12-27T20:06:09+00:00",
-      "transcript_cues": 476,
-      "frame_count": 120,
-      "frame_bytes_available": 120
-    },
-    {
-      "vid": "x18sVZ5fnQU",
-      "title": "The Blood Programming Language Explained in 10 Minutes",
-      "channel": "Ms Tatiana | AI",
-      "category": "computer_science",
-      "query": "programming explained",
-      "url": "https://www.youtube.com/watch?v=x18sVZ5fnQU",
-      "published_at": "2026-12-24T14:00:24+00:00",
-      "upload_date": "20261224",
-      "age_hours": 78.1,
-      "view_count": 28073,
-      "views_per_hour": 359.5,
-      "duration_s": 673.0,
-      "youtube_categories": [
-        "Science & Technology"
-      ],
-      "selection_window_days": 7,
-      "selected_at": "2026-12-27T20:06:09+00:00",
-      "transcript_cues": 325,
-      "frame_count": 67,
-      "frame_bytes_available": 67
-    },
-    {
-      "vid": "PToDvmo2gsQ",
-      "title": "2026 Was an Insane Year for Chemistry",
-      "channel": "The Animated Chemistry",
-      "category": "science",
-      "query": "chemistry",
-      "url": "https://www.youtube.com/watch?v=PToDvmo2gsQ",
-      "published_at": "2026-12-26T16:47:51+00:00",
-      "upload_date": "20261226",
-      "age_hours": 27.31,
-      "view_count": 7458,
-      "views_per_hour": 273.1,
-      "duration_s": 1299.0,
-      "youtube_categories": [
-        "Science & Technology"
-      ],
-      "selection_window_days": 7,
-      "selected_at": "2026-12-27T20:06:09+00:00",
-      "transcript_cues": 525,
-      "frame_count": 120,
-      "frame_bytes_available": 120
-    },
-    {
       "vid": "XQkC6OOa6jY",
       "title": "Quantum Mechanics: How Did We Even Get Here?",
       "channel": "Physics Gene",
@@ -258,28 +170,6 @@
       "transcript_cues": 501,
       "frame_count": 102,
       "frame_bytes_available": 102
-    },
-    {
-      "vid": "Bu7BQvTzfTc",
-      "title": "All Of Statistics Explained in 11 Minutes",
-      "channel": "Simplex Academy",
-      "category": "math",
-      "query": "statistics explained",
-      "url": "https://www.youtube.com/watch?v=Bu7BQvTzfTc",
-      "published_at": "2026-12-24T17:00:24+00:00",
-      "upload_date": "20261224",
-      "age_hours": 75.1,
-      "view_count": 1054,
-      "views_per_hour": 14.0,
-      "duration_s": 691.0,
-      "youtube_categories": [
-        "Education"
-      ],
-      "selection_window_days": 7,
-      "selected_at": "2026-12-27T20:06:09+00:00",
-      "transcript_cues": 290,
-      "frame_count": 69,
-      "frame_bytes_available": 69
     }
   ],
   "selection_note": "All selected videos were published within 7 days of 2026-12-27, have English captions, and were ranked by views per hour within math/science/engineering/computer_science queries."
