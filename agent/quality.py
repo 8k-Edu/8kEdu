@@ -27,8 +27,8 @@ import transcripts
 from agent import db, paired, storage, video_page, widget_checks
 from agent.redact import redact
 
-RUBRIC_VERSION = "edu-meter-v4"
-JUDGE_PROMPT_VERSION = "edu-meter-judge-v4"
+RUBRIC_VERSION = "edu-meter-v5"
+JUDGE_PROMPT_VERSION = "edu-meter-judge-v5"
 KEY_MOMENT_PROMPT_VERSION = "edu-meter-keymoments-v1"
 WEIGHTS = {"correctness": 40, "interactivity": 20, "usefulness": 25, "coverage": 15}
 COVERAGE_TOLERANCE_S = 45.0
@@ -73,6 +73,9 @@ AUDIENCE_PENALTY = {"correctness": 5, "usefulness": 4}
 AUDIENCE_CAP = {"correctness": 15, "usefulness": 12}
 CONTROL_MONOTONY_PENALTY = {"correctness": 2, "usefulness": 3}
 CONTROL_MONOTONY_CAP = {"correctness": 6, "usefulness": 9}
+PRESENTATION_CODES = ("meta_explanation", "misattributed_explanation", "missing_dark_mode")
+PRESENTATION_PENALTY = {"correctness": 4, "usefulness": 3}
+PRESENTATION_CAP = {"correctness": 12, "usefulness": 9}
 
 INTERACTIVITY_SCORES: dict[str, int] = {
     "notebook": 75,
@@ -116,8 +119,14 @@ WIDGET_JUDGE_SYSTEM = (
     "recreations of the diagram or visual in the video frame when interaction adds insight. "
     "Reward creative, natural interaction that makes the idea explorable (custom visual "
     "manipulation, animation, direct manipulation, interactive HTML/JS, etc.). Penalize control "
-    "monotony: repeated generic slider-only notebooks when the lecture could support richer or "
-    "more varied interaction, and unnecessary controls added just to look interactive. Be "
+    "monotony: repeated generic slider-only notebooks or repeated drag-bar layouts when the "
+    "lecture could support richer or more varied interaction, and unnecessary controls added "
+    "just to look interactive. Penalize explanations that advertise or justify the widget "
+    "instead of explaining the concept ('this interactive lets the learner...', 'no static "
+    "slide can show'), explanations that misattribute an argument/claim to the teacher when the "
+    "video is reporting others' work, HTML/widgets that ignore dark_mode and leave unreadable "
+    "text in either theme, controls whose output contradicts a numeric bound or claim stated in "
+    "the video, and controls that make only cosmetic or always-true changes. Be "
     "strict: filler, trivial, or broken widgets score low. Reply with JSON only: "
     '{"correctness": <0-100>, "usefulness": <0-100>, '
     '"correctness_issues": [<short strings>], "usefulness_issues": [<short strings>]}.'
@@ -277,6 +286,8 @@ def interactivity_score(spec: Mapping[str, Any]) -> int:
         style = widget_checks.notebook_interaction_style(spec)
         if style == "html":
             return 100
+        if style == "html-sliders":
+            return 80
         sliders = params_map.get("sliders")
         count = len(sliders) if isinstance(sliders, list) else 0
         if style == "sliders":
@@ -496,9 +507,10 @@ def check_duplicate_widgets(specs: Sequence[Mapping[str, Any]],
 
 def _collect_control_entries(
     specs: Sequence[Mapping[str, Any]], indices: Sequence[int],
-) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]]]:
     dead: list[dict[str, Any]] = []
     inert: list[dict[str, Any]] = []
+    presentation: list[dict[str, Any]] = []
     for index in indices:
         try:
             diagnostics = widget_checks.check_slider_bindings(
@@ -507,7 +519,8 @@ def _collect_control_entries(
             continue
         for item in diagnostics:
             code = item.get("code")
-            if code not in DEAD_CONTROL_CODES and code not in INERT_CELL_CODES:
+            if code not in DEAD_CONTROL_CODES and code not in INERT_CELL_CODES \
+                    and code not in PRESENTATION_CODES:
                 continue
             raw_evidence = item.get("evidence")
             evidence: Mapping[str, Any] = raw_evidence if isinstance(raw_evidence, Mapping) else {}
@@ -520,12 +533,15 @@ def _collect_control_entries(
                 "control": item.get("control"),
                 "message": str(item.get("message") or ""),
             }
-            if code in INERT_CELL_CODES:
+            if code in PRESENTATION_CODES:
+                entry["phrase"] = evidence.get("phrase")
+                presentation.append(entry)
+            elif code in INERT_CELL_CODES:
                 entry["cell_index"] = evidence.get("cell_index")
                 inert.append(entry)
             else:
                 dead.append(entry)
-    return dead, inert
+    return dead, inert, presentation
 
 
 def check_dead_controls(specs: Sequence[Mapping[str, Any]],
@@ -608,7 +624,7 @@ def check_control_monotony(specs: Sequence[Mapping[str, Any]],
         spec = specs[index]
         if spec.get("widget") != "notebook":
             continue
-        if widget_checks.notebook_interaction_style(spec) == "sliders":
+        if widget_checks.notebook_interaction_style(spec) in ("sliders", "html-sliders"):
             slider_notebooks.append(index)
     if len(slider_notebooks) < 2:
         return []
@@ -618,7 +634,7 @@ def check_control_monotony(specs: Sequence[Mapping[str, Any]],
             "widget": "notebook",
             "title": specs[index].get("title"),
             "time": _as_float(specs[index].get("time")),
-            "style": "sliders",
+            "style": widget_checks.notebook_interaction_style(specs[index]),
             "slider_notebooks": len(slider_notebooks),
         }
         for index in slider_notebooks[1:]
@@ -634,6 +650,7 @@ class QualityChecks:
     inert_cells: list[dict[str, Any]] = field(default_factory=list)
     audience_terms: list[dict[str, Any]] = field(default_factory=list)
     control_monotony: list[dict[str, Any]] = field(default_factory=list)
+    presentation_issues: list[dict[str, Any]] = field(default_factory=list)
 
     def penalties(self) -> dict[str, int]:
         rules = (
@@ -644,6 +661,7 @@ class QualityChecks:
             (self.inert_cells, INERT_CELL_PENALTY, INERT_CELL_CAP),
             (self.audience_terms, AUDIENCE_PENALTY, AUDIENCE_CAP),
             (self.control_monotony, CONTROL_MONOTONY_PENALTY, CONTROL_MONOTONY_CAP),
+            (self.presentation_issues, PRESENTATION_PENALTY, PRESENTATION_CAP),
         )
         totals: dict[str, int] = {}
         for entries, per_item, caps in rules:
@@ -684,6 +702,10 @@ class QualityChecks:
             found.append(
                 f"control monotony: {_widget_label(entry)} repeats the same generic "
                 "slider-only interaction pattern")
+        for entry in self.presentation_issues:
+            found.append(
+                f"presentation issue ({entry.get('code')}): {_widget_label(entry)} — "
+                f"{entry.get('message')}")
         return found
 
     def evidence(self) -> dict[str, Any]:
@@ -695,13 +717,15 @@ class QualityChecks:
             "inert_cells": list(self.inert_cells),
             "audience_terms": list(self.audience_terms),
             "control_monotony": list(self.control_monotony),
+            "presentation_issues": list(self.presentation_issues),
             "penalties": self.penalties(),
         }
 
 
 def run_quality_checks(specs: Sequence[Mapping[str, Any]], valid_indices: Sequence[int], *,
                        transcript: Sequence[Mapping[str, Any]] | None = None) -> QualityChecks:
-    dead_controls, inert_cells = _collect_control_entries(specs, valid_indices)
+    dead_controls, inert_cells, presentation_issues = _collect_control_entries(
+        specs, valid_indices)
     return QualityChecks(
         premature=check_premature_widgets(specs, valid_indices, transcript),
         duplicates=check_duplicate_widgets(specs, valid_indices),
@@ -710,6 +734,7 @@ def run_quality_checks(specs: Sequence[Mapping[str, Any]], valid_indices: Sequen
         inert_cells=inert_cells,
         audience_terms=check_audience_terms(specs, valid_indices, transcript),
         control_monotony=check_control_monotony(specs, valid_indices),
+        presentation_issues=presentation_issues,
     )
 
 

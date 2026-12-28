@@ -965,3 +965,17 @@ def test_slider_only_control_monotony_is_penalized() -> None:
     assert [entry["index"] for entry in checks["control_monotony"]] == [1, 2]
     assert checks["penalties"].get("usefulness", 0) >= 6
     assert any("control monotony" in issue for issue in result["issues"])
+
+
+def test_html_slider_notebooks_count_as_slider_monotony() -> None:
+    def html_slider(time: float, title: str) -> dict[str, Any]:
+        return _spec(
+            "notebook", time, title,
+            cells=["display_html('<input type=\"range\"><button onclick=\"this.textContent=1\">go</button>')"],
+            sliders=[])
+    specs = [html_slider(60.0, "A"), html_slider(120.0, "B")]
+    result = quality.evaluate_video(VID, _artifacts(specs),
+                                    judge=FakeJudge(correctness=85, usefulness=80))
+    checks = result["evidence"]["quality_checks"]
+    assert [entry["index"] for entry in checks["control_monotony"]] == [1]
+    assert quality.interactivity_score(specs[0]) == 80

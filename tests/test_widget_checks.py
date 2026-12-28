@@ -75,11 +75,10 @@ def test_healthy_notebook_and_bound_slider_pass() -> None:
 
 def test_notebook_cells_using_dark_mode_validate_and_execute() -> None:
     cell = (
-        "assert dark_mode is True\n"
         "bg = '#161b22' if dark_mode else '#ffffff'\n"
         "fg = '#e6edf3' if dark_mode else '#1f2328'\n"
         "print(bg, fg)\n"
-        "display_html('<button onclick=\"this.textContent=\\'ok\\'\">click</button>')\n"
+        "display_html('<button style=\"color:' + fg + '\" onclick=\"this.textContent=\\'ok\\'\">click</button>')\n"
     )
     spec = _spec("notebook", cells=[cell], sliders=[])
     diagnostics = widget_checks.verify_spec(
@@ -474,18 +473,20 @@ def test_static_second_notebook_cell_is_rejected() -> None:
 
 
 def test_notebook_interactive_html_output_passes_and_static_fails() -> None:
+    interactive_cell = (
+        "fg = '#e6edf3' if dark_mode else '#1f2328'\n"
+        "display_html('<canvas id=\"c\"></canvas><input type=\"range\" style=\"color:' + fg + '\" oninput=\"draw(this.value)\"><script>function draw(v){}</script>')"
+    )
     interactive = _spec(
         "notebook",
         title="Rate canvas",
         explanation="Show how the rate changes the result.",
-        cells=[
-            "display_html('<canvas id=\"c\"></canvas><input type=\"range\" oninput=\"draw(this.value)\"><script>function draw(v){}</script>')"
-        ],
+        cells=[interactive_cell],
         sliders=[])
     diagnostics = widget_checks.verify_spec(
         interactive, index=0, transcript=_transcript(), run_code=True)
     assert _codes(diagnostics) == set()
-    assert widget_checks.notebook_interaction_style(interactive) == "html"
+    assert widget_checks.notebook_interaction_style(interactive) == "html-sliders"
 
     static_html = _spec(
         "notebook",
@@ -504,3 +505,38 @@ def test_notebook_interactive_html_output_passes_and_static_fails() -> None:
         sliders=[])
     assert "not_interactive" in _codes(widget_checks.verify_spec(
         static_python, index=0, transcript=_transcript(), run_code=True))
+
+
+def test_explanation_copy_and_dark_mode_checks() -> None:
+    meta = _spec("softmax", title="Softmax",
+                 explanation="This self-contained interactive lets the learner drag values, which no static slide can show.")
+    codes = _codes(widget_checks.verify_spec(meta, index=0, transcript=_transcript(), run_code=False))
+    assert "meta_explanation" in codes
+
+    misattributed = _spec("softmax", title="Softmax",
+                          explanation="The teacher is arguing that the uncertainty principle is a limit.")
+    assert "misattributed_explanation" in _codes(widget_checks.verify_spec(
+        misattributed, index=0, transcript=_transcript(), run_code=False))
+
+    dark_cell = "display_html('<input type=\"range\"><button onclick=\"this.textContent=1\">go</button>')"
+    dark_only = _spec(
+        "notebook",
+        title="Rate demo",
+        explanation="Show how the rate changes the result.",
+        cells=[dark_cell],
+        sliders=[])
+    assert "missing_dark_mode" in _codes(widget_checks.verify_spec(
+        dark_only, index=0, transcript=_transcript(), run_code=True))
+
+    adaptive_cell = (
+        "fg = '#e6edf3' if dark_mode else '#1f2328'\n"
+        "display_html('<input style=\"color:' + fg + '\" type=\"range\"><button onclick=\"this.textContent=1\">go</button>')"
+    )
+    adaptive = _spec(
+        "notebook",
+        title="Rate demo",
+        explanation="Show how the rate changes the result.",
+        cells=[adaptive_cell],
+        sliders=[])
+    assert "missing_dark_mode" not in _codes(widget_checks.verify_spec(
+        adaptive, index=0, transcript=_transcript(), run_code=True))

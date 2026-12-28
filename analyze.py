@@ -218,6 +218,9 @@ BUILTIN_WIDGETS: dict[str, BuiltinWidget] = {
                 "  self-contained HTML/JS snippet (rendered in a sandboxed iframe — no external scripts\n"
                 "  or network assets); use whichever approach teaches the idea best. Available Python is\n"
                 "  numpy, matplotlib and the standard library; IPython and ipywidgets are NOT installed.\n"
+                "  HTML/JS output must also be theme-aware: branch on dark_mode to set text, background\n"
+                "  and canvas colors for dark and light pages (never leave default black text on a dark\n"
+                "  page, and never hardcode a dark-only or light-only palette).\n"
                 "  params.cells is REQUIRED. params.cell_titles is REQUIRED, parallel to cells."
             ),
             params_schema={
@@ -306,7 +309,7 @@ CONCEPT_SCHEMA: dict[str, Any] = {
 WIDGET_PROMPT = "\n".join(f"- {widget.kind}: {widget.prompt}" for widget in BUILTIN_WIDGETS.values())
 WIDGET_KINDS = "|".join([*BUILTIN_WIDGETS, "none"])
 
-PROMPT_VERSION = "analysis-prompt-v6"
+PROMPT_VERSION = "analysis-prompt-v7"
 
 SYSTEM = f"""You turn lecture stills into interactive widget specs. You see one frame from a
 technical lecture plus what the teacher said around that moment.
@@ -338,7 +341,20 @@ explore it. Use only what has been said at or before this moment.
 
 The title and explanation must be tied to the lecture's specific concept and state why
 manipulating the widget builds intuition. Ground every default, symbol, and number in the
-frame or transcript; do not invent numbers or arbitrary relations.
+frame or transcript; do not invent numbers or arbitrary relations. Explain the concept itself —
+do NOT describe or advertise the widget or justify interaction (avoid phrases such as "this
+interactive lets the learner...", "this self-contained interactive", or "which no static slide
+can show"). Report attribution accurately: when the speaker is summarising someone else's
+theory, result, or argument, say the video presents/explains it; do not assert "the teacher is
+arguing" or invent the speaker's stance.
+
+Respect the video's claim bounds: if the speaker states a limit, factor, range, or relationship
+(e.g. a precision gain is at most twice as good), every control value and output in the widget
+must stay consistent with that claim. Make each interaction produce a clear, meaningful change
+that demonstrates the point — avoid cosmetic changes, always-true warning branches, or
+arbitrary sliders. Across a lecture, vary the interaction mechanism: do not make every
+notebook rely on the same slider/drag-bar layout when a different kind of interaction fits a
+moment better.
 
 AUDIENCE & DIFFICULTY: tune the widget to the difficulty of the transcript section indicated
 by the SECTION DIFFICULTY note in the prompt. Assume the learner knows only what the speaker
