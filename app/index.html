@@ -23,6 +23,14 @@
       #player-box iframe, #player-box > div {
         position: absolute; inset: 0; width: 100% !important; height: 100% !important;
       }
+      #player-box:fullscreen {
+        width: 100vw; height: 100vh; aspect-ratio: auto; background: #000;
+        border: none !important; border-radius: 0 !important;
+      }
+      #player-box:fullscreen iframe, #player-box:fullscreen > div {
+        position: absolute; inset: 0; width: 100% !important; height: 100% !important;
+      }
+      #player-box:fullscreen::backdrop { background: #000; }
       .tl-tick { cursor: pointer; }
       .tl-tick:hover span { opacity: 1 !important; height: 22px !important; }
       @keyframes pulse { 0%,100% { opacity: 1 } 50% { opacity: .45 } }
