@@ -598,6 +598,9 @@ def _capture(code, env, dark):
     out = io.StringIO()
     old = sys.stdout
     imgs = []
+    htmls = []
+    old_display = env.get("display_html")
+    env["display_html"] = lambda html: htmls.append(str(html)[:50000])
     with matplotlib.rc_context(_THEME_RC[bool(dark)]):
         try:
             sys.stdout = out
@@ -609,8 +612,12 @@ def _capture(code, env, dark):
                 imgs.append(base64.b64encode(buf.getvalue()).decode())
         finally:
             sys.stdout = old
+            if old_display is None:
+                env.pop("display_html", None)
+            else:
+                env["display_html"] = old_display
             plt.close("all")
-    return out.getvalue(), imgs
+    return out.getvalue(), imgs, htmls
 `)
       return py
     })()
@@ -620,9 +627,34 @@ def _capture(code, env, dark):
 
 interface NotebookSlider { name: string, min: number, max: number, value: number, step?: number }
 type NotebookParams = WidgetParams & { cells?: string[], cell_titles?: string[], sliders?: NotebookSlider[] }
-interface NotebookOutput { text: string, imgs: string[], error?: true }
+interface NotebookOutput { text: string, imgs: string[], html?: string[], error?: true }
 interface PyResult { get: (index: number) => unknown, destroy?: () => void }
 interface PyList { toJs: () => string[] }
+
+function HtmlFrame({ html }: { html: string }) {
+  const frame = useRef<HTMLIFrameElement | null>(null)
+  const [height, setHeight] = useState(320)
+  const srcDoc = html.includes('</body>')
+    ? html.replace('</body>', '<script>const send=()=>parent.postMessage({type:"kedu:html-height",height:Math.max(document.documentElement.scrollHeight,document.body.scrollHeight)},"*");addEventListener("load",send);setTimeout(send,80);</script></body>')
+    : html + '<script>const send=()=>parent.postMessage({type:"kedu:html-height",height:Math.max(document.documentElement.scrollHeight,document.body.scrollHeight)},"*");addEventListener("load",send);setTimeout(send,80);</script>'
+  useEffect(() => {
+    const onMessage = (e: MessageEvent) => {
+      if (e.source !== frame.current?.contentWindow) return
+      const data = e.data as { type?: string, height?: number } | null
+      if (data?.type === 'kedu:html-height' && typeof data.height === 'number'
+          && Number.isFinite(data.height)) {
+        setHeight(Math.max(120, Math.min(900, Math.ceil(data.height))))
+      }
+    }
+    addEventListener('message', onMessage)
+    return () => removeEventListener('message', onMessage)
+  }, [])
+  return (
+    <iframe ref={frame} title="interactive notebook output" sandbox="allow-scripts"
+      srcDoc={srcDoc} style={{ width: '100%', height, border: 0, display: 'block',
+        borderRadius: 8, background: 'transparent' }} />
+  )
+}
 
 const pageIsDark = () =>
   typeof document === 'undefined' || document.documentElement.dataset.theme !== 'light'
@@ -665,7 +697,8 @@ export function Notebook({ params, onState }: { params: NotebookParams, onState?
           const res = capture(cell, env, isDark) as PyResult
           const text = String(res.get(0))
           const imgs = (res.get(1) as PyList).toJs()
-          results.push({ text, imgs })
+          const html = (res.get(2) as PyList).toJs()
+          results.push({ text, imgs, html })
           res.destroy?.()
         } catch (e) {
           results.push({ text: String(e).split('\n').slice(-3).join('\n'), error: true, imgs: [] })
@@ -730,6 +763,7 @@ export function Notebook({ params, onState }: { params: NotebookParams, onState?
                 <img key={k} src={`data:image/png;base64,${b64}`} alt="plot"
                   style={{ display: 'block', maxWidth: '100%', borderRadius: 8, marginTop: 6 }} />
               ))}
+              {outputs[i].html?.map((h, k) => <HtmlFrame key={k} html={h} />)}
             </div>
           )}
         </div>

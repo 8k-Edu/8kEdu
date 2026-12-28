@@ -27,14 +27,14 @@ import transcripts
 from agent import db, paired, storage, video_page, widget_checks
 from agent.redact import redact
 
-RUBRIC_VERSION = "edu-meter-v3"
-JUDGE_PROMPT_VERSION = "edu-meter-judge-v3"
+RUBRIC_VERSION = "edu-meter-v4"
+JUDGE_PROMPT_VERSION = "edu-meter-judge-v4"
 KEY_MOMENT_PROMPT_VERSION = "edu-meter-keymoments-v1"
 WEIGHTS = {"correctness": 40, "interactivity": 20, "usefulness": 25, "coverage": 15}
 COVERAGE_TOLERANCE_S = 45.0
 DEFAULT_SAMPLE_LIMIT = 12
-DEFAULT_JUDGE_MODEL = "glm-5.3-flash"
-DEFAULT_FALLBACK_MODELS = ("qwen3.8-flash",)
+DEFAULT_JUDGE_MODEL = "deepseek-v4.1-flash"
+DEFAULT_FALLBACK_MODELS = ("glm-5.3-flash",)
 DEFAULT_JUDGE_BASE_URL = "https://opencode.ai/inference/go/openai/v1"
 DEFAULT_JUDGE_TIMEOUT_S = 90.0
 JUDGE_SESSION = "8kedu-edu-meter"
@@ -71,9 +71,11 @@ INERT_CELL_PENALTY = {"correctness": 3, "usefulness": 5}
 INERT_CELL_CAP = {"correctness": 9, "usefulness": 15}
 AUDIENCE_PENALTY = {"correctness": 5, "usefulness": 4}
 AUDIENCE_CAP = {"correctness": 15, "usefulness": 12}
+CONTROL_MONOTONY_PENALTY = {"correctness": 2, "usefulness": 3}
+CONTROL_MONOTONY_CAP = {"correctness": 6, "usefulness": 9}
 
 INTERACTIVITY_SCORES: dict[str, int] = {
-    "notebook": 100,
+    "notebook": 75,
     "attention": 100,
     "softmax": 100,
     "matrix_mul": 75,
@@ -110,8 +112,12 @@ WIDGET_JUDGE_SYSTEM = (
     "sliders and other controls that do not materially change the printed, plotted, or rendered "
     "output, and untitled or unclear multi-cell notebooks, where every cell needs a clear title "
     "saying what it adds. Prefer one focused notebook cell; penalize static recap or print-only "
-    "second cells whose output never changes with a slider. Reward faithful interactive "
-    "recreations of the diagram or visual in the video frame when interaction adds insight. Be "
+    "second cells whose output never changes with a control. Reward faithful interactive "
+    "recreations of the diagram or visual in the video frame when interaction adds insight. "
+    "Reward creative, natural interaction that makes the idea explorable (custom visual "
+    "manipulation, animation, direct manipulation, interactive HTML/JS, etc.). Penalize control "
+    "monotony: repeated generic slider-only notebooks when the lecture could support richer or "
+    "more varied interaction, and unnecessary controls added just to look interactive. Be "
     "strict: filler, trivial, or broken widgets score low. Reply with JSON only: "
     '{"correctness": <0-100>, "usefulness": <0-100>, '
     '"correctness_issues": [<short strings>], "usefulness_issues": [<short strings>]}.'
@@ -267,6 +273,15 @@ def interactivity_score(spec: Mapping[str, Any]) -> int:
     score = INTERACTIVITY_SCORES.get(widget, 0)
     params = spec.get("params")
     params_map: Mapping[str, Any] = params if isinstance(params, Mapping) else {}
+    if widget == "notebook":
+        style = widget_checks.notebook_interaction_style(spec)
+        if style == "html":
+            return 100
+        sliders = params_map.get("sliders")
+        count = len(sliders) if isinstance(sliders, list) else 0
+        if style == "sliders":
+            return 75 if count >= 2 else 65
+        return 30
     if widget == "function_plot":
         sliders = params_map.get("sliders")
         return 75 if isinstance(sliders, list) and len(sliders) > 0 else 25
@@ -586,6 +601,30 @@ def check_untitled_cells(specs: Sequence[Mapping[str, Any]],
     return entries
 
 
+def check_control_monotony(specs: Sequence[Mapping[str, Any]],
+                           indices: Sequence[int]) -> list[dict[str, Any]]:
+    slider_notebooks: list[int] = []
+    for index in indices:
+        spec = specs[index]
+        if spec.get("widget") != "notebook":
+            continue
+        if widget_checks.notebook_interaction_style(spec) == "sliders":
+            slider_notebooks.append(index)
+    if len(slider_notebooks) < 2:
+        return []
+    return [
+        {
+            "index": index,
+            "widget": "notebook",
+            "title": specs[index].get("title"),
+            "time": _as_float(specs[index].get("time")),
+            "style": "sliders",
+            "slider_notebooks": len(slider_notebooks),
+        }
+        for index in slider_notebooks[1:]
+    ]
+
+
 @dataclass(frozen=True)
 class QualityChecks:
     premature: list[dict[str, Any]] = field(default_factory=list)
@@ -594,6 +633,7 @@ class QualityChecks:
     untitled_cells: list[dict[str, Any]] = field(default_factory=list)
     inert_cells: list[dict[str, Any]] = field(default_factory=list)
     audience_terms: list[dict[str, Any]] = field(default_factory=list)
+    control_monotony: list[dict[str, Any]] = field(default_factory=list)
 
     def penalties(self) -> dict[str, int]:
         rules = (
@@ -603,6 +643,7 @@ class QualityChecks:
             (self.untitled_cells, UNTITLED_CELLS_PENALTY, UNTITLED_CELLS_CAP),
             (self.inert_cells, INERT_CELL_PENALTY, INERT_CELL_CAP),
             (self.audience_terms, AUDIENCE_PENALTY, AUDIENCE_CAP),
+            (self.control_monotony, CONTROL_MONOTONY_PENALTY, CONTROL_MONOTONY_CAP),
         )
         totals: dict[str, int] = {}
         for entries, per_item, caps in rules:
@@ -639,6 +680,10 @@ class QualityChecks:
             found.append(
                 f"unintroduced term/control: {target!r} in {_widget_label(entry)} is not "
                 "grounded in the lecture or defined in plain language")
+        for entry in self.control_monotony:
+            found.append(
+                f"control monotony: {_widget_label(entry)} repeats the same generic "
+                "slider-only interaction pattern")
         return found
 
     def evidence(self) -> dict[str, Any]:
@@ -649,6 +694,7 @@ class QualityChecks:
             "untitled_cells": list(self.untitled_cells),
             "inert_cells": list(self.inert_cells),
             "audience_terms": list(self.audience_terms),
+            "control_monotony": list(self.control_monotony),
             "penalties": self.penalties(),
         }
 
@@ -663,6 +709,7 @@ def run_quality_checks(specs: Sequence[Mapping[str, Any]], valid_indices: Sequen
         untitled_cells=check_untitled_cells(specs, valid_indices),
         inert_cells=inert_cells,
         audience_terms=check_audience_terms(specs, valid_indices, transcript),
+        control_monotony=check_control_monotony(specs, valid_indices),
     )
 
 

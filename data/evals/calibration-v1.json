@@ -19,13 +19,13 @@
     "1HKrqlZmYwM"
   ],
   "fallback_models": [
-    "qwen3.8-flash"
+    "glm-5.3-flash"
   ],
   "fixture_version": 1,
-  "judge_model": "glm-5.3-flash",
-  "judge_prompt_version": "edu-meter-judge-v3",
+  "judge_model": "deepseek-v4.1-flash",
+  "judge_prompt_version": "edu-meter-judge-v4",
   "key_moment_prompt_version": "edu-meter-keymoments-v1",
-  "rubric_version": "edu-meter-v3",
+  "rubric_version": "edu-meter-v4",
   "videos": [
     {
       "expected": {

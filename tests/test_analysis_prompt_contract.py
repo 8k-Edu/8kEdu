@@ -14,8 +14,10 @@ def test_system_prompt_requires_post_teach_placement_and_quality_rules():
     assert "never at 0s" in prompt
     assert "AFTER the teacher has finished" in prompt
     assert "cell_titles" in prompt
-    assert "materially change the printed or plotted output" in prompt
+    assert "materially change what the learner sees" in prompt
     assert "duplicates or restates an existing widget" in prompt
+    assert "display_html" in prompt
+    assert "generic interactive-notebook template" in prompt
 
 
 def test_genre_lens_composition_keeps_base_contract():
@@ -41,12 +43,14 @@ def test_transcript_window_excludes_future_cues():
 
 def test_prompt_tunes_difficulty_terminology_and_notebook_cells() -> None:
     system = analyze.compose_system("general")
-    assert analyze.PROMPT_VERSION == "analysis-prompt-v5"
+    assert analyze.PROMPT_VERSION == "analysis-prompt-v6"
     assert "AUDIENCE & DIFFICULTY" in system
     assert "VISUAL RECREATION" in system
-    assert "usually ONE python cell" in system
-    assert "never add a static recap" in system
-    assert "position_spread" in system
+    assert "generic interactive-notebook template" in system
+    assert "given the idea/statement from the video" in system
+    assert "never a static recap" in system
+    assert "Design the interaction yourself" in system
+    assert "display_html" in system
     cues = [{"start": 0.0, "end": 30.0,
              "text": "Imagine a simple ball. Nothing fancy, just everyday motion."}]
     label, guide = analyze.section_difficulty(cues, 25.0, duration=300.0)
@@ -56,3 +60,12 @@ def test_prompt_tunes_difficulty_terminology_and_notebook_cells() -> None:
                       "text": "The operator eigenvalue equation and tensor amplitude derivation yield a polynomial."}]
     label2, _ = analyze.section_difficulty(advanced_cues, 25.0, duration=60.0)
     assert label2 == "advanced"
+
+
+def test_notebook_prompt_is_generic_not_a_control_menu() -> None:
+    prompt = analyze.BUILTIN_WIDGETS["notebook"].prompt
+    assert "slider" not in prompt.lower()
+    assert "display_html" in prompt
+    assert "Design the interaction yourself" in prompt
+    assert "given the idea/statement from the video" in prompt
+    assert "1-2 cell" in prompt or "1–2 cell" in prompt

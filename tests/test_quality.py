@@ -158,10 +158,20 @@ def _response(content: str, model: str = "fake-model") -> Any:
 
 
 def test_interactivity_scores_and_table() -> None:
-    assert quality.INTERACTIVITY_SCORES["notebook"] == 100
+    assert quality.INTERACTIVITY_SCORES["notebook"] == 75
     assert quality.INTERACTIVITY_SCORES["attention"] == 100
     assert quality.INTERACTIVITY_SCORES["softmax"] == 100
     assert quality.INTERACTIVITY_SCORES["matrix_mul"] == 75
+    assert quality.interactivity_score(_spec("notebook")) == 30
+    assert quality.interactivity_score(_spec(
+        "notebook", cells=["print(x)"],
+        sliders=[{"name": "x", "min": 1, "max": 2, "value": 1.5}])) == 65
+    assert quality.interactivity_score(_spec(
+        "notebook", cells=["print(x + y)"],
+        sliders=[{"name": "x", "min": 1, "max": 2, "value": 1.5},
+                 {"name": "y", "min": 1, "max": 2, "value": 1.5}])) == 75
+    assert quality.interactivity_score(_spec(
+        "notebook", cells=["display_html('<button>x</button>')"], sliders=[])) == 100
     assert quality.interactivity_score(_spec("function_plot")) == 75
     assert quality.interactivity_score(
         {"widget": "function_plot", "params": {"expr": "x*x"}}) == 25
@@ -557,7 +567,7 @@ def test_judge_model_config_and_refuses_without_opencode_key(monkeypatch: pytest
     for name in ("EDU_METER_JUDGE_MODEL", "EDU_METER_FALLBACK_MODELS",
                  "OPENCODE_API_KEY", "OPENCODE_API_KEY_SHARED"):
         monkeypatch.delenv(name, raising=False)
-    assert quality.judge_models() == ["glm-5.3-flash", "qwen3.8-flash"]
+    assert quality.judge_models() == ["deepseek-v4.1-flash", "glm-5.3-flash"]
     monkeypatch.setenv("EDU_METER_JUDGE_MODEL", "primary")
     monkeypatch.setenv("EDU_METER_FALLBACK_MODELS", "fb1, fb2")
     assert quality.judge_models() == ["primary", "fb1", "fb2"]
@@ -938,3 +948,20 @@ def test_write_eval_is_atomic_and_cleans_temp(
         quality.write_eval(VID, {"vid": VID, "score": 3}, data_dir=tmp_path)
     assert path.read_text() == original
     assert [item.name for item in path.parent.iterdir()] == ["eval.json"]
+
+
+def test_slider_only_control_monotony_is_penalized() -> None:
+    def slide_spec(time: float, title: str) -> dict[str, Any]:
+        return _spec("notebook", time, title, cells=["print(rate * 2)"],
+                     sliders=[{"name": "rate", "min": 1.0, "max": 5.0, "value": 2.0}])
+    specs = [
+        slide_spec(60.0, "Rate one"),
+        slide_spec(120.0, "Rate two"),
+        slide_spec(180.0, "Rate three"),
+    ]
+    result = quality.evaluate_video(VID, _artifacts(specs),
+                                    judge=FakeJudge(correctness=85, usefulness=80))
+    checks = result["evidence"]["quality_checks"]
+    assert [entry["index"] for entry in checks["control_monotony"]] == [1, 2]
+    assert checks["penalties"].get("usefulness", 0) >= 6
+    assert any("control monotony" in issue for issue in result["issues"])
