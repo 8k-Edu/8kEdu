@@ -107,21 +107,6 @@ export interface QualityWeights {
   coverage: number
 }
 
-export interface QualityWidgets {
-  total: number
-  valid: number
-  types: Record<string, number>
-}
-
-export interface QualityMoment {
-  start: number
-  end: number
-  label: string
-  reason?: string
-  weight?: number
-  covered: boolean
-}
-
 export interface QualityReport {
   ok: true
   vid: string
@@ -131,10 +116,6 @@ export interface QualityReport {
   scored_at: string
   subscores: QualitySubscores
   weights: QualityWeights
-  widgets: QualityWidgets
-  important_moments: QualityMoment[]
-  strengths: string[]
-  issues: string[]
   judge_model: string
 }
 

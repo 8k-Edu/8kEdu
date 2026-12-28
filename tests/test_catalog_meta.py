@@ -12,7 +12,7 @@ def _spec(title: str = "Rings") -> dict[str, Any]:
 def test_fallback_overview_uses_moments_and_widgets():
     overview = catalog_meta.fallback_overview(
         specs=[_spec()], moments=[{"label": "Slicing rings"}, {"label": "Riemann sum"}],
-        strengths=["good"], title="Calculus", genre="math")
+        title="Calculus", genre="math")
     assert overview["summary"].startswith("Interactive widgets covering Slicing rings")
     assert overview["key_points"] == ["Slicing rings", "Riemann sum"]
     assert overview["topic"] == "math"
@@ -49,9 +49,9 @@ def test_generate_overview_falls_back_on_bad_reply():
             return "not json"
 
     overview = catalog_meta.generate_overview(
-        "vid12345678", cues=[], specs=[_spec()], strengths=["Useful widgets"],
-        title="Calculus", backend=Backend())
-    assert overview["summary"] == "Useful widgets"
+        "vid12345678", cues=[], specs=[_spec()], title="Calculus", backend=Backend())
+    assert overview["summary"] == "Interactive widgets for Calculus."
+    assert overview["key_points"] == ["Rings"]
     assert overview["model"] == "deterministic"
 
 
