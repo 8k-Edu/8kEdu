@@ -3,18 +3,23 @@ from __future__ import annotations
 import argparse
 import json
 import math
+import re
 import shutil
 import subprocess
 import tempfile
+import urllib.error
+import urllib.request
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable, Mapping, Sequence
 from urllib.parse import quote_plus
 
 ROOT = Path(__file__).resolve().parent.parent
-DEFAULT_OUT = ROOT / "data" / "evals" / "m3-candidates-v2.json"
+DEFAULT_OUT = ROOT / "data" / "evals" / "m3-candidates-v3.json"
+CHANNEL_CREATED_BEFORE = datetime(2023, 1, 1, tzinfo=timezone.utc)
+CHANNEL_ABOUT_TIMEOUT_S = 30.0
 DEFAULT_EXCLUDE = (
     ROOT / "data" / "evals" / "backlog-v1.json",
     ROOT / "data" / "evals" / "m3-candidates-v1.json",
@@ -27,6 +32,8 @@ PRINT_FIELDS = "\t".join([
     "%(view_count)s",
     "%(duration)s",
     "%(channel)s",
+    "%(channel_id)s",
+    "%(channel_url)s",
     "%(title)s",
     "%(categories)j",
 ])
@@ -81,12 +88,18 @@ class Candidate:
     categories: tuple[str, ...]
     age_hours: float
     views_per_hour: float
+    channel_id: str = ""
+    channel_url: str = ""
+    channel_created_at: datetime | None = None
 
     def to_dict(self, now: datetime, window_days: int) -> dict[str, Any]:
         return {
             "vid": self.vid,
             "title": self.title,
             "channel": self.channel,
+            "channel_id": self.channel_id,
+            "channel_created_at": (self.channel_created_at.date().isoformat()
+                                   if self.channel_created_at is not None else None),
             "category": self.category,
             "query": self.query,
             "url": f"https://www.youtube.com/watch?v={self.vid}",
@@ -131,9 +144,15 @@ def parse_output(text: str, *, query: str, category: str) -> list[dict[str, Any]
     rows: list[dict[str, Any]] = []
     for line in text.splitlines():
         parts = line.split("\t")
-        if len(parts) != 8:
+        if len(parts) == 8:
+            (vid, upload_date, timestamp, views, duration, channel, title,
+             categories_raw) = parts
+            channel_id = channel_url = ""
+        elif len(parts) == 10:
+            (vid, upload_date, timestamp, views, duration, channel, channel_id,
+             channel_url, title, categories_raw) = parts
+        else:
             continue
-        vid, upload_date, timestamp, views, duration, channel, title, categories_raw = parts
         if len(vid) != 11:
             continue
         ts = _as_float(timestamp)
@@ -145,6 +164,7 @@ def parse_output(text: str, *, query: str, category: str) -> list[dict[str, Any]
             "vid": vid, "title": title, "channel": channel, "category": category,
             "query": query, "upload_date": upload_date, "timestamp": ts,
             "views": view_count, "duration_s": duration_s,
+            "channel_id": channel_id, "channel_url": channel_url,
             "categories": _as_categories(categories_raw),
         })
     return rows
@@ -193,6 +213,50 @@ def has_english_captions(video_id: str, *, yt_dlp: Sequence[str] = ("uv", "run",
         return any(Path(tmp).glob(f"{video_id}*.en*.vtt"))
 
 
+_JOINED_RE = re.compile(r'"joinedDateText":\{"content":"Joined ([^"]+)"')
+
+
+def parse_channel_created_at(html_text: str) -> datetime | None:
+    match = _JOINED_RE.search(html_text or "")
+    if match is None:
+        return None
+    try:
+        parsed = datetime.strptime(match.group(1).strip(), "%b %d, %Y")
+    except ValueError:
+        return None
+    return parsed.replace(tzinfo=timezone.utc)
+
+
+def _default_channel_about_fetcher(url: str, timeout: float) -> str:
+    request = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
+    try:
+        with urllib.request.urlopen(request, timeout=timeout) as response:
+            decoded = response.read().decode("utf-8", "ignore")
+            assert isinstance(decoded, str)
+            return decoded
+    except (OSError, urllib.error.URLError, ValueError):
+        return ""
+
+
+def channel_created_at(
+    channel_id: str,
+    channel_url: str = "",
+    *,
+    timeout: float = CHANNEL_ABOUT_TIMEOUT_S,
+    fetcher: Callable[[str, float], str] = _default_channel_about_fetcher,
+) -> datetime | None:
+    if channel_id:
+        url = f"https://www.youtube.com/channel/{channel_id}/about"
+    elif channel_url:
+        url = channel_url.rstrip("/") + "/about"
+    else:
+        return None
+    try:
+        return parse_channel_created_at(fetcher(url, timeout))
+    except Exception:
+        return None
+
+
 def educational_hits(title: str) -> int:
     lower = title.lower()
     return sum(1 for term in EDUCATIONAL_TERMS if term in lower)
@@ -219,7 +283,9 @@ def candidate_from_row(row: Mapping[str, Any], now: datetime, *,
         category=str(row["category"]), query=str(row["query"]),
         upload_date=str(row["upload_date"]), timestamp=ts, views=views,
         duration_s=duration, categories=categories,
-        age_hours=age_hours, views_per_hour=views / age_hours)
+        age_hours=age_hours, views_per_hour=views / age_hours,
+        channel_id=str(row.get("channel_id") or ""),
+        channel_url=str(row.get("channel_url") or ""))
 
 
 def excluded_ids(paths: Sequence[Path]) -> set[str]:
@@ -263,6 +329,8 @@ def select(
     yt_dlp: Sequence[str] = ("uv", "run", "yt-dlp"),
     require_captions: bool = True,
     caption_checker: Callable[[str], bool] | None = None,
+    channel_created_before: datetime | None = CHANNEL_CREATED_BEFORE,
+    channel_age_lookup: Callable[[str, str], datetime | None] | None = None,
 ) -> dict[str, Any]:
     current = now or datetime.now(timezone.utc)
     if current.tzinfo is None:
@@ -293,6 +361,32 @@ def select(
         if candidate is not None:
             pool_candidates.append(candidate)
     pool_candidates.sort(key=lambda item: (-item.views_per_hour, -item.views, item.vid))
+    cutoff = channel_created_before
+    if cutoff is not None and cutoff.tzinfo is None:
+        cutoff = cutoff.replace(tzinfo=timezone.utc)
+    if cutoff is not None:
+        unique_channels: dict[str, tuple[str, str]] = {}
+        for item in pool_candidates:
+            key = item.channel_id or item.channel_url
+            if key and key not in unique_channels:
+                unique_channels[key] = (item.channel_id, item.channel_url)
+        lookup = channel_age_lookup or (
+            lambda channel_id, channel_url: channel_created_at(
+                channel_id, channel_url, timeout=timeout))
+        with ThreadPoolExecutor(max_workers=max_workers) as pool:
+            looked_up = list(pool.map(lambda pair: lookup(*pair), unique_channels.values()))
+        created_by_key = dict(zip(unique_channels, looked_up))
+        aged: list[Candidate] = []
+        for item in pool_candidates:
+            key = item.channel_id or item.channel_url
+            created = created_by_key.get(key)
+            if created is None:
+                continue
+            if created.tzinfo is None:
+                created = created.replace(tzinfo=timezone.utc)
+            if created < cutoff:
+                aged.append(replace(item, channel_created_at=created))
+        pool_candidates = aged
     if require_captions:
         check = caption_checker or (lambda vid: has_english_captions(vid, yt_dlp=yt_dlp, timeout=timeout))
         checked_limit = min(len(pool_candidates), max(count * 4, 24))
@@ -314,8 +408,8 @@ def select(
         take(candidate)
     selected.sort(key=lambda item: (-item.views_per_hour, -item.views, item.vid))
     return {
-        "cohort_version": 2,
-        "cohort": "m3-candidates-v2",
+        "cohort_version": 3,
+        "cohort": "m3-candidates-v3",
         "method": "youtube-search-this-week-view-velocity",
         "generated_at": current.isoformat(timespec="seconds"),
         "selection_window_days": days,
@@ -324,6 +418,7 @@ def select(
             "duration_seconds": [min_duration, max_duration],
             "preferred_youtube_categories": sorted(PREFERRED_CATEGORIES),
             "ranking": "view_count / age_hours since upload",
+            "channel_created_before": cutoff.isoformat() if cutoff is not None else None,
             "category_queries": {key: list(value) for key, value in categories.items()},
         },
         "excluded_ids": sorted(blocked),
@@ -345,15 +440,20 @@ def main(argv: Sequence[str] | None = None) -> int:
     ap.add_argument("--workers", type=int, default=4)
     ap.add_argument("--timeout", type=float, default=120.0)
     ap.add_argument("--skip-caption-check", action="store_true")
+    ap.add_argument("--channel-created-before", default="2023-01-01")
     ap.add_argument("--exclude", type=Path, action="append", default=None)
     args = ap.parse_args(argv)
+    cutoff = datetime.fromisoformat(args.channel_created_before)
+    if cutoff.tzinfo is None:
+        cutoff = cutoff.replace(tzinfo=timezone.utc)
     paths = tuple(args.exclude) if args.exclude else DEFAULT_EXCLUDE
     manifest = select(now=datetime.now(timezone.utc), days=args.days, count=args.count,
                       per_query_limit=args.per_query_limit, min_views=args.min_views,
                       min_duration=args.min_duration, max_duration=args.max_duration,
                       min_per_category=args.min_per_category,
                       exclude=excluded_ids(paths), max_workers=args.workers,
-                      timeout=args.timeout, require_captions=not args.skip_caption_check)
+                      timeout=args.timeout, require_captions=not args.skip_caption_check,
+                      channel_created_before=cutoff)
     args.out.parent.mkdir(parents=True, exist_ok=True)
     args.out.write_text(json.dumps(manifest, indent=2) + "\n")
     for item in manifest["candidates"]:

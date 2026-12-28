@@ -7,8 +7,10 @@ from agent import trending
 
 def _line(vid="aaaaaaaaaaa", title="Calculus Explained", channel="Math Channel",
           date="20261226", ts="1798243200", views="12000", duration="600",
-          categories='["Education"]'):
-    return "\t".join([vid, date, ts, views, duration, channel, title, categories])
+          categories='["Education"]', channel_id="UColdchannel000000000000",
+          channel_url="https://www.youtube.com/channel/UColdchannel000000000000"):
+    return "\t".join([vid, date, ts, views, duration, channel, channel_id,
+                       channel_url, title, categories])
 
 
 def test_parse_output_reads_all_fields_and_skips_bad_lines():
@@ -22,6 +24,7 @@ def test_parse_output_reads_all_fields_and_skips_bad_lines():
     assert row["views"] == 12000
     assert row["duration_s"] == 600.0
     assert row["categories"] == ("Education",)
+    assert row["channel_id"] == "UColdchannel000000000000"
 
 
 def test_candidate_filters_recency_views_duration_and_category():
@@ -73,12 +76,44 @@ def test_select_ranks_by_view_velocity_and_requires_captions():
     manifest = trending.select(now=now, days=7, count=3, per_query_limit=5,
                                min_views=1000, exclude={"mathold0001"},
                                categories=categories, max_workers=1,
-                               runner=runner, caption_checker=lambda vid: vid != "nocaption01")
+                               runner=runner, caption_checker=lambda vid: vid != "nocaption01",
+                               channel_age_lookup=lambda cid, url: datetime(2010, 1, 1, tzinfo=timezone.utc))
     vids = [item["vid"] for item in manifest["candidates"]]
     assert vids == ["mathhigh001", "cshigh00001"]
     assert manifest["candidates"][0]["views_per_hour"] > manifest["candidates"][1]["views_per_hour"]
     assert manifest["method"] == "youtube-search-this-week-view-velocity"
     assert manifest["filters"]["ranking"] == "view_count / age_hours since upload"
+    assert manifest["filters"]["channel_created_before"].startswith("2023-01-01")
+    assert manifest["candidates"][0]["channel_created_at"] == "2010-01-01"
+
+
+def test_channel_age_filter_excludes_new_and_unknown_channels():
+    now = datetime(2026, 12, 27, tzinfo=timezone.utc)
+    recent = int(now.timestamp() - 10 * 3600)
+    rows = "\n".join([
+        _line(vid="oldchannel1", title="Geometry Explained", ts=str(recent), views="90000"),
+        _line(vid="newchannel1", title="Algebra Explained", ts=str(recent), views="100000",
+              channel="AI Slop", channel_id="UCnewchannel000000000000"),
+        _line(vid="unknownch01", title="Calculus Explained", ts=str(recent), views="80000",
+              channel="Mystery", channel_id="UCunknownchannel0000000"),
+    ])
+    created = {
+        "UColdchannel000000000000": datetime(2010, 1, 1, tzinfo=timezone.utc),
+        "UCnewchannel000000000000": datetime(2026, 9, 28, tzinfo=timezone.utc),
+    }
+    manifest = trending.select(
+        now=now, days=7, count=3, per_query_limit=5, min_views=1000,
+        categories={"math": ("geometry",)}, max_workers=1,
+        runner=lambda cmd, timeout: rows, require_captions=False,
+        channel_age_lookup=lambda cid, url: created.get(cid))
+    assert [item["vid"] for item in manifest["candidates"]] == ["oldchannel1"]
+
+
+def test_parse_channel_created_at_reads_youtube_joined_date():
+    html = '{"joinedDateText":{"content":"Joined Sep 28, 2026","styleRuns":[]}}'
+    parsed = trending.parse_channel_created_at(html)
+    assert parsed == datetime(2026, 9, 28, tzinfo=timezone.utc)
+    assert trending.parse_channel_created_at("no metadata") is None
 
 
 def test_excluded_ids_walks_training_and_candidate_manifests(tmp_path: Path):
