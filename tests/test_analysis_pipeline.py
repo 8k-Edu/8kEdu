@@ -8,22 +8,37 @@ import pytest
 import analyze
 
 from agent import analysis_pipeline as pipeline
-from agent import quality
+from agent import quality, widget_checks
+from agent.contracts import FRAME_TIME_TOLERANCE_S
 
 
 VID = "vidTEST1234"
 
+CUE_WELCOME = {"start": 0.0, "end": 4.0, "text": "Welcome to the lecture on rates."}
+CUE_GROWTH = {"start": 8.0, "end": 18.0, "text": "We watch how the numbers grow over time."}
+CUE_RATE = {"start": 22.0, "end": 35.0, "text": "The formula multiplies the rate by two."}
+CUE_SOFTMAX = {
+    "start": 120.0, "end": 135.0,
+    "text": "Next softmax turns the logits into a probability."}
+CUE_MATRIX = {
+    "start": 220.0, "end": 235.0,
+    "text": "The matrix product combines rows and columns."}
+
+RATE_CLAIM = "The lecture formula multiplies the rate by two."
+RATE_COMPLETION_S = 35.0
+DEFAULT_TRANSCRIPT = [CUE_WELCOME, CUE_GROWTH, CUE_RATE, CUE_SOFTMAX, CUE_MATRIX]
+DEFAULT_FRAME_TIME = 45.0
+
 
 def _video(base: Path, *, transcript: bool = True, frame_times: list[float] | None = None,
-           vid: str = VID) -> Path:
+           vid: str = VID, cues: list[dict[str, Any]] | None = None) -> Path:
     directory = base / vid
     (directory / "frames").mkdir(parents=True)
     if transcript:
-        (directory / "transcript.json").write_text(json.dumps([
-            {"start": 0.0, "end": 400.0,
-             "text": "The formula multiplies the rate by two to compute the result."}]))
+        (directory / "transcript.json").write_text(
+            json.dumps(cues if cues is not None else DEFAULT_TRANSCRIPT))
     (directory / "metadata.json").write_text(json.dumps({"duration": 400.0}))
-    times = frame_times if frame_times is not None else [0.0]
+    times = frame_times if frame_times is not None else [DEFAULT_FRAME_TIME]
     frames: list[dict[str, Any]] = []
     for index, time_value in enumerate(times):
         name = f"f_{int(time_value):06d}.jpg"
@@ -34,12 +49,13 @@ def _video(base: Path, *, transcript: bool = True, frame_times: list[float] | No
 
 
 def _notebook_spec(title: str = "Rate", cells: str | None = None,
-                   sliders: list[dict[str, Any]] | None = None) -> dict[str, Any]:
+                   sliders: list[dict[str, Any]] | None = None,
+                   explanation: str = RATE_CLAIM) -> dict[str, Any]:
     return {
         "has_concept": True,
         "widget": "notebook",
         "title": title,
-        "explanation": "The lecture formula multiplies the rate by two.",
+        "explanation": explanation,
         "params": {
             "cells": [cells if cells is not None else "print(rate * 2)"],
             "sliders": sliders if sliders is not None else [
@@ -48,17 +64,16 @@ def _notebook_spec(title: str = "Rate", cells: str | None = None,
     }
 
 
-def _function_spec(title: str = "Rate plot", time_offset: float = 0.0) -> dict[str, Any]:
+def _function_spec(title: str = "Matrix plot") -> dict[str, Any]:
     return {
         "has_concept": True,
         "widget": "function_plot",
         "title": title,
-        "explanation": "Shows the rate scaling x over the lecture range.",
+        "explanation": "The matrix product combines rows and columns.",
         "params": {
             "expr": "rate * x + 1",
             "sliders": [{"name": "rate", "min": 1.0, "max": 5.0, "value": 2.0}],
         },
-        "time": time_offset,
     }
 
 
@@ -67,9 +82,24 @@ def _softmax_spec(title: str = "Softmax") -> dict[str, Any]:
         "has_concept": True,
         "widget": "softmax",
         "title": title,
-        "explanation": "Logits become probabilities in the lecture example.",
+        "explanation": "The lecture softmax turns logits into a probability.",
         "params": {"logits": [1.0, 2.0], "temperature": 1.0},
     }
+
+
+def _matrix_spec(title: str = "Matrix rate") -> dict[str, Any]:
+    return {
+        "has_concept": True,
+        "widget": "matrix_mul",
+        "title": title,
+        "explanation": "The matrix product combines rows and columns.",
+        "params": {"a": [[1.0, 2.0]], "b": [[2.0], [1.0]]},
+    }
+
+
+def _no_concept(frame: str) -> dict[str, Any]:
+    return {"has_concept": False, "widget": "none", "title": "", "explanation": "",
+            "params": {}, "time": 0, "frame": frame}
 
 
 class FakeBackend:
@@ -179,8 +209,8 @@ def test_deterministic_repair_to_valid_persists_report_and_schema(
     assert result["status"] == "ok"
     assert len(result["specs"]) == 1
     assert result["specs"][0]["schema_version"] == pipeline.SCHEMA_VERSION
-    assert result["specs"][0]["time"] == 0.0
-    assert result["specs"][0]["frame"] == "f_000000.jpg"
+    assert result["specs"][0]["time"] == 37.0
+    assert result["specs"][0]["frame"] == "f_000045.jpg"
     assert any(item["stage"] == "deterministic" and item["accepted"]
                for item in result["repair_attempts"])
     report = json.loads((directory / "analysis_report.json").read_text())
@@ -221,24 +251,18 @@ def test_exhausted_deterministic_retries_drop_invalid_spec(
 def test_minimum_widgets_expansion_pass_reaches_minimum(
     monkeypatch: pytest.MonkeyPatch, pipeline_env: None, tmp_path: Path) -> None:
     monkeypatch.setenv("KEDU_ANALYSIS_MIN_WIDGETS", "3")
-    _video(tmp_path, frame_times=[0.0, 100.0, 200.0, 300.0])
+    _video(tmp_path, frame_times=[45.0, 145.0, 245.0, 345.0])
 
     def respond(call: dict[str, Any]) -> dict[str, Any]:
-        if call["frame"] == "f_000000.jpg":
-            return _softmax_spec("Initial softmax")
-        if "EXPANSION REQUEST" not in call["context"]:
-            return {"has_concept": False, "widget": "none", "title": "", "explanation": "",
-                    "params": {}, "time": 0, "frame": call["frame"]}
-        if call["frame"] == "f_000100.jpg":
-            return _function_spec("Rate plot")
-        if call["frame"] == "f_000200.jpg":
-            return {
-                "has_concept": True, "widget": "matrix_mul", "title": "Matrix rate",
-                "explanation": "Shows the lecture rate matrix product.",
-                "params": {"a": [[1.0, 2.0]], "b": [[2.0], [1.0]]},
-            }
-        return {"has_concept": False, "widget": "none", "title": "", "explanation": "",
-                "params": {}, "time": 0, "frame": call["frame"]}
+        if "EXPANSION REQUEST" in call["context"]:
+            if call["frame"] == "f_000145.jpg":
+                return _softmax_spec("Softmax logits")
+            if call["frame"] == "f_000245.jpg":
+                return _matrix_spec("Matrix product")
+            return _no_concept(call["frame"])
+        if call["frame"] == "f_000045.jpg":
+            return _notebook_spec()
+        return _no_concept(call["frame"])
 
     result = pipeline.run_analysis_pipeline(
         VID, data_dir=tmp_path, backend=FakeBackend(respond), judge=FakeJudge())
@@ -281,17 +305,12 @@ def test_judge_repair_round_sends_feedback_and_rescores(
 def test_judge_repair_is_bounded_when_score_stays_low(
     monkeypatch: pytest.MonkeyPatch, pipeline_env: None, tmp_path: Path) -> None:
     monkeypatch.setenv("KEDU_ANALYSIS_JUDGE_REPAIR_ROUNDS", "1")
-    _video(tmp_path)
+    _video(tmp_path, frame_times=[145.0])
     counter = {"n": 0}
 
     def respond(call: dict[str, Any]) -> dict[str, Any]:
         counter["n"] += 1
-        return {
-            "has_concept": True, "widget": "softmax",
-            "title": f"Attempt {counter['n']}",
-            "explanation": "The lecture formula multiplies the rate by two.",
-            "params": {"logits": [1.0, 2.0]},
-        }
+        return _softmax_spec(f"Attempt {counter['n']}")
 
     judge = FakeJudge(correctness=40, usefulness=30)
     result = pipeline.run_analysis_pipeline(
@@ -319,18 +338,17 @@ def test_judge_unavailable_is_explicit_and_visible(
 def test_missed_important_moment_triggers_repair_widget(
     monkeypatch: pytest.MonkeyPatch, pipeline_env: None, tmp_path: Path) -> None:
     monkeypatch.setenv("KEDU_ANALYSIS_JUDGE_REPAIR_ROUNDS", "1")
-    _video(tmp_path, frame_times=[0.0, 250.0])
+    _video(tmp_path, frame_times=[45.0, 245.0])
 
     def respond(call: dict[str, Any]) -> dict[str, Any]:
-        if call["frame"] == "f_000000.jpg" and "missed_moment" not in call["context"]:
+        if call["frame"] == "f_000045.jpg" and "missed_moment" not in call["context"]:
             return _notebook_spec()
-        if call["frame"] == "f_000250.jpg" and "missed_moment" in call["context"]:
+        if call["frame"] == "f_000245.jpg" and "missed_moment" in call["context"]:
             return _function_spec("Closing plot")
-        return {"has_concept": False, "widget": "none", "title": "", "explanation": "",
-                "params": {}, "time": 0, "frame": call["frame"]}
+        return _no_concept(call["frame"])
 
     judge = FakeJudge(
-        moments=[quality.Moment(start=250.0, end=280.0, label="closing",
+        moments=[quality.Moment(start=245.0, end=260.0, label="closing",
                                 reason="core closing example", weight=3)])
     result = pipeline.run_analysis_pipeline(
         VID, data_dir=tmp_path, backend=FakeBackend(respond), judge=judge)
@@ -343,7 +361,7 @@ def test_missed_important_moment_triggers_repair_widget(
 
 def test_batch_runner_returns_structured_results(
     monkeypatch: pytest.MonkeyPatch, pipeline_env: None, tmp_path: Path) -> None:
-    _video(tmp_path, vid="vidGOOD1234")
+    _video(tmp_path, vid="vidGOOD1234", frame_times=[145.0])
     _video(tmp_path, vid="vidBAD12345", transcript=False)
     factory_calls: list[str] = []
 
@@ -431,28 +449,25 @@ def test_limit_samples_frames_evenly_across_the_video(tmp_path: Path) -> None:
                 system: str | None = None) -> str:
             self.call_count += 1
             self.frames.append(Path(frame).name)
-            return json.dumps({
-                "has_concept": True, "widget": "softmax",
-                "title": "Softmax", "explanation": "Rate scaling formula.",
-                "params": {"logits": [1.0, 2.0]},
-            })
+            return json.dumps(_softmax_spec())
 
     backend = Backend()
     pipeline.run_analysis_pipeline(
         VID, data_dir=tmp_path / "data", backend=backend,
         config=pipeline.PipelineConfig(
             video_id=VID, data_dir=tmp_path / "data", limit=4,
-            min_widgets=1, skip_readiness=True, score=False))
+            min_widgets=0, repair_rounds=0, skip_readiness=True, score=False))
     assert backend.frames == ["f_000000.jpg", "f_000030.jpg", "f_000070.jpg", "f_000110.jpg"]
     assert directory.name == VID
 
 
 def test_expansion_samples_unused_frames_across_timeline(tmp_path: Path) -> None:
     data = tmp_path / "data"
-    directory = _video(data, frame_times=[float(i * 10) for i in range(12)])
-    (directory / "transcript.json").write_text(json.dumps([
-        {"start": float(i * 10), "end": float(i * 10 + 10),
-         "text": f"Segment {i} rate formula explains concept {i}."} for i in range(12)]))
+    cues = [
+        {"start": 0.0, "end": 4.0, "text": "The lecture rate formula multiplies by two."},
+        {"start": 45.0, "end": 55.0, "text": "The rate formula times two computes the result."},
+    ]
+    directory = _video(data, frame_times=[float(i * 10) for i in range(12)], cues=cues)
 
     class Backend:
         def __init__(self) -> None:
@@ -468,13 +483,9 @@ def test_expansion_samples_unused_frames_across_timeline(tmp_path: Path) -> None
                 return json.dumps(_notebook_spec("Only widget", "print(rate * 2)"))
             if self.calls == 2:
                 return json.dumps({"has_concept": False, "widget": "none"})
-            return json.dumps({
-                "has_concept": True, "widget": "notebook",
-                "title": f"Expansion {self.calls}",
-                "explanation": "The rate formula times two computes the result.",
-                "params": {"cells": ["print(rate * 2)"], "sliders": [
-                    {"name": "rate", "min": 1.0, "max": 5.0, "value": 2.0}]},
-            })
+            return json.dumps(_notebook_spec(
+                f"Expansion {self.calls}", "total = rate * 2\nprint(total)",
+                explanation="The rate formula times two computes the result."))
 
     backend = Backend()
     outcome = pipeline.run_analysis_pipeline(
@@ -486,3 +497,120 @@ def test_expansion_samples_unused_frames_across_timeline(tmp_path: Path) -> None
     assert len(outcome["specs"]) == 2
     assert len(backend.frames) == 3
     assert int(Path(backend.frames[2]).stem.split("_")[-1]) > 50
+    assert directory.name == VID
+
+
+def test_widget_on_opening_frame_is_never_accepted(
+    pipeline_env: None, tmp_path: Path) -> None:
+    _video(tmp_path, frame_times=[0.0])
+    backend = FakeBackend(lambda call: _notebook_spec())
+    result = pipeline.run_analysis_pipeline(
+        VID, data_dir=tmp_path, backend=backend, judge=FakeJudge())
+    assert result["specs"] == []
+    assert result["status"] == "below_minimum"
+    dropped_codes = {
+        item["code"] for entry in result["report"]["dropped"]
+        for item in entry["diagnostics"]}
+    assert "widget_before_taught" in dropped_codes
+    assert backend.call_count == 3
+
+
+def test_widget_time_lands_right_after_teach_completion(
+    pipeline_env: None, tmp_path: Path) -> None:
+    _video(tmp_path, frame_times=[40.0])
+    backend = FakeBackend(lambda call: _notebook_spec())
+    result = pipeline.run_analysis_pipeline(
+        VID, data_dir=tmp_path, backend=backend, judge=FakeJudge())
+    spec = result["specs"][0]
+    completion = widget_checks.teach_completion_time(spec, DEFAULT_TRANSCRIPT)
+    assert completion == RATE_COMPLETION_S
+    assert isinstance(completion, float)
+    assert spec["time"] == completion + widget_checks.TEACH_SETTLE_S
+    assert spec["time"] == 37.0
+    assert spec["frame"] == "f_000040.jpg"
+    assert abs(spec["time"] - 40.0) <= FRAME_TIME_TOLERANCE_S
+
+
+def test_dead_slider_is_repaired_out_of_the_widget(
+    pipeline_env: None, tmp_path: Path) -> None:
+    _video(tmp_path)
+    dead = _notebook_spec(
+        cells="live_out = live * 2\nunused = dead * 2\nprint(live_out)",
+        sliders=[
+            {"name": "live", "min": 1.0, "max": 4.0, "value": 2.0},
+            {"name": "dead", "min": 1.0, "max": 5.0, "value": 3.0},
+        ])
+    good = _notebook_spec(
+        cells="print(live * 2)",
+        sliders=[{"name": "live", "min": 1.0, "max": 4.0, "value": 2.0}])
+    backend = FakeBackend(
+        lambda call: good if "unbound_control" in call["context"] else dead)
+    result = pipeline.run_analysis_pipeline(
+        VID, data_dir=tmp_path, backend=backend, judge=FakeJudge())
+    assert len(result["specs"]) == 1
+    assert [slider["name"] for slider in result["specs"][0]["params"]["sliders"]] == ["live"]
+    assert result["report"]["counts"]["repaired"] == 1
+    assert result["report"]["dropped"] == []
+    assert any("unbound_control" in call["context"] for call in backend.calls)
+    assert any(item["stage"] == "deterministic" and item["accepted"]
+               for item in result["repair_attempts"])
+
+
+def test_semantic_duplicates_are_deduped_across_the_lecture(
+    pipeline_env: None, tmp_path: Path) -> None:
+    _video(
+        tmp_path, frame_times=[45.0, 305.0],
+        cues=[
+            CUE_WELCOME, CUE_GROWTH, CUE_RATE,
+            {"start": 260.0, "end": 295.0,
+             "text": "The tax bracket rate multiplies income by two."},
+        ])
+
+    def respond(call: dict[str, Any]) -> dict[str, Any]:
+        if call["frame"] == "f_000305.jpg":
+            return _notebook_spec(
+                title="Tax bracket",
+                explanation="The tax bracket rate multiplies income by two.")
+        return _notebook_spec()
+
+    result = pipeline.run_analysis_pipeline(
+        VID, data_dir=tmp_path, backend=FakeBackend(respond), judge=FakeJudge())
+    assert [spec["title"] for spec in result["specs"]] == ["Rate"]
+    assert result["specs"][0]["time"] == 37.0
+    duplicates = [
+        entry for entry in result["report"]["dropped"]
+        if any(item["code"] == "duplicate_widget" for item in entry["diagnostics"])]
+    assert len(duplicates) == 1
+    evidence = duplicates[0]["diagnostics"][0]["evidence"]
+    assert evidence["duplicate_of"] == 0
+    assert evidence["duplicate_title"] == "Rate"
+    assert evidence["similarity"] > 0.5
+
+
+def test_judge_repair_cannot_introduce_a_duplicate(
+    monkeypatch: pytest.MonkeyPatch, pipeline_env: None, tmp_path: Path) -> None:
+    monkeypatch.setenv("KEDU_ANALYSIS_JUDGE_REPAIR_ROUNDS", "1")
+    monkeypatch.setenv("KEDU_ANALYSIS_TARGET_SCORE", "95")
+    _video(tmp_path, frame_times=[45.0, 145.0])
+
+    def respond(call: dict[str, Any]) -> dict[str, Any]:
+        if "JUDGE REPAIR MODE" in call["system"]:
+            return _notebook_spec(
+                title="Softmax rate", cells="print(rate * 2)",
+                explanation="The lecture softmax turns logits into a probability.")
+        if call["frame"] == "f_000145.jpg":
+            return _softmax_spec()
+        return _notebook_spec()
+
+    result = pipeline.run_analysis_pipeline(
+        VID, data_dir=tmp_path, backend=FakeBackend(respond),
+        judge=FakeJudge(title_scores={"Softmax": (40, 40)}))
+    assert [spec["widget"] for spec in result["specs"]] == ["notebook", "softmax"]
+    assert result["specs"][1]["title"] == "Softmax"
+    assert len(result["judge_attempts"]) == 1
+    assert result["judge_attempts"][0]["repair_changed"] is False
+    repairs = [item for item in result["repair_attempts"] if item["stage"] == "judge"]
+    assert len(repairs) == 1
+    assert repairs[0]["widget_index"] == 1
+    assert repairs[0]["accepted"] is False
+    assert repairs[0]["duplicate"] is True

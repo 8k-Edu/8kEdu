@@ -130,7 +130,7 @@ function QualityExplainer({ T, narrow }: { T: Theme; narrow: boolean }) {
         gridTemplateColumns: narrow ? 'minmax(0,1fr)' : 'minmax(0,1fr) auto', alignItems: 'center' }}>
         <div style={{ minWidth: 0 }}>
           <div style={{ fontFamily: mono, fontSize: 11.5, letterSpacing: '.22em', textTransform: 'uppercase', color: T.acc }}>
-            quality standard · rubric edu-meter-v1
+            quality standard · rubric edu-meter-v2
           </div>
           <h1 style={{ fontSize: 'clamp(38px,6vw,64px)', letterSpacing: '-.045em', lineHeight: 0.98, margin: '12px 0 0', color: T.text }}>
             EDU-METER

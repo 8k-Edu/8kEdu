@@ -294,6 +294,24 @@ def _validate_notebook(
                     "invalid_cell_syntax", f"notebook cell {cell_index} has invalid syntax",
                     widget_index=index, field="cells",
                     evidence={"cell_index": cell_index, "error": str(error)[:200]}))
+    if "cell_titles" in params:
+        titles = params.get("cell_titles")
+        if not isinstance(titles, list):
+            diagnostics.append(make_diagnostic(
+                "invalid_field", "'cell_titles' must be an array of non-empty strings",
+                widget_index=index, field="cell_titles"))
+        else:
+            for title_index, title in enumerate(titles):
+                if not isinstance(title, str) or not title.strip():
+                    diagnostics.append(make_diagnostic(
+                        "invalid_field", "each notebook cell title must be a non-empty string",
+                        widget_index=index, field="cell_titles",
+                        evidence={"title_index": title_index}))
+            if isinstance(cells, list) and len(titles) != len(cells):
+                diagnostics.append(make_diagnostic(
+                    "invalid_field", "'cell_titles' length must match 'cells' length",
+                    widget_index=index, field="cell_titles",
+                    evidence={"cells": len(cells), "cell_titles": len(titles)}))
     _validate_sliders(params, index, diagnostics)
 
 
@@ -389,7 +407,7 @@ def validate_params(
         "attention": {"q", "k", "v"},
         "softmax": {"logits", "temperature"},
         "function_plot": {"expr", "sliders", "x_min", "x_max"},
-        "notebook": {"cells", "sliders"},
+        "notebook": {"cells", "sliders", "cell_titles"},
         "spreadsheet": {"cells", "features", "highlight"},
     }
     for key in params:

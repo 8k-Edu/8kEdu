@@ -133,6 +133,32 @@ def test_invalid_params_per_widget_kind_rejected(kind: str, params: dict[str, An
     assert not analyze.valid(spec)
 
 
+def test_notebook_cell_titles_contract_validation() -> None:
+    cells = ["print(a)", "print(a * 2)"]
+    good = _valid_kind_spec("notebook", cells=cells, cell_titles=["Print rate", "Double rate"])
+    assert _errors(contracts.validate_spec(good)) == []
+    optional = _valid_kind_spec("notebook", cells=cells)
+    assert _errors(contracts.validate_spec(optional)) == []
+    single = _valid_kind_spec("notebook", cells=["print(a)"])
+    assert _errors(contracts.validate_spec(single)) == []
+    bad_titles: list[Any] = [
+        "Print rate",
+        ["Print rate"],
+        ["Print rate", ""],
+        ["Print rate", 3],
+    ]
+    for titles in bad_titles:
+        spec = _valid_kind_spec("notebook", cells=cells, cell_titles=titles)
+        diagnostics = contracts.validate_spec(spec)
+        matching = [
+            item for item in diagnostics
+            if item.get("code") == "invalid_field"
+            and item.get("field") == "cell_titles"
+        ]
+        assert matching, (titles, diagnostics)
+        assert not analyze.valid(spec)
+
+
 def test_analyze_valid_still_accepts_legacy_placement_less_specs() -> None:
     legacy = {
         "has_concept": True,

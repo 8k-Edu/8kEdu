@@ -17,6 +17,7 @@ import analyze
 from agent import catalog_meta, contracts, widget_checks
 from agent.contracts import (
     Diagnostic,
+    FRAME_TIME_TOLERANCE_S,
     SCHEMA_VERSION,
     check_analysis_inputs,
     diagnostic_codes,
@@ -322,11 +323,20 @@ def _is_no_concept(spec: Any) -> bool:
     return bool(isinstance(widget, str) and widget.strip().lower() == "none")
 
 
-def _placed_spec(candidate: Candidate) -> dict[str, Any]:
+def _placed_spec(candidate: Candidate, context: VideoContext) -> dict[str, Any]:
     spec: dict[str, Any] = dict(candidate.spec or {})
     frame = candidate.frame
-    if contracts.is_finite_number(frame.get("time")):
-        spec["time"] = float(frame["time"])
+    frame_time = (float(frame["time"]) if contracts.is_finite_number(frame.get("time"))
+                  else None)
+    completion = widget_checks.teach_completion_time(spec, context.cues)
+    placement = frame_time
+    if completion is not None:
+        desired = max(widget_checks.MIN_WIDGET_TIME_S,
+                      completion + widget_checks.TEACH_SETTLE_S)
+        if frame_time is None or abs(frame_time - desired) <= FRAME_TIME_TOLERANCE_S:
+            placement = desired
+    if placement is not None:
+        spec["time"] = placement
     if isinstance(frame.get("file"), str):
         spec["frame"] = frame["file"]
     candidate.spec = spec
@@ -340,7 +350,7 @@ def _verify_candidate(
         return [make_diagnostic(
             "invalid_json", candidate.raw_error or "model response was not valid JSON",
             widget_index=index)]
-    spec = _placed_spec(candidate)
+    spec = _placed_spec(candidate, context)
     return widget_checks.verify_spec(
         spec, index=index, duration=context.duration, frames=context.frames,
         frame_bytes=context.frame_bytes_available,
@@ -359,6 +369,15 @@ def _compact_diagnostics(items: list[Diagnostic]) -> list[dict[str, Any]]:
     return [_compact_diagnostic(item) for item in items]
 
 
+_WIDGET_RULES = (
+    "Only emit a widget for a claim the teacher has completely finished explaining by this "
+    "moment; never at 0s, during opening setup, or mid-explanation. Every slider must "
+    "materially change the printed or plotted output. A multi-cell notebook needs one "
+    "cell_titles entry per cell. Never duplicate a widget or claim that already exists in "
+    "this lecture."
+)
+
+
 def _repair_system(system: str) -> str:
     return (
         system
@@ -366,8 +385,8 @@ def _repair_system(system: str) -> str:
         "Return ONE complete replacement concept spec JSON for the same frame and teachable "
         "moment that fixes every listed diagnostic. Keep all declared sliders genuinely bound "
         "to the formula/code/rendered output, make computations finite and non-trivial, and "
-        "ground title/explanation/values in the transcript window and frame. Reply with ONLY "
-        "the JSON object."
+        "ground title/explanation/values in the transcript window and frame. "
+        + _WIDGET_RULES + " Reply with ONLY the JSON object."
     )
 
 
@@ -378,13 +397,14 @@ def _judge_repair_system(system: str) -> str:
         "usefulness, or key-moment coverage problems. Return one complete replacement or "
         "additional concept spec JSON that directly addresses the structured feedback. Keep "
         "it grounded in the transcript window and frame, with bound interactive controls and "
-        "finite numeric outputs. Reply with ONLY the JSON object."
+        "finite numeric outputs. " + _WIDGET_RULES + " Reply with ONLY the JSON object."
     )
 
 
 def _repair_context(
     candidate: Candidate, diagnostics: list[Diagnostic],
     feedback: dict[str, Any] | None = None,
+    existing: list[dict[str, Any]] | None = None,
 ) -> str:
     payload: dict[str, Any] = {
         "current_spec": candidate.spec,
@@ -392,10 +412,13 @@ def _repair_context(
     }
     if feedback is not None:
         payload["judge_feedback"] = feedback
+    if existing is not None:
+        payload["existing_widgets"] = existing
     sections = [
         f'Teacher is saying: "{candidate.context}"',
         "Current widget spec: " + json.dumps(candidate.spec, ensure_ascii=False, default=str),
         "Structured feedback: " + json.dumps(payload, ensure_ascii=False, default=str),
+        _WIDGET_RULES,
         "Fix every error-level diagnostic. Return the complete replacement concept spec JSON only.",
     ]
     return "\n\n".join(sections)
@@ -404,7 +427,7 @@ def _repair_context(
 def _repair_candidate(
     candidate: Candidate, index: int, diagnostics: list[Diagnostic],
     context: VideoContext, backend: Any, system: str, max_px: int | None,
-    max_rounds: int,
+    max_rounds: int, existing: list[dict[str, Any]] | None = None,
 ) -> tuple[Candidate, list[Diagnostic], list[dict[str, Any]]]:
     attempts: list[dict[str, Any]] = []
     current = diagnostics
@@ -414,7 +437,7 @@ def _repair_candidate(
         if not contracts.has_errors(current):
             break
         frame_path = _frame_path(context, str(candidate.frame.get("file", "")))
-        repair_context = _repair_context(candidate, current)
+        repair_context = _repair_context(candidate, current, existing=existing)
         try:
             raw = _ask_frame(
                 backend, frame_path, repair_context, max_px, _repair_system(system))
@@ -550,26 +573,68 @@ def recent_analysis_reports(
     return [item[1] for item in reports[:limit]]
 
 
-def _duplicate_of(
-    candidates: list[Candidate], candidate: Candidate, *, window_90: bool = True,
-) -> bool:
-    spec = candidate.spec or {}
-    time_value = spec.get("time")
-    for existing in candidates:
-        other = existing.spec or {}
-        if other.get("widget") != spec.get("widget"):
+def _duplicate_diagnostic(
+    candidates: list[Candidate], spec: dict[str, Any] | None,
+    *, exclude: Candidate | None = None,
+) -> Diagnostic | None:
+    if spec is None:
+        return None
+    for position, existing in enumerate(candidates):
+        other = existing.spec
+        if existing is exclude or not isinstance(other, dict):
             continue
-        same_frame = other.get("frame") == spec.get("frame")
-        other_time = other.get("time")
-        same_time = (contracts.is_finite_number(time_value)
-                     and contracts.is_finite_number(other_time)
-                     and abs(float(time_value) - float(other_time)) < 1.0)
-        close = (window_90 and contracts.is_finite_number(time_value)
-                 and contracts.is_finite_number(other_time)
-                 and abs(float(time_value) - float(other_time)) < 90)
-        if same_frame or same_time or close:
-            return True
-    return False
+        if not widget_checks.specs_are_duplicates(other, spec):
+            continue
+        return make_diagnostic(
+            "duplicate_widget",
+            f"widget restates {other.get('title') or other.get('widget')!r} "
+            f"at {other.get('time')}",
+            severity="warning", check="duplicates",
+            evidence={
+                "duplicate_of": position,
+                "duplicate_title": other.get("title"),
+                "duplicate_time": other.get("time"),
+                "similarity": round(widget_checks.spec_similarity(other, spec), 4),
+            })
+    return None
+
+
+def _drop_duplicates(
+    candidates: list[Candidate], dropped: list[dict[str, Any]], *, stage: str,
+) -> list[Candidate]:
+    kept: list[Candidate] = []
+    for candidate in candidates:
+        spec = candidate.spec if isinstance(candidate.spec, dict) else None
+        duplicate = _duplicate_diagnostic(kept, spec)
+        if duplicate is not None:
+            dropped.append({
+                "stage": stage,
+                "widget_index": None,
+                "widget": spec.get("widget") if spec is not None else None,
+                "time": spec.get("time") if spec is not None else None,
+                "frame": candidate.frame.get("file"),
+                "diagnostics": [_compact_diagnostic(duplicate)],
+            })
+            continue
+        kept.append(candidate)
+    return kept
+
+
+def _existing_widgets(
+    candidates: list[Candidate], *, exclude: Candidate | None = None,
+) -> list[dict[str, Any]]:
+    out: list[dict[str, Any]] = []
+    for candidate in candidates:
+        spec = candidate.spec
+        if candidate is exclude or not isinstance(spec, dict):
+            continue
+        out.append({
+            "widget": spec.get("widget"),
+            "title": spec.get("title"),
+            "summary": spec.get("explanation"),
+            "time": spec.get("time"),
+        })
+    return out
 
 
 def _json_safe_usage(usage: Any) -> dict[str, Any]:
@@ -757,7 +822,9 @@ def _apply_judge_repair(
             continue
         candidate = candidates[index_raw]
         frame_path = _frame_path(context, str(candidate.frame.get("file", "")))
-        repair_context = _repair_context(candidate, [], feedback)
+        repair_context = _repair_context(
+            candidate, [], feedback,
+            existing=_existing_widgets(candidates, exclude=candidate))
         try:
             raw = _ask_frame(
                 backend, frame_path, repair_context, max_px, _judge_repair_system(system))
@@ -778,10 +845,12 @@ def _apply_judge_repair(
             frame=candidate.frame, context=candidate.context, spec=new_spec,
             source="judge_repair")
         trial_diags = _verify_candidate(trial, index_raw, context)
-        accepted = not contracts.has_errors(trial_diags)
+        duplicate = _duplicate_diagnostic(candidates, trial.spec, exclude=candidate)
+        accepted = not contracts.has_errors(trial_diags) and duplicate is None
         repair_attempts.append({
             "stage": "judge", "round": round_number, "widget_index": index_raw,
             "accepted": accepted, "codes": diagnostic_codes(trial_diags[:8]),
+            "duplicate": duplicate is not None,
         })
         if accepted and trial.spec is not None:
             candidate.spec = trial.spec
@@ -804,11 +873,13 @@ def _apply_judge_repair(
         moment_payload = {
             "missed_moment": moment,
             "judge_feedback": feedback,
+            "existing_widgets": _existing_widgets(candidates),
             "request": "Add or replace a widget covering this missed teachable moment.",
         }
         repair_context = (
             f'Teacher is saying: "{moment_context}"\n\n'
             "Structured feedback: " + json.dumps(moment_payload, ensure_ascii=False, default=str)
+            + "\n\n" + _WIDGET_RULES
             + "\n\nReturn one complete concept spec JSON for this missed teachable moment."
         )
         try:
@@ -834,13 +905,13 @@ def _apply_judge_repair(
         trial = Candidate(
             frame=frame, context=moment_context, spec=new_spec, source="judge_moment")
         trial_diags = _verify_candidate(trial, next_index, context)
-        duplicate = _duplicate_of(candidates, trial)
-        accepted = not contracts.has_errors(trial_diags) and not duplicate
+        duplicate = _duplicate_diagnostic(candidates, trial.spec)
+        accepted = not contracts.has_errors(trial_diags) and duplicate is None
         repair_attempts.append({
             "stage": "judge_moment", "round": round_number,
             "widget_index": next_index, "accepted": accepted,
             "codes": diagnostic_codes(trial_diags[:8]),
-            "duplicate": duplicate,
+            "duplicate": duplicate is not None,
         })
         if accepted and trial.spec is not None:
             candidates.append(trial)
@@ -896,7 +967,7 @@ def finalize_analysis(
         if contracts.has_errors(diagnostics):
             candidate, diagnostics, attempts = _repair_candidate(
                 candidate, index, diagnostics, context, backend, system, config.max_px,
-                config.repair_rounds)
+                config.repair_rounds, existing=_existing_widgets(candidates, exclude=candidate))
             repair_attempts.extend(attempts)
         if candidate.spec is not None and not contracts.has_errors(diagnostics):
             kept.append(candidate)
@@ -912,19 +983,8 @@ def finalize_analysis(
     kept.sort(key=lambda item: (
         float(item.spec.get("time", 0)) if isinstance(item.spec, dict)
         and contracts.is_finite_number(item.spec.get("time")) else 0.0))
-    merged: list[Candidate] = []
-    for candidate in kept:
-        if merged and _duplicate_of(merged, candidate):
-            dropped.append({
-                "widget_index": None,
-                "widget": candidate.spec.get("widget") if isinstance(candidate.spec, dict) else None,
-                "time": candidate.frame.get("time"),
-                "frame": candidate.frame.get("file"),
-                "diagnostics": [{"code": "duplicate_widget", "severity": "warning",
-                                 "message": "duplicate/redundant widget removed"}],
-            })
-            continue
-        merged.append(candidate)
+    merged = _drop_duplicates(kept, dropped, stage="merge")
+    expanded_count = 0
     next_index = initial_count
     if len(merged) < config.min_widgets and context.frames:
         needed = config.min_widgets - len(merged)
@@ -948,8 +1008,12 @@ def finalize_analysis(
             expansion_context = (
                 f'Teacher is saying: "{frame_context}"\n\n'
                 "EXPANSION REQUEST: The lecture needs another distinct, high-value interactive "
-                "widget. Identify the key teachable moment in this frame and transcript window "
-                "and emit one concept spec JSON. Do not duplicate an existing widget.")
+                "widget for a claim the teacher has already finished explaining by this "
+                "moment.\n\n" + _WIDGET_RULES
+                + "\n\nExisting widgets: "
+                + json.dumps(_existing_widgets(merged), ensure_ascii=False, default=str)
+                + "\n\nIdentify the key teachable moment in this frame and transcript window "
+                "and emit one concept spec JSON.")
             try:
                 raw = _ask_frame(
                     backend, _frame_path(context, frame["file"]), expansion_context,
@@ -978,19 +1042,21 @@ def finalize_analysis(
             if contracts.has_errors(diagnostics):
                 candidate, diagnostics, attempts = _repair_candidate(
                     candidate, next_index, diagnostics, context, backend, system,
-                    config.max_px, config.repair_rounds)
+                    config.max_px, config.repair_rounds, existing=_existing_widgets(merged))
                 repair_attempts.extend(attempts)
-            duplicate = _duplicate_of(merged, candidate, window_90=False)
+            duplicate = _duplicate_diagnostic(merged, candidate.spec)
             accepted = (
                 candidate.spec is not None and not contracts.has_errors(diagnostics)
-                and not duplicate)
+                and duplicate is None)
             repair_attempts.append({
                 "stage": "expansion", "widget_index": next_index,
                 "frame": frame["file"], "accepted": accepted,
-                "codes": diagnostic_codes(diagnostics[:8]), "duplicate": duplicate,
+                "codes": diagnostic_codes(diagnostics[:8]),
+                "duplicate": duplicate is not None,
             })
             if candidate.spec is not None and accepted:
                 merged.append(candidate)
+                expanded_count += 1
             report_diagnostics.extend(_compact_diagnostics(diagnostics[:8]))
             next_index += 1
         merged.sort(key=lambda item: (
@@ -1070,6 +1136,7 @@ def finalize_analysis(
                 and contracts.is_finite_number(item.spec.get("time")) else 0.0))
             specs = current_specs()
             _write_concepts(output_path, specs)
+        merged = _drop_duplicates(merged, dropped, stage="final")
         specs = current_specs()
         _write_concepts(output_path, specs)
 
@@ -1112,7 +1179,7 @@ def finalize_analysis(
         "repaired": sum(1 for item in merged if item.repaired),
         "dropped": len(dropped),
         "final": len(specs),
-        "expanded": max(0, len(merged) - len(kept)),
+        "expanded": expanded_count,
     }
     report.update({
         "status": final_status,
