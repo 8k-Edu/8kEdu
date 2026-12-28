@@ -17,6 +17,7 @@ import analyze
 from agent import catalog_meta, contracts, widget_checks
 from agent.contracts import (
     Diagnostic,
+    FRAME_TIME_TOLERANCE_S,
     SCHEMA_VERSION,
     check_analysis_inputs,
     diagnostic_codes,
@@ -328,12 +329,16 @@ def _placed_spec(candidate: Candidate, context: VideoContext) -> dict[str, Any]:
     frame_time = (float(frame["time"]) if contracts.is_finite_number(frame.get("time"))
                   else None)
     completion = widget_checks.teach_completion_time(spec, context.cues)
-    # A widget may only appear once its claim is taught, so the timestamp follows teach
-    # completion rather than the sampled frame. Frames far from that moment then fail the
-    # frame tolerance and get repaired or dropped instead of airing too early.
-    placement = (
-        max(widget_checks.MIN_WIDGET_TIME_S, completion + widget_checks.TEACH_SETTLE_S)
-        if completion is not None else frame_time)
+    # Snap to just after the claim is taught when that moment is close to the sampled frame;
+    # otherwise keep the frame timestamp. A coarse frame sampled well after teaching still
+    # airs the widget at its own timestamp (post-teach), while a coarse frame sampled well
+    # before teaching stays at its early timestamp and is rejected as premature.
+    placement = frame_time
+    if completion is not None:
+        desired = max(widget_checks.MIN_WIDGET_TIME_S,
+                      completion + widget_checks.TEACH_SETTLE_S)
+        if frame_time is None or abs(frame_time - desired) <= FRAME_TIME_TOLERANCE_S:
+            placement = desired
     if placement is not None:
         spec["time"] = placement
     if isinstance(frame.get("file"), str):

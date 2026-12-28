@@ -512,7 +512,7 @@ def test_widget_on_opening_frame_is_never_accepted(
     dropped_codes = {
         item["code"] for entry in result["report"]["dropped"]
         for item in entry["diagnostics"]}
-    assert "timestamp_frame_mismatch" in dropped_codes
+    assert "widget_before_taught" in dropped_codes
     assert backend.call_count == 3
 
 
