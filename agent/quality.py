@@ -27,8 +27,8 @@ import transcripts
 from agent import db, paired, storage, video_page, widget_checks
 from agent.redact import redact
 
-RUBRIC_VERSION = "edu-meter-v4"
-JUDGE_PROMPT_VERSION = "edu-meter-judge-v4"
+RUBRIC_VERSION = "edu-meter-v5"
+JUDGE_PROMPT_VERSION = "edu-meter-judge-v5"
 KEY_MOMENT_PROMPT_VERSION = "edu-meter-keymoments-v1"
 WEIGHTS = {"correctness": 40, "interactivity": 20, "usefulness": 25, "coverage": 15}
 COVERAGE_TOLERANCE_S = 45.0

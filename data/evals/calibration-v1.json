@@ -23,9 +23,9 @@
   ],
   "fixture_version": 1,
   "judge_model": "deepseek-v4.1-flash",
-  "judge_prompt_version": "edu-meter-judge-v4",
+  "judge_prompt_version": "edu-meter-judge-v5",
   "key_moment_prompt_version": "edu-meter-keymoments-v1",
-  "rubric_version": "edu-meter-v4",
+  "rubric_version": "edu-meter-v5",
   "videos": [
     {
       "expected": {
