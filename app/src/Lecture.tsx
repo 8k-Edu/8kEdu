@@ -27,6 +27,8 @@ import {
 import { Stamp } from './LiveWidget'
 import { WIDGET_COLORS, WIDGET_ICONS, widgetColor, widgetIcon } from './widgets'
 import { Discussion, RelatedVideos } from './VideoExtras'
+import { ColumnResizer } from './ColumnResizer'
+import { clampWidgetWidth, clearWidgetWidth, defaultWidgetWidth, readWidgetWidth, widgetBounds, writeWidgetWidth } from './split.js'
 
 type Theme = import('./surface').Theme
 type Chapter = import('./api-types').Chapter
@@ -1895,6 +1897,17 @@ export function Lecture({ videoId, role }: LectureProps) {
   }, [])
   const splitBody = !touchMode && pageWidth >= 1000
   const splitExtras = !touchMode && pageWidth >= 640
+  const [savedWidgetWidth, setSavedWidgetWidth] = useState<number | null>(() => readWidgetWidth())
+  const widgetLimits = widgetBounds(pageWidth)
+  const widgetCol = splitBody ? clampWidgetWidth(savedWidgetWidth ?? defaultWidgetWidth(pageWidth), pageWidth) : 0
+  const videoColWidth = splitBody ? Math.max(0, pageWidth - 18 - widgetCol) : pageWidth
+  const relatedCol = Math.round(Math.min(312, Math.max(240, videoColWidth - 18 - 260)))
+  const resizeWidget = (next: number) => {
+    const clamped = clampWidgetWidth(next, pageWidth)
+    setSavedWidgetWidth(clamped)
+    writeWidgetWidth(clamped)
+  }
+  const resetWidgetWidth = () => { setSavedWidgetWidth(null); clearWidgetWidth() }
   const duration = useMemo(
     () => resolveTimelineDuration({
       ingestDuration: metadata?.duration,
@@ -2441,8 +2454,8 @@ export function Lecture({ videoId, role }: LectureProps) {
           Pointing at the screen inverts that: you cannot drag a box accurately around a figure
           in a quarter-width player, so touch mode gives the video the whole row. The split also
           waits until the column is wide enough to carry it (see pageRef above). */}
-      <div style={{ display: 'grid', gap: 18, alignItems: 'start',
-        gridTemplateColumns: splitBody ? 'minmax(0, 1fr) minmax(320px, 440px)' : '1fr' }}>
+      <div style={{ display: 'grid', gap: 18, alignItems: 'start', position: 'relative',
+        gridTemplateColumns: splitBody ? `minmax(0, 1fr) ${widgetCol}px` : '1fr' }}>
         <div style={{ minWidth: 0 }}>
           <div id="player-box" ref={playerBoxRef} tabIndex={uploadVideo ? undefined : 0}
             aria-label={uploadVideo ? undefined : 'Video player'}
@@ -2529,7 +2542,7 @@ export function Lecture({ videoId, role }: LectureProps) {
               }} />
           )}
           <div style={{ marginTop: 8, display: 'grid', gap: 18, alignItems: 'start',
-            gridTemplateColumns: splitExtras && related.length > 0 ? 'minmax(0, 1fr) minmax(190px, 240px)' : '1fr' }}>
+            gridTemplateColumns: splitExtras && related.length > 0 ? `minmax(0, 1fr) ${relatedCol}px` : '1fr' }}>
             <div style={{ minWidth: 0 }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
                 {(['transcript', 'moments'] as const).map(t => (
@@ -2540,7 +2553,6 @@ export function Lecture({ videoId, role }: LectureProps) {
                     borderRadius: 8, padding: '4px 12px', fontSize: 12.5, cursor: 'pointer',
                   }}>{t === 'moments' ? `☰ moments (${concepts.length})` : `${tab === 'transcript' ? '▾' : '▸'} transcript`}</button>
                 ))}
-                <span style={{ color: T.muted, fontSize: 11.5, marginLeft: 'auto' }}>gold ✦ = made by a viewer</span>
               </div>
 
               {checked.size > 0 && (
@@ -2648,6 +2660,11 @@ export function Lecture({ videoId, role }: LectureProps) {
             </div>
           )}
         </div>
+        {splitBody && (
+          <ColumnResizer T={T} left={videoColWidth} width={widgetCol}
+            min={widgetLimits.min} max={widgetLimits.max}
+            onResize={resizeWidget} onReset={resetWidgetWidth} />
+        )}
       </div>
 
       {ask && <AskBox T={T} ask={ask} busy={busy} onClose={() => setAsk(null)} onCreate={createWidget} />}
