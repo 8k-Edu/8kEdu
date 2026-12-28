@@ -270,6 +270,11 @@ info: _ServerInfo = {"backend": "?", "model": "?", "mode": "?"}
 _byok_keys: dict[str, dict[str, str]] = {}
 _byok_lock = threading.Lock()
 _BYOK_FILE = DATA / ".provider_keys.json"
+# handle -> {source, engine, model}. The dashboard and extension are two faces of the same
+# local server, so the choice belongs here rather than in either surface's own storage.
+_prefs: dict[str, dict[str, str]] = {}
+PREF_FIELDS = ("source", "engine", "model")
+_PREFS_FILE = DATA / ".prefs.json"
 
 BYOK_PROVIDERS: dict[str, _ByokProvider] = {
     "openai": {"id": "openai", "label": "OpenAI", "prefix": "sk-",
@@ -449,6 +454,47 @@ def _store_key(handle: str, provider: str, key: str) -> None:
 
 
 _load_byok_keys()
+
+
+def _persist_prefs_locked() -> None:
+    try:
+        _PREFS_FILE.parent.mkdir(parents=True, exist_ok=True)
+        tmp = _PREFS_FILE.with_name(_PREFS_FILE.name + ".tmp")
+        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "w") as fh:
+            fh.write(json.dumps(_prefs))
+        os.chmod(tmp, 0o600)
+        os.replace(tmp, _PREFS_FILE)
+        os.chmod(_PREFS_FILE, 0o600)
+    except OSError:
+        pass
+
+
+def _load_prefs() -> None:
+    try:
+        raw: object = json.loads(_PREFS_FILE.read_text())
+    except (OSError, ValueError):
+        return
+    if not isinstance(raw, dict):
+        return
+    loaded: dict[str, dict[str, str]] = {}
+    for handle, prefs in raw.items():
+        if not isinstance(handle, str) or not isinstance(prefs, dict):
+            continue
+        held = {field: value for field in PREF_FIELDS
+                if isinstance(value := prefs.get(field), str)}
+        if held:
+            loaded[handle] = held
+    with _byok_lock:
+        for handle, prefs in loaded.items():
+            _prefs.setdefault(handle, {}).update(prefs)
+    try:
+        os.chmod(_PREFS_FILE, 0o600)
+    except OSError:
+        pass
+
+
+_load_prefs()
 
 
 def _env_positive_int(name: str, default: int) -> int:
@@ -3673,13 +3719,6 @@ def set_key(req: ProviderKeyReq, authorization: str | None = Header(default=None
     return {"ok": True, "held": sorted(_keys_for(handle))}
 
 
-# The dashboard and the extension are two faces of the same local server, so the choice of
-# engine belongs to the server rather than to either surface's own storage. Memory-only, like
-# the ChatGPT session: a restart asks again rather than leaving state behind.
-_prefs: dict[str, dict[str, str]] = {}
-PREF_FIELDS = ("source", "engine", "model")
-
-
 class PrefsReq(BaseModel):
     source: str = ""
     engine: str = ""
@@ -3738,9 +3777,11 @@ def set_prefs(req: PrefsReq, authorization: str | None = Header(default=None),
     known = {str(e["id"]) for e in engines(authorization, origin)["engines"]}
     if req.engine and req.engine not in known:
         return {"ok": False, "error": f"unknown engine {req.engine!r}"}
+    chosen = {"source": req.source, "engine": req.engine, "model": req.model}
     with _byok_lock:
-        _prefs[handle] = {"source": req.source, "engine": req.engine, "model": req.model}
-    return {"ok": True, **_prefs[handle]}
+        _prefs[handle] = chosen
+        _persist_prefs_locked()
+    return {"ok": True, **chosen}
 
 
 class LoginReq(BaseModel):

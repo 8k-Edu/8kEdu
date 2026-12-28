@@ -256,7 +256,9 @@
     let want = picks[source]?.engine
     {
       try {
-        const shared = /** @type {KeduPrefs} */ (await (await fetch(ownBase() + '/api/prefs')).json())
+        const shared = /** @type {KeduPrefs} */ (await (await fetch(ownBase() + '/api/prefs', {
+          headers: await authHeaders(),
+        })).json())
         if (shared.source === source && shared.engine) {
           want = shared.engine
           picks[source] = { engine: shared.engine, model: shared.model || '' }
@@ -328,12 +330,13 @@
     note.className = 'faint'
   })
 
-  // The shared store is what the dashboard reads, and it forgets on a server restart while this
-  // surface still remembers. Publishing only when it is empty restores the choice after a restart
-  // and can never replace one somebody just made.
+  // Older servers forgot prefs on restart while this surface still remembered them. Publishing
+  // only when the shared store is empty restores that choice and never replaces one just made.
   async function publishIfUnset() {
     try {
-      const shared = /** @type {KeduPrefs} */ (await (await fetch(ownBase() + '/api/prefs')).json())
+      const shared = /** @type {KeduPrefs} */ (await (await fetch(ownBase() + '/api/prefs', {
+        headers: await authHeaders(),
+      })).json())
       if (shared.source) return
     } catch { return /* an older server has no shared prefs */ }
     if (engineEl.value) remember(true)
@@ -397,11 +400,12 @@
     // The dashboard is the same server's other face, so the choice is stored there rather than in
     // either surface's own storage — otherwise the two disagree about which engine is in use.
     {
-      fetch(ownBase() + '/api/prefs', {
+      const chosen = { source, engine: engineEl.value, model: modelEl.value }
+      void authHeaders().then((headers) => fetch(ownBase() + '/api/prefs', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ source, engine: engineEl.value, model: modelEl.value }),
-      }).catch(() => {})
+        headers: { 'Content-Type': 'application/json', ...headers },
+        body: JSON.stringify(chosen),
+      })).catch(() => {})
     }
     if (source === 'cloud' && engineEl.value === 'siwc') {
       fetch(ownBase() + '/api/siwc/model', {
