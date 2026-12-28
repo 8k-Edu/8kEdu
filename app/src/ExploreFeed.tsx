@@ -124,10 +124,8 @@ function Card({ T, v, narrow, saved, showHn, onSave }: CardProps) {
   const [shareNote, setShareNote] = useState<'idle' | 'ok' | 'error'>('idle')
   const shareTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   useEffect(() => () => { if (shareTimer.current) clearTimeout(shareTimer.current) }, [])
-  const watchQuery = `view=library&watch=${encodeURIComponent(v.vid)}`
   const videoQuery = `v=${encodeURIComponent(v.vid)}`
   const videoHref = `${appRoot(location.pathname)}?${videoQuery}`
-  const open = () => go(watchQuery)
   const openVideo = () => go(videoQuery)
   const openVideoLink = (e: MouseEvent<HTMLAnchorElement>) => {
     if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return
@@ -135,7 +133,7 @@ function Card({ T, v, narrow, saved, showHn, onSave }: CardProps) {
     openVideo()
   }
   const share = async () => {
-    const url = `${location.origin}${appRoot(location.pathname)}?${watchQuery}`
+    const url = `${location.origin}${appRoot(location.pathname)}?${videoQuery}`
     if (typeof navigator.share === 'function') {
       try { await navigator.share({ title: v.title, url }) } catch { /* the learner closed the share sheet */ }
       return
@@ -205,11 +203,9 @@ function Card({ T, v, narrow, saved, showHn, onSave }: CardProps) {
             {v.transcript === 'done' ? 'summary coming tonight' : 'summary arrives once its transcript is collected'}
           </p>
         )}
-        {showHn && v.why && <p style={{ fontSize: 13.5, color: T.muted, margin: '10px 0 0', fontStyle: 'italic' }}>Why HN recommends it: {v.why}</p>}
-
         <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', marginTop: 16 }}>
           {showHn && (v.recommenders ?? 0) > 0 && (
-            <IconButton T={T} title="Hacker News commenters who recommend it" onClick={open}>▲ {v.recommenders}</IconButton>
+            <IconButton T={T} title="Hacker News commenters who recommend it" onClick={openVideo}>▲ {v.recommenders}</IconButton>
           )}
           <IconButton T={T} title={saved ? 'saved' : 'save for later'} active={saved} onClick={() => onSave(v.vid)}>
             {saved ? '★ saved' : '☆ save'}

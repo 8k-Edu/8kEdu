@@ -121,7 +121,7 @@ def read_hackertube(root: Path) -> Catalog:
                            "published": m.get("published")})
         out.listings.append({
             "source": "hackertube", "vid": v["vid"], "rank": rank, "channel_id": None,
-            "score": v.get("score"), "summary": v.get("summary"), "why": v.get("why_hn"),
+            "score": v.get("score"),
             "content_type": v.get("content_type"), "level": v.get("level"),
             "shelf_life": v.get("shelf_life"), "primary_topic": v.get("primary_topic"),
             "tags": v.get("tags") or [], "quote": v.get("quote"), "stats": v.get("hn")})
@@ -172,7 +172,7 @@ def read_tristantube(folder: Path) -> Catalog:
                            "published": None})
         out.listings.append({
             "source": "tristantube", "vid": vid, "rank": rank, "channel_id": ids[ch_index],
-            "score": None, "summary": None, "why": None, "content_type": None, "level": None,
+            "score": None, "content_type": None, "level": None,
             "shelf_life": None, "primary_topic": None, "tags": [], "quote": None,
             "stats": {"tier": channel.get("tier")}})
     return out
