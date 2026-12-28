@@ -12,6 +12,12 @@ from agent import quality
 
 VID = "kCc8FmEb1nY"
 
+DEFAULT_CUES: list[dict[str, Any]] = [
+    {"start": 0.0, "end": 6.0, "text": "Welcome back to the lecture."},
+    {"start": 8.0, "end": 18.0, "text": "This section explains the core concept step by step."},
+    {"start": 22.0, "end": 38.0, "text": "We restate the idea clearly before building anything."},
+]
+
 
 def _spec(widget: str = "softmax", time: float = 60.0, title: str = "Widget",
           frame: str | None = None, **params: Any) -> dict[str, Any]:
@@ -19,7 +25,7 @@ def _spec(widget: str = "softmax", time: float = 60.0, title: str = "Widget",
         "softmax": {"logits": [1.0, 2.0], "temperature": 1.0},
         "attention": {"q": [[1.0, 0.0]], "k": [[0.0, 1.0]]},
         "matrix_mul": {"a": [[1.0, 2.0]], "b": [[3.0], [4.0]]},
-        "function_plot": {"expr": "x*x", "sliders": [
+        "function_plot": {"expr": "a*x*x", "sliders": [
             {"name": "a", "min": -5.0, "max": 5.0, "value": 1.0}]},
         "notebook": {"cells": ["x = 1\nprint(x)"]},
         "spreadsheet": {"cells": [["A", "B"], ["1", "2"]]},
@@ -56,8 +62,7 @@ def _artifacts(specs: list[dict[str, Any]], *, duration: float | None = 600.0,
     if frame_bytes is None:
         frame_bytes = {name: b"\xff\xd8\xff" + name.encode() for name in frame_names}
     if transcript is None:
-        transcript = [{"start": 0.0, "end": duration or 600.0,
-                       "text": "The lecturer explains the core idea."}]
+        transcript = [dict(cue) for cue in DEFAULT_CUES]
     if chapters is None:
         chapters = [{"start": 0.0, "end": duration or 600.0, "title": "Lecture"}]
     return quality.Artifacts(
@@ -235,6 +240,7 @@ def test_evaluate_all_dimensions_and_output_shape() -> None:
     assert result["evidence"]["prompt_versions"] == {
         "judge": quality.JUDGE_PROMPT_VERSION,
         "key_moments": quality.KEY_MOMENT_PROMPT_VERSION}
+    assert result["evidence"]["quality_checks"]["penalties"] == {}
 
 
 def test_zero_valid_widgets_hard_fail_and_missing_concepts_error() -> None:
@@ -296,6 +302,121 @@ def test_majority_low_correctness_hard_fails() -> None:
         judge=FakeJudge(correctness=80, usefulness=85,
                         per_widget={"A": {"correctness": 40}}))
     assert not_majority["evidence"]["hard_fail"] is False
+
+
+def test_premature_widget_is_penalized_but_taught_timing_is_not() -> None:
+    judge = FakeJudge(correctness=85, usefulness=80)
+    early = quality.evaluate_video(
+        VID,
+        _artifacts([_spec("softmax", 0.0, "Opening"), _spec("attention", 120.0, "Later")]),
+        judge=judge)
+    checks = early["evidence"]["quality_checks"]
+    assert [entry["index"] for entry in checks["premature"]] == [0]
+    assert checks["premature"][0]["reason"] == "below_min_time"
+    assert checks["penalties"] == {"correctness": 8, "usefulness": 5}
+    assert any("premature widget" in issue for issue in early["issues"])
+
+    taught = quality.evaluate_video(
+        VID,
+        _artifacts([_spec("softmax", 60.0, "Opening"), _spec("attention", 120.0, "Later")]),
+        judge=judge)
+    assert taught["evidence"]["quality_checks"]["penalties"] == {}
+    assert taught["subscores"]["correctness"] == 89
+    assert early["subscores"]["correctness"] == 81
+    assert early["subscores"]["usefulness"] == 75
+    assert early["score"] < taught["score"]
+
+
+def test_premature_penalty_is_capped() -> None:
+    specs = [
+        _spec("softmax", 0.0, "Softmax", logits=[1.0, 2.0, 3.0]),
+        _spec("attention", 1.0, "Attention"),
+        _spec("matrix_mul", 2.0, "Matrix"),
+        _spec("function_plot", 0.5, "Plot"),
+        _spec("spreadsheet", 1.5, "Sheet"),
+        _spec("softmax", 2.5, "Logits", logits=[4.0, 5.0]),
+    ]
+    result = quality.evaluate_video(
+        VID, _artifacts(specs), judge=FakeJudge(correctness=85, usefulness=80))
+    checks = result["evidence"]["quality_checks"]
+    assert len(checks["premature"]) == 6
+    assert checks["duplicates"] == [] and checks["dead_controls"] == []
+    assert checks["penalties"] == {"correctness": 24, "usefulness": 15}
+
+
+def test_duplicate_widget_is_penalized() -> None:
+    specs = [
+        _spec("softmax", 60.0, "Softmax"),
+        _spec("attention", 120.0, "Attention"),
+        _spec("softmax", 180.0, "Softmax"),
+    ]
+    result = quality.evaluate_video(
+        VID, _artifacts(specs), judge=FakeJudge(correctness=85, usefulness=80))
+    checks = result["evidence"]["quality_checks"]
+    assert [(entry["index"], entry["duplicate_of"]) for entry in checks["duplicates"]] == [(2, 0)]
+    assert checks["penalties"] == {"correctness": 8, "usefulness": 8}
+    assert any("duplicate widget" in issue for issue in result["issues"])
+    assert result["subscores"]["correctness"] == 81
+    assert result["subscores"]["usefulness"] == 72
+
+
+def test_dead_control_is_penalized() -> None:
+    dead = _spec("function_plot", 60.0, "Plot", expr="x*x",
+                 sliders=[{"name": "n_dims", "min": 1.0, "max": 4.0, "value": 2.0}])
+    result = quality.evaluate_video(VID, _artifacts([dead]),
+                                    judge=FakeJudge(correctness=85, usefulness=80))
+    checks = result["evidence"]["quality_checks"]
+    assert [(entry["code"], entry["control"]) for entry in checks["dead_controls"]] == [
+        ("unbound_control", "n_dims")]
+    assert checks["penalties"] == {"correctness": 10}
+    assert any("dead control" in issue for issue in result["issues"])
+
+    live = _spec("function_plot", 60.0, "Plot", expr="n_dims*x*x",
+                 sliders=[{"name": "n_dims", "min": 1.0, "max": 4.0, "value": 2.0}])
+    healthy = quality.evaluate_video(VID, _artifacts([live]),
+                                     judge=FakeJudge(correctness=85, usefulness=80))
+    assert healthy["evidence"]["quality_checks"]["dead_controls"] == []
+    assert healthy["evidence"]["quality_checks"]["penalties"] == {}
+
+
+def test_untitled_multicell_notebook_is_penalized() -> None:
+    untitled = _spec("notebook", 60.0, "Notebook",
+                     cells=["n = 2", "print(n * n)"])
+    result = quality.evaluate_video(VID, _artifacts([untitled]),
+                                    judge=FakeJudge(correctness=85, usefulness=80))
+    checks = result["evidence"]["quality_checks"]
+    assert [(entry["cells"], entry["cell_titles"]) for entry in checks["untitled_cells"]] == [
+        (2, None)]
+    assert checks["penalties"] == {"usefulness": 4}
+    assert any("untitled cells" in issue for issue in result["issues"])
+
+    titled = _spec("notebook", 60.0, "Notebook", cells=["n = 2", "print(n * n)"],
+                   cell_titles=["Set the input", "Print the square"])
+    healthy = quality.evaluate_video(VID, _artifacts([titled]),
+                                     judge=FakeJudge(correctness=85, usefulness=80))
+    assert healthy["evidence"]["quality_checks"]["untitled_cells"] == []
+    assert healthy["evidence"]["quality_checks"]["penalties"] == {}
+
+
+def test_bby_style_video_drops_out_of_the_top_band() -> None:
+    cells = ["n_dims = 2", "print('attention with', n_dims, 'dimensions')"]
+    sliders = [{"name": "n_dims", "min": 1.0, "max": 4.0, "value": 2.0}]
+    specs = [
+        _spec("notebook", 0.0, "Attention intro", cells=cells, sliders=sliders),
+        _spec("notebook", 10.0, "Attention intro", cells=cells, sliders=sliders),
+        _spec("softmax", 60.0, "Softmax"),
+    ]
+    result = quality.evaluate_video(
+        VID, _artifacts(specs), judge=FakeJudge(correctness=85, usefulness=80))
+    checks = result["evidence"]["quality_checks"]
+    assert len(checks["premature"]) == 2
+    assert len(checks["duplicates"]) == 1
+    assert len(checks["dead_controls"]) == 2
+    assert len(checks["untitled_cells"]) == 2
+    assert checks["penalties"]["correctness"] > 0 and checks["penalties"]["usefulness"] > 0
+    assert result["score"] < 80
+    assert result["edu_meter"] != "8K"
+    assert result["evidence"]["hard_fail"] is False
 
 
 def test_coverage_f1_tolerance_and_filler_precision() -> None:
@@ -699,7 +820,7 @@ def _local_video(root: Path, vid: str = VID,
     for frame in frames:
         (directory / "frames" / str(frame["file"])).write_bytes(b"\xff\xd8jpeg")
     (directory / "transcript.json").write_text(json.dumps([
-        {"start": 0.0, "end": 600.0, "text": "The lecturer explains the idea."}]))
+        dict(cue) for cue in DEFAULT_CUES]))
     (directory / "metadata.json").write_text(json.dumps({
         "duration": 600.0, "title": "Lecture"}))
     return directory
