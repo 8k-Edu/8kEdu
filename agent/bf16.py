@@ -103,7 +103,7 @@ def _refresh(now: float) -> float:
     global _balance_usd, _checked_at, _retry_after
     try:
         value = fetch_balance()
-    except Exception:  # noqa: BLE001 - an unreachable balance endpoint falls back
+    except Exception:
         value = 0.0
         _retry_after = now + max(balance_ttl_s(), 1.0)
     else:
