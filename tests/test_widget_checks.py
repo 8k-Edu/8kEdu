@@ -302,10 +302,14 @@ def test_teach_timing_accepts_widget_after_settle_and_silent_without_transcript(
     diagnostics = widget_checks.check_teach_timing(
         settled, 0, transcript=explained)
     assert "widget_before_taught" in _codes(diagnostics)
-    no_transcript = _spec("softmax", time=0.0)
-    assert widget_checks.check_teach_timing(no_transcript, 0, transcript=None) == []
-    assert widget_checks.check_teach_timing(
-        no_transcript, 0, transcript=[]) == []
+    at_zero = _spec("softmax", time=0.0)
+    assert "widget_before_taught" in _codes(widget_checks.check_teach_timing(
+        at_zero, 0, transcript=None))
+    assert "widget_before_taught" in _codes(widget_checks.check_teach_timing(
+        at_zero, 0, transcript=[]))
+    no_transcript_later = _spec("softmax", time=40.0)
+    assert widget_checks.check_teach_timing(no_transcript_later, 0, transcript=None) == []
+    assert widget_checks.check_teach_timing(no_transcript_later, 0, transcript=[]) == []
     invalid_time = _spec("softmax", time="soon")
     assert widget_checks.check_teach_timing(
         invalid_time, 0, transcript=explained) == []
