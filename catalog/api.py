@@ -177,14 +177,11 @@ def transcript(vid: str) -> list[Row] | None:
 CARD = """
 select v.vid, v.title, v.channel_name, v.duration_s, v.views, v.published,
   ov.summary, ov.key_points, nullif(ov.topic, '') as topic,
-  ht.why, ht.content_type, ov.level, ht.shelf_life, ht.score, ht.quote,
+  ht.content_type, ov.level, ht.shelf_life, ht.score, ht.quote,
   (ht.stats->>'recommenders')::int as recommenders,
   ch.id as channel_id, ch.tier, nullif(to_jsonb(ch)->>'avatar_url', '') as channel_avatar,
   ev.edu_meter,
-  coalesce(j.state, 'pending') as transcript,
-  array_remove(array[case when ht.vid is not null then 'hackertube' end,
-                     case when tt.vid is not null then 'tristantube' end,
-                     case when yt.vid is not null then 'youtube' end], null) as sources
+  coalesce(j.state, 'pending') as transcript
 from catalog_video v
 left join catalog_listing ht on ht.vid = v.vid and ht.source = 'hackertube'
 left join catalog_listing tt on tt.vid = v.vid and tt.source = 'tristantube'
@@ -223,7 +220,7 @@ IN_CATEGORY = ("exists (select 1 from catalog_video_category vc"
                " where vc.vid = v.vid and vc.category_id = %({k})s)")
 IN_AREA = ("exists (select 1 from catalog_video_category vc join catalog_category c"
            " on c.id = vc.category_id where vc.vid = v.vid and c.area_id = %({k})s)")
-MATCHES = ("(v.title ilike %({k})s or v.channel_name ilike %({k})s or ht.summary ilike %({k})s"
+MATCHES = ("(v.title ilike %({k})s or v.channel_name ilike %({k})s"
            " or ov.summary ilike %({k})s or ht.primary_topic ilike %({k})s or ov.topic ilike %({k})s)")
 
 
@@ -575,19 +572,6 @@ def video(vid: str, if_none_match: str | None = Header(default=None)) -> Respons
         card = _query(
             "with card as (" + CARD + " where v.vid = %(v)s) "
             "select card.*, "
-            "coalesce((select json_agg(json_build_object("
-            "'id', c.id, 'name', c.name, 'area', a.id, 'area_name', a.name"
-            ") order by vc.rank) "
-            "from catalog_video_category vc "
-            "join catalog_category c on c.id = vc.category_id "
-            "join catalog_area a on a.id = c.area_id "
-            "where vc.vid = card.vid), '[]'::json) as categories, "
-            "(select row_to_json(ch) from ("
-            "select ch.id, ch.name, ch.url, "
-            "nullif(to_jsonb(ch)->>'avatar_url', '') as avatar_url, "
-            "ch.tier, ch.tag, ch.blurb "
-            "from catalog_listing l join catalog_channel ch on ch.id = l.channel_id "
-            "where l.vid = card.vid limit 1) ch) as channel, "
             "coalesce((select json_agg(json_build_object("
             "'hn_comment_id', m.hn_comment_id, 'author', m.author, 'month', m.month, "
             "'story_title', m.story_title, 'stance', m.stance, 'why', m.why, "

@@ -62,8 +62,6 @@ create table if not exists catalog_listing (
   rank          int  not null,
   channel_id    text references catalog_channel(id),
   score         real,
-  summary       text,
-  why           text,
   content_type  text,
   level         text,
   shelf_life    text,

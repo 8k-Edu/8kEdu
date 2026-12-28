@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react'
 import { Suspense, lazy, useEffect, useState } from 'react'
 import { specFromHash } from './remix.js'
-import { appRoot, isQualityPath, videoFromLocation } from './route.js'
+import { appRoot, isQualityPath, legacyWatchQuery, videoFromLocation } from './route.js'
 
 const Landing = lazy(() => import('./Home').then(m => ({ default: m.Landing })))
 const CommunityView = lazy(() => import('./Home').then(m => ({ default: m.CommunityView })))
@@ -48,6 +48,8 @@ export default function App() {
   }
   useEffect(() => {
     const sync = () => {
+      const legacy = legacyWatchQuery(location.search)
+      if (legacy) history.replaceState(history.state, '', `${appRoot(location.pathname)}?${legacy}`)
       const p = new URLSearchParams(location.search)
       setVideoId(videoFromLocation(location.pathname, location.search))
       setRole(p.get('role'))

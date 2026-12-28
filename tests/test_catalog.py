@@ -58,7 +58,8 @@ def test_hackertube_reads_taxonomy_videos_and_enrichment(hackertube):
     assert (vec["duration_s"], vec["views"]) == (592, 12988516)
     # A category the taxonomy does not define would violate the foreign key.
     assert cat.video_categories == [{"vid": "fNk_zzaMoSs", "category_id": "pure-mathematics", "rank": 0}]
-    assert cat.listings[0]["why"] == "w" and cat.listings[0]["rank"] == 0
+    assert cat.listings[0]["rank"] == 0
+    assert "why" not in cat.listings[0] and "summary" not in cat.listings[0]
     assert cat.related[0]["shared"] == 2
     assert cat.mentions[0]["body"] == "watch [VIDEO]"
 
@@ -226,9 +227,9 @@ def test_card_reads_overview_metadata_without_hackertube_fallbacks():
     from catalog import api
     for col in ("ov.summary", "ov.key_points", "nullif(ov.topic, '') as topic", "ov.level"):
         assert col in api.CARD
-    for col in ("ht.summary", "ht.level", "ht.primary_topic"):
+    for col in ("ht.summary", "ht.why", "ht.level", "ht.primary_topic"):
         assert col not in api.CARD
-    assert "ht.why" in api.CARD
+    assert "ht.summary" not in api.MATCHES
 
 
 def test_explore_has_no_generated_tier_feed_or_ranking():
