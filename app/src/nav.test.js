@@ -38,6 +38,7 @@ test('every deep link resolves to the sidebar item that owns it', () => {
     ['?view=concept&c=softmax', 'guides'],
     ['?view=about', null],
     ['?view=agent', 'agent'],
+    ['?view=perf', 'graph'],
     ['?view=embed', null],
   ]
   for (const [search, id] of cases) assert.equal(activeItem(search), id, search)

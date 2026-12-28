@@ -59,25 +59,17 @@ export default function App() {
     return () => window.removeEventListener('popstate', sync)
   }, [])
   useEffect(() => { window.scrollTo(0, 0) }, [view, videoId, conceptSlug, pathname])
-  const exitView = () => {
-    history.pushState({}, '', appRoot(location.pathname))
-    setView(null)
-    setVideoId(null)
-    setRole(null)
-    setConceptSlug(undefined)
-    setPathname(location.pathname)
-  }
   let page: ReactNode
-  if (view === 'agent') page = <AgentDashboard onExit={exitView} />
-  else if (view === 'graph') page = <RecursiveDashboard onExit={exitView} />
-  else if (view === 'perf') page = <PerfDashboard onExit={exitView} />
-  else if (view === 'learn') page = <LearnView onExit={exitView} onOpen={open} />
-  else if (view === 'community') page = <CommunityView onExit={exitView} onOpen={open} />
+  if (view === 'agent') page = <AgentDashboard />
+  else if (view === 'graph') page = <RecursiveDashboard />
+  else if (view === 'perf') page = <PerfDashboard />
+  else if (view === 'learn') page = <LearnView onOpen={open} />
+  else if (view === 'community') page = <CommunityView onOpen={open} />
   else if (view === 'study') page = <StudyGuide key={videoId} videoId={videoId || 'kCc8FmEb1nY'} />
   else if (view === 'explore') page = <ExploreFeed />
   else if (view === 'guides') page = <ExploreGuides />
   else if (view === 'library') page = <Library />
-  else if (view === 'concept') page = <ConceptPage slug={conceptSlug} onExit={exitView} />
+  else if (view === 'concept') page = <ConceptPage slug={conceptSlug} />
   else if (view === 'embed') page = <EmbedView />
   else if (view === 'quality' || isQualityPath(pathname)) page = <QualityPage key={videoId || 'quality'} videoId={videoId} />
   else page = videoId ? <LectureView key={`${videoId}-${role}`} videoId={videoId} role={role} /> : <Landing onOpen={open} />
