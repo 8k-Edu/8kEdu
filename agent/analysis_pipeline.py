@@ -329,10 +329,6 @@ def _placed_spec(candidate: Candidate, context: VideoContext) -> dict[str, Any]:
     frame_time = (float(frame["time"]) if contracts.is_finite_number(frame.get("time"))
                   else None)
     completion = widget_checks.teach_completion_time(spec, context.cues)
-    # Snap to just after the claim is taught when that moment is close to the sampled frame;
-    # otherwise keep the frame timestamp. A coarse frame sampled well after teaching still
-    # airs the widget at its own timestamp (post-teach), while a coarse frame sampled well
-    # before teaching stays at its early timestamp and is rejected as premature.
     placement = frame_time
     if completion is not None:
         desired = max(widget_checks.MIN_WIDGET_TIME_S,
@@ -1140,8 +1136,6 @@ def finalize_analysis(
                 and contracts.is_finite_number(item.spec.get("time")) else 0.0))
             specs = current_specs()
             _write_concepts(output_path, specs)
-        # Judge repairs and missed-moment additions can restate a widget that is already
-        # kept, so dedupe once more before the specs are persisted.
         merged = _drop_duplicates(merged, dropped, stage="final")
         specs = current_specs()
         _write_concepts(output_path, specs)

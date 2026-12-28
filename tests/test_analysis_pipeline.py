@@ -24,7 +24,6 @@ CUE_MATRIX = {
     "start": 220.0, "end": 235.0,
     "text": "The matrix product combines rows and columns."}
 
-# The rate claim only completes at 35s, so a widget can only air after ~37s.
 RATE_CLAIM = "The lecture formula multiplies the rate by two."
 RATE_COMPLETION_S = 35.0
 DEFAULT_TRANSCRIPT = [CUE_WELCOME, CUE_GROWTH, CUE_RATE, CUE_SOFTMAX, CUE_MATRIX]

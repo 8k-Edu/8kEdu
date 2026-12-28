@@ -1,720 +1,720 @@
 {
- "analysis_workflow_followups": [
-  "Only 1 of 23 analyzed videos has a production local concepts.json/transcript data dir; materialize or make post/readiness paths read DB-backed artifacts.",
-  "Restore frame capture/storage: only 5 of 23 have frame image bytes; kCc8 has 120 frame rows but zero stored objects, so judges ran text-only.",
-  "Fetch transcripts before analysis: 19 of 23 lack transcripts; this blocks coverage judging and post readiness.",
-  "Store video duration_s from ingest metadata: 12 of 23 lack duration, so widget timestamps cannot be validated.",
-  "Enforce a minimum of 5 valid widget specs for analyzed videos; most backlog videos have 1-4 specs and fail the posting checklist.",
-  "Fix recurring correctness failures: wrong mortgage/yield formulas, placeholder/stub code, unbound sliders, and contradicted claims; add structural/execution checks before judging.",
-  "Use key-moment judge output to place widgets: 8 videos score 0 coverage despite high interactivity; filler widgets do not help.",
-  "After restoring artifacts, rerun EDU-METER for all 23, write eval.json per data dir, sync video_evals into catalog, then re-evaluate the queue."
- ],
- "blocked_backlog": [
-  {
-   "channel": "",
-   "duration_s": null,
-   "edu_meter": "6K",
-   "frames_available": 0,
-   "hard_fail": false,
-   "hard_fail_reasons": [],
-   "judge_model": "glm-5.3-flash",
-   "ready_for_post": false,
-   "reasons": [
-    "no transcript",
-    "no frame/keyframe available",
-    "video duration unknown",
-    "no production local concepts.json"
-   ],
-   "rubric_version": "edu-meter-v2",
-   "score": 64,
-   "share_page": "https://8kedu.com/v/hufXoUBiTY0",
-   "status": "blocked",
-   "subscores": {
-    "correctness": 78,
-    "coverage": 0,
-    "interactivity": 90,
-    "usefulness": 59
-   },
-   "title": "How Much Cash Flow Should Your Rental Properties Produce?",
-   "transcript_cues": 0,
-   "video_id": "hufXoUBiTY0",
-   "widget_specs": 5
+  "analysis_workflow_followups": [
+    "Only 1 of 23 analyzed videos has a production local concepts.json/transcript data dir; materialize or make post/readiness paths read DB-backed artifacts.",
+    "Restore frame capture/storage: only 5 of 23 have frame image bytes; kCc8 has 120 frame rows but zero stored objects, so judges ran text-only.",
+    "Fetch transcripts before analysis: 19 of 23 lack transcripts; this blocks coverage judging and post readiness.",
+    "Store video duration_s from ingest metadata: 12 of 23 lack duration, so widget timestamps cannot be validated.",
+    "Enforce a minimum of 5 valid widget specs for analyzed videos; most backlog videos have 1-4 specs and fail the posting checklist.",
+    "Fix recurring correctness failures: wrong mortgage/yield formulas, placeholder/stub code, unbound sliders, and contradicted claims; add structural/execution checks before judging.",
+    "Use key-moment judge output to place widgets: 8 videos score 0 coverage despite high interactivity; filler widgets do not help.",
+    "After restoring artifacts, rerun EDU-METER for all 23, write eval.json per data dir, sync video_evals into catalog, then re-evaluate the queue."
+  ],
+  "blocked_backlog": [
+    {
+      "channel": "",
+      "duration_s": null,
+      "edu_meter": "6K",
+      "frames_available": 0,
+      "hard_fail": false,
+      "hard_fail_reasons": [],
+      "judge_model": "glm-5.3-flash",
+      "ready_for_post": false,
+      "reasons": [
+        "no transcript",
+        "no frame/keyframe available",
+        "video duration unknown",
+        "no production local concepts.json"
+      ],
+      "rubric_version": "edu-meter-v2",
+      "score": 64,
+      "share_page": "https://8kedu.com/v/hufXoUBiTY0",
+      "status": "blocked",
+      "subscores": {
+        "correctness": 78,
+        "coverage": 0,
+        "interactivity": 90,
+        "usefulness": 59
+      },
+      "title": "How Much Cash Flow Should Your Rental Properties Produce?",
+      "transcript_cues": 0,
+      "video_id": "hufXoUBiTY0",
+      "widget_specs": 5
+    },
+    {
+      "channel": "",
+      "duration_s": null,
+      "edu_meter": "6K",
+      "frames_available": 0,
+      "hard_fail": false,
+      "hard_fail_reasons": [],
+      "judge_model": "glm-5.3-flash",
+      "ready_for_post": false,
+      "reasons": [
+        "only 3 valid widget spec(s) (need 5)",
+        "no transcript",
+        "no frame/keyframe available",
+        "video duration unknown",
+        "no production local concepts.json"
+      ],
+      "rubric_version": "edu-meter-v2",
+      "score": 64,
+      "share_page": "https://8kedu.com/v/Op022xEZDbk",
+      "status": "blocked",
+      "subscores": {
+        "correctness": 79,
+        "coverage": 0,
+        "interactivity": 92,
+        "usefulness": 57
+      },
+      "title": "Are Dividend Investments A Good Idea?",
+      "transcript_cues": 0,
+      "video_id": "Op022xEZDbk",
+      "widget_specs": 3
+    },
+    {
+      "channel": "",
+      "duration_s": 780.0,
+      "edu_meter": "6K",
+      "frames_available": 79,
+      "hard_fail": false,
+      "hard_fail_reasons": [],
+      "judge_model": "glm-5.3-flash",
+      "ready_for_post": false,
+      "reasons": [
+        "only 3 valid widget spec(s) (need 5)",
+        "no transcript",
+        "no production local concepts.json"
+      ],
+      "rubric_version": "edu-meter-v2",
+      "score": 63,
+      "share_page": "https://8kedu.com/v/991Sw9U9nQU",
+      "status": "blocked",
+      "subscores": {
+        "correctness": 65,
+        "coverage": 45,
+        "interactivity": 100,
+        "usefulness": 42
+      },
+      "title": "How to Buy a House in 2026 Step By Step - ALL First Time Buyers Need to WATCH THIS!",
+      "transcript_cues": 0,
+      "video_id": "991Sw9U9nQU",
+      "widget_specs": 3
+    },
+    {
+      "channel": "",
+      "duration_s": 190.17,
+      "edu_meter": "6K",
+      "frames_available": 0,
+      "hard_fail": false,
+      "hard_fail_reasons": [],
+      "judge_model": "glm-5.3-flash",
+      "ready_for_post": false,
+      "reasons": [
+        "only 3 valid widget spec(s) (need 5)",
+        "no frame/keyframe available",
+        "no production local concepts.json"
+      ],
+      "rubric_version": "edu-meter-v2",
+      "score": 62,
+      "share_page": "https://8kedu.com/v/NKtR3KpS83w",
+      "status": "blocked",
+      "subscores": {
+        "correctness": 67,
+        "coverage": 67,
+        "interactivity": 88,
+        "usefulness": 32
+      },
+      "title": "How To Cook A Perfect Risotto",
+      "transcript_cues": 50,
+      "video_id": "NKtR3KpS83w",
+      "widget_specs": 3
+    }
+  ],
+  "do_not_post": [
+    {
+      "channel": "",
+      "duration_s": null,
+      "edu_meter": "1K",
+      "frames_available": 0,
+      "hard_fail": true,
+      "hard_fail_reasons": [
+        "no valid widgets"
+      ],
+      "judge_model": "",
+      "reasons": [
+        "quality score 4 below post threshold 60",
+        "hard fail: no valid widgets"
+      ],
+      "rubric_version": "edu-meter-v2",
+      "score": 4,
+      "share_page": "https://8kedu.com/v/1HKrqlZmYwM",
+      "subscores": {
+        "correctness": 10,
+        "coverage": 0,
+        "interactivity": 0,
+        "usefulness": 0
+      },
+      "title": "Your Guide to Perfect Home Espresso",
+      "transcript_cues": 0,
+      "video_id": "1HKrqlZmYwM",
+      "widget_specs": 1
+    },
+    {
+      "channel": "",
+      "duration_s": null,
+      "edu_meter": "1K",
+      "frames_available": 0,
+      "hard_fail": true,
+      "hard_fail_reasons": [
+        "majority of sampled widgets judged incorrect (2/2 below 50)"
+      ],
+      "judge_model": "glm-5.3-flash",
+      "reasons": [
+        "quality score 38 below post threshold 60",
+        "hard fail: majority of sampled widgets judged incorrect (2/2 below 50)"
+      ],
+      "rubric_version": "edu-meter-v2",
+      "score": 38,
+      "share_page": "https://8kedu.com/v/bF4bp-lRbDg",
+      "subscores": {
+        "correctness": 42,
+        "coverage": 0,
+        "interactivity": 75,
+        "usefulness": 25
+      },
+      "title": "How to Make a Classic French Omelette, According to a Michelin-Starred Chef",
+      "transcript_cues": 0,
+      "video_id": "bF4bp-lRbDg",
+      "widget_specs": 2
+    },
+    {
+      "channel": "",
+      "duration_s": null,
+      "edu_meter": "1K",
+      "frames_available": 0,
+      "hard_fail": true,
+      "hard_fail_reasons": [
+        "majority of sampled widgets judged incorrect (3/3 below 50)"
+      ],
+      "judge_model": "glm-5.3-flash",
+      "reasons": [
+        "quality score 43 below post threshold 60",
+        "hard fail: majority of sampled widgets judged incorrect (3/3 below 50)"
+      ],
+      "rubric_version": "edu-meter-v2",
+      "score": 43,
+      "share_page": "https://8kedu.com/v/_1b-0Vlmfa4",
+      "subscores": {
+        "correctness": 50,
+        "coverage": 0,
+        "interactivity": 83,
+        "usefulness": 27
+      },
+      "title": "Couch to 5K: EVERYTHING You Need To Know (with Training Plans)",
+      "transcript_cues": 0,
+      "video_id": "_1b-0Vlmfa4",
+      "widget_specs": 3
+    },
+    {
+      "channel": "",
+      "duration_s": null,
+      "edu_meter": "4K",
+      "frames_available": 0,
+      "hard_fail": false,
+      "hard_fail_reasons": [],
+      "judge_model": "glm-5.3-flash",
+      "reasons": [
+        "quality score 44 below post threshold 60"
+      ],
+      "rubric_version": "edu-meter-v2",
+      "score": 44,
+      "share_page": "https://8kedu.com/v/9-ODDKHRVkA",
+      "subscores": {
+        "correctness": 56,
+        "coverage": 0,
+        "interactivity": 75,
+        "usefulness": 25
+      },
+      "title": "",
+      "transcript_cues": 0,
+      "video_id": "9-ODDKHRVkA",
+      "widget_specs": 2
+    },
+    {
+      "channel": " Windsor (aka Full Windsor or Double Windsor) ",
+      "duration_s": null,
+      "edu_meter": "4K",
+      "frames_available": 0,
+      "hard_fail": false,
+      "hard_fail_reasons": [],
+      "judge_model": "glm-5.3-flash",
+      "reasons": [
+        "quality score 45 below post threshold 60"
+      ],
+      "rubric_version": "edu-meter-v2",
+      "score": 45,
+      "share_page": "https://8kedu.com/v/HXJx8j7JpKY",
+      "subscores": {
+        "correctness": 56,
+        "coverage": 0,
+        "interactivity": 75,
+        "usefulness": 30
+      },
+      "title": "How to Tie a Tie ",
+      "transcript_cues": 0,
+      "video_id": "HXJx8j7JpKY",
+      "widget_specs": 1
+    },
+    {
+      "channel": " Epicurious 101",
+      "duration_s": null,
+      "edu_meter": "5K",
+      "frames_available": 0,
+      "hard_fail": false,
+      "hard_fail_reasons": [],
+      "judge_model": "glm-5.3-flash",
+      "reasons": [
+        "quality score 50 below post threshold 60"
+      ],
+      "rubric_version": "edu-meter-v2",
+      "score": 50,
+      "share_page": "https://8kedu.com/v/EnXb1u9UoBU",
+      "subscores": {
+        "correctness": 69,
+        "coverage": 0,
+        "interactivity": 67,
+        "usefulness": 38
+      },
+      "title": "The Best Way To Make Pasta From Scratch ",
+      "transcript_cues": 0,
+      "video_id": "EnXb1u9UoBU",
+      "widget_specs": 7
+    },
+    {
+      "channel": "",
+      "duration_s": null,
+      "edu_meter": "5K",
+      "frames_available": 0,
+      "hard_fail": false,
+      "hard_fail_reasons": [],
+      "judge_model": "glm-5.3-flash",
+      "reasons": [
+        "quality score 50 below post threshold 60"
+      ],
+      "rubric_version": "edu-meter-v2",
+      "score": 50,
+      "share_page": "https://8kedu.com/v/ToeioB7tbbQ",
+      "subscores": {
+        "correctness": 60,
+        "coverage": 0,
+        "interactivity": 92,
+        "usefulness": 30
+      },
+      "title": "How To Run YOUR FIRST 5k! (Training and Secret Tips)",
+      "transcript_cues": 0,
+      "video_id": "ToeioB7tbbQ",
+      "widget_specs": 3
+    },
+    {
+      "channel": " WSJ",
+      "duration_s": null,
+      "edu_meter": "5K",
+      "frames_available": 0,
+      "hard_fail": false,
+      "hard_fail_reasons": [],
+      "judge_model": "glm-5.3-flash",
+      "reasons": [
+        "quality score 53 below post threshold 60"
+      ],
+      "rubric_version": "edu-meter-v2",
+      "score": 53,
+      "share_page": "https://8kedu.com/v/7x8vIvwYzFg",
+      "subscores": {
+        "correctness": 58,
+        "coverage": 0,
+        "interactivity": 100,
+        "usefulness": 38
+      },
+      "title": "Why Bond Yields Are a Key Economic Barometer ",
+      "transcript_cues": 0,
+      "video_id": "7x8vIvwYzFg",
+      "widget_specs": 2
+    },
+    {
+      "channel": "",
+      "duration_s": 340.0,
+      "edu_meter": "5K",
+      "frames_available": 1,
+      "hard_fail": false,
+      "hard_fail_reasons": [],
+      "judge_model": "glm-5.3-flash",
+      "reasons": [
+        "quality score 54 below post threshold 60"
+      ],
+      "rubric_version": "edu-meter-v2",
+      "score": 54,
+      "share_page": "https://8kedu.com/v/_yhQg5gFTtQ",
+      "subscores": {
+        "correctness": 65,
+        "coverage": 0,
+        "interactivity": 100,
+        "usefulness": 30
+      },
+      "title": "How to Buy Your First Rental Property in 2025 (Step-by-Step Guide!)",
+      "transcript_cues": 0,
+      "video_id": "_yhQg5gFTtQ",
+      "widget_specs": 2
+    },
+    {
+      "channel": "",
+      "duration_s": 14488.0,
+      "edu_meter": "5K",
+      "frames_available": 0,
+      "hard_fail": false,
+      "hard_fail_reasons": [],
+      "judge_model": "glm-5.3-flash",
+      "reasons": [
+        "quality score 54 below post threshold 60"
+      ],
+      "rubric_version": "edu-meter-v2",
+      "score": 54,
+      "share_page": "https://8kedu.com/v/l8pRSuU81PU",
+      "subscores": {
+        "correctness": 59,
+        "coverage": 12,
+        "interactivity": 96,
+        "usefulness": 36
+      },
+      "title": "Let's reproduce GPT-2 (124M)",
+      "transcript_cues": 6049,
+      "video_id": "l8pRSuU81PU",
+      "widget_specs": 75
+    },
+    {
+      "channel": "",
+      "duration_s": 179.8,
+      "edu_meter": "1K",
+      "frames_available": 0,
+      "hard_fail": true,
+      "hard_fail_reasons": [
+        "majority of sampled widgets judged incorrect (2/2 below 50)"
+      ],
+      "judge_model": "glm-5.3-flash",
+      "reasons": [
+        "quality score 54 below post threshold 60",
+        "hard fail: majority of sampled widgets judged incorrect (2/2 below 50)"
+      ],
+      "rubric_version": "edu-meter-v2",
+      "score": 54,
+      "share_page": "https://8kedu.com/v/qg4PchTECck",
+      "subscores": {
+        "correctness": 40,
+        "coverage": 100,
+        "interactivity": 88,
+        "usefulness": 22
+      },
+      "title": "Gradient Descent in 3 minutes",
+      "transcript_cues": 44,
+      "video_id": "qg4PchTECck",
+      "widget_specs": 2
+    },
+    {
+      "channel": "",
+      "duration_s": null,
+      "edu_meter": "5K",
+      "frames_available": 0,
+      "hard_fail": false,
+      "hard_fail_reasons": [],
+      "judge_model": "glm-5.3-flash",
+      "reasons": [
+        "quality score 58 below post threshold 60"
+      ],
+      "rubric_version": "edu-meter-v2",
+      "score": 58,
+      "share_page": "https://8kedu.com/v/oLjatOYru1k",
+      "subscores": {
+        "correctness": 72,
+        "coverage": 0,
+        "interactivity": 75,
+        "usefulness": 55
+      },
+      "title": "How to Start 5k Run Training in 2024: Absolute Beginners Guide",
+      "transcript_cues": 0,
+      "video_id": "oLjatOYru1k",
+      "widget_specs": 1
+    },
+    {
+      "channel": "",
+      "duration_s": 310.0,
+      "edu_meter": "1K",
+      "frames_available": 32,
+      "hard_fail": true,
+      "hard_fail_reasons": [
+        "majority of sampled widgets judged incorrect (3/3 below 50)"
+      ],
+      "judge_model": "glm-5.3-flash",
+      "reasons": [
+        "hard fail: majority of sampled widgets judged incorrect (3/3 below 50)"
+      ],
+      "rubric_version": "edu-meter-v2",
+      "score": 61,
+      "share_page": "https://8kedu.com/v/HLEEwG3dNcg",
+      "subscores": {
+        "correctness": 49,
+        "coverage": 100,
+        "interactivity": 100,
+        "usefulness": 25
+      },
+      "title": "Dave Ramsey's 7 Tips For First-Time Home Buyers",
+      "transcript_cues": 0,
+      "video_id": "HLEEwG3dNcg",
+      "widget_specs": 4
+    }
+  ],
+  "fallbacks": [
+    {
+      "channel": "",
+      "duration_s": 866.2,
+      "edu_meter": "7K",
+      "fallback_order": 1,
+      "frames_available": 0,
+      "hard_fail": false,
+      "hard_fail_reasons": [],
+      "judge_model": "glm-5.3-flash",
+      "ready_for_post": false,
+      "reasons": [
+        "only 1 valid widget spec (need 5)",
+        "no production local concepts.json/transcript.json",
+        "no frame/keyframe available"
+      ],
+      "rubric_version": "edu-meter-v2",
+      "score": 76,
+      "share_page": "https://8kedu.com/v/mrKKW3riVIA",
+      "share_page_verifies": true,
+      "status": "blocked",
+      "subscores": {
+        "correctness": 88,
+        "coverage": 46,
+        "interactivity": 100,
+        "usefulness": 55
+      },
+      "title": "Index Funds for Beginners: A Step-by-Step Guide to Passive Investing",
+      "transcript_cues": 160,
+      "video_id": "mrKKW3riVIA",
+      "widget_specs": 1
+    },
+    {
+      "channel": "",
+      "duration_s": null,
+      "edu_meter": "7K",
+      "fallback_order": 2,
+      "frames_available": 0,
+      "hard_fail": false,
+      "hard_fail_reasons": [],
+      "judge_model": "glm-5.3-flash",
+      "ready_for_post": false,
+      "reasons": [
+        "only 1 valid widget spec (need 5)",
+        "no transcript",
+        "no frame/keyframe available",
+        "video duration unknown"
+      ],
+      "rubric_version": "edu-meter-v2",
+      "score": 75,
+      "share_page": "https://8kedu.com/v/ExFWAYXr11s",
+      "share_page_verifies": true,
+      "status": "blocked",
+      "subscores": {
+        "correctness": 88,
+        "coverage": 0,
+        "interactivity": 100,
+        "usefulness": 80
+      },
+      "title": "How to Analyze a Rental Property (No Calculators or Spreadsheets Needed!)",
+      "transcript_cues": 0,
+      "video_id": "ExFWAYXr11s",
+      "widget_specs": 1
+    },
+    {
+      "channel": "",
+      "duration_s": 320.0,
+      "edu_meter": "6K",
+      "fallback_order": 3,
+      "frames_available": 33,
+      "hard_fail": false,
+      "hard_fail_reasons": [],
+      "judge_model": "glm-5.3-flash",
+      "ready_for_post": false,
+      "reasons": [
+        "only 4 valid widget specs (need 5)",
+        "no transcript",
+        "no production local concepts.json (frames exist in storage)"
+      ],
+      "rubric_version": "edu-meter-v2",
+      "score": 69,
+      "share_page": "https://8kedu.com/v/5IgOP7Lpk5g",
+      "share_page_verifies": true,
+      "status": "blocked",
+      "subscores": {
+        "correctness": 72,
+        "coverage": 100,
+        "interactivity": 75,
+        "usefulness": 40
+      },
+      "title": "Excel: Cell Alignment & Formatting",
+      "transcript_cues": 0,
+      "video_id": "5IgOP7Lpk5g",
+      "widget_specs": 4
+    },
+    {
+      "channel": "",
+      "duration_s": 264.28,
+      "edu_meter": "6K",
+      "fallback_order": 4,
+      "frames_available": 0,
+      "hard_fail": false,
+      "hard_fail_reasons": [],
+      "judge_model": "glm-5.3-flash",
+      "ready_for_post": false,
+      "reasons": [
+        "only 3 valid widget specs (need 5)",
+        "no frame/keyframe available",
+        "no production local concepts.json/transcript.json"
+      ],
+      "rubric_version": "edu-meter-v2",
+      "score": 67,
+      "share_page": "https://8kedu.com/v/jmmW0F0biz0",
+      "share_page_verifies": true,
+      "status": "blocked",
+      "subscores": {
+        "correctness": 62,
+        "coverage": 92,
+        "interactivity": 75,
+        "usefulness": 53
+      },
+      "title": "Neural Networks Explained in 5 minutes",
+      "transcript_cues": 41,
+      "video_id": "jmmW0F0biz0",
+      "widget_specs": 3
+    },
+    {
+      "channel": "",
+      "duration_s": 902.37,
+      "edu_meter": "6K",
+      "fallback_order": 5,
+      "frames_available": 2,
+      "hard_fail": false,
+      "hard_fail_reasons": [],
+      "judge_model": "glm-5.3-flash",
+      "ready_for_post": false,
+      "reasons": [
+        "only 1 valid widget spec (need 5)",
+        "no production local concepts.json/transcript.json (frames exist in storage)"
+      ],
+      "rubric_version": "edu-meter-v2",
+      "score": 64,
+      "share_page": "https://8kedu.com/v/4Bdc55j80l8",
+      "share_page_verifies": true,
+      "status": "blocked",
+      "subscores": {
+        "correctness": 72,
+        "coverage": 28,
+        "interactivity": 100,
+        "usefulness": 45
+      },
+      "title": "Illustrated Guide to Transformers Neural Network: A step by step explanation",
+      "transcript_cues": 191,
+      "video_id": "4Bdc55j80l8",
+      "widget_specs": 1
+    }
+  ],
+  "generated_at": "2026-12-27T01:32:56+00:00",
+  "internal_readiness_checklist": [
+    "fresh current-rubric EDU-METER eval with status ok and score >= configured threshold (60 for edu-meter-v2)",
+    "at least 5 valid widget specs",
+    "transcript present",
+    "no X post red flags",
+    "keyframe or thumbnail image available for media upload",
+    "https://8kedu.com/v/<id> resolves with og:url for the video"
+  ],
+  "launch_cadence": {
+    "after_launch": "weekly fresh picks from M4",
+    "launch_week": "post one ready backlog pick per day from this queue until exhausted",
+    "planned_dates": {
+      "kCc8FmEb1nY": "2026-12-28"
+    }
   },
-  {
-   "channel": "",
-   "duration_s": null,
-   "edu_meter": "6K",
-   "frames_available": 0,
-   "hard_fail": false,
-   "hard_fail_reasons": [],
-   "judge_model": "glm-5.3-flash",
-   "ready_for_post": false,
-   "reasons": [
-    "only 3 valid widget spec(s) (need 5)",
-    "no transcript",
-    "no frame/keyframe available",
-    "video duration unknown",
-    "no production local concepts.json"
-   ],
-   "rubric_version": "edu-meter-v2",
-   "score": 64,
-   "share_page": "https://8kedu.com/v/Op022xEZDbk",
-   "status": "blocked",
-   "subscores": {
-    "correctness": 79,
-    "coverage": 0,
-    "interactivity": 92,
-    "usefulness": 57
-   },
-   "title": "Are Dividend Investments A Good Idea?",
-   "transcript_cues": 0,
-   "video_id": "Op022xEZDbk",
-   "widget_specs": 3
-  },
-  {
-   "channel": "",
-   "duration_s": 780.0,
-   "edu_meter": "6K",
-   "frames_available": 79,
-   "hard_fail": false,
-   "hard_fail_reasons": [],
-   "judge_model": "glm-5.3-flash",
-   "ready_for_post": false,
-   "reasons": [
-    "only 3 valid widget spec(s) (need 5)",
-    "no transcript",
-    "no production local concepts.json"
-   ],
-   "rubric_version": "edu-meter-v2",
-   "score": 63,
-   "share_page": "https://8kedu.com/v/991Sw9U9nQU",
-   "status": "blocked",
-   "subscores": {
-    "correctness": 65,
-    "coverage": 45,
-    "interactivity": 100,
-    "usefulness": 42
-   },
-   "title": "How to Buy a House in 2026 Step By Step - ALL First Time Buyers Need to WATCH THIS!",
-   "transcript_cues": 0,
-   "video_id": "991Sw9U9nQU",
-   "widget_specs": 3
-  },
-  {
-   "channel": "",
-   "duration_s": 190.17,
-   "edu_meter": "6K",
-   "frames_available": 0,
-   "hard_fail": false,
-   "hard_fail_reasons": [],
-   "judge_model": "glm-5.3-flash",
-   "ready_for_post": false,
-   "reasons": [
-    "only 3 valid widget spec(s) (need 5)",
-    "no frame/keyframe available",
-    "no production local concepts.json"
-   ],
-   "rubric_version": "edu-meter-v2",
-   "score": 62,
-   "share_page": "https://8kedu.com/v/NKtR3KpS83w",
-   "status": "blocked",
-   "subscores": {
-    "correctness": 67,
-    "coverage": 67,
-    "interactivity": 88,
-    "usefulness": 32
-   },
-   "title": "How To Cook A Perfect Risotto",
-   "transcript_cues": 50,
-   "video_id": "NKtR3KpS83w",
-   "widget_specs": 3
+  "queue": [
+    {
+      "channel": "Andrej Karpathy",
+      "dry_run": {
+        "chars": 199,
+        "copy_source": "template",
+        "edu_meter": "8K",
+        "judge_model": "glm-5.3-flash",
+        "link": "https://8kedu.com/v/kCc8FmEb1nY",
+        "link_resolved": true,
+        "live": false,
+        "media": "thumbnail.jpg",
+        "quality_score": 83,
+        "rubric_version": "edu-meter-v2",
+        "status": "dry_run",
+        "text": "This lecture is now 55 widgets you can play with:\n\n\u2022 Probabilistic Text Generation via Softmax\n\u2022 Self-Attention Mechanism\n\u2022 Loss Curve Decay Model\n\n#MachineLearning #8kEdu\n\nhttps://8kedu.com/v/kCc8FmEb1nY",
+        "trigger": "manual",
+        "ts": "2026-12-27T01:32:24+00:00",
+        "tweet_id": null,
+        "via": "x",
+        "video_id": "kCc8FmEb1nY"
+      },
+      "duration_s": 6981.48,
+      "edu_meter": "8K",
+      "frames_available": 0,
+      "hard_fail": false,
+      "hard_fail_reasons": [],
+      "judge_model": "glm-5.3-flash",
+      "keyframe": {
+        "file": "thumbnail.jpg",
+        "source": "youtube_thumbnail_fallback",
+        "widget_frame_available": false
+      },
+      "planned_date": "2026-12-28",
+      "planned_order": 1,
+      "preconditions": [
+        "deploy dev to production with the EDU-METER gate and keyframe fallback",
+        "place this EDU-METER eval.json under the production kCc8FmEb1nY data directory"
+      ],
+      "ready_checks": {
+        "edu_meter_gate": "pass (83 >= 60)",
+        "keyframe": "pass (youtube thumbnail fallback; widget frames unavailable)",
+        "red_flags": "pass",
+        "share_page_og_url": "pass (verified 2026-12-27)",
+        "transcript": "pass",
+        "valid_widgets": "pass (55 >= 5)"
+      },
+      "rubric_version": "edu-meter-v2",
+      "score": 83,
+      "share_page": "https://8kedu.com/v/kCc8FmEb1nY",
+      "status": "ready",
+      "subscores": {
+        "correctness": 90,
+        "coverage": 83,
+        "interactivity": 90,
+        "usefulness": 67
+      },
+      "title": "Let's build GPT: from scratch, in code, spelled out.",
+      "transcript_cues": 2955,
+      "video_id": "kCc8FmEb1nY",
+      "widget_specs": 55
+    }
+  ],
+  "queue_version": 1,
+  "rubric_version": "edu-meter-v2",
+  "selection_rule": "Highest EDU-METER score that also passes the internal X post readiness checklist (quality gate >= 60, >=5 valid widgets, transcript, no red flags, keyframe/image, resolving share page).",
+  "summary": {
+    "blocked_backlog": 4,
+    "do_not_post": 13,
+    "fallback_candidates": 5,
+    "note": "Only kCc8FmEb1nY is post-ready today. Most analyzed videos lack ready artifacts: widgets, transcripts, frames, and local data dirs must be restored before additional launch posts are possible.",
+    "ready_posts": 1
   }
- ],
- "do_not_post": [
-  {
-   "channel": "",
-   "duration_s": null,
-   "edu_meter": "1K",
-   "frames_available": 0,
-   "hard_fail": true,
-   "hard_fail_reasons": [
-    "no valid widgets"
-   ],
-   "judge_model": "",
-   "reasons": [
-    "quality score 4 below post threshold 60",
-    "hard fail: no valid widgets"
-   ],
-   "rubric_version": "edu-meter-v2",
-   "score": 4,
-   "share_page": "https://8kedu.com/v/1HKrqlZmYwM",
-   "subscores": {
-    "correctness": 10,
-    "coverage": 0,
-    "interactivity": 0,
-    "usefulness": 0
-   },
-   "title": "Your Guide to Perfect Home Espresso",
-   "transcript_cues": 0,
-   "video_id": "1HKrqlZmYwM",
-   "widget_specs": 1
-  },
-  {
-   "channel": "",
-   "duration_s": null,
-   "edu_meter": "1K",
-   "frames_available": 0,
-   "hard_fail": true,
-   "hard_fail_reasons": [
-    "majority of sampled widgets judged incorrect (2/2 below 50)"
-   ],
-   "judge_model": "glm-5.3-flash",
-   "reasons": [
-    "quality score 38 below post threshold 60",
-    "hard fail: majority of sampled widgets judged incorrect (2/2 below 50)"
-   ],
-   "rubric_version": "edu-meter-v2",
-   "score": 38,
-   "share_page": "https://8kedu.com/v/bF4bp-lRbDg",
-   "subscores": {
-    "correctness": 42,
-    "coverage": 0,
-    "interactivity": 75,
-    "usefulness": 25
-   },
-   "title": "How to Make a Classic French Omelette, According to a Michelin-Starred Chef",
-   "transcript_cues": 0,
-   "video_id": "bF4bp-lRbDg",
-   "widget_specs": 2
-  },
-  {
-   "channel": "",
-   "duration_s": null,
-   "edu_meter": "1K",
-   "frames_available": 0,
-   "hard_fail": true,
-   "hard_fail_reasons": [
-    "majority of sampled widgets judged incorrect (3/3 below 50)"
-   ],
-   "judge_model": "glm-5.3-flash",
-   "reasons": [
-    "quality score 43 below post threshold 60",
-    "hard fail: majority of sampled widgets judged incorrect (3/3 below 50)"
-   ],
-   "rubric_version": "edu-meter-v2",
-   "score": 43,
-   "share_page": "https://8kedu.com/v/_1b-0Vlmfa4",
-   "subscores": {
-    "correctness": 50,
-    "coverage": 0,
-    "interactivity": 83,
-    "usefulness": 27
-   },
-   "title": "Couch to 5K: EVERYTHING You Need To Know (with Training Plans)",
-   "transcript_cues": 0,
-   "video_id": "_1b-0Vlmfa4",
-   "widget_specs": 3
-  },
-  {
-   "channel": "",
-   "duration_s": null,
-   "edu_meter": "4K",
-   "frames_available": 0,
-   "hard_fail": false,
-   "hard_fail_reasons": [],
-   "judge_model": "glm-5.3-flash",
-   "reasons": [
-    "quality score 44 below post threshold 60"
-   ],
-   "rubric_version": "edu-meter-v2",
-   "score": 44,
-   "share_page": "https://8kedu.com/v/9-ODDKHRVkA",
-   "subscores": {
-    "correctness": 56,
-    "coverage": 0,
-    "interactivity": 75,
-    "usefulness": 25
-   },
-   "title": "",
-   "transcript_cues": 0,
-   "video_id": "9-ODDKHRVkA",
-   "widget_specs": 2
-  },
-  {
-   "channel": " Windsor (aka Full Windsor or Double Windsor) ",
-   "duration_s": null,
-   "edu_meter": "4K",
-   "frames_available": 0,
-   "hard_fail": false,
-   "hard_fail_reasons": [],
-   "judge_model": "glm-5.3-flash",
-   "reasons": [
-    "quality score 45 below post threshold 60"
-   ],
-   "rubric_version": "edu-meter-v2",
-   "score": 45,
-   "share_page": "https://8kedu.com/v/HXJx8j7JpKY",
-   "subscores": {
-    "correctness": 56,
-    "coverage": 0,
-    "interactivity": 75,
-    "usefulness": 30
-   },
-   "title": "How to Tie a Tie ",
-   "transcript_cues": 0,
-   "video_id": "HXJx8j7JpKY",
-   "widget_specs": 1
-  },
-  {
-   "channel": " Epicurious 101",
-   "duration_s": null,
-   "edu_meter": "5K",
-   "frames_available": 0,
-   "hard_fail": false,
-   "hard_fail_reasons": [],
-   "judge_model": "glm-5.3-flash",
-   "reasons": [
-    "quality score 50 below post threshold 60"
-   ],
-   "rubric_version": "edu-meter-v2",
-   "score": 50,
-   "share_page": "https://8kedu.com/v/EnXb1u9UoBU",
-   "subscores": {
-    "correctness": 69,
-    "coverage": 0,
-    "interactivity": 67,
-    "usefulness": 38
-   },
-   "title": "The Best Way To Make Pasta From Scratch ",
-   "transcript_cues": 0,
-   "video_id": "EnXb1u9UoBU",
-   "widget_specs": 7
-  },
-  {
-   "channel": "",
-   "duration_s": null,
-   "edu_meter": "5K",
-   "frames_available": 0,
-   "hard_fail": false,
-   "hard_fail_reasons": [],
-   "judge_model": "glm-5.3-flash",
-   "reasons": [
-    "quality score 50 below post threshold 60"
-   ],
-   "rubric_version": "edu-meter-v2",
-   "score": 50,
-   "share_page": "https://8kedu.com/v/ToeioB7tbbQ",
-   "subscores": {
-    "correctness": 60,
-    "coverage": 0,
-    "interactivity": 92,
-    "usefulness": 30
-   },
-   "title": "How To Run YOUR FIRST 5k! (Training and Secret Tips)",
-   "transcript_cues": 0,
-   "video_id": "ToeioB7tbbQ",
-   "widget_specs": 3
-  },
-  {
-   "channel": " WSJ",
-   "duration_s": null,
-   "edu_meter": "5K",
-   "frames_available": 0,
-   "hard_fail": false,
-   "hard_fail_reasons": [],
-   "judge_model": "glm-5.3-flash",
-   "reasons": [
-    "quality score 53 below post threshold 60"
-   ],
-   "rubric_version": "edu-meter-v2",
-   "score": 53,
-   "share_page": "https://8kedu.com/v/7x8vIvwYzFg",
-   "subscores": {
-    "correctness": 58,
-    "coverage": 0,
-    "interactivity": 100,
-    "usefulness": 38
-   },
-   "title": "Why Bond Yields Are a Key Economic Barometer ",
-   "transcript_cues": 0,
-   "video_id": "7x8vIvwYzFg",
-   "widget_specs": 2
-  },
-  {
-   "channel": "",
-   "duration_s": 340.0,
-   "edu_meter": "5K",
-   "frames_available": 1,
-   "hard_fail": false,
-   "hard_fail_reasons": [],
-   "judge_model": "glm-5.3-flash",
-   "reasons": [
-    "quality score 54 below post threshold 60"
-   ],
-   "rubric_version": "edu-meter-v2",
-   "score": 54,
-   "share_page": "https://8kedu.com/v/_yhQg5gFTtQ",
-   "subscores": {
-    "correctness": 65,
-    "coverage": 0,
-    "interactivity": 100,
-    "usefulness": 30
-   },
-   "title": "How to Buy Your First Rental Property in 2025 (Step-by-Step Guide!)",
-   "transcript_cues": 0,
-   "video_id": "_yhQg5gFTtQ",
-   "widget_specs": 2
-  },
-  {
-   "channel": "",
-   "duration_s": 14488.0,
-   "edu_meter": "5K",
-   "frames_available": 0,
-   "hard_fail": false,
-   "hard_fail_reasons": [],
-   "judge_model": "glm-5.3-flash",
-   "reasons": [
-    "quality score 54 below post threshold 60"
-   ],
-   "rubric_version": "edu-meter-v2",
-   "score": 54,
-   "share_page": "https://8kedu.com/v/l8pRSuU81PU",
-   "subscores": {
-    "correctness": 59,
-    "coverage": 12,
-    "interactivity": 96,
-    "usefulness": 36
-   },
-   "title": "Let's reproduce GPT-2 (124M)",
-   "transcript_cues": 6049,
-   "video_id": "l8pRSuU81PU",
-   "widget_specs": 75
-  },
-  {
-   "channel": "",
-   "duration_s": 179.8,
-   "edu_meter": "1K",
-   "frames_available": 0,
-   "hard_fail": true,
-   "hard_fail_reasons": [
-    "majority of sampled widgets judged incorrect (2/2 below 50)"
-   ],
-   "judge_model": "glm-5.3-flash",
-   "reasons": [
-    "quality score 54 below post threshold 60",
-    "hard fail: majority of sampled widgets judged incorrect (2/2 below 50)"
-   ],
-   "rubric_version": "edu-meter-v2",
-   "score": 54,
-   "share_page": "https://8kedu.com/v/qg4PchTECck",
-   "subscores": {
-    "correctness": 40,
-    "coverage": 100,
-    "interactivity": 88,
-    "usefulness": 22
-   },
-   "title": "Gradient Descent in 3 minutes",
-   "transcript_cues": 44,
-   "video_id": "qg4PchTECck",
-   "widget_specs": 2
-  },
-  {
-   "channel": "",
-   "duration_s": null,
-   "edu_meter": "5K",
-   "frames_available": 0,
-   "hard_fail": false,
-   "hard_fail_reasons": [],
-   "judge_model": "glm-5.3-flash",
-   "reasons": [
-    "quality score 58 below post threshold 60"
-   ],
-   "rubric_version": "edu-meter-v2",
-   "score": 58,
-   "share_page": "https://8kedu.com/v/oLjatOYru1k",
-   "subscores": {
-    "correctness": 72,
-    "coverage": 0,
-    "interactivity": 75,
-    "usefulness": 55
-   },
-   "title": "How to Start 5k Run Training in 2024: Absolute Beginners Guide",
-   "transcript_cues": 0,
-   "video_id": "oLjatOYru1k",
-   "widget_specs": 1
-  },
-  {
-   "channel": "",
-   "duration_s": 310.0,
-   "edu_meter": "1K",
-   "frames_available": 32,
-   "hard_fail": true,
-   "hard_fail_reasons": [
-    "majority of sampled widgets judged incorrect (3/3 below 50)"
-   ],
-   "judge_model": "glm-5.3-flash",
-   "reasons": [
-    "hard fail: majority of sampled widgets judged incorrect (3/3 below 50)"
-   ],
-   "rubric_version": "edu-meter-v2",
-   "score": 61,
-   "share_page": "https://8kedu.com/v/HLEEwG3dNcg",
-   "subscores": {
-    "correctness": 49,
-    "coverage": 100,
-    "interactivity": 100,
-    "usefulness": 25
-   },
-   "title": "Dave Ramsey's 7 Tips For First-Time Home Buyers",
-   "transcript_cues": 0,
-   "video_id": "HLEEwG3dNcg",
-   "widget_specs": 4
-  }
- ],
- "fallbacks": [
-  {
-   "channel": "",
-   "duration_s": 866.2,
-   "edu_meter": "7K",
-   "fallback_order": 1,
-   "frames_available": 0,
-   "hard_fail": false,
-   "hard_fail_reasons": [],
-   "judge_model": "glm-5.3-flash",
-   "ready_for_post": false,
-   "reasons": [
-    "only 1 valid widget spec (need 5)",
-    "no production local concepts.json/transcript.json",
-    "no frame/keyframe available"
-   ],
-   "rubric_version": "edu-meter-v2",
-   "score": 76,
-   "share_page": "https://8kedu.com/v/mrKKW3riVIA",
-   "share_page_verifies": true,
-   "status": "blocked",
-   "subscores": {
-    "correctness": 88,
-    "coverage": 46,
-    "interactivity": 100,
-    "usefulness": 55
-   },
-   "title": "Index Funds for Beginners: A Step-by-Step Guide to Passive Investing",
-   "transcript_cues": 160,
-   "video_id": "mrKKW3riVIA",
-   "widget_specs": 1
-  },
-  {
-   "channel": "",
-   "duration_s": null,
-   "edu_meter": "7K",
-   "fallback_order": 2,
-   "frames_available": 0,
-   "hard_fail": false,
-   "hard_fail_reasons": [],
-   "judge_model": "glm-5.3-flash",
-   "ready_for_post": false,
-   "reasons": [
-    "only 1 valid widget spec (need 5)",
-    "no transcript",
-    "no frame/keyframe available",
-    "video duration unknown"
-   ],
-   "rubric_version": "edu-meter-v2",
-   "score": 75,
-   "share_page": "https://8kedu.com/v/ExFWAYXr11s",
-   "share_page_verifies": true,
-   "status": "blocked",
-   "subscores": {
-    "correctness": 88,
-    "coverage": 0,
-    "interactivity": 100,
-    "usefulness": 80
-   },
-   "title": "How to Analyze a Rental Property (No Calculators or Spreadsheets Needed!)",
-   "transcript_cues": 0,
-   "video_id": "ExFWAYXr11s",
-   "widget_specs": 1
-  },
-  {
-   "channel": "",
-   "duration_s": 320.0,
-   "edu_meter": "6K",
-   "fallback_order": 3,
-   "frames_available": 33,
-   "hard_fail": false,
-   "hard_fail_reasons": [],
-   "judge_model": "glm-5.3-flash",
-   "ready_for_post": false,
-   "reasons": [
-    "only 4 valid widget specs (need 5)",
-    "no transcript",
-    "no production local concepts.json (frames exist in storage)"
-   ],
-   "rubric_version": "edu-meter-v2",
-   "score": 69,
-   "share_page": "https://8kedu.com/v/5IgOP7Lpk5g",
-   "share_page_verifies": true,
-   "status": "blocked",
-   "subscores": {
-    "correctness": 72,
-    "coverage": 100,
-    "interactivity": 75,
-    "usefulness": 40
-   },
-   "title": "Excel: Cell Alignment & Formatting",
-   "transcript_cues": 0,
-   "video_id": "5IgOP7Lpk5g",
-   "widget_specs": 4
-  },
-  {
-   "channel": "",
-   "duration_s": 264.28,
-   "edu_meter": "6K",
-   "fallback_order": 4,
-   "frames_available": 0,
-   "hard_fail": false,
-   "hard_fail_reasons": [],
-   "judge_model": "glm-5.3-flash",
-   "ready_for_post": false,
-   "reasons": [
-    "only 3 valid widget specs (need 5)",
-    "no frame/keyframe available",
-    "no production local concepts.json/transcript.json"
-   ],
-   "rubric_version": "edu-meter-v2",
-   "score": 67,
-   "share_page": "https://8kedu.com/v/jmmW0F0biz0",
-   "share_page_verifies": true,
-   "status": "blocked",
-   "subscores": {
-    "correctness": 62,
-    "coverage": 92,
-    "interactivity": 75,
-    "usefulness": 53
-   },
-   "title": "Neural Networks Explained in 5 minutes",
-   "transcript_cues": 41,
-   "video_id": "jmmW0F0biz0",
-   "widget_specs": 3
-  },
-  {
-   "channel": "",
-   "duration_s": 902.37,
-   "edu_meter": "6K",
-   "fallback_order": 5,
-   "frames_available": 2,
-   "hard_fail": false,
-   "hard_fail_reasons": [],
-   "judge_model": "glm-5.3-flash",
-   "ready_for_post": false,
-   "reasons": [
-    "only 1 valid widget spec (need 5)",
-    "no production local concepts.json/transcript.json (frames exist in storage)"
-   ],
-   "rubric_version": "edu-meter-v2",
-   "score": 64,
-   "share_page": "https://8kedu.com/v/4Bdc55j80l8",
-   "share_page_verifies": true,
-   "status": "blocked",
-   "subscores": {
-    "correctness": 72,
-    "coverage": 28,
-    "interactivity": 100,
-    "usefulness": 45
-   },
-   "title": "Illustrated Guide to Transformers Neural Network: A step by step explanation",
-   "transcript_cues": 191,
-   "video_id": "4Bdc55j80l8",
-   "widget_specs": 1
-  }
- ],
- "generated_at": "2026-12-27T01:32:56+00:00",
- "internal_readiness_checklist": [
-  "fresh current-rubric EDU-METER eval with status ok and score >= configured threshold (60 for edu-meter-v2)",
-  "at least 5 valid widget specs",
-  "transcript present",
-  "no X post red flags",
-  "keyframe or thumbnail image available for media upload",
-  "https://8kedu.com/v/<id> resolves with og:url for the video"
- ],
- "launch_cadence": {
-  "after_launch": "weekly fresh picks from M4",
-  "launch_week": "post one ready backlog pick per day from this queue until exhausted",
-  "planned_dates": {
-   "kCc8FmEb1nY": "2026-12-28"
-  }
- },
- "queue": [
-  {
-   "channel": "Andrej Karpathy",
-   "dry_run": {
-    "chars": 199,
-    "copy_source": "template",
-    "edu_meter": "8K",
-    "judge_model": "glm-5.3-flash",
-    "link": "https://8kedu.com/v/kCc8FmEb1nY",
-    "link_resolved": true,
-    "live": false,
-    "media": "thumbnail.jpg",
-    "quality_score": 83,
-    "rubric_version": "edu-meter-v2",
-    "status": "dry_run",
-    "text": "This lecture is now 55 widgets you can play with:\n\n\u2022 Probabilistic Text Generation via Softmax\n\u2022 Self-Attention Mechanism\n\u2022 Loss Curve Decay Model\n\n#MachineLearning #8kEdu\n\nhttps://8kedu.com/v/kCc8FmEb1nY",
-    "trigger": "manual",
-    "ts": "2026-12-27T01:32:24+00:00",
-    "tweet_id": null,
-    "via": "x",
-    "video_id": "kCc8FmEb1nY"
-   },
-   "duration_s": 6981.48,
-   "edu_meter": "8K",
-   "frames_available": 0,
-   "hard_fail": false,
-   "hard_fail_reasons": [],
-   "judge_model": "glm-5.3-flash",
-   "keyframe": {
-    "file": "thumbnail.jpg",
-    "source": "youtube_thumbnail_fallback",
-    "widget_frame_available": false
-   },
-   "planned_date": "2026-12-28",
-   "planned_order": 1,
-   "preconditions": [
-    "deploy dev to production with the EDU-METER gate and keyframe fallback",
-    "place this EDU-METER eval.json under the production kCc8FmEb1nY data directory"
-   ],
-   "ready_checks": {
-    "edu_meter_gate": "pass (83 >= 60)",
-    "keyframe": "pass (youtube thumbnail fallback; widget frames unavailable)",
-    "red_flags": "pass",
-    "share_page_og_url": "pass (verified 2026-12-27)",
-    "transcript": "pass",
-    "valid_widgets": "pass (55 >= 5)"
-   },
-   "rubric_version": "edu-meter-v2",
-   "score": 83,
-   "share_page": "https://8kedu.com/v/kCc8FmEb1nY",
-   "status": "ready",
-   "subscores": {
-    "correctness": 90,
-    "coverage": 83,
-    "interactivity": 90,
-    "usefulness": 67
-   },
-   "title": "Let's build GPT: from scratch, in code, spelled out.",
-   "transcript_cues": 2955,
-   "video_id": "kCc8FmEb1nY",
-   "widget_specs": 55
-  }
- ],
- "queue_version": 1,
- "rubric_version": "edu-meter-v2",
- "selection_rule": "Highest EDU-METER score that also passes the internal X post readiness checklist (quality gate >= 60, >=5 valid widgets, transcript, no red flags, keyframe/image, resolving share page).",
- "summary": {
-  "blocked_backlog": 4,
-  "do_not_post": 13,
-  "fallback_candidates": 5,
-  "note": "Only kCc8FmEb1nY is post-ready today. Most analyzed videos lack ready artifacts: widgets, transcripts, frames, and local data dirs must be restored before additional launch posts are possible.",
-  "ready_posts": 1
- }
 }

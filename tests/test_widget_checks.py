@@ -248,9 +248,7 @@ def test_committed_sample_concepts_have_no_error_diagnostics() -> None:
     diagnostics = widget_checks.verify_specs(
         specs, duration=duration, frames=frames, frame_bytes=available,
         transcript=transcript)
-    # The committed sample predates teach-timing placement and cell_titles contracts.
-    legacy = {"widget_before_taught", "missing_cell_titles"}
-    assert _codes(diagnostics) - legacy == set(), diagnostics
+    assert _codes(diagnostics) == set(), diagnostics
 
 
 def test_slider_binding_helper_reports_controls_only() -> None:

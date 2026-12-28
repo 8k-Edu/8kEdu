@@ -1,217 +1,217 @@
 {
- "dev_loop": "Change rubric or prompts -> run python -m agent.quality run --dev-set -> compare to backlog-v1 and calibration expectations -> update fixture only for deliberate verdict changes -> final run --all-analyzed --resume.",
- "dev_sample_ids": [
-  "kCc8FmEb1nY",
-  "mrKKW3riVIA",
-  "ExFWAYXr11s",
-  "5IgOP7Lpk5g",
-  "jmmW0F0biz0",
-  "4Bdc55j80l8",
-  "Op022xEZDbk",
-  "991Sw9U9nQU",
-  "NKtR3KpS83w",
-  "HLEEwG3dNcg",
-  "oLjatOYru1k",
-  "l8pRSuU81PU",
-  "qg4PchTECck",
-  "HXJx8j7JpKY",
-  "_1b-0Vlmfa4",
-  "1HKrqlZmYwM"
- ],
- "fallback_models": [
-  "qwen3.8-flash"
- ],
- "fixture_version": 1,
- "judge_model": "glm-5.3-flash",
- "judge_prompt_version": "edu-meter-judge-v2",
- "key_moment_prompt_version": "edu-meter-keymoments-v1",
- "rubric_version": "edu-meter-v2",
- "videos": [
-  {
-   "expected": {
-    "edu_meter": "8K",
-    "hard_fail": false,
-    "max_score": 88,
-    "min_score": 78,
-    "score": 83,
-    "subscores": {
-     "correctness": 90,
-     "coverage": 83,
-     "interactivity": 90,
-     "usefulness": 67
+  "dev_loop": "Change rubric or prompts -> run python -m agent.quality run --dev-set -> compare to backlog-v1 and calibration expectations -> update fixture only for deliberate verdict changes -> final run --all-analyzed --resume.",
+  "dev_sample_ids": [
+    "kCc8FmEb1nY",
+    "mrKKW3riVIA",
+    "ExFWAYXr11s",
+    "5IgOP7Lpk5g",
+    "jmmW0F0biz0",
+    "4Bdc55j80l8",
+    "Op022xEZDbk",
+    "991Sw9U9nQU",
+    "NKtR3KpS83w",
+    "HLEEwG3dNcg",
+    "oLjatOYru1k",
+    "l8pRSuU81PU",
+    "qg4PchTECck",
+    "HXJx8j7JpKY",
+    "_1b-0Vlmfa4",
+    "1HKrqlZmYwM"
+  ],
+  "fallback_models": [
+    "qwen3.8-flash"
+  ],
+  "fixture_version": 1,
+  "judge_model": "glm-5.3-flash",
+  "judge_prompt_version": "edu-meter-judge-v2",
+  "key_moment_prompt_version": "edu-meter-keymoments-v1",
+  "rubric_version": "edu-meter-v2",
+  "videos": [
+    {
+      "expected": {
+        "edu_meter": "8K",
+        "hard_fail": false,
+        "max_score": 88,
+        "min_score": 78,
+        "score": 83,
+        "subscores": {
+          "correctness": 90,
+          "coverage": 83,
+          "interactivity": 90,
+          "usefulness": 67
+        }
+      },
+      "reason": "top-scoring technical lecture; all four widget families, broad key-moment coverage",
+      "verdict": "good",
+      "vid": "kCc8FmEb1nY"
+    },
+    {
+      "expected": {
+        "edu_meter": "7K",
+        "hard_fail": false,
+        "max_score": 81,
+        "min_score": 71,
+        "score": 76,
+        "subscores": {
+          "correctness": 88,
+          "coverage": 46,
+          "interactivity": 100,
+          "usefulness": 55
+        }
+      },
+      "reason": "strong correctness and interactivity; coverage is only partial",
+      "verdict": "good",
+      "vid": "mrKKW3riVIA"
+    },
+    {
+      "expected": {
+        "edu_meter": "7K",
+        "hard_fail": false,
+        "max_score": 80,
+        "min_score": 70,
+        "score": 75,
+        "subscores": {
+          "correctness": 88,
+          "coverage": 0,
+          "interactivity": 100,
+          "usefulness": 80
+        }
+      },
+      "reason": "correct, useful notebook widgets; zero key-moment coverage shows a coverage gap",
+      "verdict": "good",
+      "vid": "ExFWAYXr11s"
+    },
+    {
+      "expected": {
+        "edu_meter": "6K",
+        "hard_fail": false,
+        "max_score": 74,
+        "min_score": 64,
+        "score": 69,
+        "subscores": {
+          "correctness": 72,
+          "coverage": 100,
+          "interactivity": 75,
+          "usefulness": 40
+        }
+      },
+      "reason": "spreadsheet interactivity with full coverage; usefulness is limited",
+      "verdict": "good",
+      "vid": "5IgOP7Lpk5g"
+    },
+    {
+      "expected": {
+        "edu_meter": "6K",
+        "hard_fail": false,
+        "max_score": 69,
+        "min_score": 59,
+        "score": 64,
+        "subscores": {
+          "correctness": 72,
+          "coverage": 28,
+          "interactivity": 100,
+          "usefulness": 45
+        }
+      },
+      "reason": "high interactivity but low coverage and underspecified attention widget",
+      "verdict": "good",
+      "vid": "4Bdc55j80l8"
+    },
+    {
+      "expected": {
+        "edu_meter": "1K",
+        "hard_fail": true,
+        "max_score": 66,
+        "min_score": 56,
+        "score": 61,
+        "subscores": {
+          "correctness": 49,
+          "coverage": 100,
+          "interactivity": 100,
+          "usefulness": 25
+        }
+      },
+      "reason": "hard fail for majority incorrect widgets despite a raw score above 60; mortgage formula errors",
+      "verdict": "bad",
+      "vid": "HLEEwG3dNcg"
+    },
+    {
+      "expected": {
+        "edu_meter": "1K",
+        "hard_fail": true,
+        "max_score": 59,
+        "min_score": 49,
+        "score": 54,
+        "subscores": {
+          "correctness": 40,
+          "coverage": 100,
+          "interactivity": 88,
+          "usefulness": 22
+        }
+      },
+      "reason": "hard fail for majority incorrect widgets; forward_pass stub and no real gradient descent",
+      "verdict": "bad",
+      "vid": "qg4PchTECck"
+    },
+    {
+      "expected": {
+        "edu_meter": "1K",
+        "hard_fail": true,
+        "max_score": 9,
+        "min_score": 0,
+        "score": 4,
+        "subscores": {
+          "correctness": 10,
+          "coverage": 0,
+          "interactivity": 0,
+          "usefulness": 0
+        }
+      },
+      "reason": "hard fail with no valid widgets and zero interactivity/usefulness",
+      "verdict": "bad",
+      "vid": "1HKrqlZmYwM"
+    },
+    {
+      "expected": {
+        "edu_meter": "1K",
+        "hard_fail": true,
+        "max_score": 48,
+        "min_score": 38,
+        "score": 43,
+        "subscores": {
+          "correctness": 50,
+          "coverage": 0,
+          "interactivity": 83,
+          "usefulness": 27
+        }
+      },
+      "reason": "hard fail for majority incorrect widgets plus missing duration and unverifiable formulas",
+      "verdict": "bad",
+      "vid": "_1b-0Vlmfa4"
+    },
+    {
+      "expected": {
+        "edu_meter": "4K",
+        "hard_fail": false,
+        "max_score": 50,
+        "min_score": 40,
+        "score": 45,
+        "subscores": {
+          "correctness": 56,
+          "coverage": 0,
+          "interactivity": 75,
+          "usefulness": 30
+        }
+      },
+      "reason": "low-scoring non-hard-fail example; no coverage, low usefulness, unverifiable linear plot",
+      "verdict": "bad",
+      "vid": "HXJx8j7JpKY"
     }
-   },
-   "reason": "top-scoring technical lecture; all four widget families, broad key-moment coverage",
-   "verdict": "good",
-   "vid": "kCc8FmEb1nY"
-  },
-  {
-   "expected": {
-    "edu_meter": "7K",
-    "hard_fail": false,
-    "max_score": 81,
-    "min_score": 71,
-    "score": 76,
-    "subscores": {
-     "correctness": 88,
-     "coverage": 46,
-     "interactivity": 100,
-     "usefulness": 55
-    }
-   },
-   "reason": "strong correctness and interactivity; coverage is only partial",
-   "verdict": "good",
-   "vid": "mrKKW3riVIA"
-  },
-  {
-   "expected": {
-    "edu_meter": "7K",
-    "hard_fail": false,
-    "max_score": 80,
-    "min_score": 70,
-    "score": 75,
-    "subscores": {
-     "correctness": 88,
-     "coverage": 0,
-     "interactivity": 100,
-     "usefulness": 80
-    }
-   },
-   "reason": "correct, useful notebook widgets; zero key-moment coverage shows a coverage gap",
-   "verdict": "good",
-   "vid": "ExFWAYXr11s"
-  },
-  {
-   "expected": {
-    "edu_meter": "6K",
-    "hard_fail": false,
-    "max_score": 74,
-    "min_score": 64,
-    "score": 69,
-    "subscores": {
-     "correctness": 72,
-     "coverage": 100,
-     "interactivity": 75,
-     "usefulness": 40
-    }
-   },
-   "reason": "spreadsheet interactivity with full coverage; usefulness is limited",
-   "verdict": "good",
-   "vid": "5IgOP7Lpk5g"
-  },
-  {
-   "expected": {
-    "edu_meter": "6K",
-    "hard_fail": false,
-    "max_score": 69,
-    "min_score": 59,
-    "score": 64,
-    "subscores": {
-     "correctness": 72,
-     "coverage": 28,
-     "interactivity": 100,
-     "usefulness": 45
-    }
-   },
-   "reason": "high interactivity but low coverage and underspecified attention widget",
-   "verdict": "good",
-   "vid": "4Bdc55j80l8"
-  },
-  {
-   "expected": {
-    "edu_meter": "1K",
-    "hard_fail": true,
-    "max_score": 66,
-    "min_score": 56,
-    "score": 61,
-    "subscores": {
-     "correctness": 49,
-     "coverage": 100,
-     "interactivity": 100,
-     "usefulness": 25
-    }
-   },
-   "reason": "hard fail for majority incorrect widgets despite a raw score above 60; mortgage formula errors",
-   "verdict": "bad",
-   "vid": "HLEEwG3dNcg"
-  },
-  {
-   "expected": {
-    "edu_meter": "1K",
-    "hard_fail": true,
-    "max_score": 59,
-    "min_score": 49,
-    "score": 54,
-    "subscores": {
-     "correctness": 40,
-     "coverage": 100,
-     "interactivity": 88,
-     "usefulness": 22
-    }
-   },
-   "reason": "hard fail for majority incorrect widgets; forward_pass stub and no real gradient descent",
-   "verdict": "bad",
-   "vid": "qg4PchTECck"
-  },
-  {
-   "expected": {
-    "edu_meter": "1K",
-    "hard_fail": true,
-    "max_score": 9,
-    "min_score": 0,
-    "score": 4,
-    "subscores": {
-     "correctness": 10,
-     "coverage": 0,
-     "interactivity": 0,
-     "usefulness": 0
-    }
-   },
-   "reason": "hard fail with no valid widgets and zero interactivity/usefulness",
-   "verdict": "bad",
-   "vid": "1HKrqlZmYwM"
-  },
-  {
-   "expected": {
-    "edu_meter": "1K",
-    "hard_fail": true,
-    "max_score": 48,
-    "min_score": 38,
-    "score": 43,
-    "subscores": {
-     "correctness": 50,
-     "coverage": 0,
-     "interactivity": 83,
-     "usefulness": 27
-    }
-   },
-   "reason": "hard fail for majority incorrect widgets plus missing duration and unverifiable formulas",
-   "verdict": "bad",
-   "vid": "_1b-0Vlmfa4"
-  },
-  {
-   "expected": {
-    "edu_meter": "4K",
-    "hard_fail": false,
-    "max_score": 50,
-    "min_score": 40,
-    "score": 45,
-    "subscores": {
-     "correctness": 56,
-     "coverage": 0,
-     "interactivity": 75,
-     "usefulness": 30
-    }
-   },
-   "reason": "low-scoring non-hard-fail example; no coverage, low usefulness, unverifiable linear plot",
-   "verdict": "bad",
-   "vid": "HXJx8j7JpKY"
+  ],
+  "weights": {
+    "correctness": 40,
+    "coverage": 15,
+    "interactivity": 20,
+    "usefulness": 25
   }
- ],
- "weights": {
-  "correctness": 40,
-  "coverage": 15,
-  "interactivity": 20,
-  "usefulness": 25
- }
 }

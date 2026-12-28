@@ -1,36 +1,36 @@
 {
- "created_at": "2026-12-27T01:17:42+00:00",
- "edu_meter": "8K",
- "evidence": {},
- "important_moments": [],
- "input_hash": "",
- "issues": [],
- "judge_calls": 0,
- "judge_model": "glm-5.3-flash",
- "rubric_version": "edu-meter-v2",
- "runtime_ms": 0,
- "score": 83,
- "status": "ok",
- "strengths": [],
- "subscores": {
-  "correctness": 90,
-  "coverage": 83,
-  "interactivity": 90,
-  "usefulness": 67
- },
- "usage": {
-  "completion_tokens": 0,
-  "cost_usd": 0.0,
-  "prompt_tokens": 0,
-  "total_tokens": 0
- },
- "vid": "kCc8FmEb1nY",
- "warnings": [],
- "widgets": {
-  "judged": 0,
-  "sampled": [],
-  "total": 54,
-  "types": {},
-  "valid": 54
- }
+  "created_at": "2026-12-27T01:17:42+00:00",
+  "edu_meter": "8K",
+  "evidence": {},
+  "important_moments": [],
+  "input_hash": "",
+  "issues": [],
+  "judge_calls": 0,
+  "judge_model": "glm-5.3-flash",
+  "rubric_version": "edu-meter-v2",
+  "runtime_ms": 0,
+  "score": 83,
+  "status": "ok",
+  "strengths": [],
+  "subscores": {
+    "correctness": 90,
+    "coverage": 83,
+    "interactivity": 90,
+    "usefulness": 67
+  },
+  "usage": {
+    "completion_tokens": 0,
+    "cost_usd": 0.0,
+    "prompt_tokens": 0,
+    "total_tokens": 0
+  },
+  "vid": "kCc8FmEb1nY",
+  "warnings": [],
+  "widgets": {
+    "judged": 0,
+    "sampled": [],
+    "total": 54,
+    "types": {},
+    "valid": 54
+  }
 }
