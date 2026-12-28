@@ -2,13 +2,16 @@
 from __future__ import annotations
 
 import ast
+import io
 import json
 import math
 import os
 import re
 import subprocess
 import sys
+import tokenize
 from collections.abc import Mapping, Sequence
+from difflib import SequenceMatcher
 from typing import Any, cast
 
 from agent.contracts import (
@@ -23,6 +26,29 @@ from agent.contracts import (
 NOTEBOOK_TIMEOUT_ENV = "KEDU_NOTEBOOK_TIMEOUT_S"
 DEFAULT_NOTEBOOK_TIMEOUT_S = 8.0
 TRANSCRIPT_RADIUS_S = 45.0
+TEACH_SETTLE_S = 2.0
+MIN_WIDGET_TIME_S = 3.0
+TEACH_COVERAGE_THRESHOLD = 0.6
+SPEC_DUPLICATE_THRESHOLD = 0.65
+
+_CLAIM_TOKEN_RE = re.compile(r"[a-z][a-z0-9]*")
+_CLAIM_STOPWORDS = frozenset({
+    "about", "above", "after", "again", "against", "all", "also", "always", "among",
+    "and", "another", "any", "are", "around", "because", "been", "before", "being",
+    "below", "between", "both", "but", "can", "could", "did", "does", "doing", "done",
+    "down", "during", "each", "either", "else", "even", "ever", "every", "few", "for",
+    "from", "further", "had", "has", "have", "having", "here", "her", "hers", "him",
+    "his", "how", "however", "into", "its", "itself", "just", "like", "look", "made",
+    "make", "makes", "many", "may", "more", "most", "much", "must", "near", "need",
+    "neither", "never", "not", "now", "off", "once", "one", "only", "onto", "other",
+    "our", "ours", "out", "over", "own", "per", "same", "see", "she", "should", "show",
+    "shows", "shown", "some", "such", "than", "that", "the", "their", "theirs", "them",
+    "then", "there", "these", "they", "this", "those", "through", "too", "toward",
+    "under", "until", "upon", "use", "used", "uses", "using", "very", "via", "was",
+    "way", "were", "what", "when", "where", "whether", "which", "while", "who", "why",
+    "will", "with", "within", "without", "would", "you", "your", "yours", "based",
+    "showing", "visualize", "visualizes", "visualizing",
+})
 
 _MATH_FUNCTIONS = {
     "abs": "fabs", "acos": "acos", "asin": "asin", "atan": "atan", "atan2": "atan2",
@@ -47,30 +73,10 @@ _PLOT_ATTRS = {
 _NONFINITE_RE = re.compile(r"(?<![\w.])(?:nan|inf|-inf)(?![\w.])", re.IGNORECASE)
 
 NOTEBOOK_RUNNER = "\n".join([
-    "import contextlib, hashlib, io, json, math, sys",
+    "import contextlib, hashlib, io, json, sys",
     "payload = json.load(sys.stdin)",
     "cells = payload['cells']",
     "sliders = payload['sliders']",
-    "slider_names = {s['name'] for s in sliders}",
-    "def summarize(value):",
-    "    if isinstance(value, bool):",
-    "        return value",
-    "    if isinstance(value, (int, float)):",
-    "        if isinstance(value, float) and not math.isfinite(value):",
-    "            return 'nonfinite'",
-    "        return value",
-    "    if isinstance(value, str):",
-    "        return value[:200]",
-    "    if callable(value) or type(value).__name__ == 'module':",
-    "        return None",
-    "    tolist = getattr(value, 'tolist', None)",
-    "    if callable(tolist):",
-    "        try:",
-    "            blob = json.dumps(tolist(), default=str)",
-    "        except Exception:",
-    "            return None",
-    "        return {'shape_repr': len(blob), 'digest': hashlib.sha256(blob.encode()).hexdigest()[:16]}",
-    "    return None",
     "def run(overrides):",
     "    namespace = {'__name__': '__main__', 'dark_mode': True}",
     "    for slider in sliders:",
@@ -104,15 +110,8 @@ NOTEBOOK_RUNNER = "\n".join([
     "        except Exception as exc:",
     "            if error is None:",
     "                error = f'figure: {type(exc).__name__}: {str(exc)[:200]}'",
-    "    values = {}",
-    "    for key, value in namespace.items():",
-    "        if key.startswith('__') or key in slider_names or key == 'dark_mode':",
-    "            continue",
-    "        summary = summarize(value)",
-    "        if summary is not None:",
-    "            values[key] = summary",
     "    return {'stdout': captured.getvalue()[-4000:], 'figures': figures,",
-    "            'error': error, 'values': values}",
+    "            'error': error}",
     "scenarios = {'__baseline__': {}}",
     "for slider in sliders:",
     "    low, high, value = slider['min'], slider['max'], slider['value']",
@@ -154,6 +153,187 @@ def _text_window(transcript: Sequence[Mapping[str, Any]] | None, t: float | None
             if isinstance(text, str) and text.strip():
                 parts.append(text.strip())
     return " ".join(parts)[:1500]
+
+
+def _stem_token(token: str) -> str:
+    if len(token) > 4 and token.endswith("ies"):
+        return token[:-3] + "y"
+    if len(token) > 4 and token.endswith(("ses", "xes", "zes", "ches", "shes")):
+        return token[:-2]
+    if len(token) > 3 and token.endswith("s") and not token.endswith(("ss", "us", "is", "as")):
+        return token[:-1]
+    return token
+
+
+def _tokenize_claim(text: str) -> set[str]:
+    tokens: set[str] = set()
+    for raw in _CLAIM_TOKEN_RE.findall(text.replace("_", " ").lower()):
+        if len(raw) < 3 or raw in _CLAIM_STOPWORDS:
+            continue
+        token = _stem_token(raw)
+        if len(token) >= 3 and token not in _CLAIM_STOPWORDS:
+            tokens.add(token)
+    return tokens
+
+
+def _spec_claim_tokens(spec: Mapping[str, Any]) -> set[str]:
+    parts: list[str] = []
+    for key in ("title", "explanation"):
+        value = spec.get(key)
+        if isinstance(value, str):
+            parts.append(value)
+    params = spec.get("params")
+    if isinstance(params, Mapping):
+        titles = params.get("cell_titles")
+        if isinstance(titles, list):
+            parts.extend(title for title in titles if isinstance(title, str))
+        sliders = params.get("sliders")
+        if isinstance(sliders, list):
+            for item in sliders:
+                if isinstance(item, str):
+                    parts.append(item)
+                elif isinstance(item, Mapping):
+                    name = item.get("name")
+                    if isinstance(name, str):
+                        parts.append(name)
+    return _tokenize_claim(" ".join(parts))
+
+
+def _transcript_cues(
+    transcript: Sequence[Mapping[str, Any]],
+) -> list[tuple[float, float, set[str], str]]:
+    cues: list[tuple[float, float, set[str], str]] = []
+    for cue in transcript:
+        start = cue.get("start")
+        end = cue.get("end", start)
+        text = cue.get("text")
+        if not is_finite_number(start) or not isinstance(text, str):
+            continue
+        start_value = float(start)
+        end_value = float(end) if is_finite_number(end) else start_value
+        if end_value < start_value:
+            end_value = start_value
+        cues.append((start_value, end_value, _tokenize_claim(text), text.strip()))
+    return cues
+
+
+def _teach_requirement(claim_terms: set[str], target_terms: set[str]) -> int:
+    if not target_terms:
+        return len(claim_terms) + 1
+    required = max(1, math.ceil(TEACH_COVERAGE_THRESHOLD * len(target_terms)))
+    if len(claim_terms) >= 2:
+        required = max(required, 2)
+    return required
+
+
+def teach_completion_time(
+    spec: Mapping[str, Any], transcript: Sequence[Mapping[str, Any]] | None, *,
+    settle_s: float = TEACH_SETTLE_S,
+) -> float | None:
+    if transcript is None or len(transcript) == 0:
+        return None
+    claim_terms = _spec_claim_tokens(spec)
+    if not claim_terms:
+        return None
+    cues = _transcript_cues(transcript)
+    if not cues:
+        return None
+    transcript_terms: set[str] = set()
+    for _start, _end, tokens, _text in cues:
+        transcript_terms |= tokens
+    target_terms = claim_terms & transcript_terms
+    required = _teach_requirement(claim_terms, target_terms)
+    if required > len(target_terms):
+        return None
+    matched: set[str] = set()
+    for _start, end, tokens, _text in sorted(cues, key=lambda row: (row[1], row[0])):
+        matched |= tokens & target_terms
+        if len(matched) >= required:
+            return end
+    return None
+
+
+def check_teach_timing(
+    spec: Mapping[str, Any], index: int | None = None, *,
+    transcript: Sequence[Mapping[str, Any]] | None = None,
+    settle_s: float = TEACH_SETTLE_S,
+) -> list[Diagnostic]:
+    if transcript is None or len(transcript) == 0:
+        return []
+    time_value = spec.get("time")
+    if not is_finite_number(time_value):
+        return []
+    t = float(time_value)
+    if t < 0:
+        return []
+    cues = _transcript_cues(transcript)
+    if not cues:
+        return []
+    claim_terms = _spec_claim_tokens(spec)
+    transcript_terms: set[str] = set()
+    for _start, _end, tokens, _text in cues:
+        transcript_terms |= tokens
+    target_terms = claim_terms & transcript_terms
+    required = _teach_requirement(claim_terms, target_terms)
+    cutoff = t - settle_s
+    matched: set[str] = set()
+    prior_completed = False
+    for _start, end, tokens, _text in cues:
+        if end <= cutoff:
+            prior_completed = True
+            matched |= tokens & target_terms
+    completion = teach_completion_time(spec, transcript, settle_s=settle_s)
+    supporting = [cue for cue in cues if cue[2] & (target_terms or claim_terms)]
+    inside = [
+        cue for cue in cues
+        if cue[0] <= t <= cue[1] and cue[2] & (target_terms or claim_terms)
+    ]
+    missing = target_terms - matched
+    if not missing and not target_terms:
+        missing = set()
+    reason: str | None = None
+    message = ""
+    if t < MIN_WIDGET_TIME_S:
+        reason = "below_min_time"
+        message = (
+            f"widget at {t:.2f}s is below the minimum placement time "
+            f"{MIN_WIDGET_TIME_S:.1f}s")
+    elif not prior_completed:
+        reason = "no_prior_cue"
+        message = "widget is placed before any transcript cue has completed"
+    elif inside:
+        reason = "inside_supporting_cue"
+        message = "widget timestamp falls inside a transcript cue that is still teaching the claim"
+    elif required > len(target_terms) or len(matched) < required:
+        reason = "insufficient_coverage"
+        message = (
+            f"widget is placed before the claim's supporting terms have been taught "
+            f"({len(matched)}/{len(target_terms)} matched)")
+    if reason is None:
+        return []
+    snippet_cue = inside[0] if inside else None
+    if snippet_cue is not None:
+        snippet = snippet_cue[3][:240]
+    else:
+        window = _text_window(transcript, t)
+        if window is not None and window.strip():
+            snippet = window[:240]
+        elif supporting:
+            snippet = supporting[0][3][:240]
+        else:
+            snippet = ""
+    evidence: dict[str, Any] = {
+        "time": t,
+        "completion_time": completion,
+        "settle_s": settle_s,
+        "matched_terms": sorted(matched),
+        "missing_terms": sorted(missing if target_terms else claim_terms)[:20],
+        "transcript_snippet": snippet,
+        "reason": reason,
+    }
+    return [_diag(
+        "widget_before_taught", message, index, check="teach_timing", field="time",
+        evidence=evidence)]
 
 
 def _normalize_number(raw: str, decimal: str | None) -> str:
@@ -275,6 +455,8 @@ def check_placement(
                 "transcript window is missing around the widget timestamp", index,
                 severity="error" if len(list(transcript)) == 0 else "warning",
                 check="placement", field="time", evidence={"time": t}))
+        diagnostics.extend(check_teach_timing(
+            spec, index, transcript=transcript))
     return diagnostics
 
 
@@ -658,6 +840,22 @@ def _verify_notebook_static(
     if not isinstance(cells, list) or not cells or not all(
             isinstance(cell, str) and cell.strip() for cell in cells):
         return diagnostics, [], False
+    if len(cells) >= 2:
+        titles = params.get("cell_titles")
+        valid_titles = (
+            isinstance(titles, list)
+            and len(titles) == len(cells)
+            and all(isinstance(title, str) and title.strip() for title in titles)
+        )
+        if not valid_titles:
+            diagnostics.append(_diag(
+                "missing_cell_titles",
+                f"multi-cell notebook requires {len(cells)} matching non-empty cell_titles",
+                index, check="notebook", field="cell_titles",
+                evidence={
+                    "cells": len(cells),
+                    "cell_titles": len(titles) if isinstance(titles, list) else None,
+                }))
     trees: list[ast.Module] = []
     source_text = "\n".join(cells)
     syntax_ok = True
@@ -867,14 +1065,14 @@ def _verify_notebook(
             continue
         changed = any(
             baseline.get(key) != alternate.get(key)
-            for key in ("stdout", "figures", "values")
+            for key in ("stdout", "figures")
         )
         if not changed and not _has_diag(diagnostics, "unbound_control", name):
             diagnostics.append(_diag(
                 "unbound_control",
-                f"changing slider '{name}' does not change notebook output or state",
+                f"changing slider '{name}' does not change printed or plotted output",
                 index, check="notebook", control=name,
-                evidence={"control": name}))
+                evidence={"control": name, "reason": "no_output_effect"}))
     return diagnostics
 
 
@@ -907,6 +1105,142 @@ def _verify_spreadsheet(params: Mapping[str, Any], index: int) -> list[Diagnosti
         diagnostics.append(_diag(
             "empty_spreadsheet", "spreadsheet has no non-empty cell values", index,
             check="spreadsheet", field="cells"))
+    return diagnostics
+
+
+def _jaccard(left: set[str], right: set[str]) -> float:
+    if not left and not right:
+        return 0.0
+    union = left | right
+    if not union:
+        return 0.0
+    return len(left & right) / len(union)
+
+
+def _spec_slider_names(spec: Mapping[str, Any]) -> set[str]:
+    params = spec.get("params")
+    if not isinstance(params, Mapping):
+        return set()
+    raw = params.get("sliders")
+    if not isinstance(raw, list):
+        return set()
+    names: set[str] = set()
+    for item in raw:
+        if isinstance(item, str):
+            names.add(item)
+        elif isinstance(item, Mapping) and isinstance(item.get("name"), str):
+            names.add(item["name"])
+    return names
+
+
+def _strip_python_comments(source: str) -> str:
+    try:
+        tokens = list(tokenize.generate_tokens(io.StringIO(source).readline))
+        kept = [token for token in tokens if token.type != tokenize.COMMENT]
+        return str(tokenize.untokenize(kept))
+    except (tokenize.TokenError, IndentationError, SyntaxError):
+        return re.sub(r"#[^\n]*", "", source)
+
+
+def _spec_code(spec: Mapping[str, Any]) -> str:
+    widget = spec.get("widget")
+    params = spec.get("params")
+    if not isinstance(params, Mapping):
+        return ""
+    if widget == "notebook":
+        cells = params.get("cells")
+        if not isinstance(cells, list):
+            return ""
+        source = "\n".join(cell for cell in cells if isinstance(cell, str))
+        return re.sub(r"\s+", "", _strip_python_comments(source)).lower()
+    if widget == "function_plot":
+        expr = params.get("expr")
+        if not isinstance(expr, str):
+            return ""
+        return re.sub(r"\s+", "", expr).lower()
+    return ""
+
+
+def _code_similarity(left: Mapping[str, Any], right: Mapping[str, Any]) -> float | None:
+    code_left = _spec_code(left)
+    code_right = _spec_code(right)
+    if not code_left and not code_right:
+        return None
+    if not code_left or not code_right:
+        return 0.0
+    if code_left == code_right:
+        return 1.0
+    return SequenceMatcher(None, code_left, code_right).ratio()
+
+
+def _slider_similarity(left: Mapping[str, Any], right: Mapping[str, Any]) -> float | None:
+    names_left = _spec_slider_names(left)
+    names_right = _spec_slider_names(right)
+    if not names_left and not names_right:
+        return None
+    if not names_left or not names_right:
+        return 0.0
+    return _jaccard(names_left, names_right)
+
+
+def spec_similarity(a: Mapping[str, Any], b: Mapping[str, Any]) -> float:
+    claim = _jaccard(_spec_claim_tokens(a), _spec_claim_tokens(b))
+    components: list[tuple[float, float]] = [(claim, 0.55)]
+    code = _code_similarity(a, b)
+    if code is not None:
+        components.append((code, 0.30))
+    slider = _slider_similarity(a, b)
+    if slider is not None:
+        components.append((slider, 0.15))
+    total_weight = sum(weight for _value, weight in components)
+    if total_weight <= 0:
+        return 0.0
+    score = sum(value * weight for value, weight in components) / total_weight
+    kind_a = str(a.get("widget") or "").strip().lower()
+    kind_b = str(b.get("widget") or "").strip().lower()
+    if kind_a and kind_b and kind_a != kind_b:
+        score *= 0.75
+    return max(0.0, min(1.0, score))
+
+
+def specs_are_duplicates(a: Mapping[str, Any], b: Mapping[str, Any]) -> bool:
+    kind_a = str(a.get("widget") or "").strip().lower()
+    kind_b = str(b.get("widget") or "").strip().lower()
+    claim = _jaccard(_spec_claim_tokens(a), _spec_claim_tokens(b))
+    code = _code_similarity(a, b)
+    slider = _slider_similarity(a, b)
+    score = spec_similarity(a, b)
+    if kind_a and kind_a == kind_b:
+        if code is not None and code >= 0.92:
+            return True
+        if claim >= 0.9:
+            return True
+        if claim >= 0.7 and score >= SPEC_DUPLICATE_THRESHOLD:
+            return True
+        if score >= SPEC_DUPLICATE_THRESHOLD and (
+            code is None or code >= 0.6 or (slider is not None and slider >= 0.75)
+        ):
+            return True
+        return False
+    return claim >= 0.9 and score >= SPEC_DUPLICATE_THRESHOLD
+
+
+def find_duplicate_specs(specs: Sequence[Mapping[str, Any]]) -> list[Diagnostic]:
+    diagnostics: list[Diagnostic] = []
+    for later_index, later in enumerate(specs):
+        for earlier_index in range(later_index):
+            earlier = specs[earlier_index]
+            if specs_are_duplicates(earlier, later):
+                similarity = spec_similarity(earlier, later)
+                diagnostics.append(_diag(
+                    "duplicate_widget",
+                    f"widget {later_index} duplicates widget {earlier_index}",
+                    later_index, check="duplicates",
+                    evidence={
+                        "duplicate_of": earlier_index,
+                        "similarity": round(similarity, 4),
+                    }))
+                break
     return diagnostics
 
 
