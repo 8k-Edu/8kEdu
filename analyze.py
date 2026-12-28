@@ -216,7 +216,8 @@ BUILTIN_WIDGETS: dict[str, BuiltinWidget] = {
                 "  annotations and explicit colors.\n"
                 "  For a richer custom interaction you may call display_html(html) inside a cell with a\n"
                 "  self-contained HTML/JS snippet (rendered in a sandboxed iframe — no external scripts\n"
-                "  or network assets); use whichever approach teaches the idea best.\n"
+                "  or network assets); use whichever approach teaches the idea best. Available Python is\n"
+                "  numpy, matplotlib and the standard library; IPython and ipywidgets are NOT installed.\n"
                 "  params.cells is REQUIRED. params.cell_titles is REQUIRED, parallel to cells."
             ),
             params_schema={

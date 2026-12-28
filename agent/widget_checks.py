@@ -421,7 +421,7 @@ def check_claim_grounding(
     return diagnostics
 
 
-_GREEK_MATH_RE = re.compile(r"[\u0370-\u03ff\u2200-\u22ff]+")
+_GREEK_MATH_RE = re.compile(r"[\u0370-\u03ff\u2202\u2211\u221a\u221e\u2248\u2260\u2264\u2265\u2192\u2190\u2194\u00b1]+")
 _RAW_WORD_RE = re.compile(r"[a-z][a-z0-9]+")
 
 
@@ -475,7 +475,8 @@ def check_unintroduced_terms(
                         index, check="audience", field=field_name,
                         evidence={"term": token, "missing": missing}))
             elif not title_case and token[0].isupper() and not sentence_start \
-                    and len(token) >= 4 and token.lower() not in transcript_vocab:
+                    and (len(token) >= 7 or any(ch.isupper() for ch in token[1:])) \
+                    and token.lower() not in transcript_vocab:
                 diagnostics.append(_diag(
                     "unintroduced_term",
                     f"{field_name} uses technical term {token!r} not introduced in the lecture",
