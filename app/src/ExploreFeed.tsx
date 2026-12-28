@@ -125,14 +125,14 @@ function Card({ T, v, narrow, saved, showHn, onSave }: CardProps) {
   const shareTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   useEffect(() => () => { if (shareTimer.current) clearTimeout(shareTimer.current) }, [])
   const watchQuery = `view=library&watch=${encodeURIComponent(v.vid)}`
-  const labQuery = `v=${encodeURIComponent(v.vid)}`
-  const labHref = `${appRoot(location.pathname)}?${labQuery}`
+  const videoQuery = `v=${encodeURIComponent(v.vid)}`
+  const videoHref = `${appRoot(location.pathname)}?${videoQuery}`
   const open = () => go(watchQuery)
-  const openLab = () => go(labQuery)
-  const openLabLink = (e: MouseEvent<HTMLAnchorElement>) => {
+  const openVideo = () => go(videoQuery)
+  const openVideoLink = (e: MouseEvent<HTMLAnchorElement>) => {
     if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return
     e.preventDefault()
-    openLab()
+    openVideo()
   }
   const share = async () => {
     const url = `${location.origin}${appRoot(location.pathname)}?${watchQuery}`
@@ -151,7 +151,7 @@ function Card({ T, v, narrow, saved, showHn, onSave }: CardProps) {
   const media = (
     <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 16,
       minWidth: 0, alignSelf: narrow ? undefined : 'stretch', marginTop: narrow ? 16 : 0 }}>
-      <a href={labHref} onClick={openLabLink} aria-label={`Open ${v.title}`}
+      <a href={videoHref} onClick={openVideoLink} aria-label={`Open ${v.title}`}
         style={{ display: 'block', padding: 0, border: narrow ? 'none' : `1px solid ${T.line}`, borderRadius: 12, overflow: 'hidden',
           cursor: 'pointer', background: 'none', alignSelf: 'stretch' }}>
         <img src={frame(v.vid)} alt="" loading="lazy"
@@ -169,7 +169,7 @@ function Card({ T, v, narrow, saved, showHn, onSave }: CardProps) {
       style={{ background: T.panel, border: `1px solid ${T.line}`, borderRadius: 18, padding: narrow ? 16 : 22,
       display: 'grid', gridTemplateColumns: narrow ? 'minmax(0,1fr)' : 'minmax(0,1fr) 280px', gap: narrow ? 14 : 22 }}>
       <div style={{ minWidth: 0 }}>
-        <a href={labHref} onClick={openLabLink} style={{ background: 'none', border: 'none', padding: 0, textAlign: 'left',
+        <a href={videoHref} onClick={openVideoLink} style={{ background: 'none', border: 'none', padding: 0, textAlign: 'left',
           cursor: 'pointer', color: 'inherit', textDecoration: 'none', display: 'block' }}>
           <h2 style={{ fontSize: narrow ? 19 : 23, lineHeight: 1.25, fontWeight: 780, letterSpacing: '-.02em', margin: 0, color: T.text }}>
             {v.title}

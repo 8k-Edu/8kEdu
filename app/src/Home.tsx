@@ -55,7 +55,7 @@ const CATEGORIES: GalleryCategory[] = [
 const VIDEOS = CATEGORIES.flatMap(c => c.videos.map(v => ({ ...v, tag: c.name })))
 
 const MARKETS: [string, string, string, string, string, string, string, number, string][] = [
-  ['student', '🎓', 'Students', '$400B', 'e-learning', '1.5B learners', 'tonight\'s lab, from tonight\'s lecture', .92, '#79c0ff'],
+  ['student', '🎓', 'Students', '$400B', 'e-learning', '1.5B learners', 'tonight\'s widgets, from tonight\'s lecture', .92, '#79c0ff'],
   ['teacher', '👩‍🏫', 'Teachers', '$160B', 'edtech tools', '85M educators', 'one-click decks, live in class', .55, '#ffab70'],
   ['creator', '✍️', 'Creators', '$250B', 'creator economy', '200M creators', 'one lecture → endless content', .72, '#ff9bce'],
   ['researcher', '🔬', 'Researchers', '$35B', 'research tools', '10M researchers', 'mint the widget you need', .3, '#b48eff'],
@@ -278,11 +278,10 @@ export function Landing({ onOpen }: LandingProps) {
 
 // ————— R2: Community — the remix network —————
 interface CommunityViewProps {
-  onExit: () => void
   onOpen: OpenVideo
 }
 
-export function CommunityView({ onExit, onOpen }: CommunityViewProps) {
+export function CommunityView({ onOpen }: CommunityViewProps) {
   const [T, theme, setTheme] = useTheme()
   const [sort, setSort] = useState<'hot' | 'new'>('hot')
   const [items, setItems] = useState<Artifact[]>([])
@@ -335,10 +334,10 @@ export function CommunityView({ onExit, onOpen }: CommunityViewProps) {
     } catch {}
   }
   return (
-    <div style={{ minHeight: '100vh', background: T.bg, color: T.text }}>
+    <AppShell T={T} theme={theme} setTheme={setTheme}>
       <KitStyles acc={T.acc} />
       <div style={{ maxWidth: 1080, margin: '0 auto', padding: '18px 24px 70px' }}>
-        <SurfaceBar T={T} theme={theme} setTheme={setTheme} onExit={onExit} crumb="community"
+        <SurfaceBar T={T} theme={theme} setTheme={setTheme} crumb="community"
           right={me ? (
             <button onClick={logout} title={`${me.mode === 'cloud' ? 'signed in (cloud identity)' : 'guest — enable Supabase anonymous sign-ins for cloud identity'} · click to sign out`}
               style={{ display: 'flex', alignItems: 'center', gap: 7, background: T.panel, border: `1px solid ${T.line}`, color: T.text, borderRadius: 999, padding: '5px 12px 5px 6px', fontSize: 13, cursor: 'pointer' }}>
@@ -401,7 +400,7 @@ export function CommunityView({ onExit, onOpen }: CommunityViewProps) {
           a remix is just a URL · publish is one tap · <span style={{ color: T.muted }}>{me ? (me.mode === 'cloud' ? `signed in · one vote each (RLS) · ${me.handle}` : `guest · ${me.handle} · enable Supabase anonymous sign-ins for cloud identity`) : 'sign in to vote'}</span>
         </div>
       </div>
-    </div>
+    </AppShell>
   )
 }
 
@@ -465,11 +464,10 @@ function isLearnCourse(value: unknown): value is LearnCourse {
 }
 
 interface LearnViewProps {
-  onExit: () => void
   onOpen: OpenVideo
 }
 
-export function LearnView({ onExit, onOpen }: LearnViewProps) {
+export function LearnView({ onOpen }: LearnViewProps) {
   const [T, theme, setTheme] = useTheme()
   const [stage, setStage] = useState<'intake' | 'paths' | 'course'>('intake')
   const [subject, setSubject] = useState('')
@@ -505,10 +503,10 @@ export function LearnView({ onExit, onOpen }: LearnViewProps) {
     setBusy(false)
   }
 
-  const topbar = <SurfaceBar T={T} theme={theme} setTheme={setTheme} onExit={onExit} crumb="learn" />
+  const topbar = <SurfaceBar T={T} theme={theme} setTheme={setTheme} crumb="learn" />
 
   return (
-    <div style={{ minHeight: '100vh', background: T.bg, color: T.text }}>
+    <AppShell T={T} theme={theme} setTheme={setTheme}>
       <KitStyles acc={T.acc} />
       <div style={{ maxWidth: 900, margin: '0 auto', padding: '18px 24px 70px' }}>
         {topbar}
@@ -624,7 +622,7 @@ export function LearnView({ onExit, onOpen }: LearnViewProps) {
           </motion.div>
         )}
       </div>
-    </div>
+    </AppShell>
   )
 }
 

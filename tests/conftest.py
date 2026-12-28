@@ -43,3 +43,11 @@ def isolated_byok_file(monkeypatch, tmp_path):
     """Held keys may be persisted encrypted; never write into the repo's data/ dir."""
     import serve
     monkeypatch.setattr(serve, "_BYOK_FILE", tmp_path / "data" / ".provider_keys.json")
+
+
+@pytest.fixture(autouse=True)
+def isolated_prefs_file(monkeypatch, tmp_path):
+    """Inference prefs persist server-side; never write into the repo's data/ dir."""
+    import serve
+    monkeypatch.setattr(serve, "_PREFS_FILE", tmp_path / "data" / ".prefs.json")
+    monkeypatch.setattr(serve, "_prefs", {})

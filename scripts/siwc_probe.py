@@ -145,7 +145,7 @@ def main() -> None:
         except Exception as e:  # noqa: BLE001
             print(f"  {slug:<34} rejected it — {siwc.detail(e)[:220]}")
             continue
-        read = [lab for lab in FRAME_LABELS if lab.lower() in reply.lower()]
+        read = [label for label in FRAME_LABELS if label.lower() in reply.lower()]
         print(f"  {slug:<34} ACCEPTED · read {len(read)}/{len(FRAME_LABELS)} labels")
         if len(read) >= 3:
             readers.append(slug)

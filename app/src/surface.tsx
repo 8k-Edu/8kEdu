@@ -286,14 +286,12 @@ interface SurfaceBarProps {
   T: Theme
   theme?: ThemeName
   setTheme?: (theme: ThemeName) => void
-  onExit?: () => void
   back?: { label: string, onClick: () => void }
   crumb?: string
   right?: ReactNode
 }
 
-// Without onExit it is just the page's control strip: the sidebar (Sidebar.tsx) does navigation.
-export function SurfaceBar({ T, theme, setTheme, onExit, back, crumb, right }: SurfaceBarProps) {
+export function SurfaceBar({ T, theme, setTheme, back, crumb, right }: SurfaceBarProps) {
   const link: CSSProperties = { background: T.panel, border: `1px solid ${T.line}`, color: T.text, borderRadius: 999,
     padding: '6px 12px', fontSize: 12.5, cursor: 'pointer' }
   return (
@@ -301,11 +299,6 @@ export function SurfaceBar({ T, theme, setTheme, onExit, back, crumb, right }: S
       {back && <button onClick={back.onClick} style={link}>
         {back.label === 'back' ? '← back' : `← back to ${back.label}`}
       </button>}
-      {onExit && <>
-        <button onClick={onExit} style={link}>← site</button>
-        <button onClick={() => go('view=explore')} style={link}>explore</button>
-        <button onClick={() => go('view=library')} style={link}>library</button>
-      </>}
       {crumb && <span style={{ fontFamily: mono, fontSize: 12, color: T.faint }}>{crumb}</span>}
       <span style={{ marginLeft: 'auto', display: 'flex', gap: 10, alignItems: 'center' }}>
         {right}

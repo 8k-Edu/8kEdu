@@ -296,7 +296,7 @@ const RemixCard = () => (
 
 const SCENES: Scene[] = [
   { key: 'dashboard', C: DashboardCard, title: 'A dashboard you can touch', blurb: 'Every figure in the video becomes a live widget beside the player — drag the matrix, sweep the temperature, watch it recompute.' },
-  { key: 'notebook', C: NotebookCard, title: 'Notebooks with the video\'s own code', blurb: 'The code on screen becomes runnable Python in your browser — sliders wired to the variables. Export to Jupyter for tonight\'s lab.' },
+  { key: 'notebook', C: NotebookCard, title: 'Notebooks with the video\'s own code', blurb: 'The code on screen becomes runnable Python in your browser — sliders wired to the variables. Export to Jupyter from tonight\'s lecture.' },
   { key: 'mindmap', C: MindmapCard, title: 'The lecture\'s concept graph', blurb: 'See how every idea hangs together — one glance instead of two hours of scrubbing.' },
   { key: 'flashcards', C: FlashcardCard, title: 'Flashcards that mint themselves', blurb: 'Key questions extracted per chapter, scheduled for spaced recall. Study the lecture, not your notes.' },
   { key: 'chart', C: ChartCard, title: 'Every plot, re-plotted live', blurb: 'Curves from the whiteboard become interactive charts — with the exact values the speaker used.' },
@@ -434,7 +434,7 @@ interface MarketBGProps {
 
 export function MarketBG({ kind, color }: MarketBGProps) {
   const wrap: CSSProperties = { position: 'absolute', inset: 0, pointerEvents: 'none', overflow: 'hidden', zIndex: 0 }
-  if (kind === 'student') return ( // math drifting up from tonight's lab
+  if (kind === 'student') return ( // math drifting up from tonight's lecture
     <div style={wrap} aria-hidden="true">
       {['∑', '∫', 'π', '∂', 'x²'].map((g, i) => (
         <motion.span key={i}
@@ -501,7 +501,7 @@ export function HowItWorks({ T }: HowItWorksProps) {
       <div style={{ textAlign: 'center' }}>
         <div style={{ fontFamily: mono, fontSize: 12, letterSpacing: '.2em', textTransform: 'uppercase', color: T.acc }}>how it works</div>
         <h2 style={{ fontSize: 'clamp(24px,3.4vw,34px)', color: T.text, letterSpacing: '-.02em', margin: '10px auto 26px', maxWidth: '28ch', textWrap: 'balance' }}>
-          From link to lab in one drop.
+          From link to widgets in one drop.
         </h2>
       </div>
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))', gap: 12 }}>
