@@ -30,6 +30,11 @@
   height: 64px;
 }
 
+.edu-meter--md .edu-meter__dial {
+  width: 124px;
+  height: 124px;
+}
+
 .edu-meter--lg .edu-meter__dial {
   width: 184px;
   height: 184px;
@@ -95,6 +100,11 @@
 .edu-meter--sm .edu-meter__label {
   font-size: 7px;
   letter-spacing: 0.08em;
+}
+
+.edu-meter--md .edu-meter__label {
+  font-size: 9.5px;
+  letter-spacing: 0.16em;
 }
 
 .edu-meter--lg .edu-meter__label {
