@@ -7,6 +7,7 @@ import { appRoot } from './route.js'
 import { sameSearch } from './history.js'
 import { P, Pill, backOr, browserFollowerId, copyText, go, jsonOr, mono, useNarrow, useTheme } from './surface'
 import { prefetchVideo } from './prefetch.js'
+import { readSaved, toggleSaved, writeSaved } from './saved.js'
 import AppShell from './Sidebar'
 
 type Theme = import('./surface').Theme
@@ -38,15 +39,6 @@ const Shell: ComponentType<ShellProps> = AppShell
 
 const API = `${P}/api/catalog`
 const PAGE = 20
-
-const readSaved = (): Set<string> => {
-  try {
-    const raw: unknown = JSON.parse(localStorage.getItem('kedu.saved') || '[]')
-    const saved = new Set<string>()
-    for (const vid of Array.isArray(raw) ? raw : []) if (typeof vid === 'string') saved.add(vid)
-    return saved
-  } catch { return new Set() }
-}
 
 const frame = (vid: string): string => `https://i.ytimg.com/vi/${encodeURIComponent(vid)}/mqdefault.jpg`
 let libraryWarm = false
@@ -427,7 +419,7 @@ export default function ExploreFeed() {
     go(qs.toString())
   }
   const closeFeeds = () => backOr(exploreParams().toString())
-  const [saved, setSaved] = useState(readSaved)
+  const [saved, setSaved] = useState<string[]>(readSaved)
 
   const loadMine = useCallback(() => {
     void jsonOr<Feed[]>(`${API}/feeds?${new URLSearchParams({ follower: me, mine: 'true', limit: '50' })}`, []).then(setMine)
@@ -464,9 +456,8 @@ export default function ExploreFeed() {
   }
 
   const save = (vid: string) => setSaved(s => {
-    const next = new Set(s)
-    next.has(vid) ? next.delete(vid) : next.add(vid)
-    try { localStorage.setItem('kedu.saved', JSON.stringify([...next])) } catch { /* private window */ }
+    const next = toggleSaved(s, vid)
+    writeSaved(next)
     return next
   })
 
@@ -508,7 +499,7 @@ export default function ExploreFeed() {
         {offline && <div style={{ marginTop: 16, color: T.faint }}>The catalog API is offline (KEDU_CATALOG_DB_URL on the server).</div>}
 
         <div style={{ display: 'flex', flexDirection: 'column', gap: 16, marginTop: 18 }}>
-          {items.map(v => <Card key={v.vid} T={T} v={v} narrow={narrow} saved={saved.has(v.vid)} showHn={tab !== 'foryou'} onSave={save} />)}
+          {items.map(v => <Card key={v.vid} T={T} v={v} narrow={narrow} saved={saved.includes(v.vid)} showHn={tab !== 'foryou'} onSave={save} />)}
           {!loading && !items.length && !offline && <div style={{ color: T.faint, padding: '30px 0' }}>Nothing here yet.</div>}
           {loading && <div style={{ color: T.faint, padding: '20px 0' }}>loading…</div>}
           {!loading && !done && items.length > 0 && (

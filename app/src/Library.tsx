@@ -4,6 +4,7 @@ import { appRoot } from './route.js'
 import { backTarget, backText, entryFor } from './history.js'
 import { P, Pill, go, jsonOr, mono, useNarrow, useTheme } from './surface'
 import { prefetchVideo } from './prefetch.js'
+import { SAVED_KEY, readSaved, toggleSaved, writeSaved } from './saved.js'
 import AppShell from './Sidebar'
 
 type Theme = import('./surface').Theme
@@ -39,31 +40,39 @@ const count = (n: number | null | undefined) => ((n ?? 0) >= 1e6 ? `${((n ?? 0) 
 interface VideoCardProps {
   T: Theme
   v: CatalogCard
+  onRemove?: () => void
 }
 
-function VideoCard({ T, v }: VideoCardProps) {
+function VideoCard({ T, v, onRemove }: VideoCardProps) {
   return (
-    <button onClick={() => navigate({ ...params(), watch: v.vid })}
-      onPointerEnter={() => prefetchVideo(v.vid)} onFocus={() => prefetchVideo(v.vid)}
-      style={{ background: 'none', border: 'none', padding: 0, textAlign: 'left', cursor: 'pointer', color: T.text, minWidth: 0 }}>
-      <div style={{ position: 'relative', borderRadius: 10, overflow: 'hidden', border: `1px solid ${T.line}`, aspectRatio: '16/9', background: T.panel }}>
-        <img src={frame(v.vid)} alt="" loading="lazy" style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }} />
-        {v.duration_s && <span style={{ position: 'absolute', right: 6, bottom: 6, background: '#000c', color: '#fff',
-          fontFamily: mono, fontSize: 11, padding: '1px 5px', borderRadius: 4 }}>{duration(v.duration_s)}</span>}
-        {v.transcript === 'done' && <span title="transcript collected: the assistant can read this lecture"
-          style={{ position: 'absolute', left: 6, bottom: 6, background: T.acc, color: T.accText,
-            fontFamily: mono, fontSize: 10, fontWeight: 800, padding: '1px 6px', borderRadius: 4 }}>TRANSCRIPT</span>}
-      </div>
-      <div style={{ fontSize: 13.5, fontWeight: 650, lineHeight: 1.35, marginTop: 8,
-        display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>{v.title}</div>
-      <div style={{ display: 'flex', gap: 6, alignItems: 'center', marginTop: 4, color: T.muted, fontSize: 12 }}>
-        {v.tier && <span style={{ fontFamily: mono, fontWeight: 800, color: TIER_COLOR[v.tier] }}>{v.tier}</span>}
-        <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{v.channel_name}</span>
-        {v.views ? <span style={{ color: T.faint }}>· {count(v.views)} views</span> : null}
-      </div>
-      {v.why && <div style={{ fontSize: 12, color: T.sub, marginTop: 4, lineHeight: 1.45,
-        display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>{v.why}</div>}
-    </button>
+    <div style={{ position: 'relative', minWidth: 0 }}>
+      <button onClick={() => navigate({ ...params(), watch: v.vid })}
+        onPointerEnter={() => prefetchVideo(v.vid)} onFocus={() => prefetchVideo(v.vid)}
+        style={{ background: 'none', border: 'none', padding: 0, textAlign: 'left', cursor: 'pointer', color: T.text, minWidth: 0, width: '100%' }}>
+        <div style={{ position: 'relative', borderRadius: 10, overflow: 'hidden', border: `1px solid ${T.line}`, aspectRatio: '16/9', background: T.panel }}>
+          <img src={frame(v.vid)} alt="" loading="lazy" style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }} />
+          {v.duration_s && <span style={{ position: 'absolute', right: 6, bottom: 6, background: '#000c', color: '#fff',
+            fontFamily: mono, fontSize: 11, padding: '1px 5px', borderRadius: 4 }}>{duration(v.duration_s)}</span>}
+          {v.transcript === 'done' && <span title="transcript collected: the assistant can read this lecture"
+            style={{ position: 'absolute', left: 6, bottom: 6, background: T.acc, color: T.accText,
+              fontFamily: mono, fontSize: 10, fontWeight: 800, padding: '1px 6px', borderRadius: 4 }}>TRANSCRIPT</span>}
+        </div>
+        <div style={{ fontSize: 13.5, fontWeight: 650, lineHeight: 1.35, marginTop: 8,
+          display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>{v.title}</div>
+        <div style={{ display: 'flex', gap: 6, alignItems: 'center', marginTop: 4, color: T.muted, fontSize: 12 }}>
+          {v.tier && <span style={{ fontFamily: mono, fontWeight: 800, color: TIER_COLOR[v.tier] }}>{v.tier}</span>}
+          <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{v.channel_name}</span>
+          {v.views ? <span style={{ color: T.faint }}>· {count(v.views)} views</span> : null}
+        </div>
+        {v.why && <div style={{ fontSize: 12, color: T.sub, marginTop: 4, lineHeight: 1.45,
+          display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>{v.why}</div>}
+      </button>
+      {onRemove && <button onClick={onRemove} title="remove from saved" aria-label={`Remove ${v.title} from saved`}
+        style={{ position: 'absolute', top: 6, left: 6, background: '#000c', color: '#fff', border: 'none',
+          borderRadius: 999, padding: '2px 8px', fontSize: 11, fontWeight: 750, cursor: 'pointer' }}>
+        ★ saved
+      </button>}
+    </div>
   )
 }
 
@@ -215,6 +224,11 @@ export default function Library() {
   const [loadingMore, setLoadingMore] = useState(false)
   const [q, setQ] = useState(p.q || '')
   const src = p.src || 'hackertube'
+  const savedView = Boolean(p.saved)
+  const [savedIds, setSavedIds] = useState<string[]>(readSaved)
+  const [savedCards, setSavedCards] = useState<CatalogCard[] | null>(null)
+  const [savedMissing, setSavedMissing] = useState(0)
+  const savedKey = savedIds.join('|')
 
   useEffect(() => {
     const sync = () => setP(params())
@@ -231,6 +245,36 @@ export default function Library() {
   }, [p.watch])
   useEffect(() => { setQ(p.q || '') }, [p.q])
   useEffect(() => { if (p.watch) window.scrollTo(0, 0) }, [p.watch])
+  useEffect(() => {
+    const onStorage = (e: StorageEvent) => {
+      if (e.key === null || e.key === SAVED_KEY) setSavedIds(readSaved())
+    }
+    addEventListener('storage', onStorage)
+    return () => removeEventListener('storage', onStorage)
+  }, [])
+  useEffect(() => {
+    if (!savedView) return
+    setSavedIds(readSaved())
+  }, [savedView])
+  useEffect(() => {
+    if (!savedView || p.watch) return
+    if (!savedIds.length) {
+      setSavedCards([])
+      setSavedMissing(0)
+      return
+    }
+    let alive = true
+    void Promise.all(savedIds.map(id =>
+      jsonOr<CatalogCard | null>(`${P}/api/catalog/video?vid=${encodeURIComponent(id)}`, null),
+    )).then(rows => {
+      if (!alive) return
+      const cards = rows.filter((r): r is CatalogCard =>
+        !!r && typeof r === 'object' && typeof (r as Partial<CatalogCard>).vid === 'string')
+      setSavedCards(cards)
+      setSavedMissing(savedIds.length - cards.length)
+    })
+    return () => { alive = false }
+  }, [savedView, p.watch, savedKey])
 
   const filters = { source: src, area: p.area, category: p.cat, channel: p.ch, tier: p.tier, q: p.q,
     long: p.long, ready: p.ready, sort: p.sort }
@@ -243,12 +287,12 @@ export default function Library() {
     return `${P}/api/catalog/videos?${u}`
   }
   useEffect(() => {
-    if (p.watch) return
+    if (p.watch || savedView) return
     let alive = true
     setLoadingMore(false)
     void jsonOr<CatalogCard[]>(query(0), []).then(rows => { if (alive) { setVideos(rows); setMore(rows.length === 36) } })
     return () => { alive = false }
-  }, [filterKey, p.watch])
+  }, [filterKey, p.watch, savedView])
   const loadMore = async () => {
     if (loadingMore) return
     const key = filterKeyRef.current
@@ -274,6 +318,18 @@ export default function Library() {
   const tab = (on: boolean): CSSProperties => ({ background: on ? T.text : T.panel, color: on ? T.solid : T.text, border: `1px solid ${T.line}`,
     borderRadius: 999, padding: '6px 14px', fontSize: 13, fontWeight: 700, cursor: 'pointer' })
   const toggle = (k: string) => navigate({ ...p, watch: '', [k]: p[k] ? '' : '1' })
+  const openSaved = () => {
+    if (savedView) setSavedIds(readSaved())
+    else navigate({ saved: '1' })
+  }
+  const removeSaved = (vid: string) => {
+    setSavedIds(current => {
+      const next = toggleSaved(current, vid)
+      writeSaved(next)
+      return next
+    })
+    setSavedCards(cards => cards ? cards.filter(c => c.vid !== vid) : cards)
+  }
   const source = overview?.sources?.find(s => s.id === src)
   const heading = p.ch ? channels.find(c => c.id === p.ch)?.name
     : p.cat ? overview?.areas?.flatMap(a => a.categories).find(c => c.id === p.cat)?.name
@@ -291,13 +347,14 @@ export default function Library() {
           The catalog is offline. Set KEDU_CATALOG_DB_URL and run <code>uv run python -m catalog.importer</code>.</div>}
 
         <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap', marginTop: 22 }}>
-          <button onClick={() => navigate({ src: 'hackertube' })} style={tab(src === 'hackertube')}>HackerTube</button>
-          <button onClick={() => navigate({ src: 'tristantube' })} style={tab(src === 'tristantube')}>TristanTube</button>
-          <button onClick={() => navigate({ src: 'youtube' })} style={tab(src === 'youtube')}>Channels</button>
-          <form onSubmit={e => { e.preventDefault(); navigate({ src, q }) }} style={{ flex: '1 1 260px', display: 'flex' }}>
+          <button onClick={() => navigate({ src: 'hackertube' })} style={tab(!savedView && src === 'hackertube')}>HackerTube</button>
+          <button onClick={() => navigate({ src: 'tristantube' })} style={tab(!savedView && src === 'tristantube')}>TristanTube</button>
+          <button onClick={() => navigate({ src: 'youtube' })} style={tab(!savedView && src === 'youtube')}>Channels</button>
+          <button onClick={openSaved} style={tab(savedView)}>Saved{savedIds.length ? ` (${savedIds.length})` : ''}</button>
+          {!savedView && <form onSubmit={e => { e.preventDefault(); navigate({ src, q }) }} style={{ flex: '1 1 260px', display: 'flex' }}>
             <input value={q} onChange={e => setQ(e.target.value)} placeholder="search titles, channels, topics"
               style={{ flex: 1, background: T.panel, color: T.text, border: `1px solid ${T.line}`, borderRadius: 999, padding: '7px 14px', fontSize: 13 }} />
-          </form>
+          </form>}
           {total > 0 && <span title="transcripts collected so far" style={{ fontFamily: mono, fontSize: 11.5, color: T.faint }}>
             {done.toLocaleString()} / {total.toLocaleString()} transcripts</span>}
         </div>
@@ -305,7 +362,29 @@ export default function Library() {
         {p.watch ? <div style={{ marginTop: 20 }}>
           <button onClick={closeWatch} style={{ ...tab(false), marginBottom: 14 }}>{backText(backFromWatch ?? '?view=library')}</button>
           <Watch T={T} vid={p.watch} narrow={narrow} />
-        </div> : (
+        </div> : savedView ? (
+          <main style={{ minWidth: 0, marginTop: 20 }}>
+            <h1 style={{ fontSize: 'clamp(22px,3vw,30px)', letterSpacing: '-.03em', margin: '0 0 6px' }}>Saved videos</h1>
+            {savedIds.length === 0 ? (
+              <div style={{ marginTop: 24, padding: 24, border: `1px dashed ${T.line}`, borderRadius: 16, color: T.sub, fontSize: 14,
+                display: 'flex', gap: 14, alignItems: 'center', flexWrap: 'wrap' }}>
+                No saved videos yet — save videos from Explore.
+                <button onClick={() => go('view=explore')} style={{ background: T.acc, color: T.accText, border: 'none',
+                  borderRadius: 999, padding: '7px 16px', fontSize: 13, fontWeight: 750, cursor: 'pointer' }}>Explore videos</button>
+              </div>
+            ) : savedCards === null ? (
+              <div style={{ color: T.faint, padding: 30 }}>loading…</div>
+            ) : <>
+              {savedMissing > 0 && <div style={{ fontSize: 12.5, color: T.faint, margin: '4px 0 12px' }}>
+                {savedCards.length === 0 ? 'Saved videos are unavailable right now.'
+                  : `${savedMissing} saved video${savedMissing === 1 ? '' : 's'} unavailable.`}
+              </div>}
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(230px, 1fr))', gap: '22px 16px' }}>
+                {savedCards.map(v => <VideoCard key={v.vid} T={T} v={v} onRemove={() => removeSaved(v.vid)} />)}
+              </div>
+            </>}
+          </main>
+        ) : (
           <div style={{ display: 'grid', gridTemplateColumns: narrow ? '1fr' : '260px minmax(0,1fr)', gap: 24, marginTop: 20, alignItems: 'start' }}>
             {narrow && <details style={{ background: T.panel, border: `1px solid ${T.line}`, borderRadius: 12, padding: '8px 10px' }}>
               <summary style={{ cursor: 'pointer', fontSize: 13, fontWeight: 700 }}>browse {src === 'tristantube' ? 'tiers & channels' : src === 'youtube' ? 'channels' : 'categories'}</summary>
@@ -317,7 +396,7 @@ export default function Library() {
             <main style={{ minWidth: 0 }}>
               <h1 style={{ fontSize: 'clamp(22px,3vw,30px)', letterSpacing: '-.03em', margin: '0 0 6px' }}>{heading}</h1>
               {channel?.blurb && <p style={{ color: T.sub, fontSize: 13.5, lineHeight: 1.6, maxWidth: 820, margin: '0 0 8px' }}>
-                {channel.blurb} <a href={channel.url ?? undefined} target="_blank" rel="noopener" style={{ color: T.muted }}>channel ↗</a></p>}
+                {channel.blurb}{src !== 'youtube' && <> <a href={channel.url ?? undefined} target="_blank" rel="noopener" style={{ color: T.muted }}>channel ↗</a></>}</p>}
               <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', margin: '8px 0 16px' }}>
                 {[['long', 'Longs (40m+)'], ['ready', 'transcript ready']].map(([k, label]) => (
                   <button key={k} onClick={() => toggle(k)} style={{ ...tab(!!p[k]), padding: '4px 11px', fontSize: 12 }}>{label}</button>
@@ -327,7 +406,7 @@ export default function Library() {
                   <option value="best">best first</option><option value="views">most viewed</option>
                   <option value="recent">newest</option><option value="long">longest</option>
                 </select>
-                {source && <span style={{ fontSize: 11.5, color: T.faint }}>
+                {source && src !== 'youtube' && <span style={{ fontSize: 11.5, color: T.faint }}>
                   {source.videos.toLocaleString()} videos · <a href={source.url ?? undefined} target="_blank" rel="noopener" style={{ color: T.faint }}>{source.attribution}</a></span>}
               </div>
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(230px, 1fr))', gap: '22px 16px' }}>

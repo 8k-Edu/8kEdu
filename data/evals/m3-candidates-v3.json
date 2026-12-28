@@ -1,0 +1,310 @@
+{
+  "cohort_version": 3,
+  "cohort": "m3-candidates-v3",
+  "method": "youtube-search-this-week-view-velocity",
+  "generated_at": "2026-12-28T01:45:52+00:00",
+  "selection_window_days": 7,
+  "filters": {
+    "min_views": 1000,
+    "duration_seconds": [
+      180.0,
+      1800.0
+    ],
+    "preferred_youtube_categories": [
+      "Education",
+      "Howto & Style",
+      "Science & Technology"
+    ],
+    "ranking": "view_count / age_hours since upload",
+    "channel_created_before": "2023-01-01T00:00:00+00:00",
+    "category_queries": {
+      "math": [
+        "math",
+        "math explained",
+        "calculus",
+        "linear algebra",
+        "geometry explained",
+        "probability",
+        "statistics explained",
+        "number theory"
+      ],
+      "science": [
+        "physics",
+        "chemistry",
+        "science explained",
+        "biology explained",
+        "astronomy explained",
+        "quantum mechanics",
+        "neuroscience",
+        "climate science"
+      ],
+      "engineering": [
+        "engineering",
+        "mechanical engineering",
+        "electrical engineering",
+        "robotics",
+        "civil engineering",
+        "circuit explained",
+        "aerospace engineering"
+      ],
+      "computer_science": [
+        "computer science",
+        "algorithms",
+        "programming explained",
+        "neural network",
+        "cryptography",
+        "operating system",
+        "machine learning explained",
+        "software engineering"
+      ]
+    }
+  },
+  "excluded_ids": [
+    "1HKrqlZmYwM",
+    "4Bdc55j80l8",
+    "4csuTO7UTMo",
+    "5IgOP7Lpk5g",
+    "6hfOvs8pY1k",
+    "7x8vIvwYzFg",
+    "9-ODDKHRVkA",
+    "991Sw9U9nQU",
+    "CfW845LNObM",
+    "DvTQ7h6-m5I",
+    "EnXb1u9UoBU",
+    "ExFWAYXr11s",
+    "HLEEwG3dNcg",
+    "HXJx8j7JpKY",
+    "NKtR3KpS83w",
+    "Op022xEZDbk",
+    "QL4_4GAWvPs",
+    "ToeioB7tbbQ",
+    "WUvTyaaNkzM",
+    "_1b-0Vlmfa4",
+    "_MoRcYLN-7U",
+    "_yhQg5gFTtQ",
+    "bF4bp-lRbDg",
+    "f8CXG7dS-D0",
+    "hufXoUBiTY0",
+    "jhXCTbFnK8o",
+    "jmmW0F0biz0",
+    "kCc8FmEb1nY",
+    "l8pRSuU81PU",
+    "mrKKW3riVIA",
+    "oLjatOYru1k",
+    "qg4PchTECck",
+    "sMHzfigUxz4"
+  ],
+  "pool_count": 11,
+  "candidates": [
+    {
+      "vid": "Pv1J7eaj8ho",
+      "title": "Physicists Break The Most Famous Rule Of Quantum Physics",
+      "channel": "Sabine Hossenfelder",
+      "channel_id": "UC1yNl2E66ZzKApQdRuTQ4tw",
+      "channel_created_at": "2007-01-13",
+      "category": "science",
+      "query": "physics",
+      "url": "https://www.youtube.com/watch?v=Pv1J7eaj8ho",
+      "published_at": "2026-12-22T16:00:25+00:00",
+      "upload_date": "20261222",
+      "age_hours": 129.76,
+      "view_count": 976232,
+      "views_per_hour": 7523.5,
+      "duration_s": 399.0,
+      "youtube_categories": [
+        "Science & Technology"
+      ],
+      "selection_window_days": 7,
+      "selected_at": "2026-12-28T01:45:52+00:00"
+    },
+    {
+      "vid": "kb2Z0mZryNI",
+      "title": "Local AI Explained - How to Actually Use It",
+      "channel": "Tech With Tim",
+      "channel_id": "UC4JX40jDee_tINbkjycV4Sg",
+      "channel_created_at": "2014-04-22",
+      "category": "computer_science",
+      "query": "programming explained",
+      "url": "https://www.youtube.com/watch?v=kb2Z0mZryNI",
+      "published_at": "2026-12-25T13:00:11+00:00",
+      "upload_date": "20261225",
+      "age_hours": 60.76,
+      "view_count": 90610,
+      "views_per_hour": 1491.2,
+      "duration_s": 1415.0,
+      "youtube_categories": [
+        "Education"
+      ],
+      "selection_window_days": 7,
+      "selected_at": "2026-12-28T01:45:52+00:00"
+    },
+    {
+      "vid": "e1hMUovKO04",
+      "title": "Make 2027 Your BEST Year Yet (Science-Backed)",
+      "channel": "Em on the brain !",
+      "channel_id": "UCq1SlvOJUkkRA0aAFnIW_4A",
+      "channel_created_at": "2016-11-30",
+      "category": "science",
+      "query": "neuroscience",
+      "url": "https://www.youtube.com/watch?v=e1hMUovKO04",
+      "published_at": "2026-12-21T09:07:54+00:00",
+      "upload_date": "20261221",
+      "age_hours": 160.63,
+      "view_count": 173894,
+      "views_per_hour": 1082.6,
+      "duration_s": 1449.0,
+      "youtube_categories": [
+        "Education"
+      ],
+      "selection_window_days": 7,
+      "selected_at": "2026-12-28T01:45:52+00:00"
+    },
+    {
+      "vid": "kiInssG6dwk",
+      "title": "Physics from Symmetry?",
+      "channel": "Mr. Physik Advanced",
+      "channel_id": "UCiF4mK6x0sRiAutuOOJlWCg",
+      "channel_created_at": "2014-11-17",
+      "category": "science",
+      "query": "physics",
+      "url": "https://www.youtube.com/watch?v=kiInssG6dwk",
+      "published_at": "2026-12-23T17:15:19+00:00",
+      "upload_date": "20261223",
+      "age_hours": 104.51,
+      "view_count": 99456,
+      "views_per_hour": 951.6,
+      "duration_s": 1683.0,
+      "youtube_categories": [
+        "Education"
+      ],
+      "selection_window_days": 7,
+      "selected_at": "2026-12-28T01:45:52+00:00"
+    },
+    {
+      "vid": "GYh4DRYlTUU",
+      "title": "You Don't Need 22 Calculus Books. Read These in This Order",
+      "channel": "Gaurav Tiwari",
+      "channel_id": "UCOaDzB9vUty68yEMHPvHXRA",
+      "channel_created_at": "2012-01-22",
+      "category": "math",
+      "query": "calculus",
+      "url": "https://www.youtube.com/watch?v=GYh4DRYlTUU",
+      "published_at": "2026-12-23T18:11:19+00:00",
+      "upload_date": "20261223",
+      "age_hours": 103.58,
+      "view_count": 84714,
+      "views_per_hour": 817.9,
+      "duration_s": 193.0,
+      "youtube_categories": [
+        "Education"
+      ],
+      "selection_window_days": 7,
+      "selected_at": "2026-12-28T01:45:52+00:00"
+    },
+    {
+      "vid": "NxUPdHlJJH0",
+      "title": "ZERO in Chemistry? Watch This Before 1 January \ud83d\ude31 | Score 90+ Class 12 Boards 2027",
+      "channel": "Bharat Panchal - Chemistry Guruji 2.0",
+      "channel_id": "UCZ_sh7Adgm6BqnnK3elBErA",
+      "channel_created_at": "2017-01-31",
+      "category": "science",
+      "query": "chemistry",
+      "url": "https://www.youtube.com/watch?v=NxUPdHlJJH0",
+      "published_at": "2026-12-27T14:51:26+00:00",
+      "upload_date": "20261227",
+      "age_hours": 10.91,
+      "view_count": 5843,
+      "views_per_hour": 535.7,
+      "duration_s": 641.0,
+      "youtube_categories": [
+        "Education"
+      ],
+      "selection_window_days": 7,
+      "selected_at": "2026-12-28T01:45:52+00:00"
+    },
+    {
+      "vid": "chMBm5c963g",
+      "title": "Software Engineers Are Now Switching to DevOps (Here's Why)",
+      "channel": "Mischa van den Burg",
+      "channel_id": "UCDAck-gFPTrgTx_qp59-bQA",
+      "channel_created_at": "2021-10-25",
+      "category": "computer_science",
+      "query": "software engineering",
+      "url": "https://www.youtube.com/watch?v=chMBm5c963g",
+      "published_at": "2026-12-22T14:42:19+00:00",
+      "upload_date": "20261222",
+      "age_hours": 131.06,
+      "view_count": 34430,
+      "views_per_hour": 262.7,
+      "duration_s": 814.0,
+      "youtube_categories": [
+        "Science & Technology"
+      ],
+      "selection_window_days": 7,
+      "selected_at": "2026-12-28T01:45:52+00:00"
+    },
+    {
+      "vid": "wFCtAHtrkCc",
+      "title": "AI Is Better at My Job Than Me. Here's Why I'm Excited.",
+      "channel": "Web Dev Cody",
+      "channel_id": "UCsrVDPJBYeXItETFHG0qzyw",
+      "channel_created_at": "2012-04-22",
+      "category": "computer_science",
+      "query": "software engineering",
+      "url": "https://www.youtube.com/watch?v=wFCtAHtrkCc",
+      "published_at": "2026-12-21T20:09:51+00:00",
+      "upload_date": "20261221",
+      "age_hours": 149.6,
+      "view_count": 29966,
+      "views_per_hour": 200.3,
+      "duration_s": 1094.0,
+      "youtube_categories": [
+        "Education"
+      ],
+      "selection_window_days": 7,
+      "selected_at": "2026-12-28T01:45:52+00:00"
+    },
+    {
+      "vid": "Rzc4uIJ1AWA",
+      "title": "How Matrices Transform Space | Visual Linear Algebra",
+      "channel": "Aion",
+      "channel_id": "UCSMOvF-WRErLci9vVOj0f9A",
+      "channel_created_at": "2014-05-27",
+      "category": "math",
+      "query": "linear algebra",
+      "url": "https://www.youtube.com/watch?v=Rzc4uIJ1AWA",
+      "published_at": "2026-12-22T03:37:22+00:00",
+      "upload_date": "20261222",
+      "age_hours": 142.14,
+      "view_count": 10844,
+      "views_per_hour": 76.3,
+      "duration_s": 969.0,
+      "youtube_categories": [
+        "Education"
+      ],
+      "selection_window_days": 7,
+      "selected_at": "2026-12-28T01:45:52+00:00"
+    },
+    {
+      "vid": "XQkC6OOa6jY",
+      "title": "Quantum Mechanics: How Did We Even Get Here?",
+      "channel": "Physics Gene",
+      "channel_id": "UCiITynNRu0md5KiV1diaVjg",
+      "channel_created_at": "2021-08-31",
+      "category": "science",
+      "query": "quantum mechanics",
+      "url": "https://www.youtube.com/watch?v=XQkC6OOa6jY",
+      "published_at": "2026-12-21T20:45:10+00:00",
+      "upload_date": "20261221",
+      "age_hours": 149.01,
+      "view_count": 8789,
+      "views_per_hour": 59.0,
+      "duration_s": 1021.0,
+      "youtube_categories": [
+        "Science & Technology"
+      ],
+      "selection_window_days": 7,
+      "selected_at": "2026-12-28T01:45:52+00:00"
+    }
+  ]
+}
