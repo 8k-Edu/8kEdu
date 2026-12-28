@@ -1393,7 +1393,7 @@
     "has_concept": true,
     "widget": "function_plot",
     "title": "Linear Layer with ReLU Activation",
-    "explanation": "Visualize how the weight (w) and bias (b) affect the output of a single neuron with a ReLU activation function, which introduces non-linearity to the network.",
+    "explanation": "Visualize how the weight (w) and bias (b) affect the output of a single neuron with a rectifier activation function, which introduces non-linearity to the network.",
     "params": {
       "expr": "Math.max(0, w * x + b)",
       "sliders": [
@@ -1506,7 +1506,7 @@
     "has_concept": true,
     "widget": "function_plot",
     "title": "Linear Layer with ReLU Activation",
-    "explanation": "Visualize how a single neuron with a weight, bias, and ReLU non-linearity transforms its input. one is a space not 100% sure but from",
+    "explanation": "Visualize how a single neuron with a weight, bias, and rectifier non-linearity transforms its input. one is a space not 100% sure but from",
     "params": {
       "expr": "Math.max(0, w * x + b)",
       "sliders": [
@@ -1575,7 +1575,7 @@
     "has_concept": true,
     "widget": "function_plot",
     "title": "Layer Normalization Transform",
-    "explanation": "LayerNorm normalizes features to have a zero mean and unit variance, then scales and shifts them using learnable parameters gamma and beta. allowed to",
+    "explanation": "LayerNorm normalizes features to have a zero mean and unit variance (std), then scales and shifts them using learnable parameters gamma and beta. allowed to",
     "params": {
       "expr": "gamma * (x - mean) / (std + 1e-5) + beta",
       "sliders": [

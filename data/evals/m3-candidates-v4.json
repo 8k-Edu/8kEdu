@@ -1,0 +1,329 @@
+{
+  "cohort_version": 4,
+  "cohort": "m3-candidates-v4",
+  "method": "youtube-search-this-week-view-velocity",
+  "generated_at": "2026-12-28T02:59:14+00:00",
+  "selection_window_days": 7,
+  "filters": {
+    "min_views": 1000,
+    "duration_seconds": [
+      180.0,
+      1800.0
+    ],
+    "preferred_youtube_categories": [
+      "Education",
+      "Howto & Style",
+      "People & Blogs",
+      "Science & Technology"
+    ],
+    "ranking": "view_count / age_hours since upload",
+    "channel_created_before": "2023-01-01T00:00:00+00:00",
+    "category_queries": {
+      "math": [
+        "math",
+        "math explained",
+        "calculus",
+        "linear algebra",
+        "geometry explained",
+        "probability",
+        "statistics explained",
+        "number theory"
+      ],
+      "science": [
+        "physics",
+        "chemistry",
+        "science explained",
+        "biology explained",
+        "astronomy explained",
+        "quantum mechanics",
+        "neuroscience",
+        "climate science"
+      ],
+      "engineering": [
+        "engineering",
+        "mechanical engineering",
+        "electrical engineering",
+        "robotics",
+        "civil engineering",
+        "circuit explained",
+        "aerospace engineering"
+      ],
+      "computer_science": [
+        "computer science",
+        "algorithms",
+        "programming explained",
+        "neural network",
+        "cryptography",
+        "operating system",
+        "machine learning explained",
+        "software engineering"
+      ],
+      "cooking": [
+        "cooking explained",
+        "recipe tutorial",
+        "baking explained",
+        "knife skills",
+        "sauce recipe"
+      ],
+      "real_estate": [
+        "real estate explained",
+        "how to buy a house",
+        "mortgage explained",
+        "rental property",
+        "property investment"
+      ],
+      "personal_finance": [
+        "investing explained",
+        "compound interest explained",
+        "index funds explained",
+        "budgeting explained",
+        "retirement planning"
+      ],
+      "practical_skills": [
+        "home repair",
+        "woodworking beginner",
+        "plumbing explained",
+        "gardening explained",
+        "car maintenance"
+      ]
+    }
+  },
+  "excluded_ids": [
+    "1HKrqlZmYwM",
+    "4Bdc55j80l8",
+    "4csuTO7UTMo",
+    "5IgOP7Lpk5g",
+    "6hfOvs8pY1k",
+    "7x8vIvwYzFg",
+    "9-ODDKHRVkA",
+    "991Sw9U9nQU",
+    "CfW845LNObM",
+    "DvTQ7h6-m5I",
+    "EnXb1u9UoBU",
+    "ExFWAYXr11s",
+    "GYh4DRYlTUU",
+    "HLEEwG3dNcg",
+    "HXJx8j7JpKY",
+    "MwZyfvhHTmk",
+    "NKtR3KpS83w",
+    "NxUPdHlJJH0",
+    "Op022xEZDbk",
+    "Pv1J7eaj8ho",
+    "QL4_4GAWvPs",
+    "Rzc4uIJ1AWA",
+    "ToeioB7tbbQ",
+    "WUvTyaaNkzM",
+    "XQkC6OOa6jY",
+    "_1b-0Vlmfa4",
+    "_MoRcYLN-7U",
+    "_yhQg5gFTtQ",
+    "bF4bp-lRbDg",
+    "chMBm5c963g",
+    "e1hMUovKO04",
+    "f8CXG7dS-D0",
+    "hufXoUBiTY0",
+    "jhXCTbFnK8o",
+    "jmmW0F0biz0",
+    "kCc8FmEb1nY",
+    "kb2Z0mZryNI",
+    "kiInssG6dwk",
+    "l8pRSuU81PU",
+    "mrKKW3riVIA",
+    "oLjatOYru1k",
+    "qg4PchTECck",
+    "sMHzfigUxz4",
+    "wFCtAHtrkCc"
+  ],
+  "pool_count": 9,
+  "candidates": [
+    {
+      "vid": "hzixu_fyAcw",
+      "title": "Spaghetti Meat Sauce & Tomato Sauce Recipe",
+      "channel": "Nino's Home",
+      "channel_id": "UCKetFmtqdh-kn915crdf72A",
+      "channel_created_at": "2017-09-09",
+      "category": "cooking",
+      "query": "sauce recipe",
+      "url": "https://www.youtube.com/watch?v=hzixu_fyAcw",
+      "published_at": "2026-12-23T09:09:59+00:00",
+      "upload_date": "20261223",
+      "age_hours": 113.82,
+      "view_count": 210073,
+      "views_per_hour": 1845.6,
+      "duration_s": 485.0,
+      "youtube_categories": [
+        "Howto & Style"
+      ],
+      "selection_window_days": 7,
+      "selected_at": "2026-12-28T02:59:14+00:00"
+    },
+    {
+      "vid": "D54G6HrVYTA",
+      "title": "AI Comes for Math: Emily Riehl says 2026 has been a 'humbling' experience for many mathematicians",
+      "channel": "Scientific American",
+      "channel_id": "UC_xYMXx_-mAzheKyEtwtCAQ",
+      "channel_created_at": "2008-05-28",
+      "category": "math",
+      "query": "math",
+      "url": "https://www.youtube.com/watch?v=D54G6HrVYTA",
+      "published_at": "2026-12-23T17:54:48+00:00",
+      "upload_date": "20261223",
+      "age_hours": 105.07,
+      "view_count": 103360,
+      "views_per_hour": 983.7,
+      "duration_s": 428.0,
+      "youtube_categories": [
+        "Science & Technology"
+      ],
+      "selection_window_days": 7,
+      "selected_at": "2026-12-28T02:59:14+00:00"
+    },
+    {
+      "vid": "0C7IOkfhJ7w",
+      "title": "Never Buy a Rental Property Before Watching This",
+      "channel": "Heiko Invests",
+      "channel_id": "UCvRbNKrF7xeoV8DKQELmVvQ",
+      "channel_created_at": "2013-05-13",
+      "category": "real_estate",
+      "query": "rental property",
+      "url": "https://www.youtube.com/watch?v=0C7IOkfhJ7w",
+      "published_at": "2026-12-27T10:00:08+00:00",
+      "upload_date": "20261227",
+      "age_hours": 16.99,
+      "view_count": 15664,
+      "views_per_hour": 922.2,
+      "duration_s": 485.0,
+      "youtube_categories": [
+        "Education"
+      ],
+      "selection_window_days": 7,
+      "selected_at": "2026-12-28T02:59:14+00:00"
+    },
+    {
+      "vid": "n9-g-LlRF0E",
+      "title": "Why Big Tech Is Suddenly Racing to Replace Encryption | Threat Wire",
+      "channel": "Hak5",
+      "channel_id": "UC3s0BtrBJpwNDaflRSoiieQ",
+      "channel_created_at": "2005-09-07",
+      "category": "computer_science",
+      "query": "cryptography",
+      "url": "https://www.youtube.com/watch?v=n9-g-LlRF0E",
+      "published_at": "2026-12-24T17:49:05+00:00",
+      "upload_date": "20261224",
+      "age_hours": 81.17,
+      "view_count": 28829,
+      "views_per_hour": 355.2,
+      "duration_s": 334.0,
+      "youtube_categories": [
+        "Science & Technology"
+      ],
+      "selection_window_days": 7,
+      "selected_at": "2026-12-28T02:59:14+00:00"
+    },
+    {
+      "vid": "glSOhcFfEC8",
+      "title": "5 Brutally Smart Retirement Rules From Ebenezer Scrooge",
+      "channel": "Nanalyze",
+      "channel_id": "UCLesNX-Yc1bb7mSMefESgSw",
+      "channel_created_at": "2021-11-15",
+      "category": "personal_finance",
+      "query": "retirement planning",
+      "url": "https://www.youtube.com/watch?v=glSOhcFfEC8",
+      "published_at": "2026-12-25T16:00:13+00:00",
+      "upload_date": "20261225",
+      "age_hours": 58.98,
+      "view_count": 17385,
+      "views_per_hour": 294.7,
+      "duration_s": 803.0,
+      "youtube_categories": [
+        "Education"
+      ],
+      "selection_window_days": 7,
+      "selected_at": "2026-12-28T02:59:14+00:00"
+    },
+    {
+      "vid": "d0W4jDBP30c",
+      "title": "I Love Index Funds, But They Have 5 Hidden Problems You Should Know!",
+      "channel": "Mike's Financial Edge",
+      "channel_id": "UCmSjk6fP05aRC3L4v1r8pcg",
+      "channel_created_at": "2019-12-07",
+      "category": "personal_finance",
+      "query": "index funds explained",
+      "url": "https://www.youtube.com/watch?v=d0W4jDBP30c",
+      "published_at": "2026-12-26T13:00:08+00:00",
+      "upload_date": "20261226",
+      "age_hours": 37.99,
+      "view_count": 10934,
+      "views_per_hour": 287.8,
+      "duration_s": 868.0,
+      "youtube_categories": [
+        "Education"
+      ],
+      "selection_window_days": 7,
+      "selected_at": "2026-12-28T02:59:14+00:00"
+    },
+    {
+      "vid": "d2i8vYCovcU",
+      "title": "The Year of the Plants! \ud83c\udf38 My Gardening (and channel) Plans for 2027",
+      "channel": "Dig, Plant, Water, Repeat",
+      "channel_id": "UC2r2JPFr-m6Q0z2WRiCg7dA",
+      "channel_created_at": "2021-11-26",
+      "category": "practical_skills",
+      "query": "gardening explained",
+      "url": "https://www.youtube.com/watch?v=d2i8vYCovcU",
+      "published_at": "2026-12-23T11:00:23+00:00",
+      "upload_date": "20261223",
+      "age_hours": 111.98,
+      "view_count": 22360,
+      "views_per_hour": 199.7,
+      "duration_s": 613.0,
+      "youtube_categories": [
+        "Howto & Style"
+      ],
+      "selection_window_days": 7,
+      "selected_at": "2026-12-28T02:59:14+00:00"
+    },
+    {
+      "vid": "zdNIe4j__Vk",
+      "title": "Don't Get Caught by the Biggest Trap in Property Investment",
+      "channel": "Steven Leckie",
+      "channel_id": "UC0A_Cq2ZeuOBsPQmCXpyQTw",
+      "channel_created_at": "2019-09-07",
+      "category": "real_estate",
+      "query": "property investment",
+      "url": "https://www.youtube.com/watch?v=zdNIe4j__Vk",
+      "published_at": "2026-12-26T09:45:29+00:00",
+      "upload_date": "20261226",
+      "age_hours": 41.23,
+      "view_count": 1534,
+      "views_per_hour": 37.2,
+      "duration_s": 438.0,
+      "youtube_categories": [
+        "People & Blogs"
+      ],
+      "selection_window_days": 7,
+      "selected_at": "2026-12-28T02:59:14+00:00"
+    },
+    {
+      "vid": "Ogo6cRuDIxo",
+      "title": "Every Circuit Type Explained in 8 Minutes",
+      "channel": "Adem Yavuz",
+      "channel_id": "UCEBDdzcFYYnNwOhIxnUrZ1A",
+      "channel_created_at": "2013-06-30",
+      "category": "engineering",
+      "query": "circuit explained",
+      "url": "https://www.youtube.com/watch?v=Ogo6cRuDIxo",
+      "published_at": "2026-12-26T16:46:43+00:00",
+      "upload_date": "20261226",
+      "age_hours": 34.21,
+      "view_count": 1138,
+      "views_per_hour": 33.3,
+      "duration_s": 454.0,
+      "youtube_categories": [
+        "People & Blogs"
+      ],
+      "selection_window_days": 7,
+      "selected_at": "2026-12-28T02:59:14+00:00"
+    }
+  ]
+}

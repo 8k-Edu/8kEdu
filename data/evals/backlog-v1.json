@@ -162,7 +162,7 @@
           "judge": "edu-meter-judge-v1",
           "key_moments": "edu-meter-keymoments-v1"
         },
-        "rubric_version": "edu-meter-v2",
+        "rubric_version": "edu-meter-v3",
         "structural": {
           "problems": [
             {
@@ -227,7 +227,7 @@
       ],
       "judge_calls": 0,
       "judge_model": "glm-5.3-flash",
-      "rubric_version": "edu-meter-v2",
+      "rubric_version": "edu-meter-v3",
       "runtime_ms": 34,
       "score": 43,
       "status": "ok",
@@ -394,7 +394,7 @@
           "judge": "edu-meter-judge-v1",
           "key_moments": "edu-meter-keymoments-v1"
         },
-        "rubric_version": "edu-meter-v2",
+        "rubric_version": "edu-meter-v3",
         "structural": {
           "problems": [
             {
@@ -448,7 +448,7 @@
       ],
       "judge_calls": 0,
       "judge_model": "glm-5.3-flash",
-      "rubric_version": "edu-meter-v2",
+      "rubric_version": "edu-meter-v3",
       "runtime_ms": 131,
       "score": 54,
       "status": "ok",
@@ -540,7 +540,7 @@
           "judge": "edu-meter-judge-v1",
           "key_moments": "edu-meter-keymoments-v1"
         },
-        "rubric_version": "edu-meter-v2",
+        "rubric_version": "edu-meter-v3",
         "structural": {
           "problems": [
             {
@@ -594,7 +594,7 @@
       ],
       "judge_calls": 0,
       "judge_model": "",
-      "rubric_version": "edu-meter-v2",
+      "rubric_version": "edu-meter-v3",
       "runtime_ms": 1,
       "score": 4,
       "status": "ok",
@@ -751,7 +751,7 @@
           "judge": "edu-meter-judge-v1",
           "key_moments": "edu-meter-keymoments-v1"
         },
-        "rubric_version": "edu-meter-v2",
+        "rubric_version": "edu-meter-v3",
         "structural": {
           "problems": [
             {
@@ -888,7 +888,7 @@
       ],
       "judge_calls": 0,
       "judge_model": "glm-5.3-flash",
-      "rubric_version": "edu-meter-v2",
+      "rubric_version": "edu-meter-v3",
       "runtime_ms": 67,
       "score": 64,
       "status": "ok",
@@ -1163,7 +1163,7 @@
           "judge": "edu-meter-judge-v1",
           "key_moments": "edu-meter-keymoments-v1"
         },
-        "rubric_version": "edu-meter-v2",
+        "rubric_version": "edu-meter-v3",
         "structural": {
           "problems": [],
           "rates": {
@@ -1248,7 +1248,7 @@
       ],
       "judge_calls": 0,
       "judge_model": "glm-5.3-flash",
-      "rubric_version": "edu-meter-v2",
+      "rubric_version": "edu-meter-v3",
       "runtime_ms": 579,
       "score": 69,
       "status": "ok",
@@ -1416,7 +1416,7 @@
           "judge": "edu-meter-judge-v1",
           "key_moments": "edu-meter-keymoments-v1"
         },
-        "rubric_version": "edu-meter-v2",
+        "rubric_version": "edu-meter-v3",
         "structural": {
           "problems": [
             {
@@ -1476,7 +1476,7 @@
       ],
       "judge_calls": 0,
       "judge_model": "glm-5.3-flash",
-      "rubric_version": "edu-meter-v2",
+      "rubric_version": "edu-meter-v3",
       "runtime_ms": 8,
       "score": 53,
       "status": "ok",
@@ -1612,7 +1612,7 @@
           "judge": "edu-meter-judge-v1",
           "key_moments": "edu-meter-keymoments-v1"
         },
-        "rubric_version": "edu-meter-v2",
+        "rubric_version": "edu-meter-v3",
         "structural": {
           "problems": [
             {
@@ -1676,7 +1676,7 @@
       ],
       "judge_calls": 0,
       "judge_model": "glm-5.3-flash",
-      "rubric_version": "edu-meter-v2",
+      "rubric_version": "edu-meter-v3",
       "runtime_ms": 6,
       "score": 44,
       "status": "ok",
@@ -1864,7 +1864,7 @@
           "judge": "edu-meter-judge-v1",
           "key_moments": "edu-meter-keymoments-v1"
         },
-        "rubric_version": "edu-meter-v2",
+        "rubric_version": "edu-meter-v3",
         "structural": {
           "problems": [
             {
@@ -1960,7 +1960,7 @@
       ],
       "judge_calls": 0,
       "judge_model": "glm-5.3-flash",
-      "rubric_version": "edu-meter-v2",
+      "rubric_version": "edu-meter-v3",
       "runtime_ms": 443,
       "score": 63,
       "status": "ok",
@@ -2123,7 +2123,7 @@
           "judge": "edu-meter-judge-v1",
           "key_moments": "edu-meter-keymoments-v1"
         },
-        "rubric_version": "edu-meter-v2",
+        "rubric_version": "edu-meter-v3",
         "structural": {
           "problems": [
             {
@@ -2188,7 +2188,7 @@
       ],
       "judge_calls": 0,
       "judge_model": "glm-5.3-flash",
-      "rubric_version": "edu-meter-v2",
+      "rubric_version": "edu-meter-v3",
       "runtime_ms": 11,
       "score": 38,
       "status": "ok",
@@ -2461,7 +2461,7 @@
           "judge": "edu-meter-judge-v1",
           "key_moments": "edu-meter-keymoments-v1"
         },
-        "rubric_version": "edu-meter-v2",
+        "rubric_version": "edu-meter-v3",
         "structural": {
           "problems": [
             {
@@ -2561,7 +2561,7 @@
       ],
       "judge_calls": 0,
       "judge_model": "glm-5.3-flash",
-      "rubric_version": "edu-meter-v2",
+      "rubric_version": "edu-meter-v3",
       "runtime_ms": 20,
       "score": 50,
       "status": "ok",
@@ -2700,7 +2700,7 @@
           "judge": "edu-meter-judge-v1",
           "key_moments": "edu-meter-keymoments-v1"
         },
-        "rubric_version": "edu-meter-v2",
+        "rubric_version": "edu-meter-v3",
         "structural": {
           "problems": [
             {
@@ -2746,7 +2746,7 @@
       ],
       "judge_calls": 0,
       "judge_model": "glm-5.3-flash",
-      "rubric_version": "edu-meter-v2",
+      "rubric_version": "edu-meter-v3",
       "runtime_ms": 10,
       "score": 75,
       "status": "ok",
@@ -2980,7 +2980,7 @@
           "judge": "edu-meter-judge-v1",
           "key_moments": "edu-meter-keymoments-v1"
         },
-        "rubric_version": "edu-meter-v2",
+        "rubric_version": "edu-meter-v3",
         "structural": {
           "problems": [
             {
@@ -3060,7 +3060,7 @@
       ],
       "judge_calls": 0,
       "judge_model": "glm-5.3-flash",
-      "rubric_version": "edu-meter-v2",
+      "rubric_version": "edu-meter-v3",
       "runtime_ms": 938,
       "score": 61,
       "status": "ok",
@@ -3302,7 +3302,7 @@
           "judge": "edu-meter-judge-v1",
           "key_moments": "edu-meter-keymoments-v1"
         },
-        "rubric_version": "edu-meter-v2",
+        "rubric_version": "edu-meter-v3",
         "structural": {
           "problems": [
             {
@@ -3382,7 +3382,7 @@
       ],
       "judge_calls": 0,
       "judge_model": "glm-5.3-flash",
-      "rubric_version": "edu-meter-v2",
+      "rubric_version": "edu-meter-v3",
       "runtime_ms": 64,
       "score": 64,
       "status": "ok",
@@ -3523,7 +3523,7 @@
           "judge": "edu-meter-judge-v1",
           "key_moments": "edu-meter-keymoments-v1"
         },
-        "rubric_version": "edu-meter-v2",
+        "rubric_version": "edu-meter-v3",
         "structural": {
           "problems": [
             {
@@ -3577,7 +3577,7 @@
       ],
       "judge_calls": 0,
       "judge_model": "glm-5.3-flash",
-      "rubric_version": "edu-meter-v2",
+      "rubric_version": "edu-meter-v3",
       "runtime_ms": 5,
       "score": 45,
       "status": "ok",
@@ -3812,7 +3812,7 @@
           "judge": "edu-meter-judge-v1",
           "key_moments": "edu-meter-keymoments-v1"
         },
-        "rubric_version": "edu-meter-v2",
+        "rubric_version": "edu-meter-v3",
         "structural": {
           "problems": [
             {
@@ -3919,7 +3919,7 @@
       ],
       "judge_calls": 0,
       "judge_model": "glm-5.3-flash",
-      "rubric_version": "edu-meter-v2",
+      "rubric_version": "edu-meter-v3",
       "runtime_ms": 29,
       "score": 67,
       "status": "ok",
@@ -4926,7 +4926,7 @@
           "judge": "edu-meter-judge-v1",
           "key_moments": "edu-meter-keymoments-v1"
         },
-        "rubric_version": "edu-meter-v2",
+        "rubric_version": "edu-meter-v3",
         "structural": {
           "problems": [],
           "rates": {
@@ -5069,7 +5069,7 @@
       ],
       "judge_calls": 0,
       "judge_model": "glm-5.3-flash",
-      "rubric_version": "edu-meter-v2",
+      "rubric_version": "edu-meter-v3",
       "runtime_ms": 89,
       "score": 83,
       "status": "ok",
@@ -5844,7 +5844,7 @@
           "judge": "edu-meter-judge-v1",
           "key_moments": "edu-meter-keymoments-v1"
         },
-        "rubric_version": "edu-meter-v2",
+        "rubric_version": "edu-meter-v3",
         "structural": {
           "problems": [
             {
@@ -6231,7 +6231,7 @@
       ],
       "judge_calls": 0,
       "judge_model": "glm-5.3-flash",
-      "rubric_version": "edu-meter-v2",
+      "rubric_version": "edu-meter-v3",
       "runtime_ms": 356,
       "score": 54,
       "status": "ok",
@@ -6402,7 +6402,7 @@
           "judge": "edu-meter-judge-v1",
           "key_moments": "edu-meter-keymoments-v1"
         },
-        "rubric_version": "edu-meter-v2",
+        "rubric_version": "edu-meter-v3",
         "structural": {
           "problems": [
             {
@@ -6509,7 +6509,7 @@
       ],
       "judge_calls": 0,
       "judge_model": "glm-5.3-flash",
-      "rubric_version": "edu-meter-v2",
+      "rubric_version": "edu-meter-v3",
       "runtime_ms": 4,
       "score": 76,
       "status": "ok",
@@ -6724,7 +6724,7 @@
           "judge": "edu-meter-judge-v1",
           "key_moments": "edu-meter-keymoments-v1"
         },
-        "rubric_version": "edu-meter-v2",
+        "rubric_version": "edu-meter-v3",
         "structural": {
           "problems": [
             {
@@ -6841,7 +6841,7 @@
       ],
       "judge_calls": 0,
       "judge_model": "glm-5.3-flash",
-      "rubric_version": "edu-meter-v2",
+      "rubric_version": "edu-meter-v3",
       "runtime_ms": 7,
       "score": 62,
       "status": "ok",
@@ -6976,7 +6976,7 @@
           "judge": "edu-meter-judge-v1",
           "key_moments": "edu-meter-keymoments-v1"
         },
-        "rubric_version": "edu-meter-v2",
+        "rubric_version": "edu-meter-v3",
         "structural": {
           "problems": [
             {
@@ -7024,7 +7024,7 @@
       ],
       "judge_calls": 0,
       "judge_model": "glm-5.3-flash",
-      "rubric_version": "edu-meter-v2",
+      "rubric_version": "edu-meter-v3",
       "runtime_ms": 6,
       "score": 58,
       "status": "ok",
@@ -7215,7 +7215,7 @@
           "judge": "edu-meter-judge-v1",
           "key_moments": "edu-meter-keymoments-v1"
         },
-        "rubric_version": "edu-meter-v2",
+        "rubric_version": "edu-meter-v3",
         "structural": {
           "problems": [
             {
@@ -7280,7 +7280,7 @@
       ],
       "judge_calls": 0,
       "judge_model": "glm-5.3-flash",
-      "rubric_version": "edu-meter-v2",
+      "rubric_version": "edu-meter-v3",
       "runtime_ms": 5,
       "score": 64,
       "status": "ok",
@@ -7490,7 +7490,7 @@
           "judge": "edu-meter-judge-v1",
           "key_moments": "edu-meter-keymoments-v1"
         },
-        "rubric_version": "edu-meter-v2",
+        "rubric_version": "edu-meter-v3",
         "structural": {
           "problems": [
             {
@@ -7584,7 +7584,7 @@
       ],
       "judge_calls": 0,
       "judge_model": "glm-5.3-flash",
-      "rubric_version": "edu-meter-v2",
+      "rubric_version": "edu-meter-v3",
       "runtime_ms": 3,
       "score": 54,
       "status": "ok",
@@ -7776,7 +7776,7 @@
           "judge": "edu-meter-judge-v1",
           "key_moments": "edu-meter-keymoments-v1"
         },
-        "rubric_version": "edu-meter-v2",
+        "rubric_version": "edu-meter-v3",
         "structural": {
           "problems": [
             {
@@ -7841,7 +7841,7 @@
       ],
       "judge_calls": 0,
       "judge_model": "glm-5.3-flash",
-      "rubric_version": "edu-meter-v2",
+      "rubric_version": "edu-meter-v3",
       "runtime_ms": 5,
       "score": 50,
       "status": "ok",
@@ -7891,7 +7891,7 @@
       }
     }
   ],
-  "rubric_version": "edu-meter-v2",
+  "rubric_version": "edu-meter-v3",
   "summary": {
     "avg_score": 56.3,
     "count": 23,
