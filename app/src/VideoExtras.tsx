@@ -41,7 +41,7 @@ export function RelatedVideos({ T, related }: { T: Theme; related: RelatedVideo[
     <aside aria-label="Recommended videos" style={{
       background: T.panel, border: `1px solid ${T.line}`, borderRadius: 14, padding: 14,
     }}>
-      <div style={{ fontSize: 13.5, fontWeight: 750, marginBottom: 10 }}>The same people also recommend</div>
+      <div style={{ fontSize: 13.5, fontWeight: 750, marginBottom: 10 }}>The same people also liked</div>
       {related.map(r => (
         <a key={r.vid} href={href(r.vid)}
           onClick={e => {
