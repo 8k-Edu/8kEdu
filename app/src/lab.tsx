@@ -5,6 +5,11 @@ import { Modal } from './Modal'
 import { useWidget } from './PluginWidget'
 import { ankiUrl, buildDeckHtml, buildMarkdown, buildNotebook, download } from './exporters.js'
 import { restore, signInGuest, signOut } from './supa.js'
+import {
+  FALLBACK_PLAYBACK_RATES, availableQualityLevels, captionTrackLabel, findActiveCaptionTrack,
+  formatPlaybackRate, isCaptionTrackActive, normalizePlaybackRates, parseActiveCaption,
+  parseCaptionTracks, playerShortcut, qualityLabel,
+} from './player.js'
 import { SignIn } from './SignIn'
 import { ProviderPicker } from './ByokPanel'
 import { useIdentity } from './identity'
@@ -38,6 +43,8 @@ type ExportedConcept = import('./exporters.js').ExportedConcept
 type ChatGPTSession = import('./siwc.js').ChatGPTAuth
 type LabIdentity = Identity | ChatGPTSession
 type TimedWidgetSpec = WidgetSpec & { time: number }
+type CaptionTrack = import('./player.js').CaptionTrack
+type ActiveCaption = import('./player.js').ActiveCaption
 
 interface Engine {
   id: string
@@ -100,6 +107,17 @@ interface PlayerApi {
   unMute?: () => void
   getVolume?: () => number
   setVolume?: (volume: number) => void
+  getPlaybackRate?: () => number
+  setPlaybackRate?: (rate: number) => void
+  getAvailablePlaybackRates?: () => number[]
+  loadModule?: (module: string) => void
+  unloadModule?: (module: string) => void
+  getOption?: (module: string, option: string) => unknown
+  setOption?: (module: string, option: string, value: unknown) => void
+  getAvailableQualityLevels?: () => string[]
+  setPlaybackQualityRange?: (min: string, max: string) => void
+  setPlaybackQuality?: (quality: string) => void
+  getPlaybackQuality?: () => string
 }
 
 interface PlayerEvent { target: PlayerApi; data?: number }
@@ -111,6 +129,8 @@ interface YouTubeApi {
     events?: {
       onReady?: (event: PlayerEvent) => void
       onStateChange?: (event: PlayerEvent) => void
+      onPlaybackRateChange?: (event: PlayerEvent) => void
+      onApiChange?: (event: PlayerEvent) => void
     }
   }) => PlayerApi
 }
@@ -250,10 +270,18 @@ function fileVideoPlayer(
   return api
 }
 
+const sameActiveCaption = (a: ActiveCaption | null, b: ActiveCaption | null): boolean =>
+  a === b || (Boolean(a) && Boolean(b) && a?.languageCode === b?.languageCode && (a?.kind ?? '') === (b?.kind ?? ''))
+
+const sameCaptionTracks = (a: CaptionTrack[], b: CaptionTrack[]): boolean =>
+  a.length === b.length && a.every((track, i) =>
+    track.key === b[i].key && track.displayName === b[i].displayName && track.languageName === b[i].languageName)
+
 function useYouTube(videoId: string, startAt: number): {
   holder: import('react').RefObject<HTMLDivElement | null>
   time: number
   seek: (t: number) => void
+  seekBy: (delta: number) => void
   playerDuration: number | null
   playing: boolean
   muted: boolean
@@ -262,6 +290,18 @@ function useYouTube(videoId: string, startAt: number): {
   pause: () => void
   toggleMute: () => void
   setVolume: (volume: number) => void
+  adjustVolume: (delta: number) => void
+  playbackRate: number
+  playbackRates: number[]
+  setPlaybackRate: (rate: number) => void
+  captionsSupported: boolean
+  captionTracks: CaptionTrack[]
+  activeCaption: ActiveCaption | null
+  setCaptionTrack: (track: CaptionTrack | null) => void
+  toggleCaptions: () => void
+  qualityLevels: string[]
+  quality: string
+  setQuality: (quality: string) => void
 } {
   // The iframe API mounts itself on window, which the DOM lib does not declare.
   const yt = window as Window & { YT?: YouTubeApi; onYouTubeIframeAPIReady?: () => void }
@@ -272,19 +312,49 @@ function useYouTube(videoId: string, startAt: number): {
   const [playing, setPlaying] = useState(false)
   const [muted, setMuted] = useState(false)
   const [volume, setVolumeState] = useState(100)
+  const [playbackRate, setPlaybackRateState] = useState(1)
+  const [playbackRates, setPlaybackRates] = useState<number[]>(FALLBACK_PLAYBACK_RATES)
+  const [captionsSupported, setCaptionsSupported] = useState(false)
+  const [captionTracks, setCaptionTracks] = useState<CaptionTrack[]>([])
+  const [activeCaption, setActiveCaption] = useState<ActiveCaption | null>(null)
+  const [qualityLevels, setQualityLevels] = useState<string[]>([])
+  const [quality, setQualityState] = useState('auto')
   const playerDurationRef = useRef<number | null>(null)
   const seekLockRef = useRef<{ target: number; until: number } | null>(null)
+  const captionLockRef = useRef<{ active: ActiveCaption | null; until: number } | null>(null)
+  const captionTracksRef = useRef<CaptionTrack[]>([])
+  const activeCaptionRef = useRef<ActiveCaption | null>(null)
+  const lastCaptionRef = useRef<string | null>(null)
+  const timeRef = useRef(0)
+  const mutedRef = useRef(false)
+  const volumeRef = useRef(100)
   const playingRef = useRef(false)
   playingRef.current = playing
+  timeRef.current = time
+  mutedRef.current = muted
+  volumeRef.current = volume
+  activeCaptionRef.current = activeCaption
   useEffect(() => {
     let disposed = false
     let durationPolls = 0
+    let captionPolls = 0
     playerDurationRef.current = null
     setPlayerDuration(null)
     setPlaying(false)
     setMuted(false)
     setVolumeState(100)
     seekLockRef.current = null
+    captionLockRef.current = null
+    captionTracksRef.current = []
+    activeCaptionRef.current = null
+    lastCaptionRef.current = null
+    setPlaybackRateState(1)
+    setPlaybackRates(FALLBACK_PLAYBACK_RATES)
+    setCaptionsSupported(false)
+    setCaptionTracks([])
+    setActiveCaption(null)
+    setQualityLevels([])
+    setQualityState('auto')
     const readDuration = (target: PlayerApi | null | undefined = player.current) => {
       const nextDuration = target?.getDuration?.()
       const currentDuration = playerDurationRef.current
@@ -292,6 +362,53 @@ function useYouTube(videoId: string, startAt: number): {
       if (acceptedDuration === currentDuration) return
       playerDurationRef.current = acceptedDuration
       setPlayerDuration(acceptedDuration)
+    }
+    const readRates = (target: PlayerApi | null | undefined = player.current) => {
+      if (!target) return
+      try {
+        setPlaybackRates(prev => {
+          const rates = normalizePlaybackRates(target.getAvailablePlaybackRates?.())
+          return prev.length === rates.length && prev.every((rate, i) => rate === rates[i]) ? prev : rates
+        })
+      } catch { /* the fallback list stays */ }
+      try {
+        const rate = target.getPlaybackRate?.()
+        if (typeof rate === 'number' && Number.isFinite(rate) && rate > 0) setPlaybackRateState(rate)
+      } catch { /* ignore */ }
+    }
+    const readQuality = (target: PlayerApi | null | undefined = player.current) => {
+      if (!target) return
+      const levels = availableQualityLevels(target)
+      setQualityLevels(prev => prev.length === levels.length && prev.every((level, i) => level === levels[i]) ? prev : levels)
+      if (!levels.length) return
+      try {
+        const current = target.getPlaybackQuality?.()
+        if (typeof current === 'string' && current) setQualityState(current)
+      } catch { /* ignore */ }
+    }
+    const readCaptions = (target: PlayerApi | null | undefined = player.current) => {
+      if (!target || typeof target.getOption !== 'function') return
+      let rawTracks: unknown
+      let rawTrack: unknown
+      try {
+        rawTracks = target.getOption('captions', 'tracklist')
+      } catch { return }
+      const tracks = parseCaptionTracks(rawTracks)
+      captionTracksRef.current = tracks
+      setCaptionTracks(prev => sameCaptionTracks(prev, tracks) ? prev : tracks)
+      try {
+        rawTrack = target.getOption('captions', 'track')
+      } catch { return }
+      const detected = parseActiveCaption(rawTrack)
+      const lock = captionLockRef.current
+      if (lock) {
+        if (Date.now() < lock.until) {
+          if (!sameActiveCaption(detected, lock.active)) return
+        }
+        captionLockRef.current = null
+      }
+      activeCaptionRef.current = detected
+      setActiveCaption(prev => sameActiveCaption(prev, detected) ? prev : detected)
     }
     const applyState = (state: number | undefined) => {
       if (state === 1) setPlaying(true)
@@ -316,12 +433,32 @@ function useYouTube(videoId: string, startAt: number): {
           onReady: (event) => {
             readDuration(event.target)
             applyState(event.target.getPlayerState?.())
+            readRates(event.target)
+            readQuality(event.target)
+            const canCaptions = typeof event.target.getOption === 'function' && typeof event.target.setOption === 'function'
+            setCaptionsSupported(canCaptions)
+            if (canCaptions) {
+              try { event.target.loadModule?.('captions') } catch { /* captions stay unavailable */ }
+              readCaptions(event.target)
+            }
             const at = Math.max(0, Math.floor(startAt || 0))
             if (at > 0) event.target.seekTo?.(at, true)
           },
           onStateChange: (event) => {
             applyState(event.data)
-            if (event.data === 1) readDuration(event.target)
+            if (event.data === 1) {
+              readDuration(event.target)
+              readCaptions(event.target)
+            }
+          },
+          onPlaybackRateChange: (event) => {
+            if (typeof event.data === 'number' && Number.isFinite(event.data) && event.data > 0) {
+              setPlaybackRateState(event.data)
+            }
+          },
+          onApiChange: (event) => {
+            readCaptions(event.target)
+            readRates(event.target)
           },
         },
       })
@@ -343,6 +480,7 @@ function useYouTube(videoId: string, startAt: number): {
         const lock = seekLockRef.current
         if (!lock || Date.now() > lock.until || Math.abs(t - lock.target) <= 2) {
           if (lock && Date.now() <= lock.until) seekLockRef.current = null
+          timeRef.current = t
           setTime(t)
         }
       }
@@ -352,6 +490,12 @@ function useYouTube(videoId: string, startAt: number): {
       if (typeof currentVolume === 'number' && Number.isFinite(currentVolume)) setVolumeState(currentVolume)
       durationPolls += 1
       if (!hasTimelineDuration(playerDurationRef.current) || durationPolls % 10 === 0) readDuration()
+      captionPolls += 1
+      if (captionPolls % 2 === 0) {
+        readCaptions(cur)
+        readRates(cur)
+        readQuality(cur)
+      }
     }, 500)
     return () => {
       disposed = true
@@ -363,10 +507,18 @@ function useYouTube(videoId: string, startAt: number): {
   const seek = useCallback((t: number) => {
     if (!Number.isFinite(t)) return
     const clamped = Math.max(0, t)
+    timeRef.current = clamped
     setTime(clamped)
     seekLockRef.current = { target: clamped, until: Date.now() + 1200 }
     player.current?.seekTo?.(clamped, true)
   }, [])
+  const seekBy = useCallback((delta: number) => {
+    if (!Number.isFinite(delta)) return
+    const active = player.current
+    const current = active?.getCurrentTime?.()
+    const base = typeof current === 'number' && Number.isFinite(current) ? current : timeRef.current
+    seek(base + delta)
+  }, [seek])
   const pause = useCallback(() => {
     player.current?.pauseVideo?.()
     setPlaying(false)
@@ -385,25 +537,104 @@ function useYouTube(videoId: string, startAt: number): {
   const toggleMute = useCallback(() => {
     const active = player.current
     if (!active) return
-    const nextMuted = !(active.isMuted?.() ?? muted)
+    const nextMuted = !(active.isMuted?.() ?? mutedRef.current)
     if (nextMuted) active.mute?.()
     else active.unMute?.()
+    mutedRef.current = nextMuted
     setMuted(nextMuted)
-  }, [muted])
+  }, [])
   const setVolume = useCallback((next: number) => {
     const clamped = Math.min(100, Math.max(0, next))
     const active = player.current
     active?.setVolume?.(clamped)
+    volumeRef.current = clamped
     setVolumeState(clamped)
     if (clamped === 0) {
       active?.mute?.()
+      mutedRef.current = true
       setMuted(true)
-    } else if (muted) {
+    } else if (mutedRef.current) {
       active?.unMute?.()
+      mutedRef.current = false
       setMuted(false)
     }
-  }, [muted])
-  return { holder, time, seek, playerDuration, playing, muted, volume, togglePlay, pause, toggleMute, setVolume }
+  }, [])
+  const adjustVolume = useCallback((delta: number) => {
+    if (!Number.isFinite(delta)) return
+    const raw = player.current?.getVolume?.()
+    const base = typeof raw === 'number' && Number.isFinite(raw) ? raw : volumeRef.current
+    setVolume(Math.min(100, Math.max(0, base + delta)))
+  }, [setVolume])
+  const setPlaybackRate = useCallback((rate: number) => {
+    if (!Number.isFinite(rate) || rate <= 0) return
+    const active = player.current
+    if (typeof active?.setPlaybackRate !== 'function') return
+    try { active.setPlaybackRate(rate) } catch { return }
+    setPlaybackRateState(rate)
+  }, [])
+  const setCaptionTrack = useCallback((track: CaptionTrack | null) => {
+    const active = player.current
+    if (!active || typeof active.setOption !== 'function') return
+    if (track && !track.languageCode) return
+    const value = track ? { languageCode: track.languageCode } : {}
+    const apply = (target: PlayerApi): boolean => {
+      if (typeof target.setOption !== 'function') return false
+      try {
+        target.setOption('captions', 'track', value)
+        return true
+      } catch { return false }
+    }
+    let applied = apply(active)
+    if (!applied) {
+      try { active.loadModule?.('captions') } catch { /* ignore */ }
+      applied = apply(active)
+      if (!applied && track) {
+        setTimeout(() => {
+          if (player.current !== active) return
+          try { active.setOption?.('captions', 'track', value) } catch { /* ignore */ }
+        }, 300)
+      }
+    }
+    if (!applied && !track) {
+      try { active.unloadModule?.('captions') } catch { /* ignore */ }
+    }
+    if (track) lastCaptionRef.current = track.key
+    const next = track
+      ? (track.kind ? { languageCode: track.languageCode, kind: track.kind } : { languageCode: track.languageCode })
+      : null
+    activeCaptionRef.current = next
+    setActiveCaption(next)
+    captionLockRef.current = { active: next, until: Date.now() + 1500 }
+  }, [])
+  const toggleCaptions = useCallback(() => {
+    const current = activeCaptionRef.current
+    if (current) {
+      setCaptionTrack(null)
+      return
+    }
+    const tracks = captionTracksRef.current
+    if (!tracks.length) return
+    const previous = lastCaptionRef.current
+    setCaptionTrack((previous && tracks.find(track => track.key === previous)) || tracks[0])
+  }, [setCaptionTrack])
+  const setQuality = useCallback((level: string) => {
+    if (!level) return
+    const active = player.current
+    if (!active) return
+    try {
+      if (typeof active.setPlaybackQualityRange === 'function') active.setPlaybackQualityRange(level, level)
+      else if (typeof active.setPlaybackQuality === 'function') active.setPlaybackQuality(level)
+      else return
+    } catch { return }
+    setQualityState(level)
+  }, [])
+  return {
+    holder, time, seek, seekBy, playerDuration, playing, muted, volume,
+    togglePlay, pause, toggleMute, setVolume, adjustVolume,
+    playbackRate, playbackRates, setPlaybackRate,
+    captionsSupported, captionTracks, activeCaption, setCaptionTrack, toggleCaptions,
+    qualityLevels, quality, setQuality,
+  }
 }
 
 interface ShareModalProps {
@@ -1180,66 +1411,354 @@ interface PlayerControlsProps {
   muted: boolean
   volume: number
   touchMode: boolean
+  playbackRate: number
+  playbackRates: number[]
+  captionsSupported: boolean
+  captionTracks: CaptionTrack[]
+  activeCaption: ActiveCaption | null
+  qualityLevels: string[]
+  quality: string
+  fullscreen: boolean
   onTogglePlay: () => void
   onSeek: (t: number) => void
   onToggleMute: () => void
   onVolume: (v: number) => void
   onToggleTouch: () => void
+  onPlaybackRate: (rate: number) => void
+  onToggleCaptions: () => void
+  onSelectCaption: (track: CaptionTrack | null) => void
+  onQuality: (level: string) => void
+  onToggleFullscreen: () => void
+  onMenuChange: (open: boolean) => void
 }
 
 function PlayerControls({
   T, visible, playing, time, duration, muted, volume, touchMode,
+  playbackRate, playbackRates, captionsSupported, captionTracks, activeCaption,
+  qualityLevels, quality, fullscreen,
   onTogglePlay, onSeek, onToggleMute, onVolume, onToggleTouch,
+  onPlaybackRate, onToggleCaptions, onSelectCaption, onQuality, onToggleFullscreen, onMenuChange,
 }: PlayerControlsProps) {
+  const [openMenu, setOpenMenu] = useState<'settings' | 'captions' | null>(null)
+  const [settingsView, setSettingsView] = useState<'main' | 'speed' | 'captions' | 'quality'>('main')
+  const menuRef = useRef<HTMLDivElement | null>(null)
+  const settingsBtnRef = useRef<HTMLButtonElement | null>(null)
+  const captionsBtnRef = useRef<HTMLButtonElement | null>(null)
+  const returnFocusRef = useRef<HTMLButtonElement | null>(null)
+  const openMenuRef = useRef<'settings' | 'captions' | null>(null)
+
+  const closeMenu = useCallback((refocus: boolean) => {
+    if (openMenuRef.current === null) return
+    openMenuRef.current = null
+    setOpenMenu(null)
+    setSettingsView('main')
+    onMenuChange(false)
+    if (refocus) {
+      const target = returnFocusRef.current
+      returnFocusRef.current = null
+      target?.focus()
+    }
+  }, [onMenuChange])
+
+  const openMenuAt = useCallback((kind: 'settings' | 'captions', trigger: HTMLButtonElement | null) => {
+    returnFocusRef.current = trigger
+    openMenuRef.current = kind
+    setOpenMenu(kind)
+    if (kind === 'settings') setSettingsView('main')
+    onMenuChange(true)
+  }, [onMenuChange])
+
+  useEffect(() => {
+    if (!openMenu) return undefined
+    const onPointerDown = (e: PointerEvent) => {
+      const target = e.target instanceof Node ? e.target : null
+      if (!target) return
+      if (menuRef.current?.contains(target)) return
+      if (settingsBtnRef.current?.contains(target)) return
+      if (captionsBtnRef.current?.contains(target)) return
+      closeMenu(false)
+    }
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return
+      e.preventDefault()
+      e.stopPropagation()
+      closeMenu(true)
+    }
+    document.addEventListener('pointerdown', onPointerDown)
+    document.addEventListener('keydown', onKeyDown)
+    return () => {
+      document.removeEventListener('pointerdown', onPointerDown)
+      document.removeEventListener('keydown', onKeyDown)
+    }
+  }, [openMenu, closeMenu])
+
+  useEffect(() => {
+    if (!openMenu) return
+    const menu = menuRef.current
+    if (!menu) return
+    const checked = menu.querySelector<HTMLButtonElement>('[data-menu-item][aria-checked="true"]:not(:disabled)')
+    const first = menu.querySelector<HTMLButtonElement>('[data-menu-item]:not(:disabled)')
+    ;(checked || first)?.focus()
+  }, [openMenu, settingsView])
+
+  useEffect(() => () => {
+    if (openMenuRef.current === null) return
+    openMenuRef.current = null
+    onMenuChange(false)
+  }, [onMenuChange])
+
   if (!visible) return null
   const seekValue = duration > 0 ? Math.min(Math.max(time, 0), duration) : 0
+  const captionsOn = Boolean(activeCaption)
+  const activeTrack = findActiveCaptionTrack(captionTracks, activeCaption)
+  const captionValue = captionsOn ? (activeTrack ? captionTrackLabel(activeTrack) : activeCaption?.languageCode || 'On') : 'Off'
+  const speedLabel = formatPlaybackRate(playbackRate)
+  const qualityValue = qualityLevels.length ? qualityLabel(quality) : 'Auto'
   const buttonStyle: CSSProperties = {
     background: 'rgba(0,0,0,.45)', color: '#fff', border: '1px solid rgba(255,255,255,.3)',
-    borderRadius: 8, padding: '4px 9px', fontSize: 12.5, lineHeight: 1.4, cursor: 'pointer',
+    borderRadius: 8, padding: '4px 8px', fontSize: 12.5, lineHeight: 1.4, cursor: 'pointer', whiteSpace: 'nowrap',
   }
-  return (
-    <div className="kedu-player-controls" style={{
-      position: 'absolute', left: 0, right: 0, bottom: 0, zIndex: 7,
-      padding: '28px 10px 8px', background: 'linear-gradient(transparent, rgba(0,0,0,.72))',
-      display: 'flex', flexDirection: 'column', gap: 6,
-    }}>
-      <style>{`
-        .kedu-player-ctl:focus-visible,.kedu-player-range:focus-visible{outline:2px solid ${T.acc};outline-offset:2px}
-        .kedu-player-ctl:hover{filter:brightness(1.15)}
-      `}</style>
-      <input type="range" className="kedu-player-range" aria-label="Seek" min={0} max={duration > 0 ? duration : 0}
-        step={0.1} value={seekValue} disabled={duration <= 0}
-        onChange={e => onSeek(Number(e.target.value))}
-        style={{ width: '100%', margin: 0, accentColor: T.acc, cursor: duration > 0 ? 'pointer' : 'default' }} />
-      <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', color: '#fff', fontSize: 12 }}>
-        <button type="button" className="kedu-player-ctl" onClick={onTogglePlay}
-          aria-label={playing ? 'Pause video' : 'Play video'} style={buttonStyle}>
-          {playing ? '❚❚' : '▶'}
-        </button>
-        <span style={{ fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }}>
-          {formatTimelineTime(time)} / {formatTimelineTime(duration)}
+  const activeButtonStyle: CSSProperties = {
+    ...buttonStyle, background: T.acc, color: T.accText, borderColor: T.acc,
+  }
+  const menuItemStyle: CSSProperties = {
+    display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, width: '100%',
+    textAlign: 'left', background: 'transparent', color: 'inherit', border: 'none', borderRadius: 6,
+    padding: '7px 9px', fontSize: 12.5, cursor: 'pointer', fontFamily: 'inherit',
+  }
+  const menuHeadingStyle: CSSProperties = {
+    fontSize: 10.5, fontWeight: 700, letterSpacing: '.08em', textTransform: 'uppercase',
+    color: 'rgba(255,255,255,.55)', padding: '5px 9px 3px',
+  }
+
+  const onMenuKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp' && e.key !== 'Home' && e.key !== 'End') return
+    const items = Array.from(e.currentTarget.querySelectorAll<HTMLButtonElement>('[data-menu-item]:not(:disabled)'))
+    if (!items.length) return
+    e.preventDefault()
+    const current = document.activeElement instanceof HTMLButtonElement ? items.indexOf(document.activeElement) : -1
+    if (e.key === 'Home') { items[0]?.focus(); return }
+    if (e.key === 'End') { items[items.length - 1]?.focus(); return }
+    const step = e.key === 'ArrowDown' ? 1 : -1
+    const next = current < 0 ? 0 : (current + step + items.length) % items.length
+    items[next]?.focus()
+  }
+
+  const renderCaptionItems = () => (
+    <>
+      <button type="button" role="menuitemradio" aria-checked={!captionsOn} data-menu-item
+        className="kedu-player-menu-item"
+        onClick={() => { onSelectCaption(null); closeMenu(true) }} style={menuItemStyle}>
+        <span>Off</span>
+        {!captionsOn && <span aria-hidden="true">✓</span>}
+      </button>
+      {!captionTracks.length && (
+        <div role="menuitem" aria-disabled="true" style={{ ...menuItemStyle, cursor: 'default', opacity: .6 }}>
+          No captions available
+        </div>
+      )}
+      {captionTracks.map(track => {
+        const selected = isCaptionTrackActive(captionTracks, activeCaption, track)
+        return (
+          <button key={track.key} type="button" role="menuitemradio" aria-checked={selected} data-menu-item
+            className="kedu-player-menu-item"
+            onClick={() => { onSelectCaption(track); closeMenu(true) }} style={menuItemStyle}>
+            <span style={{ display: 'flex', flexDirection: 'column', gap: 1, minWidth: 0 }}>
+              <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                {captionTrackLabel(track)}
+              </span>
+              <span style={{ fontSize: 10.5, opacity: .65 }}>
+                {track.languageCode}{track.kind === 'asr' ? ' · auto-generated' : ''}
+              </span>
+            </span>
+            {selected && <span aria-hidden="true">✓</span>}
+          </button>
+        )
+      })}
+    </>
+  )
+
+  const renderBack = (title: string) => (
+    <button type="button" role="menuitem" data-menu-item className="kedu-player-menu-item"
+      onClick={() => setSettingsView('main')} style={{ ...menuItemStyle, fontWeight: 600 }}>
+      <span aria-hidden="true">‹</span>
+      <span style={{ flex: 1, marginLeft: 4 }}>{title}</span>
+    </button>
+  )
+
+  const renderSettingsMain = () => (
+    <>
+      <div style={menuHeadingStyle}>Settings</div>
+      <button type="button" role="menuitem" data-menu-item className="kedu-player-menu-item"
+        onClick={() => setSettingsView('speed')} style={menuItemStyle}>
+        <span>Playback speed</span>
+        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, opacity: .85 }}>
+          {speedLabel}<span aria-hidden="true">›</span>
         </span>
-        <button type="button" className="kedu-player-ctl" onClick={onToggleMute}
-          aria-label={muted ? 'Unmute' : 'Mute'} style={buttonStyle}>
-          {muted || volume === 0 ? '🔇' : '🔊'}
+      </button>
+      <button type="button" role="menuitem" data-menu-item disabled={!captionsSupported}
+        className="kedu-player-menu-item"
+        onClick={() => setSettingsView('captions')}
+        style={{ ...menuItemStyle, ...(!captionsSupported ? { opacity: .5, cursor: 'default' } : {}) }}>
+        <span>Captions</span>
+        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, opacity: .85 }}>
+          {captionsSupported ? captionValue : 'Unavailable'}<span aria-hidden="true">›</span>
+        </span>
+      </button>
+      {qualityLevels.length ? (
+        <button type="button" role="menuitem" data-menu-item className="kedu-player-menu-item"
+          onClick={() => setSettingsView('quality')} style={menuItemStyle}>
+          <span>Quality</span>
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, opacity: .85 }}>
+            {qualityValue}<span aria-hidden="true">›</span>
+          </span>
         </button>
-        <input type="range" className="kedu-player-range" aria-label="Volume" min={0} max={100} step={1}
-          value={muted ? 0 : Math.round(volume)}
-          onChange={e => onVolume(Number(e.target.value))}
-          style={{ width: 58, margin: 0, accentColor: T.acc, cursor: 'pointer' }} />
-        <span style={{ flex: 1 }} />
-        <button type="button" className="kedu-player-ctl" onClick={onToggleTouch}
-          aria-label={touchMode ? 'Finish touching the screen' : 'Touch the screen to ask about a region'}
-          style={{
-            ...buttonStyle,
-            background: touchMode ? T.acc : buttonStyle.background,
-            color: touchMode ? T.accText : '#fff',
-            borderColor: touchMode ? T.acc : 'rgba(255,255,255,.3)',
-          }}>
-          {touchMode ? '✕ done' : '🎯 touch the screen'}
-        </button>
+      ) : (
+        <div role="menuitem" aria-disabled="true" style={{ ...menuItemStyle, cursor: 'default' }}>
+          <span>Quality</span>
+          <span style={{ opacity: .7 }}>Auto</span>
+        </div>
+      )}
+    </>
+  )
+
+  const renderSettingsMenu = () => {
+    if (settingsView === 'speed') {
+      return (
+        <>
+          {renderBack('Playback speed')}
+          {playbackRates.map(rate => {
+            const selected = Math.abs(rate - playbackRate) < 0.001
+            return (
+              <button key={rate} type="button" role="menuitemradio" aria-checked={selected} data-menu-item
+                className="kedu-player-menu-item"
+                onClick={() => { onPlaybackRate(rate); closeMenu(true) }} style={menuItemStyle}>
+                <span>{formatPlaybackRate(rate)}</span>
+                {selected && <span aria-hidden="true">✓</span>}
+              </button>
+            )
+          })}
+        </>
+      )
+    }
+    if (settingsView === 'captions') {
+      return <>{renderBack('Captions')}{renderCaptionItems()}</>
+    }
+    if (settingsView === 'quality' && qualityLevels.length) {
+      return (
+        <>
+          {renderBack('Quality')}
+          {qualityLevels.map(level => {
+            const selected = quality === level
+            return (
+              <button key={level} type="button" role="menuitemradio" aria-checked={selected} data-menu-item
+                className="kedu-player-menu-item"
+                onClick={() => { onQuality(level); closeMenu(true) }} style={menuItemStyle}>
+                <span>{qualityLabel(level)}</span>
+                {selected && <span aria-hidden="true">✓</span>}
+              </button>
+            )
+          })}
+        </>
+      )
+    }
+    return renderSettingsMain()
+  }
+
+  return (
+    <>
+      <div className="kedu-player-controls" style={{
+        position: 'absolute', left: 0, right: 0, bottom: 0, zIndex: 7,
+        padding: '28px 10px 8px', background: 'linear-gradient(transparent, rgba(0,0,0,.72))',
+        display: 'flex', flexDirection: 'column', gap: 6, minWidth: 0,
+      }}>
+        <style>{`
+          .kedu-player-ctl:focus-visible,.kedu-player-range:focus-visible,.kedu-player-menu-item:focus-visible{outline:2px solid ${T.acc};outline-offset:2px}
+          .kedu-player-ctl:hover:not(:disabled){filter:brightness(1.15)}
+          .kedu-player-ctl:disabled{opacity:.45;cursor:default}
+          .kedu-player-menu-item:hover:not(:disabled){background:rgba(255,255,255,.14)}
+        `}</style>
+        <input type="range" className="kedu-player-range" aria-label="Seek" min={0} max={duration > 0 ? duration : 0}
+          step={0.1} value={seekValue} disabled={duration <= 0}
+          onChange={e => onSeek(Number(e.target.value))}
+          style={{ width: '100%', margin: 0, accentColor: T.acc, cursor: duration > 0 ? 'pointer' : 'default' }} />
+        <div style={{ display: 'flex', alignItems: 'center', gap: 6, rowGap: 6, flexWrap: 'wrap', color: '#fff', fontSize: 12, minWidth: 0 }}>
+          <button type="button" className="kedu-player-ctl" onClick={onTogglePlay}
+            aria-label={playing ? 'Pause video' : 'Play video'} title={playing ? 'Pause (k)' : 'Play (k)'} style={buttonStyle}>
+            {playing ? '❚❚' : '▶'}
+          </button>
+          <span style={{ fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }}>
+            {formatTimelineTime(time)} / {formatTimelineTime(duration)}
+          </span>
+          <button type="button" className="kedu-player-ctl" onClick={onToggleMute}
+            aria-label={muted ? 'Unmute' : 'Mute'} title={muted ? 'Unmute (m)' : 'Mute (m)'} style={buttonStyle}>
+            {muted || volume === 0 ? '🔇' : '🔊'}
+          </button>
+          <input type="range" className="kedu-player-range" aria-label="Volume" title="Volume" min={0} max={100} step={1}
+            value={muted ? 0 : Math.round(volume)}
+            onChange={e => onVolume(Number(e.target.value))}
+            style={{ width: 56, margin: 0, accentColor: T.acc, cursor: 'pointer' }} />
+          <span style={{ flex: '1 1 8px', minWidth: 0 }} />
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, flexWrap: 'wrap', rowGap: 6, minWidth: 0 }}>
+            <button type="button" className="kedu-player-ctl" onClick={onToggleTouch}
+              aria-label={touchMode ? 'Finish touching the screen' : 'Touch the screen to ask about a region'}
+              title={touchMode ? 'Finish touching the screen' : 'Touch the screen to ask about a region'}
+              style={touchMode ? activeButtonStyle : buttonStyle}>
+              {touchMode ? '✕ done' : '🎯 touch the screen'}
+            </button>
+            <span style={{ display: 'inline-flex', alignItems: 'center' }}>
+              <button type="button" className="kedu-player-ctl" onClick={onToggleCaptions}
+                disabled={!captionsSupported}
+                aria-label={captionsOn ? 'Turn captions off' : 'Turn captions on'}
+                aria-pressed={captionsOn} title="Captions (c)"
+                style={{
+                  ...(captionsOn ? activeButtonStyle : buttonStyle),
+                  borderTopRightRadius: 0, borderBottomRightRadius: 0,
+                }}>
+                CC
+              </button>
+              <button type="button" ref={captionsBtnRef} className="kedu-player-ctl"
+                disabled={!captionsSupported}
+                onClick={() => openMenu === 'captions' ? closeMenu(false) : openMenuAt('captions', captionsBtnRef.current)}
+                aria-label="Caption language" title="Caption language"
+                aria-haspopup="menu" aria-expanded={openMenu === 'captions'} aria-controls="kedu-player-menu"
+                style={{
+                  ...buttonStyle, padding: '4px 5px', marginLeft: -1,
+                  borderTopLeftRadius: 0, borderBottomLeftRadius: 0,
+                }}>
+                ▾
+              </button>
+            </span>
+            <button type="button" ref={settingsBtnRef} className="kedu-player-ctl"
+              onClick={() => openMenu === 'settings' ? closeMenu(false) : openMenuAt('settings', settingsBtnRef.current)}
+              aria-label="Settings" title="Settings"
+              aria-haspopup="menu" aria-expanded={openMenu === 'settings'} aria-controls="kedu-player-menu"
+              style={buttonStyle}>
+              ⚙ {speedLabel}
+            </button>
+            <button type="button" className="kedu-player-ctl" onClick={onToggleFullscreen}
+              aria-label={fullscreen ? 'Exit full screen' : 'Full screen'}
+              title={fullscreen ? 'Exit full screen (f)' : 'Full screen (f)'} style={buttonStyle}>
+              {fullscreen ? '⤡' : '⤢'}
+            </button>
+          </span>
+        </div>
       </div>
-    </div>
+      {openMenu && (
+        <div ref={menuRef} id="kedu-player-menu" role="menu"
+          aria-label={openMenu === 'settings' ? 'Settings' : 'Captions'}
+          onKeyDown={onMenuKeyDown}
+          style={{
+            position: 'absolute', right: 8, bottom: 88, zIndex: 8,
+            width: 232, maxWidth: 'calc(100% - 16px)', maxHeight: 'calc(100% - 96px)', overflowY: 'auto',
+            background: 'rgba(20,20,20,.96)', color: '#fff', border: '1px solid rgba(255,255,255,.18)',
+            borderRadius: 10, padding: 6, boxShadow: '0 10px 30px rgba(0,0,0,.55)',
+            display: 'flex', flexDirection: 'column', gap: 1,
+          }}>
+          {openMenu === 'settings' ? renderSettingsMenu() : renderCaptionItems()}
+        </div>
+      )}
+    </>
   )
 }
 
@@ -1276,34 +1795,74 @@ export function Lecture({ videoId, role }: LectureProps) {
   // `?t=` is how the extension hands over the moment a widget was minted from.
   const [linkedTime] = useState(() => Number(new URLSearchParams(location.search).get('t')) || 0)
   const {
-    holder, time, seek, playerDuration, playing, muted, volume,
-    togglePlay, pause, toggleMute, setVolume,
+    holder, time, seek, seekBy, playerDuration, playing, muted, volume,
+    togglePlay, pause, toggleMute, setVolume, adjustVolume,
+    playbackRate, playbackRates, setPlaybackRate,
+    captionsSupported, captionTracks, activeCaption, setCaptionTrack, toggleCaptions,
+    qualityLevels, quality, setQuality,
   } = useYouTube(videoId, linkedTime)
   const uploadVideo = isUpload(videoId)
   const playerBoxRef = useRef<HTMLDivElement | null>(null)
   const [controlsVisible, setControlsVisible] = useState(true)
+  const [fullscreen, setFullscreen] = useState(false)
   const hideTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const playingRef = useRef(playing)
   playingRef.current = playing
   const pointerTypeRef = useRef('mouse')
+  const playerMenuOpen = useRef(false)
+  const skipSurfaceClick = useRef(false)
   const revealControls = useCallback((autoHide: boolean) => {
     setControlsVisible(true)
     if (hideTimer.current) clearTimeout(hideTimer.current)
     hideTimer.current = autoHide ? setTimeout(() => setControlsVisible(false), 2500) : null
   }, [])
-  const keyboardFocusInside = () => {
+  const keyboardFocusInside = useCallback(() => {
     const el = document.activeElement
     return el instanceof HTMLElement && Boolean(playerBoxRef.current?.contains(el)) && el.matches(':focus-visible')
-  }
-  const shouldAutoHide = () => playingRef.current && !keyboardFocusInside()
+  }, [])
+  const shouldAutoHide = useCallback(
+    () => playingRef.current && !keyboardFocusInside() && !playerMenuOpen.current,
+    [keyboardFocusInside],
+  )
+  const onPlayerMenuChange = useCallback((open: boolean) => {
+    playerMenuOpen.current = open
+    if (open) {
+      if (hideTimer.current) { clearTimeout(hideTimer.current); hideTimer.current = null }
+      setControlsVisible(true)
+    } else {
+      revealControls(shouldAutoHide())
+    }
+  }, [revealControls, shouldAutoHide])
   useEffect(() => {
     if (!uploadVideo) revealControls(shouldAutoHide())
     return undefined
-  }, [playing, revealControls, uploadVideo])
+  }, [playing, fullscreen, revealControls, shouldAutoHide, uploadVideo])
   useEffect(() => () => {
     if (hideTimer.current) { clearTimeout(hideTimer.current); hideTimer.current = null }
   }, [])
+  useEffect(() => {
+    const sync = () => setFullscreen(document.fullscreenElement === playerBoxRef.current)
+    sync()
+    document.addEventListener('fullscreenchange', sync)
+    return () => document.removeEventListener('fullscreenchange', sync)
+  }, [])
+  const toggleFullscreen = useCallback(() => {
+    const box = playerBoxRef.current
+    if (!box) return
+    if (document.fullscreenElement === box) {
+      try {
+        void document.exitFullscreen().catch(() => {})
+      } catch { /* ignore */ }
+      return
+    }
+    if (typeof box.requestFullscreen !== 'function') return
+    try {
+      void box.requestFullscreen().catch(() => {})
+    } catch { /* ignore */ }
+  }, [])
   const onSurfaceClick = () => {
+    if (skipSurfaceClick.current) { skipSurfaceClick.current = false; return }
+    playerBoxRef.current?.focus({ preventScroll: true })
     if (pointerTypeRef.current === 'touch') {
       revealControls(shouldAutoHide())
       return
@@ -1330,6 +1889,25 @@ export function Lecture({ videoId, role }: LectureProps) {
     }),
     [metadata?.duration, playerDuration, cues, chapters],
   )
+  const handlePlayerKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    if (uploadVideo) return
+    const target = e.target instanceof Element ? e.target : null
+    if (target?.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"]), [role="menu"]')) return
+    if ((e.key === ' ' || e.key === 'Spacebar' || e.key === 'Space' || e.key === 'Enter') &&
+      target?.closest('button, a, [role="menuitem"], [role="menuitemradio"]')) return
+    const action = playerShortcut(e.key, e)
+    if (!action) return
+    e.preventDefault()
+    switch (action.type) {
+      case 'togglePlay': togglePlay(); break
+      case 'seekBy': seekBy(action.seconds); break
+      case 'volumeBy': adjustVolume(action.delta); break
+      case 'toggleMute': toggleMute(); break
+      case 'toggleFullscreen': toggleFullscreen(); break
+      case 'toggleCaptions': toggleCaptions(); break
+      case 'seekPercent': if (duration && duration > 0) seek(duration * action.percent / 100); break
+    }
+  }
   const meta = CATALOG.find(v => v.id === videoId)
   const title = meta?.title || catalogCard?.title || metadata?.title || metadata?.filename || ''
   const channel = meta?.channel || catalogCard?.channel_name || metadata?.channel || ''
@@ -1846,9 +2424,17 @@ export function Lecture({ videoId, role }: LectureProps) {
       <div style={{ display: 'grid', gap: 18, alignItems: 'start',
         gridTemplateColumns: splitBody ? 'minmax(0, 1fr) minmax(0, 1.25fr)' : '1fr' }}>
         <div style={{ minWidth: 0 }}>
-          <div id="player-box" ref={playerBoxRef}
+          <div id="player-box" ref={playerBoxRef} tabIndex={uploadVideo ? undefined : 0}
+            aria-label={uploadVideo ? undefined : 'Video player'}
+            onKeyDown={handlePlayerKeyDown}
             onPointerMove={() => revealControls(shouldAutoHide())}
-            onPointerDown={() => revealControls(false)}
+            onPointerDown={(e) => {
+              const target = e.target instanceof Element ? e.target : null
+              if (!uploadVideo && !target?.closest('input, textarea, select, button, a, [contenteditable]:not([contenteditable="false"]), [role="menu"], [role="menuitem"], [role="menuitemradio"]')) {
+                playerBoxRef.current?.focus({ preventScroll: true })
+              }
+              revealControls(false)
+            }}
             onPointerUp={() => revealControls(shouldAutoHide())}
             onPointerLeave={() => {
               if (shouldAutoHide()) {
@@ -1871,17 +2457,28 @@ export function Lecture({ videoId, role }: LectureProps) {
             <style>{`
               #player-box iframe{pointer-events:none}
               #player-box > .kedu-player-controls{top:auto;width:auto !important;height:auto !important}
+              #player-box:focus-visible{outline:2px solid ${T.acc};outline-offset:2px}
             `}</style>
             <div ref={holder} />
             {!uploadVideo && (
               <>
                 <div aria-hidden="true" onClick={onSurfaceClick}
-                  onPointerDown={(e) => { pointerTypeRef.current = e.pointerType }}
+                  onDoubleClick={() => toggleFullscreen()}
+                  onPointerDown={(e) => {
+                    pointerTypeRef.current = e.pointerType
+                    if (playerMenuOpen.current) skipSurfaceClick.current = true
+                  }}
                   style={{ position: 'absolute', inset: 0, zIndex: 3, cursor: 'pointer' }} />
                 <PlayerControls T={T} visible={touchMode || controlsVisible} playing={playing}
                   time={time} duration={playerDuration ?? duration ?? 0} muted={muted} volume={volume}
-                  touchMode={touchMode} onTogglePlay={togglePlay} onSeek={seek} onToggleMute={toggleMute}
-                  onVolume={setVolume} onToggleTouch={() => setTouchMode(m => !m)} />
+                  touchMode={touchMode} playbackRate={playbackRate} playbackRates={playbackRates}
+                  captionsSupported={captionsSupported} captionTracks={captionTracks} activeCaption={activeCaption}
+                  qualityLevels={qualityLevels} quality={quality} fullscreen={fullscreen}
+                  onTogglePlay={togglePlay} onSeek={seek} onToggleMute={toggleMute}
+                  onVolume={setVolume} onToggleTouch={() => setTouchMode(m => !m)}
+                  onPlaybackRate={setPlaybackRate} onToggleCaptions={toggleCaptions}
+                  onSelectCaption={setCaptionTrack} onQuality={setQuality}
+                  onToggleFullscreen={toggleFullscreen} onMenuChange={onPlayerMenuChange} />
               </>
             )}
             {uploadVideo && (
