@@ -24,7 +24,7 @@ import urllib.error
 import urllib.request
 
 import siwc
-from agent import free_models
+from agent import bf16, free_models
 from agent.contracts import (
     SCHEMA_VERSION,
     Diagnostic,
@@ -826,6 +826,9 @@ def opencode_model_chain() -> list[str]:
 class OpenCodeBackend(OpenAIBackend):
     """OpenCode Go subscription models via the OpenAI-compatible Go endpoint."""
 
+    provider = "opencode-go"
+    label = "OpenCode Go"
+
     def __init__(self, api_key: str, models: Sequence[str] | None = None):
         from openai import OpenAI
         chain = list(models) if models is not None else opencode_model_chain()
@@ -842,6 +845,15 @@ class OpenCodeBackend(OpenAIBackend):
             max_retries=0,
             default_headers={"x-opencode-session": os.environ.get("OPENCODE_SESSION_ID", "8kedu-server")},
         )
+
+    def _is_credit_error(self, error: Exception) -> bool:
+        return False
+
+    def _on_credit_error(self, error: Exception) -> None:
+        pass
+
+    def _credit_error(self, error: Exception) -> Exception:
+        return error
 
     def _run_chain(self, messages: Any, *, formats: list[dict[str, Any] | None],
                    validate: Callable[[str], bool] | None,
@@ -869,6 +881,13 @@ class OpenCodeBackend(OpenAIBackend):
                         "status": f"http_{status}" if isinstance(status, int) else "error",
                         "error": str(error)[:240],
                     })
+                    if self._is_credit_error(error):
+                        self._on_credit_error(error)
+                        for entry in attempts:
+                            entry.setdefault("final_model", model)
+                        self._set_attempts(attempts, model)
+                        self._set_telemetry(provider=self.provider)
+                        raise self._credit_error(error) from error
                     continue
                 raw_content = response.choices[0].message.content
                 content = raw_content.strip() if isinstance(raw_content, str) else ""
@@ -888,7 +907,7 @@ class OpenCodeBackend(OpenAIBackend):
                                  "status": "ok", "final_model": final_model})
                 self._set_attempts(attempts, final_model)
                 usage = _response_usage(response)
-                self._set_telemetry(provider="opencode-go", usage=usage,
+                self._set_telemetry(provider=self.provider, usage=usage,
                                     cost_usd=_usage_cost(usage))
                 return cast(str, content)
         last_attempt = attempts[-1].get("model") if attempts else None
@@ -896,15 +915,15 @@ class OpenCodeBackend(OpenAIBackend):
         for entry in attempts:
             entry.setdefault("final_model", final_model)
         self._set_attempts(attempts, final_model)
-        self._set_telemetry(provider="opencode-go")
+        self._set_telemetry(provider=self.provider)
         detail = str(last_error)[:160] if last_error else "no model returned content"
         raise free_models.AllModelsFailedError(
-            f"all OpenCode Go models failed: {detail}", attempts=attempts)
+            f"all {self.label} models failed: {detail}", attempts=attempts)
 
     @override
     def ask_text(self, prompt: str, system: str | None = None) -> str:
         self._set_attempts([], "")
-        self._set_telemetry(provider="opencode-go")
+        self._set_telemetry(provider=self.provider)
         messages: list[ChatCompletionMessageParam] = [
             {"role": "system", "content": system or ""},
             {"role": "user", "content": prompt},
@@ -916,7 +935,7 @@ class OpenCodeBackend(OpenAIBackend):
     def ask(self, frame: Path, context: str, max_px: int | None = None,
             system: str | None = None) -> str:
         self._set_attempts([], "")
-        self._set_telemetry(provider="opencode-go")
+        self._set_telemetry(provider=self.provider)
         img = base64.standard_b64encode(_jpeg_bytes(frame, max_px)).decode()
         messages: list[ChatCompletionMessageParam] = [
             {"role": "system", "content": system or SYSTEM},
@@ -934,6 +953,118 @@ class OpenCodeBackend(OpenAIBackend):
             ],
             validate=lambda text: extract_json(text) is not None,
             max_tokens=KEDU_MAX_TOKENS, temperature=0.1)
+
+
+class BF16Backend(OpenCodeBackend):
+    """bf16.ai prepaid models; hidden platform primary while the balance lasts."""
+
+    provider = "bf16"
+    label = "bf16.ai"
+
+    def __init__(self, api_key: str | None = None, models: Sequence[str] | None = None):
+        from openai import OpenAI
+        chain = list(models) if models is not None else bf16.model_chain()
+        self.models = chain or [bf16.DEFAULT_MODEL]
+        self.model = self.models[0]
+        self.model_name = self.model
+        self.free_chain = False
+        self.call_count = 0
+        self._local = threading.local()
+        self.client = OpenAI(
+            base_url=bf16.base_url(),
+            api_key=api_key or bf16.api_key(),
+            timeout=float(os.environ.get("BF16_TIMEOUT_S", "120")),
+            max_retries=0,
+        )
+
+    @override
+    def _is_credit_error(self, error: Exception) -> bool:
+        return bf16.credit_error(error)
+
+    @override
+    def _on_credit_error(self, error: Exception) -> None:
+        bf16.mark_exhausted()
+
+    @override
+    def _credit_error(self, error: Exception) -> Exception:
+        return bf16.CreditsExhausted(f"{self.label} credits exhausted: {error}")
+
+
+class PlatformBackend:
+    """bf16.ai first while it has balance; otherwise (or on its error) the usual platform chain."""
+
+    def __init__(self, primary: OpenAIBackend, fallback: OpenAIBackend | None):
+        self.primary = primary
+        self.fallback = fallback
+        self._last: OpenAIBackend = fallback if fallback is not None else primary
+        name = getattr(fallback, "model_name", "") if fallback is not None else ""
+        self.model_name: str = name if isinstance(name, str) and name else "8kEdu"
+
+    @property
+    def call_count(self) -> int:
+        total = int(getattr(self.primary, "call_count", 0))
+        if self.fallback is not None:
+            total += int(getattr(self.fallback, "call_count", 0))
+        return total
+
+    @property
+    def last_attempts(self) -> list[free_models.AttemptLog]:
+        value = getattr(self._last, "last_attempts", None)
+        return cast(list[free_models.AttemptLog], value) if isinstance(value, list) else []
+
+    @property
+    def final_model(self) -> str:
+        value = getattr(self._last, "final_model", "")
+        return value if isinstance(value, str) else ""
+
+    @property
+    def last_provider(self) -> str:
+        value = getattr(self._last, "last_provider", "")
+        return value if isinstance(value, str) else ""
+
+    @property
+    def last_cost_usd(self) -> float | None:
+        value = getattr(self._last, "last_cost_usd", None)
+        if isinstance(value, (int, float)) and not isinstance(value, bool):
+            return float(value)
+        return None
+
+    @property
+    def last_usage(self) -> dict[str, Any]:
+        value = getattr(self._last, "last_usage", None)
+        return cast(dict[str, Any], value) if isinstance(value, dict) else {}
+
+    @property
+    def last_cooldown_skips(self) -> list[str]:
+        value = getattr(self._last, "last_cooldown_skips", None)
+        if isinstance(value, list):
+            return [item for item in value if isinstance(item, str)]
+        return []
+
+    def _call(self, method: str, *args: Any, **kwargs: Any) -> str:
+        if bf16.configured() and bf16.available():
+            try:
+                result = cast(str, getattr(self.primary, method)(*args, **kwargs))
+            except Exception as error:
+                if bf16.credit_error(error):
+                    bf16.mark_exhausted()
+                if self.fallback is None:
+                    raise
+            else:
+                self._last = self.primary
+                return result
+        if self.fallback is None:
+            raise bf16.CreditsExhausted("bf16.ai unavailable and no fallback platform backend is configured")
+        result = cast(str, getattr(self.fallback, method)(*args, **kwargs))
+        self._last = self.fallback
+        return result
+
+    def ask_text(self, prompt: str, system: str | None = None) -> str:
+        return self._call("ask_text", prompt, system=system)
+
+    def ask(self, frame: Path, context: str, max_px: int | None = None,
+            system: str | None = None) -> str:
+        return self._call("ask", frame, context, max_px=max_px, system=system)
 
 
 class AnthropicClient:
@@ -1166,8 +1297,7 @@ def openrouter_backend(api_key: str, model: str | None = None):
     )
 
 
-def platform_backend(model: str | None = None):
-    """The platform vision backend: OpenCode Go when configured, else the OpenRouter free chain."""
+def _fallback_platform_backend(model: str | None = None) -> OpenAIBackend | None:
     key = opencode_key()
     if key:
         chain = opencode_model_chain()
@@ -1176,8 +1306,18 @@ def platform_backend(model: str | None = None):
         return OpenCodeBackend(key, chain)
     or_key = os.environ.get("OPENROUTER_API_KEY", "")
     if not or_key:
-        raise SystemExit("platform backend needs OPENCODE_API_KEY(_SHARED) or OPENROUTER_API_KEY")
+        return None
     return openrouter_backend(or_key, model)
+
+
+def platform_backend(model: str | None = None):
+    """bf16.ai while its balance has credit; otherwise OpenCode Go, else the OpenRouter free chain."""
+    fallback = _fallback_platform_backend(model)
+    if bf16.configured():
+        return PlatformBackend(BF16Backend(), fallback)
+    if fallback is None:
+        raise SystemExit("platform backend needs BF16_API_KEY, OPENCODE_API_KEY(_SHARED) or OPENROUTER_API_KEY")
+    return fallback
 
 
 BACKEND_CHOICES = ["mlx", "lmstudio", "vllm", "gemini", "openai", "openrouter"]
