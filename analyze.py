@@ -86,6 +86,37 @@ def _usage_cost(usage: dict[str, Any]) -> float | None:
         return float(value)
     return None
 
+
+def run_with_timeout(fn: Callable[[], Any], timeout: float, label: str = "model call") -> Any:
+    """Run fn in a daemon thread and raise TimeoutError if it overruns."""
+    box: dict[str, Any] = {}
+    done = threading.Event()
+
+    def target() -> None:
+        try:
+            box["value"] = fn()
+        except BaseException as error:
+            box["error"] = error
+        finally:
+            done.set()
+
+    worker = threading.Thread(target=target, daemon=True)
+    worker.start()
+    if not done.wait(timeout):
+        raise TimeoutError(f"{label} timed out after {timeout:.0f}s")
+    if "error" in box:
+        raise box["error"]
+    return box.get("value")
+
+
+def _valid_json_content(text: str) -> bool:
+    parsed = extract_json(text)
+    if parsed is None:
+        return False
+    if parsed.get("error") is True:
+        return False
+    return True
+
 @dataclass(frozen=True)
 class BuiltinWidget:
     kind: str
@@ -889,6 +920,9 @@ class OpenAIBackend:
 
 OPENCODE_BASE_URL = "https://opencode.ai/inference/go/openai/v1"
 OPENCODE_DEFAULT_MODELS = ("deepseek-v4.1-flash", "glm-5.3-flash")
+OPENCODE_VISION_MODEL = "deepseek-v4.1-flash"
+OPENCODE_COMPLEX_MODEL = "glm-5.3"
+OPENCODE_DECISION_MODEL = "gemini-decision-2"
 
 
 def opencode_key() -> str:
@@ -920,7 +954,10 @@ class OpenCodeBackend(OpenAIBackend):
     provider = "opencode-go"
     label = "OpenCode Go"
 
-    def __init__(self, api_key: str, models: Sequence[str] | None = None):
+    def __init__(self, api_key: str, models: Sequence[str] | None = None, *,
+                 reasoning_effort: str | None = None,
+                 max_tokens: int | None = None,
+                 call_timeout: float | None = None):
         from openai import OpenAI
         chain = list(models) if models is not None else opencode_model_chain()
         self.models = chain or list(OPENCODE_DEFAULT_MODELS)
@@ -928,6 +965,9 @@ class OpenCodeBackend(OpenAIBackend):
         self.model_name = self.model
         self.free_chain = False
         self.call_count = 0
+        self.reasoning_effort = reasoning_effort
+        self.max_tokens = max_tokens
+        self.call_timeout = call_timeout
         self._local = threading.local()
         self.client = OpenAI(
             base_url=os.environ.get("OPENCODE_BASE_URL", OPENCODE_BASE_URL),
@@ -948,9 +988,11 @@ class OpenCodeBackend(OpenAIBackend):
 
     def _run_chain(self, messages: Any, *, formats: list[dict[str, Any] | None],
                    validate: Callable[[str], bool] | None,
-                   max_tokens: int, temperature: float) -> str:
+                   max_tokens: int, temperature: float,
+                   reasoning_effort: str | None = None) -> str:
         attempts: list[free_models.AttemptLog] = []
         last_error: Exception | None = None
+        declared_effort = reasoning_effort if reasoning_effort is not None else self.reasoning_effort
         for model in self.models:
             for fmt in formats:
                 self.call_count += 1
@@ -960,10 +1002,21 @@ class OpenCodeBackend(OpenAIBackend):
                     "max_tokens": max_tokens,
                     "temperature": temperature,
                 }
+                if declared_effort is not None:
+                    kwargs["reasoning_effort"] = declared_effort
                 if fmt is not None:
                     kwargs["response_format"] = fmt
                 try:
-                    response = self.client.chat.completions.create(**kwargs)
+                    timeout = self.call_timeout
+                    if timeout is None:
+                        timeout = float(os.environ.get(
+                            "OPENCODE_CALL_TIMEOUT_S",
+                            os.environ.get("OPENCODE_TIMEOUT_S", "90")))
+                    call_kwargs = dict(kwargs)
+                    response = run_with_timeout(
+                        lambda call_kwargs=call_kwargs: self.client.chat.completions.create(
+                            **call_kwargs),
+                        max(5.0, timeout), f"{self.label} {model}")
                 except Exception as error:  # noqa: BLE001 - one model failing falls through to the next
                     last_error = error
                     status = getattr(error, "status_code", None)
@@ -979,6 +1032,9 @@ class OpenCodeBackend(OpenAIBackend):
                         self._set_attempts(attempts, model)
                         self._set_telemetry(provider=self.provider)
                         raise self._credit_error(error) from error
+                    if isinstance(error, TimeoutError) or (
+                            isinstance(status, int) and (status == 429 or status >= 500)):
+                        break
                     continue
                 raw_content = response.choices[0].message.content
                 content = raw_content.strip() if isinstance(raw_content, str) else ""
@@ -1042,8 +1098,57 @@ class OpenCodeBackend(OpenAIBackend):
                 {"type": "json_object"},
                 None,
             ],
-            validate=lambda text: extract_json(text) is not None,
+            validate=_valid_json_content,
             max_tokens=KEDU_MAX_TOKENS, temperature=0.1)
+
+    def complete_json(self, prompt: str, system: str | None = None, *,
+                      schema: dict[str, Any] | None = None,
+                      max_tokens: int | None = None,
+                      temperature: float = 0.1,
+                      reasoning_effort: str | None = None) -> str:
+        self._set_attempts([], "")
+        self._set_telemetry(provider=self.provider)
+        messages: list[ChatCompletionMessageParam] = [
+            {"role": "system", "content": system or ""},
+            {"role": "user", "content": prompt},
+        ]
+        formats: list[dict[str, Any] | None] = []
+        if schema is not None:
+            formats.append(
+                {"type": "json_schema",
+                 "json_schema": {"name": "concept", "schema": schema}})
+        if not formats:
+            formats.append({"type": "json_object"})
+        else:
+            formats.append({"type": "json_object"})
+        formats.append(None)
+        return self._run_chain(
+            messages, formats=formats,
+            validate=_valid_json_content,
+            max_tokens=max_tokens or self.max_tokens or KEDU_MAX_TOKENS,
+            temperature=temperature, reasoning_effort=reasoning_effort)
+
+    def ask_vision_json(self, frame: Path, prompt: str,
+                        system: str | None = None, max_px: int | None = None, *,
+                        schema: dict[str, Any] | None = None,
+                        max_tokens: int | None = None,
+                        temperature: float = 0.1,
+                        reasoning_effort: str | None = None) -> str:
+        self._set_attempts([], "")
+        self._set_telemetry(provider=self.provider)
+        img = base64.standard_b64encode(_jpeg_bytes(frame, max_px)).decode()
+        messages: list[ChatCompletionMessageParam] = [
+            {"role": "system", "content": system or ""},
+            {"role": "user", "content": [
+                {"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{img}"}},
+                {"type": "text", "text": prompt},
+            ]},
+        ]
+        return self._run_chain(
+            messages, formats=[{"type": "json_object"}, None],
+            validate=_valid_json_content,
+            max_tokens=max_tokens or self.max_tokens or KEDU_MAX_TOKENS,
+            temperature=temperature, reasoning_effort=reasoning_effort)
 
 
 class BF16Backend(OpenCodeBackend):
@@ -1060,6 +1165,9 @@ class BF16Backend(OpenCodeBackend):
         self.model_name = self.model
         self.free_chain = False
         self.call_count = 0
+        self.reasoning_effort: str | None = None
+        self.max_tokens: int | None = None
+        self.call_timeout: float | None = None
         self._local = threading.local()
         self.client = OpenAI(
             base_url=bf16.base_url(),

@@ -939,6 +939,10 @@ class OpenCodeJudge:
                 self.timeout = DEFAULT_JUDGE_TIMEOUT_S
         else:
             self.timeout = float(timeout)
+        try:
+            self.max_tokens = int(os.environ.get("EDU_METER_JUDGE_MAX_TOKENS", "4000"))
+        except ValueError:
+            self.max_tokens = 4000
         self._client_obj = client
 
     def _client(self) -> Any:
@@ -1007,13 +1011,16 @@ class OpenCodeJudge:
             client = self._client()
             calls += 1
             try:
-                response = client.chat.completions.create(
-                    model=model,
-                    messages=messages,
-                    response_format={"type": "json_object"},
-                    temperature=0,
-                    max_tokens=1200,
-                )
+                judge_model = model
+                response = analyze.run_with_timeout(
+                    lambda judge_model=judge_model: client.chat.completions.create(
+                        model=judge_model,
+                        messages=messages,
+                        response_format={"type": "json_object"},
+                        temperature=0,
+                        max_tokens=self.max_tokens,
+                    ),
+                    max(5.0, self.timeout), f"judge {model}")
             except Exception as error:
                 attempts.append(f"{model}: {_short_error(error)}")
                 continue

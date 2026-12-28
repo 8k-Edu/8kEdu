@@ -50,6 +50,7 @@ class PipelineConfig:
     judge_max_widget_repairs: int = 4
     concurrency: int = 1
     prompt_system: str | None = None
+    write_db: bool = True
 
 
 @dataclass
@@ -118,6 +119,7 @@ def config_from_env(
         skip_readiness=_env_bool("KEDU_ANALYSIS_SKIP_READINESS"),
         score=not _env_bool("KEDU_ANALYSIS_SKIP_JUDGE"),
         judge_max_widget_repairs=_env_int("KEDU_ANALYSIS_JUDGE_MAX_WIDGET_REPAIRS", 4),
+        write_db=_env_bool("KEDU_ANALYSIS_WRITE_DB", True),
     )
 
 
@@ -712,15 +714,18 @@ def _persist_eval_result(
 
 
 def _score_video(
-    video_id: str, base: Path, judge: Any | None,
+    video_id: str, base: Path, judge: Any | None, *, write_db: bool = True,
 ) -> tuple[dict[str, Any], str | None]:
     try:
         from agent import quality
         raw_result: object
         if judge is not None:
-            raw_result = quality.score_video(video_id, data_dir=base, judge=judge)
+            raw_result = quality.score_video(
+                video_id, data_dir=base, judge=judge, write_db=write_db,
+                log_usage=write_db)
         else:
-            raw_result = quality.score_video(video_id, data_dir=base)
+            raw_result = quality.score_video(
+                video_id, data_dir=base, write_db=write_db, log_usage=write_db)
     except Exception as error:
         message = _redact_short(error)
         failed = _judge_unavailable_result(video_id, message)
@@ -1101,7 +1106,8 @@ def finalize_analysis(
         round_number = 0
         while True:
             round_number += 1
-            result, error = _score_video(video_id, base, judge)
+            result, error = _score_video(
+                video_id, base, judge, write_db=config.write_db)
             final_result = result
             attempt = {
                 "round": round_number,
