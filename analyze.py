@@ -214,7 +214,12 @@ BUILTIN_WIDGETS: dict[str, BuiltinWidget] = {
                 "  ticks, legends, annotations and any explicit colors; never hardcode black/white or a\n"
                 "  fixed background that only works in one theme.\n"
                 "  params.cells is REQUIRED for notebook — 1-3 python strings that actually compute and\n"
-                "  print/plot the result. A notebook spec without cells is INVALID and will be discarded."
+                "  print/plot the result. A notebook spec without cells is INVALID and will be discarded.\n"
+                "  params.cell_titles is REQUIRED for notebook — an array of short strings parallel to\n"
+                "  cells; each title states what that cell adds (e.g. the setup in cell 1 vs a later cell\n"
+                "  that adds context/proof/another view). Keep cells focused; name later cells after the\n"
+                "  added context they contribute. Every declared slider must materially change the\n"
+                "  printed or plotted output — no decorative or unused sliders."
             ),
             params_schema={
                 "required": ["cells"],
@@ -273,6 +278,11 @@ CONCEPT_SCHEMA: dict[str, Any] = {
                 # of cell values — same key, both shapes accepted since JSON schema properties
                 # can't hold two "cells" definitions.
                 "cells": {"type": "array", "items": {"anyOf": [{"type": "string"}, {"type": "array"}]}},
+                "cell_titles": {
+                    "type": "array",
+                    "items": {"type": "string"},
+                    "description": "One short title per notebook cell, parallel to cells; states what that cell adds.",
+                },
                 "features": {"type": "array", "items": {"type": "string"}},
                 "highlight": {"type": "object"},
                 "sliders": {
@@ -297,7 +307,7 @@ CONCEPT_SCHEMA: dict[str, Any] = {
 WIDGET_PROMPT = "\n".join(f"- {widget.kind}: {widget.prompt}" for widget in BUILTIN_WIDGETS.values())
 WIDGET_KINDS = "|".join([*BUILTIN_WIDGETS, "none"])
 
-PROMPT_VERSION = "analysis-prompt-v3"
+PROMPT_VERSION = "analysis-prompt-v4"
 
 SYSTEM = f"""You turn lecture stills into interactive widget specs. You see one frame from a
 technical lecture plus what the teacher said around that moment.
@@ -311,7 +321,19 @@ concept a student could MANIPULATE, emit a spec:
 Choose the simplest widget that is conceptually right: prefer notebook when the teacher is
 showing runnable code or the concept needs real computation/simulation/plotting, and prefer
 the simpler widgets when the concept is a single manipulable object. Widgets should be
-distinct and non-redundant: one strong widget per teachable moment.
+distinct and non-redundant: one strong widget per teachable moment. Do NOT emit a widget that
+duplicates or restates an existing widget or claim; one widget per distinct teachable moment.
+
+Every notebook must include `cell_titles` parallel to `cells`: one short title per cell stating
+what that cell adds (e.g. the first cell's setup vs a later cell that adds context, proof, or
+another view). Keep notebooks to a few focused cells; title later cells to clarify the added
+context. Every declared slider must materially change the printed or plotted output — no
+decorative or unused sliders.
+
+PLACEMENT: a widget may ONLY appear AFTER the teacher has finished making or explaining the
+supporting claim in the transcript — never at the opening/setup, never at 0s, never before or in
+the middle of the explanation. It should appear right after the item is taught, to prove or
+explore it. Use only what has been said at or before this moment.
 
 The title and explanation must be tied to the lecture's specific concept and state why
 manipulating the widget builds intuition. Ground every default, symbol, and number in the
@@ -423,7 +445,7 @@ def apply_genre(genre: str) -> str:
 
 def transcript_window(cues: list[dict[str, Any]], t: float, radius: float = 30.0) -> str:
     return " ".join(
-        str(c["text"]) for c in cues if t - radius <= c["start"] <= t + radius)[:1500]
+        str(c["text"]) for c in cues if t - radius <= c["start"] <= t)[:1500]
 
 
 def extract_json(text: str) -> dict[str, Any] | None:
