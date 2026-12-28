@@ -27,8 +27,8 @@ import transcripts
 from agent import db, paired, storage, video_page, widget_checks
 from agent.redact import redact
 
-RUBRIC_VERSION = "edu-meter-v2"
-JUDGE_PROMPT_VERSION = "edu-meter-judge-v2"
+RUBRIC_VERSION = "edu-meter-v3"
+JUDGE_PROMPT_VERSION = "edu-meter-judge-v3"
 KEY_MOMENT_PROMPT_VERSION = "edu-meter-keymoments-v1"
 WEIGHTS = {"correctness": 40, "interactivity": 20, "usefulness": 25, "coverage": 15}
 COVERAGE_TOLERANCE_S = 45.0
@@ -66,6 +66,11 @@ DEAD_CONTROL_CAP = {"correctness": 20}
 UNTITLED_CELLS_PENALTY = {"usefulness": 4}
 UNTITLED_CELLS_CAP = {"usefulness": 12}
 DEAD_CONTROL_CODES = ("unbound_control", "non_functional", "stub_or_placeholder")
+INERT_CELL_CODES = ("noninteractive_cell", "cell_without_output")
+INERT_CELL_PENALTY = {"correctness": 3, "usefulness": 5}
+INERT_CELL_CAP = {"correctness": 9, "usefulness": 15}
+AUDIENCE_PENALTY = {"correctness": 5, "usefulness": 4}
+AUDIENCE_CAP = {"correctness": 15, "usefulness": 12}
 
 INTERACTIVITY_SCORES: dict[str, int] = {
     "notebook": 100,
@@ -94,12 +99,20 @@ WIDGET_JUDGE_SYSTEM = (
     "faithful to the lecture frame and transcript, and will it run as specified? Penalize a "
     "widget placed before or while the transcript is still explaining its supporting claim: a "
     "widget is never valid at 0s or during the opening setup, it has to arrive after the learner "
-    "has heard the idea. Score usefulness (0-100): would a learner understand the concept better "
-    "by manipulating it than by reading the slide? Penalize widgets that duplicate or restate an "
-    "earlier widget without adding a new idea, sliders and other controls that do not materially "
-    "change the printed, plotted, or rendered output, and untitled or unclear multi-cell "
-    "notebooks, where every cell needs a clear title saying what it adds. Be strict: filler, "
-    "trivial, or broken widgets score low. Reply with JSON only: "
+    "has heard the idea. Penalize difficulty mismatch and unintroduced terminology: the widget "
+    "must match the difficulty of the transcript section (an intro section gets a simple, "
+    "concrete widget, not an advanced formalism) and must not use jargon, symbols, or slider "
+    "names the video did not introduce and the widget does not define in plain language (for "
+    "example an unexplained sigma_x control, 'Gaussian packet', or 'quantum floor'). Controls "
+    "must be understandable relative to the lecture's own concepts. Score usefulness (0-100): "
+    "would a learner understand the concept better by manipulating it than by reading the slide? "
+    "Penalize widgets that duplicate or restate an earlier widget without adding a new idea, "
+    "sliders and other controls that do not materially change the printed, plotted, or rendered "
+    "output, and untitled or unclear multi-cell notebooks, where every cell needs a clear title "
+    "saying what it adds. Prefer one focused notebook cell; penalize static recap or print-only "
+    "second cells whose output never changes with a slider. Reward faithful interactive "
+    "recreations of the diagram or visual in the video frame when interaction adds insight. Be "
+    "strict: filler, trivial, or broken widgets score low. Reply with JSON only: "
     '{"correctness": <0-100>, "usefulness": <0-100>, '
     '"correctness_issues": [<short strings>], "usefulness_issues": [<short strings>]}.'
 )
@@ -466,9 +479,11 @@ def check_duplicate_widgets(specs: Sequence[Mapping[str, Any]],
     return entries
 
 
-def check_dead_controls(specs: Sequence[Mapping[str, Any]],
-                        indices: Sequence[int]) -> list[dict[str, Any]]:
-    entries: list[dict[str, Any]] = []
+def _collect_control_entries(
+    specs: Sequence[Mapping[str, Any]], indices: Sequence[int],
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    dead: list[dict[str, Any]] = []
+    inert: list[dict[str, Any]] = []
     for index in indices:
         try:
             diagnostics = widget_checks.check_slider_bindings(
@@ -477,15 +492,59 @@ def check_dead_controls(specs: Sequence[Mapping[str, Any]],
             continue
         for item in diagnostics:
             code = item.get("code")
-            if code not in DEAD_CONTROL_CODES:
+            if code not in DEAD_CONTROL_CODES and code not in INERT_CELL_CODES:
                 continue
-            entries.append({
+            raw_evidence = item.get("evidence")
+            evidence: Mapping[str, Any] = raw_evidence if isinstance(raw_evidence, Mapping) else {}
+            entry = {
                 "index": index,
                 "widget": specs[index].get("widget"),
                 "title": specs[index].get("title"),
                 "time": _as_float(specs[index].get("time")),
                 "code": code,
                 "control": item.get("control"),
+                "message": str(item.get("message") or ""),
+            }
+            if code in INERT_CELL_CODES:
+                entry["cell_index"] = evidence.get("cell_index")
+                inert.append(entry)
+            else:
+                dead.append(entry)
+    return dead, inert
+
+
+def check_dead_controls(specs: Sequence[Mapping[str, Any]],
+                        indices: Sequence[int]) -> list[dict[str, Any]]:
+    return _collect_control_entries(specs, indices)[0]
+
+
+def check_audience_terms(specs: Sequence[Mapping[str, Any]], indices: Sequence[int],
+                         transcript: Sequence[Mapping[str, Any]] | None) -> list[dict[str, Any]]:
+    if transcript is None or len(transcript) == 0:
+        return []
+    entries: list[dict[str, Any]] = []
+    for index in indices:
+        try:
+            diagnostics = widget_checks.check_unintroduced_terms(
+                specs[index], index=index, transcript=transcript)
+        except Exception:
+            continue
+        for item in diagnostics:
+            code = item.get("code")
+            if code not in ("unintroduced_term", "unexplained_control"):
+                continue
+            raw_evidence = item.get("evidence")
+            evidence: Mapping[str, Any] = raw_evidence if isinstance(raw_evidence, Mapping) else {}
+            entries.append({
+                "index": index,
+                "widget": specs[index].get("widget"),
+                "title": specs[index].get("title"),
+                "time": _as_float(specs[index].get("time")),
+                "code": code,
+                "field": item.get("field"),
+                "control": item.get("control"),
+                "term": evidence.get("term"),
+                "missing": evidence.get("missing"),
                 "message": str(item.get("message") or ""),
             })
     return entries
@@ -533,6 +592,8 @@ class QualityChecks:
     duplicates: list[dict[str, Any]] = field(default_factory=list)
     dead_controls: list[dict[str, Any]] = field(default_factory=list)
     untitled_cells: list[dict[str, Any]] = field(default_factory=list)
+    inert_cells: list[dict[str, Any]] = field(default_factory=list)
+    audience_terms: list[dict[str, Any]] = field(default_factory=list)
 
     def penalties(self) -> dict[str, int]:
         rules = (
@@ -540,6 +601,8 @@ class QualityChecks:
             (self.duplicates, DUPLICATE_PENALTY, DUPLICATE_CAP),
             (self.dead_controls, DEAD_CONTROL_PENALTY, DEAD_CONTROL_CAP),
             (self.untitled_cells, UNTITLED_CELLS_PENALTY, UNTITLED_CELLS_CAP),
+            (self.inert_cells, INERT_CELL_PENALTY, INERT_CELL_CAP),
+            (self.audience_terms, AUDIENCE_PENALTY, AUDIENCE_CAP),
         )
         totals: dict[str, int] = {}
         for entries, per_item, caps in rules:
@@ -567,6 +630,15 @@ class QualityChecks:
             found.append(
                 f"untitled cells: {_widget_label(entry)} has {entry.get('cells')} cells "
                 "without titles")
+        for entry in self.inert_cells:
+            found.append(
+                f"inert notebook cell: {_widget_label(entry)} cell "
+                f"{entry.get('cell_index')} does not add interactive output")
+        for entry in self.audience_terms:
+            target = entry.get("control") or entry.get("term") or ""
+            found.append(
+                f"unintroduced term/control: {target!r} in {_widget_label(entry)} is not "
+                "grounded in the lecture or defined in plain language")
         return found
 
     def evidence(self) -> dict[str, Any]:
@@ -575,17 +647,22 @@ class QualityChecks:
             "duplicates": list(self.duplicates),
             "dead_controls": list(self.dead_controls),
             "untitled_cells": list(self.untitled_cells),
+            "inert_cells": list(self.inert_cells),
+            "audience_terms": list(self.audience_terms),
             "penalties": self.penalties(),
         }
 
 
 def run_quality_checks(specs: Sequence[Mapping[str, Any]], valid_indices: Sequence[int], *,
                        transcript: Sequence[Mapping[str, Any]] | None = None) -> QualityChecks:
+    dead_controls, inert_cells = _collect_control_entries(specs, valid_indices)
     return QualityChecks(
         premature=check_premature_widgets(specs, valid_indices, transcript),
         duplicates=check_duplicate_widgets(specs, valid_indices),
-        dead_controls=check_dead_controls(specs, valid_indices),
+        dead_controls=dead_controls,
         untitled_cells=check_untitled_cells(specs, valid_indices),
+        inert_cells=inert_cells,
+        audience_terms=check_audience_terms(specs, valid_indices, transcript),
     )
 
 
@@ -1590,6 +1667,14 @@ def evaluate_video(video_id: str, artifacts: Artifacts | None = None, *,
             notes.append("no frame image available for this widget")
         if not window:
             notes.append("no transcript window available around this moment")
+        try:
+            difficulty_note = analyze.difficulty_note(
+                artifacts.transcript, time_value if time_value is not None else 0.0,
+                artifacts.duration)
+            if difficulty_note:
+                notes.append(difficulty_note)
+        except Exception:
+            pass
         try:
             verdict = _call_widget_judge(
                 judge_obj,

@@ -23,9 +23,9 @@
   ],
   "fixture_version": 1,
   "judge_model": "glm-5.3-flash",
-  "judge_prompt_version": "edu-meter-judge-v2",
+  "judge_prompt_version": "edu-meter-judge-v3",
   "key_moment_prompt_version": "edu-meter-keymoments-v1",
-  "rubric_version": "edu-meter-v2",
+  "rubric_version": "edu-meter-v3",
   "videos": [
     {
       "expected": {

@@ -77,6 +77,16 @@ NOTEBOOK_RUNNER = "\n".join([
     "payload = json.load(sys.stdin)",
     "cells = payload['cells']",
     "sliders = payload['sliders']",
+    "def figure_hashes(plt):",
+    "    hashes = []",
+    "    if plt is None:",
+    "        return hashes",
+    "    for number in plt.get_fignums():",
+    "        figure = plt.figure(number)",
+    "        buffer = io.BytesIO()",
+    "        figure.savefig(buffer, format='png', bbox_inches='tight')",
+    "        hashes.append(hashlib.sha256(buffer.getvalue()).hexdigest()[:16])",
+    "    return hashes",
     "def run(overrides):",
     "    namespace = {'__name__': '__main__', 'dark_mode': True}",
     "    for slider in sliders:",
@@ -90,27 +100,34 @@ NOTEBOOK_RUNNER = "\n".join([
     "        plt.show = lambda *args, **kwargs: None",
     "    except Exception:",
     "        plt = None",
-    "    captured = io.StringIO()",
+    "    cell_outputs = []",
     "    error = None",
-    "    with contextlib.redirect_stdout(captured):",
-    "        try:",
-    "            for index, cell in enumerate(cells):",
+    "    for index, cell in enumerate(cells):",
+    "        cell_captured = io.StringIO()",
+    "        with contextlib.redirect_stdout(cell_captured):",
+    "            try:",
     "                exec(compile(cell, f'<cell {index}>', 'exec'), namespace)",
-    "        except BaseException as exc:",
-    "            error = f'{type(exc).__name__}: {str(exc)[:300]}'",
+    "            except BaseException as exc:",
+    "                error = f'{type(exc).__name__}: {str(exc)[:300]}'",
+    "        try:",
+    "            hashes = figure_hashes(plt)",
+    "        except Exception as exc:",
+    "            if error is None:",
+    "                error = f'figure: {type(exc).__name__}: {str(exc)[:200]}'",
+    "            hashes = []",
+    "        cell_outputs.append({'stdout': cell_captured.getvalue()[-2000:], 'figures': hashes})",
+    "        if error is not None:",
+    "            break",
     "    figures = []",
     "    if plt is not None:",
     "        try:",
-    "            for number in plt.get_fignums():",
-    "                figure = plt.figure(number)",
-    "                buffer = io.BytesIO()",
-    "                figure.savefig(buffer, format='png', bbox_inches='tight')",
-    "                figures.append(hashlib.sha256(buffer.getvalue()).hexdigest()[:16])",
+    "            figures = figure_hashes(plt)",
     "            plt.close('all')",
     "        except Exception as exc:",
     "            if error is None:",
     "                error = f'figure: {type(exc).__name__}: {str(exc)[:200]}'",
-    "    return {'stdout': captured.getvalue()[-4000:], 'figures': figures,",
+    "    stdout = ''.join(item['stdout'] for item in cell_outputs)[-4000:]",
+    "    return {'stdout': stdout, 'figures': figures, 'cells': cell_outputs,",
     "            'error': error}",
     "scenarios = {'__baseline__': {}}",
     "for slider in sliders:",
@@ -391,6 +408,98 @@ def check_claim_grounding(
                     f"{field_name} mentions {match.group(0)!r} absent from the transcript window",
                     index, severity="warning", check="claim_grounding", field=field_name,
                     evidence={"value": match.group(0), "transcript_snippet": window[:240]}))
+    return diagnostics
+
+
+_GREEK_MATH_RE = re.compile(r"[\u0370-\u03ff\u2200-\u22ff]+")
+_RAW_WORD_RE = re.compile(r"[a-z][a-z0-9]+")
+
+
+def _simple_vocab(text: str) -> set[str]:
+    return set(_RAW_WORD_RE.findall(text.lower()))
+
+
+def check_unintroduced_terms(
+    spec: Mapping[str, Any], *, index: int | None = None,
+    transcript: Sequence[Mapping[str, Any]] | None = None,
+) -> list[Diagnostic]:
+    if transcript is None:
+        return []
+    transcript_text = " ".join(
+        str(cue.get("text") or "") for cue in transcript).lower()
+    transcript_vocab = _simple_vocab(transcript_text)
+    params = spec.get("params")
+    params_map: Mapping[str, Any] = params if isinstance(params, Mapping) else {}
+    titles = params_map.get("cell_titles")
+    title_list = [t for t in titles if isinstance(t, str)] if isinstance(titles, list) else []
+    widget_parts = [str(spec.get("title") or ""), str(spec.get("explanation") or "")]
+    widget_parts.extend(title_list)
+    widget_vocab = _simple_vocab(" ".join(widget_parts))
+    combined_vocab = transcript_vocab | widget_vocab
+    diagnostics: list[Diagnostic] = []
+
+    def check_text(field_name: str, text: str) -> None:
+        for match in _GREEK_MATH_RE.finditer(text):
+            token = match.group(0)
+            if token not in transcript_text:
+                diagnostics.append(_diag(
+                    "unintroduced_term",
+                    f"{field_name} uses symbol {token!r} the lecture did not introduce",
+                    index, check="audience", field=field_name,
+                    evidence={"term": token}))
+        words = re.findall(r"[A-Za-z][A-Za-z0-9_]*", text)
+        title_case = bool(words) and (
+            sum(1 for word in words if word[0].isupper()) / len(words) > 0.6)
+        for match in re.finditer(r"[A-Za-z][A-Za-z0-9_]*", text):
+            token = match.group(0)
+            start = match.start()
+            sentence_start = start == 0 or text[:start].rstrip()[-1:] in ".!?:;\n"
+            if "_" in token or any(ch.isdigit() for ch in token):
+                parts = [part.lower() for part in token.split("_") if len(part) >= 2]
+                missing = [part for part in parts
+                           if part not in combined_vocab and part not in _CLAIM_STOPWORDS]
+                if missing:
+                    diagnostics.append(_diag(
+                        "unintroduced_term",
+                        f"{field_name} uses unexplained term {token!r}",
+                        index, check="audience", field=field_name,
+                        evidence={"term": token, "missing": missing}))
+            elif not title_case and token[0].isupper() and not sentence_start \
+                    and len(token) >= 4 and token.lower() not in transcript_vocab:
+                diagnostics.append(_diag(
+                    "unintroduced_term",
+                    f"{field_name} uses technical term {token!r} not introduced in the lecture",
+                    index, check="audience", field=field_name,
+                    evidence={"term": token}))
+
+    for field_name in ("title", "explanation"):
+        value = spec.get(field_name)
+        if isinstance(value, str):
+            check_text(field_name, value)
+    for cell_index, title in enumerate(title_list):
+        check_text(f"cell_titles[{cell_index}]", title)
+    raw_sliders = params_map.get("sliders")
+    if isinstance(raw_sliders, list):
+        for item in raw_sliders:
+            name = item if isinstance(item, str) else (
+                item.get("name") if isinstance(item, Mapping) else None)
+            if not isinstance(name, str) or not name.strip():
+                continue
+            parts = [part.lower() for part in re.findall(r"[A-Za-z]+", name)]
+            meaningful = [part for part in parts
+                          if len(part) >= 2 and part not in _CLAIM_STOPWORDS]
+            all_words = re.findall(r"[a-z][a-z0-9]*", " ".join(widget_parts).lower())
+            all_words += _RAW_WORD_RE.findall(transcript_text)
+            initials = {a[0] + b[0] for a, b in zip(all_words, all_words[1:])}
+            missing = [part for part in meaningful
+                       if part not in combined_vocab
+                       and not (len(part) >= 2 and part in initials)]
+            if missing:
+                diagnostics.append(_diag(
+                    "unexplained_control",
+                    f"control '{name}' is not explained by the video or the widget text",
+                    index, check="audience", control=name,
+                    evidence={"control": name, "missing": missing}))
     return diagnostics
 
 
@@ -935,6 +1044,22 @@ def _verify_notebook_static(
         diagnostics.append(_diag(
             "non_functional", "notebook cells contain no executable statements", index,
             check="notebook"))
+    if len(trees) > 1:
+        for cell_index, tree in enumerate(trees):
+            cell_has_output = False
+            for node in ast.walk(tree):
+                if isinstance(node, ast.Call):
+                    if isinstance(node.func, ast.Name) and node.func.id in ("print", "display"):
+                        cell_has_output = True
+                    if isinstance(node.func, ast.Attribute) and (
+                            node.func.attr in _OUTPUT_ATTRS or node.func.attr in _PLOT_ATTRS):
+                        cell_has_output = True
+            if not cell_has_output:
+                diagnostics.append(_diag(
+                    "cell_without_output",
+                    f"notebook cell {cell_index} prints or plots nothing; merge setup into a "
+                    "cell that shows an interactive result",
+                    index, check="notebook", evidence={"cell_index": cell_index}))
     sliders = _normalize_sliders(params)
     slider_names = {slider["name"] for slider in sliders}
     for slider in sliders:
@@ -1082,6 +1207,24 @@ def _verify_notebook(
                 f"changing slider '{name}' does not change printed or plotted output",
                 index, check="notebook", control=name,
                 evidence={"control": name, "reason": "no_output_effect"}))
+    if len(typed_cells) > 1:
+        baseline_cells = baseline.get("cells")
+        if isinstance(baseline_cells, list) and len(baseline_cells) == len(typed_cells):
+            for cell_index in range(len(typed_cells)):
+                cell_changed = False
+                for slider in sliders:
+                    alternate = results.get(slider["name"])
+                    alt_cells = alternate.get("cells") if isinstance(alternate, dict) else None
+                    if isinstance(alt_cells, list) and len(alt_cells) == len(typed_cells):
+                        if alt_cells[cell_index] != baseline_cells[cell_index]:
+                            cell_changed = True
+                            break
+                if not cell_changed:
+                    diagnostics.append(_diag(
+                        "noninteractive_cell",
+                        f"notebook cell {cell_index} output never changes with any slider; "
+                        "remove static recap cells or connect them to a control",
+                        index, check="notebook", evidence={"cell_index": cell_index}))
     return diagnostics
 
 
@@ -1338,6 +1481,8 @@ def verify_spec(
         if check_claims and transcript is not None:
             diagnostics.extend(check_claim_grounding(
                 data, transcript=transcript, index=index))
+            diagnostics.extend(check_unintroduced_terms(
+                data, transcript=transcript, index=index))
     return dedupe_diagnostics(diagnostics)
 
 
@@ -1388,5 +1533,6 @@ def check_slider_bindings(
     return [
         item for item in verify_spec(
             dict(spec), index=index, run_code=run_code, check_claims=False)
-        if item.get("code") in ("unbound_control", "non_functional", "stub_or_placeholder")
+        if item.get("code") in ("unbound_control", "non_functional", "stub_or_placeholder",
+                                 "noninteractive_cell", "cell_without_output")
     ]

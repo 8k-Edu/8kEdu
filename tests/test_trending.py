@@ -109,6 +109,23 @@ def test_channel_age_filter_excludes_new_and_unknown_channels():
     assert [item["vid"] for item in manifest["candidates"]] == ["oldchannel1"]
 
 
+def test_channel_cutoff_is_configurable_from_env(monkeypatch):
+    monkeypatch.setenv("KEDU_CHANNEL_CREATED_BEFORE", "2024-06-01")
+    assert trending.configured_channel_created_before() == datetime(
+        2024, 6, 1, tzinfo=timezone.utc)
+    monkeypatch.delenv("KEDU_CHANNEL_CREATED_BEFORE", raising=False)
+    assert trending.configured_channel_created_before() == datetime(
+        2023, 1, 1, tzinfo=timezone.utc)
+
+
+def test_non_stem_informative_categories_are_selected():
+    assert {"cooking", "real_estate", "personal_finance", "practical_skills"} \
+        <= set(trending.CATEGORY_QUERIES)
+    assert "recipe" in trending.EDUCATIONAL_TERMS
+    assert "mortgage" in trending.EDUCATIONAL_TERMS
+    assert "news" in trending.NEGATIVE_TERMS
+
+
 def test_parse_channel_created_at_reads_youtube_joined_date():
     html = '{"joinedDateText":{"content":"Joined Sep 28, 2026","styleRuns":[]}}'
     parsed = trending.parse_channel_created_at(html)

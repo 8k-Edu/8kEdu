@@ -20,6 +20,7 @@ import base64
 import hashlib
 import json
 import os
+import re
 import urllib.error
 import urllib.request
 
@@ -213,13 +214,16 @@ BUILTIN_WIDGETS: dict[str, BuiltinWidget] = {
                 "  (#ffffff). Branch on dark_mode for figure/axes facecolors, titles, axis labels/headings,\n"
                 "  ticks, legends, annotations and any explicit colors; never hardcode black/white or a\n"
                 "  fixed background that only works in one theme.\n"
-                "  params.cells is REQUIRED for notebook — 1-3 python strings that actually compute and\n"
-                "  print/plot the result. A notebook spec without cells is INVALID and will be discarded.\n"
+                "  params.cells is REQUIRED for notebook — usually ONE python cell that computes and\n"
+                "  prints/plots the result. Only add a second or third cell when it adds a distinct\n"
+                "  interactive payoff that also changes with the sliders; never add a static recap,\n"
+                "  summary, or restatement cell. Every cell must print or plot something useful.\n"
                 "  params.cell_titles is REQUIRED for notebook — an array of short strings parallel to\n"
-                "  cells; each title states what that cell adds (e.g. the setup in cell 1 vs a later cell\n"
-                "  that adds context/proof/another view). Keep cells focused; name later cells after the\n"
-                "  added context they contribute. Every declared slider must materially change the\n"
-                "  printed or plotted output — no decorative or unused sliders."
+                "  cells stating what each cell lets the learner do or see. Every declared slider must\n"
+                "  materially change the printed or plotted output — no decorative or unused sliders.\n"
+                "  Slider names must be plain, self-explanatory words or phrases (e.g. position_spread,\n"
+                "  number_of_measurements), never bare symbols like sigma_x unless the video itself uses\n"
+                "  that symbol and the widget defines it in plain language."
             ),
             params_schema={
                 "required": ["cells"],
@@ -307,7 +311,7 @@ CONCEPT_SCHEMA: dict[str, Any] = {
 WIDGET_PROMPT = "\n".join(f"- {widget.kind}: {widget.prompt}" for widget in BUILTIN_WIDGETS.values())
 WIDGET_KINDS = "|".join([*BUILTIN_WIDGETS, "none"])
 
-PROMPT_VERSION = "analysis-prompt-v4"
+PROMPT_VERSION = "analysis-prompt-v5"
 
 SYSTEM = f"""You turn lecture stills into interactive widget specs. You see one frame from a
 technical lecture plus what the teacher said around that moment.
@@ -337,7 +341,21 @@ explore it. Use only what has been said at or before this moment.
 
 The title and explanation must be tied to the lecture's specific concept and state why
 manipulating the widget builds intuition. Ground every default, symbol, and number in the
-frame or transcript; do not invent numbers or arbitrary relations. For ADVICE/FINANCE/TUTORIAL
+frame or transcript; do not invent numbers or arbitrary relations.
+
+AUDIENCE & DIFFICULTY: tune the widget to the difficulty of the transcript section indicated
+by the SECTION DIFFICULTY note in the prompt. Assume the learner knows only what the speaker
+has already explained. Do NOT introduce unfamiliar technical terms, symbols, or jargon the
+speaker has not used unless you define them in plain language in the widget's own title,
+explanation, or cell titles. Do not use slider names or variables the viewer cannot understand
+from the video and the widget text (e.g. prefer position_spread over sigma_x). An introductory
+section gets a simple, concrete, everyday-language demonstration — not an advanced formalism.
+
+VISUAL RECREATION: it is valid and encouraged to recreate or animate the diagram/image from
+the video frame as an interactive widget when adding controls makes it clearer; keep it
+faithful to what the speaker is showing instead of inventing an unrelated visualization.
+
+For ADVICE/FINANCE/TUTORIAL
 videos (real estate, investing, business): the manipulable concept is the CALCULATION behind
 the claim. Emit a notebook calculator with sliders for the numbers the viewer would change
 (price, down payment %, interest rate, rent, years, fees) and cells that compute the outcome
@@ -441,6 +459,65 @@ def apply_genre(genre: str) -> str:
     global SYSTEM
     SYSTEM = compose_system(genre)
     return genre
+
+
+DIFFICULTY_GUIDES: dict[str, str] = {
+    "intro": (
+        "Introductory section: use only ideas and vocabulary the speaker has said out loud, "
+        "at a beginner's level. Prefer everyday words and simple numbers; avoid advanced "
+        "symbols, Greek letters, and specialist jargon. Define any symbol you must show."
+    ),
+    "intermediate": (
+        "Intermediate section: stay at the speaker's level and terms. Any symbol or technical "
+        "phrase must come from the video or be defined plainly in the widget text."
+    ),
+    "advanced": (
+        "Advanced section: technical vocabulary from the video is welcome, but do not add "
+        "new jargon or symbols the speaker has not used or defined in the widget text."
+    ),
+}
+
+_DIFFICULTY_TECH_TERMS = frozenset({
+    "operator", "operators", "hamiltonian", "eigenvalue", "eigenvalues", "eigenstate",
+    "eigenstates", "tensor", "tensors", "lagrangian", "integral", "integrals",
+    "derivative", "derivatives", "derivation", "matrix", "matrices", "vector",
+    "vectors", "amplitude", "amplitudes", "formalism", "postselection", "retrocausal",
+    "fourier", "differential", "gradient", "orthogonal", "perturbation", "entropy",
+    "renormalization", "theorem", "lemma", "proof", "algorithm", "complexity",
+    "wavefunction", "lagrange", "jacobian", "hessian", "manifold", "covariant",
+    "contravariant", "commutator", "superposition", "decoherence", "partition",
+    "determinant", "transpose", "inverse", "polynomial", "logarithm", "exponential",
+})
+
+
+def section_difficulty(
+    cues: list[dict[str, Any]], t: float, duration: float | None = None,
+) -> tuple[str, str]:
+    """Deterministic hint for the transcript section ending at t."""
+    past = [cue for cue in cues
+            if isinstance(cue.get("start"), (int, float))
+            and float(cue["start"]) <= float(t)
+            and float(cue.get("end", cue.get("start")) or 0) >= float(t) - 240]
+    text = " ".join(str(cue.get("text") or "") for cue in past).lower()
+    words = [w for w in re.findall(r"[a-z][a-z0-9]+", text) if len(w) >= 3]
+    technical = sum(1 for w in words if w in _DIFFICULTY_TECH_TERMS)
+    density = technical / max(1, len(words))
+    formulaish = any(sym in text for sym in ("=", "^", "∫", "∂", "∑", "→", "±", "≥", "≤"))
+    early = (float(t) <= 180.0
+             or (duration is not None and duration > 0 and float(t) / duration <= 0.22))
+    if early and density < 0.08 and not formulaish:
+        label = "intro"
+    elif density >= 0.10 or (density >= 0.04 and formulaish):
+        label = "advanced"
+    else:
+        label = "intermediate"
+    return label, DIFFICULTY_GUIDES[label]
+
+
+def difficulty_note(cues: list[dict[str, Any]], t: float,
+                    duration: float | None = None) -> str:
+    label, guide = section_difficulty(cues, t, duration)
+    return f"SECTION DIFFICULTY: {label} — {guide}"
 
 
 def transcript_window(cues: list[dict[str, Any]], t: float, radius: float = 30.0) -> str:

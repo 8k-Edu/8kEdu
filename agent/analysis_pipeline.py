@@ -76,6 +76,7 @@ class Candidate:
     source: str = "generated"
     raw_error: str | None = None
     repaired: bool = False
+    difficulty: str = ""
 
 
 def _env_int(name: str, default: int, *, minimum: int = 0) -> int:
@@ -283,6 +284,13 @@ def _frame_path(context: VideoContext, frame_file: str) -> Path:
     return resolved
 
 
+def _difficulty_note(context: VideoContext, time_value: float) -> str:
+    try:
+        return analyze.difficulty_note(context.cues, time_value, context.duration)
+    except Exception:
+        return ""
+
+
 def _ask_frame(
     backend: Any, frame_path: Path, context: str, max_px: int | None, system: str,
 ) -> str:
@@ -371,10 +379,13 @@ def _compact_diagnostics(items: list[Diagnostic]) -> list[dict[str, Any]]:
 
 _WIDGET_RULES = (
     "Only emit a widget for a claim the teacher has completely finished explaining by this "
-    "moment; never at 0s, during opening setup, or mid-explanation. Every slider must "
-    "materially change the printed or plotted output. A multi-cell notebook needs one "
-    "cell_titles entry per cell. Never duplicate a widget or claim that already exists in "
-    "this lecture."
+    "moment; never at 0s, during opening setup, or mid-explanation. Match the section "
+    "difficulty and use only terms/symbols the speaker used or that the widget explains in "
+    "plain language; prefer plain-language slider names. Every slider must materially change "
+    "the printed or plotted output. Prefer one notebook cell; extra cells must add distinct "
+    "slider-dependent output, never a static recap, and a multi-cell notebook needs one "
+    "cell_titles entry per cell. Recreating the frame's visual interactively is valid when it "
+    "adds manipulation. Never duplicate a widget or claim that already exists in this lecture."
 )
 
 
@@ -414,13 +425,16 @@ def _repair_context(
         payload["judge_feedback"] = feedback
     if existing is not None:
         payload["existing_widgets"] = existing
-    sections = [
+    sections = []
+    if candidate.difficulty:
+        sections.append(candidate.difficulty)
+    sections.extend([
         f'Teacher is saying: "{candidate.context}"',
         "Current widget spec: " + json.dumps(candidate.spec, ensure_ascii=False, default=str),
         "Structured feedback: " + json.dumps(payload, ensure_ascii=False, default=str),
         _WIDGET_RULES,
         "Fix every error-level diagnostic. Return the complete replacement concept spec JSON only.",
-    ]
+    ])
     return "\n\n".join(sections)
 
 
@@ -458,7 +472,7 @@ def _repair_candidate(
             continue
         new_candidate = Candidate(
             frame=candidate.frame, context=candidate.context, spec=new_spec,
-            source=candidate.source)
+            source=candidate.source, difficulty=candidate.difficulty)
         new_diagnostics = _verify_candidate(new_candidate, index, context)
         accepted = not contracts.has_errors(new_diagnostics)
         attempts.append({
@@ -843,7 +857,7 @@ def _apply_judge_repair(
             continue
         trial = Candidate(
             frame=candidate.frame, context=candidate.context, spec=new_spec,
-            source="judge_repair")
+            source="judge_repair", difficulty=candidate.difficulty)
         trial_diags = _verify_candidate(trial, index_raw, context)
         duplicate = _duplicate_diagnostic(candidates, trial.spec, exclude=candidate)
         accepted = not contracts.has_errors(trial_diags) and duplicate is None
@@ -876,8 +890,10 @@ def _apply_judge_repair(
             "existing_widgets": _existing_widgets(candidates),
             "request": "Add or replace a widget covering this missed teachable moment.",
         }
+        moment_difficulty = _difficulty_note(context, center)
         repair_context = (
-            f'Teacher is saying: "{moment_context}"\n\n'
+            (moment_difficulty + "\n\n" if moment_difficulty else "")
+            + f'Teacher is saying: "{moment_context}"\n\n'
             "Structured feedback: " + json.dumps(moment_payload, ensure_ascii=False, default=str)
             + "\n\n" + _WIDGET_RULES
             + "\n\nReturn one complete concept spec JSON for this missed teachable moment."
@@ -903,7 +919,8 @@ def _apply_judge_repair(
             next_index += 1
             continue
         trial = Candidate(
-            frame=frame, context=moment_context, spec=new_spec, source="judge_moment")
+            frame=frame, context=moment_context, spec=new_spec, source="judge_moment",
+            difficulty=moment_difficulty)
         trial_diags = _verify_candidate(trial, next_index, context)
         duplicate = _duplicate_diagnostic(candidates, trial.spec)
         accepted = not contracts.has_errors(trial_diags) and duplicate is None
@@ -1006,8 +1023,10 @@ def finalize_analysis(
                 break
             frame_time = float(frame["time"])
             frame_context = analyze.transcript_window(context.cues, frame_time)
+            frame_difficulty = _difficulty_note(context, frame_time)
             expansion_context = (
-                f'Teacher is saying: "{frame_context}"\n\n'
+                (frame_difficulty + "\n\n" if frame_difficulty else "")
+                + f'Teacher is saying: "{frame_context}"\n\n'
                 "EXPANSION REQUEST: The lecture needs another distinct, high-value interactive "
                 "widget for a claim the teacher has already finished explaining by this "
                 "moment.\n\n" + _WIDGET_RULES
@@ -1038,7 +1057,8 @@ def finalize_analysis(
                 next_index += 1
                 continue
             candidate = Candidate(
-                frame=frame, context=frame_context, spec=new_spec, source="expansion")
+                frame=frame, context=frame_context, spec=new_spec, source="expansion",
+                difficulty=frame_difficulty)
             diagnostics = _verify_candidate(candidate, next_index, context)
             if contracts.has_errors(diagnostics):
                 candidate, diagnostics, attempts = _repair_candidate(
@@ -1262,9 +1282,14 @@ def _generate_candidates(
         if frame_time < widget_checks.MIN_WIDGET_TIME_S:
             continue
         frame_context = analyze.transcript_window(context.cues, frame_time)
+        frame_difficulty = _difficulty_note(context, frame_time)
+        prompt_context = (
+            (frame_difficulty + "\n\n" if frame_difficulty else "")
+            + f'Teacher is saying: "{frame_context}"\n\n'
+            "Emit the concept spec JSON for this moment.")
         try:
             raw = _ask_frame(
-                backend, _frame_path(context, frame["file"]), frame_context,
+                backend, _frame_path(context, frame["file"]), prompt_context,
                 config.max_px, system)
         except Exception:
             continue
@@ -1273,12 +1298,14 @@ def _generate_candidates(
             if raw.strip():
                 candidates.append(Candidate(
                     frame=frame, context=frame_context, spec=None,
-                    raw_error="model response was not valid JSON"))
+                    raw_error="model response was not valid JSON",
+                    difficulty=frame_difficulty))
             continue
         if _is_no_concept(parsed):
             continue
         candidates.append(Candidate(
-            frame=frame, context=frame_context, spec=dict(parsed), source="generated"))
+            frame=frame, context=frame_context, spec=dict(parsed), source="generated",
+            difficulty=frame_difficulty))
     return candidates
 
 
