@@ -65,7 +65,8 @@ def test_internal_network_guard_fails_closed(tmp_path):
 
 def test_squid_allowlist_is_exact_and_deny_by_default():
     conf = (CONTAINMENT / "squid.conf").read_text()
-    for acl, host in (("openrouter", "openrouter.ai"), ("opencode", "opencode.ai")):
+    for acl, host in (("openrouter", "openrouter.ai"), ("opencode", "opencode.ai"),
+                      ("bf16", "api.bf16.ai")):
         assert f"acl {acl} dstdomain {host}" in conf
         assert f".{host}" not in conf
         assert conf.index(f"http_access allow CONNECT {acl} SSL_ports") < \
@@ -81,6 +82,8 @@ def test_contained_reasoner_accepts_opencode_go_key_and_endpoint():
         assert "OPENCODE_API_KEY_SHARED" in script
         assert "OPENCODE_API_KEY=" in script
         assert "OPENCODE_FALLBACK_MODELS" in script
+        assert "BF16_API_KEY=" in script
+        assert "BF16_MODEL=" in script
     reasoner = (CONTAINMENT / "analyze-contained.sh").read_text()
     assert 'docker network connect "$NET_EXT" "$GW"' in reasoner
 
@@ -97,6 +100,7 @@ def test_reasoner_drops_privileges_and_never_skips_tls_checks():
 def test_reasoner_image_ships_every_local_import():
     dockerfile = (CONTAINMENT / "Dockerfile.analyze").read_text()
     assert "COPY analyze.py siwc.py" in dockerfile
+    assert "agent/bf16.py" in dockerfile
     assert "import siwc" in (ROOT / "analyze.py").read_text()
 
 
