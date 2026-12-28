@@ -117,7 +117,8 @@ def test_url_to_rendered_widgets(offline, monkeypatch, tmp_path):
                                       "--video", "kCc8FmEb1nY", "--genre", "auto"])
     analyze.main()
 
-    assert backend.call_count == len(frames)
+    expected_frames = [frame for frame in frames if float(frame["time"]) >= 3.0]
+    assert backend.call_count == len(expected_frames)
     score = score_file(out / "concepts.json")
     assert len(backend.by_frame) == 55
     assert score["count"] == 54, score

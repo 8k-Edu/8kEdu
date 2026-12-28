@@ -25,7 +25,7 @@ import urllib.error
 import urllib.request
 
 import siwc
-from agent import bf16, free_models
+from agent import bf16, free_models, widget_checks
 from agent.contracts import (
     SCHEMA_VERSION,
     Diagnostic,
@@ -1445,7 +1445,8 @@ def main() -> None:
         raise SystemExit(2)
 
     cues = context.cues
-    all_frames = context.frames
+    all_frames = [frame for frame in context.frames
+                  if float(frame.get("time", 0.0)) >= widget_checks.MIN_WIDGET_TIME_S]
     frames = all_frames[args.start:]
     if args.limit:
         frames = frames[: args.limit]
@@ -1456,9 +1457,16 @@ def main() -> None:
     backend = make_backend(args.backend)
 
     recursive = None
-    plans: list[dict[str, Any]] = [
-        {"kind": "explore", "frame": frame, "context": transcript_window(cues, frame["time"]),
-         "node": None, "score": 0.0} for frame in frames]
+    plans: list[dict[str, Any]] = []
+    for frame in frames:
+        frame_time = float(frame["time"])
+        note = difficulty_note(cues, frame_time, context.duration)
+        frame_context = (
+            (note + "\n\n" if note else "")
+            + f'Teacher is saying: "{transcript_window(cues, frame_time)}"\n\n'
+            "Emit the concept spec JSON for this moment.")
+        plans.append({"kind": "explore", "frame": frame, "context": frame_context,
+                      "node": None, "score": 0.0})
     if args.recursive_topic:
         from agent import kg
         recursive = kg
@@ -1530,7 +1538,8 @@ def main() -> None:
     candidates = [
         analysis_pipeline.Candidate(
             frame=r[2]["frame"], context=r[2]["context"], spec=r[3],
-            source="reuse" if r[0] == "reuse" else "generated")
+            source="reuse" if r[0] == "reuse" else "generated",
+            difficulty=difficulty_note(cues, float(r[2]["frame"]["time"]), context.duration))
         for r in results if r and r[0] in ("reuse", "ok")]
     widgets_reused = sum(1 for r in results if r and r[0] == "reuse")
     frame_attempts = sum(1 for r in results if r and r[0] in ("ok", "none", "error"))
