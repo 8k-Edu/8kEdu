@@ -47,7 +47,7 @@ def watch_link(video: str, t: float) -> str:
 
 def pick_moments(concepts: list[Any], times: list[float], tolerance: float = 1.5) -> list[dict[str, Any]]:
     """The concept nearest each requested time, if one sits within `tolerance` seconds — the
-    lab sends back the float it was given, but a rounded URL value must still match."""
+    video page sends back the float it was given, but a rounded URL value must still match."""
     usable = [c for c in concepts if isinstance(c, dict) and isinstance(c.get("time"), (int, float))]
     if not times:
         return sorted(usable, key=lambda c: c["time"])

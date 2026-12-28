@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import { formatTimelineTime as fmt } from './timeline.js'
+import AppShell from './Sidebar'
 import { KitStyles, P, StatTile, SurfaceBar, mono, useNarrow, useTheme } from './surface'
 import { restore } from './supa.js'
 
@@ -363,11 +364,7 @@ function XPosts({ T }: XPostsProps) {
   )
 }
 
-interface DashboardProps {
-  onExit?: () => void
-}
-
-export function AgentDashboard({ onExit }: DashboardProps) {
+export function AgentDashboard() {
   const [T, theme, setTheme] = useTheme()
   const narrow = useNarrow()
   const [state, setState] = useState<AgentState | null>(null)
@@ -405,10 +402,10 @@ export function AgentDashboard({ onExit }: DashboardProps) {
   const cache = state?.cache || { concepts_cached: 0, videos_cached: 0, reuses: 0, widgets_served_free: 0 }
 
   return (
-    <div style={{ minHeight: '100vh', background: T.bg, color: T.text }}>
+    <AppShell T={T} theme={theme} setTheme={setTheme}>
       <KitStyles acc={T.acc} />
       <div style={{ maxWidth: 1120, margin: '0 auto', padding: '18px 24px 60px' }}>
-        <SurfaceBar T={T} theme={theme} setTheme={setTheme} onExit={onExit} crumb="agent"
+        <SurfaceBar T={T} theme={theme} setTheme={setTheme} crumb="agent"
           right={<Live T={T} down={!!err} label="heartbeat live" />} />
 
         <div style={{ marginTop: 26 }}>
@@ -564,7 +561,7 @@ export function AgentDashboard({ onExit }: DashboardProps) {
           Nemotron Omni decides · yt-dlp / Apify act · Supabase persists + caches · OpenShell contains · every 60s, forever
         </div>
       </div>
-    </div>
+    </AppShell>
   )
 }
 
@@ -687,7 +684,7 @@ function RecursiveLearningCurve({ cold, warm, T }: RecursiveLearningCurveProps) 
   )
 }
 
-export function RecursiveDashboard({ onExit }: DashboardProps) {
+export function RecursiveDashboard() {
   const [T, theme, setTheme] = useTheme()
   const narrow = useNarrow()
   const [graph, setGraph] = useState<GraphResponse | null>(null)
@@ -768,10 +765,10 @@ export function RecursiveDashboard({ onExit }: DashboardProps) {
   const sourceVideos = [...sourceMap.values()].sort((a, b) => b.moments - a.moments)
 
   return (
-    <div style={{ minHeight: '100vh', background: T.bg, color: T.text }}>
+    <AppShell T={T} theme={theme} setTheme={setTheme}>
       <KitStyles acc={T.acc} />
       <div style={{ maxWidth: 1180, margin: '0 auto', padding: '18px 24px 64px', boxSizing: 'border-box' }}>
-        <SurfaceBar T={T} theme={theme} setTheme={setTheme} onExit={onExit} crumb="recursive memory"
+        <SurfaceBar T={T} theme={theme} setTheme={setTheme} crumb="recursive memory"
           right={<Live T={T} down={!!err} label="persistent memory live" />} />
 
         <div style={{ marginTop: 26, display: 'flex', justifyContent: 'space-between', gap: 20, alignItems: 'end', flexWrap: 'wrap' }}>
@@ -869,7 +866,7 @@ export function RecursiveDashboard({ onExit }: DashboardProps) {
 
         <div style={{ color: T.faint, fontFamily: mono, fontSize: 11.5, textAlign: 'center', marginTop: 20 }}>same target · same 64 frames · same model · persistent cross-teacher memory is the only changed variable</div>
       </div>
-    </div>
+    </AppShell>
   )
 }
 
@@ -1223,7 +1220,7 @@ function UsagePanel({ T, token }: { T: Theme, token: string | null }) {
   )
 }
 
-export function PerfDashboard({ onExit }: DashboardProps) {
+export function PerfDashboard() {
   const [T, theme, setTheme] = useTheme()
   const narrow = useNarrow()
   const [data, setData] = useState<PerfResponse | null>(null)
@@ -1256,10 +1253,10 @@ export function PerfDashboard({ onExit }: DashboardProps) {
   const kindList = Object.entries(kindCounts).sort((a, b) => b[1] - a[1])
 
   return (
-    <div style={{ minHeight: '100vh', background: T.bg, color: T.text }}>
+    <AppShell T={T} theme={theme} setTheme={setTheme}>
       <KitStyles acc={T.acc} />
       <div style={{ maxWidth: 1120, margin: '0 auto', padding: '18px 24px 60px' }}>
-        <SurfaceBar T={T} theme={theme} setTheme={setTheme} onExit={onExit} crumb="perf"
+        <SurfaceBar T={T} theme={theme} setTheme={setTheme} crumb="perf"
           right={<>
             <div style={{ display: 'flex', gap: 4, background: T.panel, border: `1px solid ${T.line}`, borderRadius: 999, padding: 3 }}>
               {['mine', 'all'].map(s => (
@@ -1353,6 +1350,6 @@ export function PerfDashboard({ onExit }: DashboardProps) {
           instrumented in serve.py · non-blocking write to widget_events · polled every 2 s
         </div>
       </div>
-    </div>
+    </AppShell>
   )
 }

@@ -4,7 +4,7 @@ import markUrl from './assets/mark.png'
 import { AccountMenu } from './AccountMenu'
 import { menuAnchor } from './account.js'
 import {
-  COLLAPSE_BELOW, MORE_ITEMS, NARROW_PX, NAV_ITEMS, RAIL_WIDTH, activeItem, clampWidth, labQuery, readCollapsed,
+  COLLAPSE_BELOW, MORE_ITEMS, NARROW_PX, NAV_ITEMS, RAIL_WIDTH, activeItem, clampWidth, readCollapsed,
   readHidden, readWidth, writeCollapsed, writeHidden, writeWidth,
 } from './nav.js'
 import { focusableWithin, lockBodyScroll, unlockBodyScroll } from './Modal'
@@ -21,9 +21,8 @@ type NavItem = import('./nav.js').NavItem
 
 const REPO = 'https://github.com/8k-Edu/8kEdu'
 
-const navigate = (item: NavItem, search: string, pathname: string) => {
-  const query = item.id === 'lab' ? labQuery(search, undefined, pathname) : item.query
-  if (query) go(query)
+const navigate = (item: NavItem, pathname: string) => {
+  if (item.query) go(item.query)
   else {
     history.pushState({}, '', appRoot(pathname))
     dispatchEvent(new PopStateEvent('popstate'))
@@ -67,7 +66,7 @@ function Brand({ T, collapsed }: BrandProps) {
   )
 }
 
-// The account lives in the sidebar, as on alphaXiv, so every page — not only the lab — can sign
+// The account lives in the sidebar, as on alphaXiv, so every page — not only the video page — can sign
 // a visitor in. Google and the emailed link leave the page and return, so restore() on mount is
 // what notices them; a password sign-in reports back through onIdentity.
 interface AccountProps {
@@ -370,7 +369,7 @@ export default function AppShell({ T, theme, setTheme, children }: AppShellProps
     addEventListener('popstate', sync)
     return () => removeEventListener('popstate', sync)
   }, [])
-  // The lab's docked assistant is position:fixed and re-measures its slot on resize.
+  // The video page's docked assistant is position:fixed and re-measures its slot on resize.
   useEffect(() => { dispatchEvent(new Event('resize')) }, [collapsed, narrow, width, hidden])
   // toggle(true|false) sets it; toggle() flips it — the resize handle needs both.
   const toggle = (want?: boolean) => setCollapsed(c => {
@@ -393,7 +392,7 @@ export default function AppShell({ T, theme, setTheme, children }: AppShellProps
       {!narrow && hidden
         ? <ShowTab T={T} onShow={() => hide(false)} />
         : <Sidebar T={T} theme={theme} setTheme={setTheme} active={activeItem(route.search, route.pathname)} collapsed={collapsed}
-            onToggle={toggle} narrow={narrow} open={open} onOpen={setOpen} onPick={item => navigate(item, route.search, route.pathname)}
+            onToggle={toggle} narrow={narrow} open={open} onOpen={setOpen} onPick={item => navigate(item, route.pathname)}
             width={width} onResize={resize} onHide={narrow ? undefined : () => hide(true)} />}
       <main style={{ flex: 1, minWidth: 0 }}>{children}</main>
     </div>

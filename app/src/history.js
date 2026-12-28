@@ -59,7 +59,6 @@ export const backLabel = (from) => {
   if (view === 'library') return p.get('watch') ? 'the video' : 'the list'
   if (view === 'quality') return 'EDU-METER'
   if (view === 'guides') return 'Study guides'
-  if (view === 'about') return 'About'
   if (view === 'concept') return 'concept'
   if (view === 'learn') return 'Learn'
   if (view === 'community') return 'Community'

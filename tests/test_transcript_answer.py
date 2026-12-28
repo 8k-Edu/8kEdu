@@ -1,6 +1,6 @@
 """The bug these cover: the assistant answered questions by grepping the cues for the words
 the student typed, and the one server path that did call a model sent only the cues within
-35 seconds of the playhead. "Summarize this video" therefore matched nothing in the lab, and
+35 seconds of the playhead. "Summarize this video" therefore matched nothing on the video page, and
 on the server summarized about a minute of an eight-minute lecture — confidently, with no
 sign that the rest had never been read.
 

@@ -1,6 +1,7 @@
 import type { CSSProperties } from 'react'
 import { useEffect, useMemo, useState } from 'react'
 import { RightRail } from './RightRail'
+import AppShell from './Sidebar'
 import { buildConceptIndex, slugify } from './studyguide.js'
 import {
   CATALOG, P, Pill, SurfaceBar, formatTimelineTime, go, jsonOr, mono,
@@ -73,10 +74,9 @@ const resolve = (nodes: NodeView[], slug: string | undefined): NodeView | null =
 
 interface ConceptPageProps {
   slug?: string
-  onExit?: () => void
 }
 
-export default function ConceptPage({ slug, onExit }: ConceptPageProps) {
+export default function ConceptPage({ slug }: ConceptPageProps) {
   const [T, theme, setTheme] = useTheme()
   const narrow = useNarrow()
   const [nodes, setNodes] = useState<NodeView[] | null>(null)
@@ -128,9 +128,9 @@ export default function ConceptPage({ slug, onExit }: ConceptPageProps) {
   const rail: CSSProperties = { background: T.panel, border: `1px solid ${T.line}`, borderRadius: 14, padding: 14 }
 
   return (
-    <div style={{ minHeight: '100vh', background: T.bg, color: T.text }}>
+    <AppShell T={T} theme={theme} setTheme={setTheme}>
       <div style={{ maxWidth: 1180, margin: '0 auto', padding: '18px 24px 80px' }}>
-        <SurfaceBar T={T} theme={theme} setTheme={setTheme} onExit={onExit} crumb={`concept · ${node?.slug || slug || ''}`} />
+        <SurfaceBar T={T} theme={theme} setTheme={setTheme} crumb={`concept · ${node?.slug || slug || ''}`} />
 
         {!nodes && <div style={{ color: T.faint, fontSize: 13, padding: '50px 0' }}>building the concept graph…</div>}
         {nodes && !node && <div style={{ color: T.faint, fontSize: 13, padding: '50px 0' }}>no concept matched “{slug}”.</div>}
@@ -228,6 +228,6 @@ export default function ConceptPage({ slug, onExit }: ConceptPageProps) {
         )}
       </div>
       <RightRail T={T} />
-    </div>
+    </AppShell>
   )
 }

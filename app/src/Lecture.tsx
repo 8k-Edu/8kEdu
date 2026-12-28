@@ -41,7 +41,7 @@ type WidgetSpec = import('./refinement.js').WidgetSpec
 type WidgetParams = import('./refinement.js').WidgetParams
 type ExportedConcept = import('./exporters.js').ExportedConcept
 type ChatGPTSession = import('./siwc.js').ChatGPTAuth
-type LabIdentity = Identity | ChatGPTSession
+type ViewerIdentity = Identity | ChatGPTSession
 type TimedWidgetSpec = WidgetSpec & { time: number }
 type CaptionTrack = import('./player.js').CaptionTrack
 type ActiveCaption = import('./player.js').ActiveCaption
@@ -188,18 +188,18 @@ const generatedHere = (concepts: TimedWidgetSpec[]): TimedWidgetSpec[] => concep
 const mergeTimed = (base: WidgetSpec[], saved: WidgetSpec[]): TimedWidgetSpec[] =>
   mergeConcepts(base, saved) as TimedWidgetSpec[]
 
-// exporters.js types the pipeline shape (params required, explanation required); a lab concept
+// exporters.js types the pipeline shape (params required, explanation required); a lecture concept
 // is the same data with those fields optional, so the assertion runs one way only.
 const asExported = (specs: TimedWidgetSpec[]): ExportedConcept[] => specs
 
-// WidgetPayload is what /api/widget returns; the lab renders it as a spec.
+// WidgetPayload is what /api/widget returns; the video page renders it as a spec.
 const toTimedSpec = (spec: WidgetPayload): TimedWidgetSpec => ({
   ...spec,
   time: spec.time,
   params: spec.params as WidgetParams,
 })
 
-// Timeline's onPick accepts any WidgetSpec; the lab only ever hands it timed specs, which is
+// Timeline's onPick accepts any WidgetSpec; the video page only ever hands it timed specs, which is
 // what this narrower surface records.
 interface TimelineProps {
   theme: Theme
@@ -1057,8 +1057,8 @@ interface AccountControlProps {
   T: Theme
   open: boolean
   onOpenChange: (open: boolean) => void
-  identity: LabIdentity | null
-  onIdentity: (next: LabIdentity | null) => void
+  identity: ViewerIdentity | null
+  onIdentity: (next: ViewerIdentity | null) => void
   flags: FeatureFlags | null
   onFlags: (flags: FeatureFlags) => void
   me: Me | null
@@ -1139,7 +1139,7 @@ function AccountControl({ T, open, onOpenChange, identity, onIdentity, flags, on
             : (
               <>
                 <div style={hint(T)}>Use Google or an emailed link to save widgets under your own name.</div>
-                <SignIn T={T} compact onIdentity={(next: LabIdentity | null) => { onIdentity(next); refreshMe(); onOpenChange(false) }} />
+                <SignIn T={T} compact onIdentity={(next: ViewerIdentity | null) => { onIdentity(next); refreshMe(); onOpenChange(false) }} />
               </>
             )}
           {note && <div style={{ fontSize: 11, color: '#f85149', lineHeight: 1.4 }}>{note}</div>}
@@ -1153,13 +1153,13 @@ interface CloudControlProps {
   T: Theme
   open: boolean
   onOpenChange: (open: boolean) => void
-  identity: LabIdentity | null
+  identity: ViewerIdentity | null
   cloud: boolean
   setCloud: (cloud: boolean) => void
   enableCloud: () => void
   billing: Billing | null
   refreshBilling: () => void
-  onIdentity: (next: LabIdentity | null) => void
+  onIdentity: (next: ViewerIdentity | null) => void
   source: string
   catalogue: Engine[]
   engineId: string
@@ -1359,7 +1359,7 @@ class WidgetBoundary extends React.Component<WidgetBoundaryProps, WidgetBoundary
 interface IngestRefusalProps {
   T: Theme
   proc: IngestProc
-  onIdentity: (next: LabIdentity | null) => void
+  onIdentity: (next: ViewerIdentity | null) => void
 }
 
 function IngestRefusal({ T, proc, onIdentity }: IngestRefusalProps) {
@@ -1920,7 +1920,7 @@ export function Lecture({ videoId, role }: LectureProps) {
   // list is only the initial guess, so freshly-analyzed videos aren't stuck as "not analyzed".
   const [analyzed, setAnalyzed] = useState(INGESTED.includes(videoId))
   const [signed, setIdentity] = useIdentity()
-  const identity: LabIdentity | null = signed ?? null
+  const identity: ViewerIdentity | null = signed ?? null
   const [me, setMe] = useState<Me | null>(null)  // the one answer about who you are — see /api/me
   const [featureFlags, setFeatureFlags] = useState<FeatureFlags | null>(null)
   const [cloud, setCloud] = useState(false)
@@ -2393,11 +2393,8 @@ export function Lecture({ videoId, role }: LectureProps) {
       <SurfaceBar T={T} right={controls} />
 
       <header style={{ marginTop: 10 }}>
-        <div style={{ fontFamily: mono, fontSize: 12, letterSpacing: '.2em', textTransform: 'uppercase', color: T.acc }}>
-          8kEdu lab
-        </div>
         {title && (
-          <h1 style={{ fontSize: 'clamp(23px,3vw,33px)', letterSpacing: '-.03em', margin: '8px 0 0', textWrap: 'balance' }}>
+          <h1 style={{ fontSize: 'clamp(23px,3vw,33px)', letterSpacing: '-.03em', margin: '0', textWrap: 'balance' }}>
             {title}
           </h1>
         )}
