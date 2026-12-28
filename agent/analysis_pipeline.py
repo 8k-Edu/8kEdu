@@ -867,7 +867,7 @@ def _apply_judge_repair(
         if contracts.is_finite_number(end):
             center = (center + float(end)) / 2.0
         frame = _nearest_frame(context, center)
-        if frame is None:
+        if frame is None or float(frame.get("time", 0.0)) < widget_checks.MIN_WIDGET_TIME_S:
             continue
         moment_context = analyze.transcript_window(context.cues, center)
         moment_payload = {
@@ -991,7 +991,8 @@ def finalize_analysis(
         used_frames = {str(item.frame.get("file")) for item in merged}
         used_frames.update(str(item.frame.get("file")) for item in candidates)
         unused = [frame for frame in context.frames
-                  if str(frame.get("file")) not in used_frames]
+                  if str(frame.get("file")) not in used_frames
+                  and float(frame.get("time", 0.0)) >= widget_checks.MIN_WIDGET_TIME_S]
         max_attempts = min(len(unused), max(needed * 3, needed))
         if max_attempts > 0 and len(unused) > max_attempts:
             last_unused = len(unused) - 1
@@ -1258,6 +1259,8 @@ def _generate_candidates(
     candidates: list[Candidate] = []
     for frame in selected:
         frame_time = float(frame["time"])
+        if frame_time < widget_checks.MIN_WIDGET_TIME_S:
+            continue
         frame_context = analyze.transcript_window(context.cues, frame_time)
         try:
             raw = _ask_frame(

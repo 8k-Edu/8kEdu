@@ -457,7 +457,7 @@ def test_limit_samples_frames_evenly_across_the_video(tmp_path: Path) -> None:
         config=pipeline.PipelineConfig(
             video_id=VID, data_dir=tmp_path / "data", limit=4,
             min_widgets=0, repair_rounds=0, skip_readiness=True, score=False))
-    assert backend.frames == ["f_000000.jpg", "f_000030.jpg", "f_000070.jpg", "f_000110.jpg"]
+    assert backend.frames == ["f_000030.jpg", "f_000070.jpg", "f_000110.jpg"]
     assert directory.name == VID
 
 
@@ -496,7 +496,7 @@ def test_expansion_samples_unused_frames_across_timeline(tmp_path: Path) -> None
     assert outcome["ok"]
     assert len(outcome["specs"]) == 2
     assert len(backend.frames) == 3
-    assert int(Path(backend.frames[2]).stem.split("_")[-1]) > 50
+    assert int(Path(backend.frames[2]).stem.split("_")[-1]) >= 50
     assert directory.name == VID
 
 
@@ -508,11 +508,8 @@ def test_widget_on_opening_frame_is_never_accepted(
         VID, data_dir=tmp_path, backend=backend, judge=FakeJudge())
     assert result["specs"] == []
     assert result["status"] == "below_minimum"
-    dropped_codes = {
-        item["code"] for entry in result["report"]["dropped"]
-        for item in entry["diagnostics"]}
-    assert "widget_before_taught" in dropped_codes
-    assert backend.call_count == 3
+    assert result["report"]["dropped"] == []
+    assert backend.call_count == 0
 
 
 def test_widget_time_lands_right_after_teach_completion(
