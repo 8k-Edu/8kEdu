@@ -1,16 +1,21 @@
 {
   "cohort_version": 1,
-  "generated_at": "2026-12-27T21:12:28+00:00",
+  "generated_at": "2026-12-28T01:20:39Z",
   "manifest": "/Users/nick/Developer/Personal/8kEdu/data/evals/m3-candidates-v2.json",
   "backend": "openrouter",
+  "rubric_version": "edu-meter-v2",
   "summary": {
     "count": 10,
     "ok": 10,
     "status_counts": {
       "ok": 10
     },
-    "avg_score": 83.5,
-    "elapsed_s": 792.94
+    "avg_score": 86.6,
+    "elapsed_s": null,
+    "previous_avg_score": 83.5,
+    "previous_histogram": {
+      "8K": 10
+    }
   },
   "histogram": {
     "8K": 10
@@ -19,15 +24,15 @@
     {
       "vid": "Pv1J7eaj8ho",
       "status": "ok",
-      "score": 81,
+      "score": 88,
       "edu_meter": "8K",
       "subscores": {
-        "correctness": 80,
-        "coverage": 84,
+        "correctness": 85,
+        "coverage": 100,
         "interactivity": 100,
-        "usefulness": 66
+        "usefulness": 76
       },
-      "runtime_s": 9.24,
+      "runtime_s": 2.39,
       "errors": [],
       "timing": {
         "started_at": "2026-12-27T20:08:04.148594+00:00",
@@ -54,20 +59,35 @@
         "1"
       ],
       "analyzer_source": "KEDU_M3_ANALYZER",
-      "returncode": 0
+      "returncode": 0,
+      "rubric_version": "edu-meter-v2",
+      "previous_score": 81,
+      "previous_edu_meter": "8K",
+      "issues": [
+        "correctness: Sampling x and p as independent Gaussians ignores possible x\u2013p correlation, though it is consistent with a minimum-uncertainty product",
+        "correctness: n_shots slider value given as float 800.0 but cast via int() \u2014 works but slightly sloppy",
+        "usefulness: Cell 2 largely restates the floor already printed in cell 1; its added value is only the sweep over widths",
+        "usefulness: No interactive control in cell 2, so the sigma sweep is fixed rather than explorable",
+        "correctness: Weak value math and anomalous-value check are correct; only minor concern that the transcript at this moment is still setting up the two-state formalism rather than the weak-value example itself",
+        "usefulness: Cell 1 is mostly printed numbers; the interactive insight lives entirely in cell 2",
+        "usefulness: Sweep cell recomputes the full 720-point curve on every slider move, which is fine but the first cell adds little beyond the plot",
+        "correctness: Transcript is garbled; widget's sqrt(N) pooling story is a reasonable but loose match to the 'predict a missing/future measurement' claim",
+        "correctness: Frame shows error bars on a horizontal timeline; cell 1 plots readings vs reading number vertically, only loosely matching the frame",
+        "correctness: Cell 2's 'pooled' curve is just sigma/sqrt(k) of sequential readings, which is the standard averaging result, not specifically the two-state retrodiction idea"
+      ]
     },
     {
       "vid": "kb2Z0mZryNI",
       "status": "ok",
-      "score": 81,
+      "score": 83,
       "edu_meter": "8K",
       "subscores": {
-        "correctness": 90,
-        "coverage": 56,
+        "correctness": 85,
+        "coverage": 72,
         "interactivity": 100,
-        "usefulness": 65
+        "usefulness": 74
       },
-      "runtime_s": 10.59,
+      "runtime_s": 1.7,
       "errors": [],
       "timing": {
         "started_at": "2026-12-27T20:08:04.150149+00:00",
@@ -94,20 +114,35 @@
         "1"
       ],
       "analyzer_source": "KEDU_M3_ANALYZER",
-      "returncode": 0
+      "returncode": 0,
+      "rubric_version": "edu-meter-v2",
+      "previous_score": 81,
+      "previous_edu_meter": "8K",
+      "issues": [
+        "correctness: Tokenization matches the slide's chips, but the second cell's plot of tokens vs messages is a straight line \u2014 the axhline 'budget' is just ctx//7 messages, so the visualization adds little beyond arithmetic already printed",
+        "correctness: Cell 2 silently depends on cell 1's `tokens` variable; no guard if run standalone",
+        "usefulness: Linear token-usage plot is trivially predictable; a stacked/filling 'memory' visual would teach more",
+        "usefulness: Slider only changes one printed number and a dashed line position \u2014 limited conceptual payoff",
+        "usefulness: Doesn't illustrate the transcript's key surprise (whole conversation resent each message), which would be the more valuable interaction",
+        "correctness: Uses an 'attention' widget to show cosine similarity between query and chunk vectors \u2014 works, but the q vector is identical to chunk 1's vector, making the 'closest chunk' trivially obvious rather than illustrative",
+        "correctness: Arrives after the RAG explanation in the transcript, so timing is fine",
+        "usefulness: Manipulating similarity scores does show why only the relevant chunk is retrieved, a genuinely new idea for this lecture",
+        "usefulness: The near-identical query/chunk vectors make the outcome preordained; more graded similarity values would teach more",
+        "correctness: Frame is 'Step 1: IT FITS' (model file + KV cache fitting in VRAM), but the widget teaches RAG chunking/embeddings \u2014 off-topic for this frame"
+      ]
     },
     {
       "vid": "MwZyfvhHTmk",
       "status": "ok",
-      "score": 84,
+      "score": 83,
       "edu_meter": "8K",
       "subscores": {
         "correctness": 82,
-        "coverage": 100,
+        "coverage": 86,
         "interactivity": 100,
-        "usefulness": 63
+        "usefulness": 70
       },
-      "runtime_s": 18.76,
+      "runtime_s": 14.8,
       "errors": [],
       "timing": {
         "started_at": "2026-12-27T20:08:04.150350+00:00",
@@ -134,20 +169,35 @@
         "1"
       ],
       "analyzer_source": "KEDU_M3_ANALYZER",
-      "returncode": 0
+      "returncode": 0,
+      "rubric_version": "edu-meter-v2",
+      "previous_score": 84,
+      "previous_edu_meter": "8K",
+      "issues": [
+        "correctness: frame check line hardcodes 208 W claim but computed value is 208.6 W \u2014 minor rounding mismatch with the frame's '208 W'",
+        "correctness: cell 1 is a bare print with no plot; relies entirely on slider defaults matching the frame",
+        "usefulness: cell 1 (print-only) adds little beyond cell 2's plots and could be merged",
+        "usefulness: cells 2 and 3 partially overlap: both show linear scaling of Q\u0307 with a single factor; cell 3's 'blind spot' framing is the only genuinely new idea",
+        "correctness: Cell 2 references undefined variable dark_mode and will crash with NameError",
+        "correctness: 0.1 s per turn premise comes only from the frame; transcript at this moment discusses smoke clearance and 15 s exposure, not turntable timing",
+        "correctness: Widget arrives while transcript is still mid-explanation of the smoke/flow results",
+        "usefulness: Core content is a single division (15/0.1 = 150 turns) \u2014 trivial arithmetic adds little over reading the slide",
+        "usefulness: No sliders or interactivity; both cells are static print/plot",
+        "usefulness: Sweep curve of turns vs seconds-per-turn is a generic reciprocal plot with no new insight tied to the lecture"
+      ]
     },
     {
       "vid": "kiInssG6dwk",
       "status": "ok",
-      "score": 83,
+      "score": 82,
       "edu_meter": "8K",
       "subscores": {
-        "correctness": 86,
-        "coverage": 87,
-        "interactivity": 97,
-        "usefulness": 63
+        "correctness": 83,
+        "coverage": 95,
+        "interactivity": 92,
+        "usefulness": 66
       },
-      "runtime_s": 22.32,
+      "runtime_s": 3.19,
       "errors": [],
       "timing": {
         "started_at": "2026-12-27T20:11:12.679953+00:00",
@@ -174,20 +224,35 @@
         "1"
       ],
       "analyzer_source": "KEDU_M3_ANALYZER",
-      "returncode": 0
+      "returncode": 0,
+      "rubric_version": "edu-meter-v2",
+      "previous_score": 83,
+      "previous_edu_meter": "8K",
+      "issues": [
+        "correctness: Unused 'symmetric' variable with buggy boolean logic (operator precedence, redundant checks) \u2014 dead code that could confuse",
+        "correctness: Printed test uses angle_deg % 90 == 0, which is correct but disconnected from the broken 'symmetric' computation",
+        "correctness: Original square drawn with alpha 0.35 may be hard to distinguish from rotated square when they overlap",
+        "usefulness: Only shows one square plus marker; no explicit overlay/ghost comparison making 'lands on itself' visually obvious at 90\u00b0 multiples",
+        "usefulness: Does not visually mark or highlight the four symmetry angles (0/90/180/270) on the slider, so the discrete-vs-continuous idea is less immediate",
+        "correctness: Relativistic addition formula (c+v)/(1+v/c) is algebraically identical to c, so the 'verification' is a tautology rather than an independent check",
+        "correctness: Galilean curve labeled (c+v)/c but plotted as 1+fractions \u2014 correct, though the relativistic curve is exactly 1 everywhere by construction",
+        "usefulness: Since the relativistic result is identically c for any v, the printed 'verification' adds little beyond restating the postulate already stated in the transcript",
+        "usefulness: Sweep plot is a flat line; learner manipulation confirms but does not deepen intuition beyond the slide's claim",
+        "usefulness: No connection to the frame's visual (two labs in relative motion) beyond a shared idea"
+      ]
     },
     {
       "vid": "bByFW9k6M5U",
       "status": "ok",
-      "score": 86,
+      "score": 89,
       "edu_meter": "8K",
       "subscores": {
-        "correctness": 86,
-        "coverage": 94,
+        "correctness": 87,
+        "coverage": 100,
         "interactivity": 100,
-        "usefulness": 72
+        "usefulness": 77
       },
-      "runtime_s": 13.19,
+      "runtime_s": 4.36,
       "errors": [],
       "timing": {
         "started_at": "2026-12-27T20:11:13.187460+00:00",
@@ -214,20 +279,35 @@
         "1"
       ],
       "analyzer_source": "KEDU_M3_ANALYZER",
-      "returncode": 0
+      "returncode": 0,
+      "rubric_version": "edu-meter-v2",
+      "previous_score": 86,
+      "previous_edu_meter": "8K",
+      "issues": [
+        "correctness: 0D and 3D cases draw the dot at the same (0.5,0.5,0.5) position, so the visual change between those two slider stops is only the box edges disappearing, which is fine but subtle",
+        "correctness: Second cell is pure printed text restating the first cell's output; it adds little and could confuse",
+        "usefulness: Second cell duplicates the first cell's coordinate-list message without a new idea",
+        "usefulness: Slider only has 4 discrete stops; the collapse is a stepwise change rather than a continuous peel, slightly weakening the 'take one number away' intuition",
+        "correctness: Widget arrives after the line-world passage has been narrated (placed at the 'two numbers' moment), so timing is acceptable but slightly late relative to the orange-through-line explanation",
+        "correctness: Cell 1 plots a step function of 'seen on line' vs time, which is a schematic; the actual visible dot is a segment, not a 0/1 value \u2014 minor fidelity gap",
+        "correctness: Sphere surface in cell 2 is centered at x=0 while the sweep implies motion; the red dot at origin is only correct at the moment of closest approach",
+        "usefulness: Cell 1's step plot adds little beyond what cell 2's 3D view already conveys; the two cells overlap in message",
+        "usefulness: No control for animating the sweep over time, which is the core 'grows, shrinks, vanishes' experience the transcript emphasizes",
+        "correctness: dark_mode is referenced but never defined in the spec, causing a NameError unless injected externally"
+      ]
     },
     {
       "vid": "e3bXJ4fm1PM",
       "status": "ok",
-      "score": 83,
+      "score": 88,
       "edu_meter": "8K",
       "subscores": {
-        "correctness": 79,
-        "coverage": 92,
+        "correctness": 90,
+        "coverage": 76,
         "interactivity": 100,
-        "usefulness": 69
+        "usefulness": 82
       },
-      "runtime_s": 20.12,
+      "runtime_s": 2.84,
       "errors": [],
       "timing": {
         "started_at": "2026-12-27T20:11:36.214074+00:00",
@@ -254,20 +334,35 @@
         "1"
       ],
       "analyzer_source": "KEDU_M3_ANALYZER",
-      "returncode": 0
+      "returncode": 0,
+      "rubric_version": "edu-meter-v2",
+      "previous_score": 83,
+      "previous_edu_meter": "8K",
+      "issues": [
+        "correctness: Lattice shown as simple-cubic checkerboard rather than two interpenetrating FCC sublattices (acceptable simplification but not literal rock-salt geometry)",
+        "correctness: Neighbor count of 6 asserted in printout but not visually highlighted/counted in the plot",
+        "usefulness: No highlighting of a central ion's 6 neighbors, so 'count neighbors yourself' claim is only partially supported",
+        "usefulness: Slider only changes crystal size; interaction is otherwise passive rotation",
+        "correctness: Hemocyanin is not a four-nitrogen porphyrin complex \u2014 Cu is coordinated by histidines, so the 'same ring, swap the metal' framing is chemically wrong for Cu",
+        "correctness: Toy RGB sampling at 450/530/620 nm is a crude colour model; heme's 540 nm band partially overlaps the green sample so 'red' verdict depends on threshold ordering",
+        "correctness: Absorption band positions/strengths are invented approximations, not measured spectra",
+        "usefulness: Cell 1 is mostly a static table restating the slide's three pairings; only the selected-row marker changes with the slider",
+        "usefulness: path_length slider just scales absorbance uniformly \u2014 it shifts numbers but rarely changes the perceived colour, so its effect is weak",
+        "usefulness: Colour swatch duplicates information already printed as R/G/B values in cell 2"
+      ]
     },
     {
       "vid": "x18sVZ5fnQU",
       "status": "ok",
-      "score": 86,
+      "score": 84,
       "edu_meter": "8K",
       "subscores": {
-        "correctness": 90,
-        "coverage": 84,
+        "correctness": 83,
+        "coverage": 82,
         "interactivity": 100,
-        "usefulness": 71
+        "usefulness": 72
       },
-      "runtime_s": 14.32,
+      "runtime_s": 2.88,
       "errors": [],
       "timing": {
         "started_at": "2026-12-27T20:14:24.501337+00:00",
@@ -294,20 +389,35 @@
         "1"
       ],
       "analyzer_source": "KEDU_M3_ANALYZER",
-      "returncode": 0
+      "returncode": 0,
+      "rubric_version": "edu-meter-v2",
+      "previous_score": 86,
+      "previous_edu_meter": "8K",
+      "issues": [
+        "correctness: Unused numpy import in first cell",
+        "correctness: Compiled 'instructions' are just formatted strings, not a real instruction model \u2014 acceptable simplification but slightly overstated",
+        "correctness: Widget arrives after the compiler explanation in the transcript, so timing is fine",
+        "usefulness: Interaction is shallow: sliders only change printed numbers and bar heights; the core idea (translation of words to instructions) is static text",
+        "usefulness: Bar chart of price/tax/total adds little conceptual insight beyond the printed result",
+        "usefulness: Second cell largely restates the first cell's arithmetic in visual form",
+        "correctness: Denied requests are simply dropped with no retry, so 'not fit right now' is slightly misleading",
+        "correctness: App colors reuse tab10 modulo 10, so apps >10 share colors ambiguously",
+        "usefulness: Simulator covers ask-use-return reuse but not the transcript's stale-key/use-after-free twist, the actual point of the frame",
+        "usefulness: Three cells are largely redundant views of the same simulation"
+      ]
     },
     {
       "vid": "PToDvmo2gsQ",
       "status": "ok",
-      "score": 83,
+      "score": 88,
       "edu_meter": "8K",
       "subscores": {
-        "correctness": 84,
-        "coverage": 85,
+        "correctness": 91,
+        "coverage": 77,
         "interactivity": 100,
-        "usefulness": 65
+        "usefulness": 80
       },
-      "runtime_s": 25.78,
+      "runtime_s": 2.36,
       "errors": [],
       "timing": {
         "started_at": "2026-12-27T20:14:37.705264+00:00",
@@ -334,20 +444,35 @@
         "1"
       ],
       "analyzer_source": "KEDU_M3_ANALYZER",
-      "returncode": 1
+      "returncode": 1,
+      "rubric_version": "edu-meter-v2",
+      "previous_score": 83,
+      "previous_edu_meter": "8K",
+      "issues": [
+        "correctness: Bead path uses v=0.28 edge for 4\u03c0 lap; for even n this traces the same edge twice, which is fine, but the 'one lap' wording vs two loops could confuse",
+        "correctness: Verdict logic only depends on parity, so intermediate slider values snap silently via round()",
+        "usefulness: Second cell largely restates the first band plot with a bead line; the printed verdict is the only new content",
+        "usefulness: No animation of the bead traveling \u2014 a static path plus dot conveys less than the lecture's own video",
+        "correctness: Widget arrives while the transcript is still setting up the boron claim; the hexagon-center idea is spoken slightly after 346s",
+        "correctness: Frame f_000346 is nearly blank/dark, giving little visual anchor for the widget",
+        "correctness: Hexagon centers are placed at icosahedron face normals scaled to the cage radius, an approximation rather than true C60 hexagon face centers",
+        "usefulness: Point-cloud rendering with no bonds or cage edges makes 'the cage only closes when all twenty are filled' hard to see; partial filling looks little different from full filling",
+        "usefulness: Second panel largely restates the first with added dots; the closure argument is asserted in print text rather than shown",
+        "usefulness: Slider changes only the count of extra dots, not any structural property like connectivity or symmetry signal"
+      ]
     },
     {
       "vid": "XQkC6OOa6jY",
       "status": "ok",
-      "score": 84,
+      "score": 89,
       "edu_meter": "8K",
       "subscores": {
-        "correctness": 85,
-        "coverage": 92,
-        "interactivity": 97,
-        "usefulness": 66
+        "correctness": 88,
+        "coverage": 95,
+        "interactivity": 100,
+        "usefulness": 80
       },
-      "runtime_s": 18.94,
+      "runtime_s": 12.71,
       "errors": [],
       "timing": {
         "started_at": "2026-12-27T20:15:21.793494+00:00",
@@ -374,20 +499,35 @@
         "1"
       ],
       "analyzer_source": "KEDU_M3_ANALYZER",
-      "returncode": 0
+      "returncode": 0,
+      "rubric_version": "edu-meter-v2",
+      "previous_score": 84,
+      "previous_edu_meter": "8K",
+      "issues": [
+        "correctness: Cell 2 references undefined variable dark_mode -> NameError, notebook crashes before plotting",
+        "correctness: Cell 1 imports numpy/matplotlib but uses neither",
+        "correctness: Stem plot x positions are just indices; fine but the '1.5 forbidden' line at 1.5 coincides with the 2C:3O allowed ratio (1.5), undermining the 'never 1.5' claim",
+        "usefulness: No interactive controls (no sliders/params); it's a static print + plot, learner manipulates nothing",
+        "usefulness: Cell 2's forbidden 1.5 line overlaps an allowed ratio (2:3 gives 1.5), confusing the core message",
+        "usefulness: Only C/O used despite cell 1 defining H and N weights",
+        "correctness: Uses the modern proton/electron mass ratio (1836), which is anachronistic for the 1897\u20131904 context, though pedagogically fine",
+        "correctness: Charge bookkeeping cell's barh with negative electron values renders left of zero, which is correct but may confuse without a legend",
+        "usefulness: mass_ratio slider (500\u20135000) changes numbers but never changes the qualitative conclusion, so its value as a control is limited",
+        "usefulness: Both cells are static bookkeeping plots; a visual of the atom with removable electrons would map more directly to the frame's imagery"
+      ]
     },
     {
       "vid": "Bu7BQvTzfTc",
       "status": "ok",
-      "score": 84,
+      "score": 92,
       "edu_meter": "8K",
       "subscores": {
-        "correctness": 84,
-        "coverage": 91,
+        "correctness": 92,
+        "coverage": 89,
         "interactivity": 100,
-        "usefulness": 66
+        "usefulness": 86
       },
-      "runtime_s": 28.93,
+      "runtime_s": 2.24,
       "errors": [],
       "timing": {
         "started_at": "2026-12-27T20:18:50.803521+00:00",
@@ -414,8 +554,22 @@
         "1"
       ],
       "analyzer_source": "KEDU_M3_ANALYZER",
-      "returncode": 0
+      "returncode": 0,
+      "rubric_version": "edu-meter-v2",
+      "previous_score": 84,
+      "previous_edu_meter": "8K",
+      "issues": [
+        "usefulness: Cell 1's printed output largely restates the slide's numbers; the added value is only the slider-driven sensitivity, which could be surfaced more directly (e.g., a mean-vs-median curve)",
+        "correctness: Histogram bins and xlim are rebuilt from mean/spread each run, so slider moves regenerate data rather than slide the same hill as the explanation promises",
+        "correctness: Empirical within-k percentages from 268 random draws will not match the slide's 66.4/95.1/99.6 exactly and may wobble run to run",
+        "correctness: Cell 2's 'half score 40, half 100 -> spread 30' is only described in print text, never plotted, so the two same-mean classes are not actually shown",
+        "usefulness: Cell 2 largely restates the slide's 68/95/99.7 numbers without adding a manipulable insight beyond peak-height tradeoff",
+        "usefulness: The dice/coin-flipping origin of the bell discussed in the transcript is not represented",
+        "usefulness: Spread-0 case (a spike) is only printed, not visualized, despite being the lecture's key contrast",
+        "correctness: Index-out-of-bounds risk: if a 5-heads run ends at the final flip, flips[idx+5] and flips[np.where(runs)[0]+5] exceed the array",
+        "correctness: Widget placed at 300s while transcript is still finishing the sampling-bias lesson; the coin/LLN explanation only begins right at this moment, so the supporting claim is barely heard",
+        "correctness: np.convolve on flips[:n] is redundant since flips already has length n"
+      ]
     }
-  ],
-  "selection_note": "Batch 2 selected by agent.trending: YouTube this-week search, published within 7 days, English captions required, views/hour ranking, categories math/science/engineering/computer_science."
+  ]
 }

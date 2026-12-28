@@ -24,11 +24,11 @@ from openai import OpenAI
 
 import analyze
 import transcripts
-from agent import db, paired, storage, video_page
+from agent import db, paired, storage, video_page, widget_checks
 from agent.redact import redact
 
-RUBRIC_VERSION = "edu-meter-v1"
-JUDGE_PROMPT_VERSION = "edu-meter-judge-v1"
+RUBRIC_VERSION = "edu-meter-v2"
+JUDGE_PROMPT_VERSION = "edu-meter-judge-v2"
 KEY_MOMENT_PROMPT_VERSION = "edu-meter-keymoments-v1"
 WEIGHTS = {"correctness": 40, "interactivity": 20, "usefulness": 25, "coverage": 15}
 COVERAGE_TOLERANCE_S = 45.0
@@ -57,6 +57,16 @@ METER_BANDS: tuple[tuple[int, str], ...] = (
 )
 METER_ORDER = ("8K", "7K", "6K", "5K", "4K", "3K", "2K", "1K")
 
+PREMATURE_PENALTY = {"correctness": 8, "usefulness": 5}
+PREMATURE_CAP = {"correctness": 24, "usefulness": 15}
+DUPLICATE_PENALTY = {"correctness": 8, "usefulness": 8}
+DUPLICATE_CAP = {"correctness": 16, "usefulness": 16}
+DEAD_CONTROL_PENALTY = {"correctness": 10}
+DEAD_CONTROL_CAP = {"correctness": 20}
+UNTITLED_CELLS_PENALTY = {"usefulness": 4}
+UNTITLED_CELLS_CAP = {"usefulness": 12}
+DEAD_CONTROL_CODES = ("unbound_control", "non_functional", "stub_or_placeholder")
+
 INTERACTIVITY_SCORES: dict[str, int] = {
     "notebook": 100,
     "attention": 100,
@@ -81,10 +91,16 @@ DEV_SET_PATH = EVALS_DIR / "dev-set.json"
 WIDGET_JUDGE_SYSTEM = (
     "You are an exacting reviewer of an interactive educational widget built from a lecture "
     "moment. Score correctness (0-100): is the widget mathematically and technically correct, "
-    "faithful to the lecture frame and transcript, and will it run as specified? Score "
-    "usefulness (0-100): would a learner understand the concept better by manipulating it than "
-    "by reading the slide? Be strict: filler, trivial, or broken widgets score low. Reply with "
-    'JSON only: {"correctness": <0-100>, "usefulness": <0-100>, '
+    "faithful to the lecture frame and transcript, and will it run as specified? Penalize a "
+    "widget placed before or while the transcript is still explaining its supporting claim: a "
+    "widget is never valid at 0s or during the opening setup, it has to arrive after the learner "
+    "has heard the idea. Score usefulness (0-100): would a learner understand the concept better "
+    "by manipulating it than by reading the slide? Penalize widgets that duplicate or restate an "
+    "earlier widget without adding a new idea, sliders and other controls that do not materially "
+    "change the printed, plotted, or rendered output, and untitled or unclear multi-cell "
+    "notebooks, where every cell needs a clear title saying what it adds. Be strict: filler, "
+    "trivial, or broken widgets score low. Reply with JSON only: "
+    '{"correctness": <0-100>, "usefulness": <0-100>, '
     '"correctness_issues": [<short strings>], "usefulness_issues": [<short strings>]}.'
 )
 
@@ -392,6 +408,185 @@ def red_flags(specs: Sequence[Mapping[str, Any]], duration: float | None) -> lis
         if not str(spec.get("title") or "").strip():
             flags.append(f"a {spec.get('widget', '?')} widget has no title")
     return flags
+
+
+def _widget_label(entry: Mapping[str, Any]) -> str:
+    title = str(entry.get("title") or entry.get("widget") or "widget")
+    time_value = _as_float(entry.get("time"))
+    return f"{title!r} at {time_value:.0f}s" if time_value is not None else f"{title!r}"
+
+
+def check_premature_widgets(specs: Sequence[Mapping[str, Any]], indices: Sequence[int],
+                            transcript: Sequence[Mapping[str, Any]] | None) -> list[dict[str, Any]]:
+    if transcript is None or len(transcript) == 0:
+        return []
+    entries: list[dict[str, Any]] = []
+    for index in indices:
+        try:
+            diagnostics = widget_checks.check_teach_timing(
+                specs[index], index, transcript=transcript)
+        except Exception:
+            continue
+        for item in diagnostics:
+            if item.get("code") != "widget_before_taught":
+                continue
+            raw = item.get("evidence")
+            evidence: Mapping[str, Any] = raw if isinstance(raw, Mapping) else {}
+            entries.append({
+                "index": index,
+                "widget": specs[index].get("widget"),
+                "title": specs[index].get("title"),
+                "time": _as_float(specs[index].get("time")),
+                "message": str(item.get("message") or ""),
+                "reason": evidence.get("reason"),
+                "transcript_snippet": evidence.get("transcript_snippet"),
+            })
+            break
+    return entries
+
+
+def check_duplicate_widgets(specs: Sequence[Mapping[str, Any]],
+                            indices: Sequence[int]) -> list[dict[str, Any]]:
+    valid = set(indices)
+    entries: list[dict[str, Any]] = []
+    for item in widget_checks.find_duplicate_specs(specs):
+        index = item.get("widget_index")
+        if not isinstance(index, int) or index not in valid:
+            continue
+        raw = item.get("evidence")
+        evidence: Mapping[str, Any] = raw if isinstance(raw, Mapping) else {}
+        entries.append({
+            "index": index,
+            "widget": specs[index].get("widget"),
+            "title": specs[index].get("title"),
+            "time": _as_float(specs[index].get("time")),
+            "duplicate_of": evidence.get("duplicate_of"),
+            "similarity": evidence.get("similarity"),
+        })
+    return entries
+
+
+def check_dead_controls(specs: Sequence[Mapping[str, Any]],
+                        indices: Sequence[int]) -> list[dict[str, Any]]:
+    entries: list[dict[str, Any]] = []
+    for index in indices:
+        try:
+            diagnostics = widget_checks.check_slider_bindings(
+                specs[index], index=index, run_code=True)
+        except Exception:
+            continue
+        for item in diagnostics:
+            code = item.get("code")
+            if code not in DEAD_CONTROL_CODES:
+                continue
+            entries.append({
+                "index": index,
+                "widget": specs[index].get("widget"),
+                "title": specs[index].get("title"),
+                "time": _as_float(specs[index].get("time")),
+                "code": code,
+                "control": item.get("control"),
+                "message": str(item.get("message") or ""),
+            })
+    return entries
+
+
+def _valid_cell_titles(params: Mapping[str, Any], cell_count: int) -> bool:
+    titles = params.get("cell_titles")
+    return (
+        isinstance(titles, list)
+        and len(titles) == cell_count
+        and all(isinstance(title, str) and title.strip() for title in titles)
+    )
+
+
+def check_untitled_cells(specs: Sequence[Mapping[str, Any]],
+                         indices: Sequence[int]) -> list[dict[str, Any]]:
+    entries: list[dict[str, Any]] = []
+    for index in indices:
+        spec = specs[index]
+        if spec.get("widget") != "notebook":
+            continue
+        params = spec.get("params")
+        if not isinstance(params, Mapping):
+            continue
+        cells = params.get("cells")
+        if not isinstance(cells, list) or len(cells) < 2:
+            continue
+        if _valid_cell_titles(params, len(cells)):
+            continue
+        titles = params.get("cell_titles")
+        entries.append({
+            "index": index,
+            "widget": "notebook",
+            "title": spec.get("title"),
+            "time": _as_float(spec.get("time")),
+            "cells": len(cells),
+            "cell_titles": len(titles) if isinstance(titles, list) else None,
+        })
+    return entries
+
+
+@dataclass(frozen=True)
+class QualityChecks:
+    premature: list[dict[str, Any]] = field(default_factory=list)
+    duplicates: list[dict[str, Any]] = field(default_factory=list)
+    dead_controls: list[dict[str, Any]] = field(default_factory=list)
+    untitled_cells: list[dict[str, Any]] = field(default_factory=list)
+
+    def penalties(self) -> dict[str, int]:
+        rules = (
+            (self.premature, PREMATURE_PENALTY, PREMATURE_CAP),
+            (self.duplicates, DUPLICATE_PENALTY, DUPLICATE_CAP),
+            (self.dead_controls, DEAD_CONTROL_PENALTY, DEAD_CONTROL_CAP),
+            (self.untitled_cells, UNTITLED_CELLS_PENALTY, UNTITLED_CELLS_CAP),
+        )
+        totals: dict[str, int] = {}
+        for entries, per_item, caps in rules:
+            if not entries:
+                continue
+            for dimension, amount in per_item.items():
+                totals[dimension] = totals.get(dimension, 0) + min(caps[dimension],
+                                                                  amount * len(entries))
+        return totals
+
+    def issues(self) -> list[str]:
+        found: list[str] = []
+        for entry in self.premature:
+            found.append(
+                f"premature widget: {_widget_label(entry)} is placed before its claim is taught")
+        for entry in self.duplicates:
+            found.append(
+                f"duplicate widget: {_widget_label(entry)} restates widget "
+                f"{entry.get('duplicate_of')}")
+        for entry in self.dead_controls:
+            found.append(
+                f"dead control: {entry.get('control')!r} does not change "
+                f"{_widget_label(entry)} output")
+        for entry in self.untitled_cells:
+            found.append(
+                f"untitled cells: {_widget_label(entry)} has {entry.get('cells')} cells "
+                "without titles")
+        return found
+
+    def evidence(self) -> dict[str, Any]:
+        return {
+            "premature": list(self.premature),
+            "duplicates": list(self.duplicates),
+            "dead_controls": list(self.dead_controls),
+            "untitled_cells": list(self.untitled_cells),
+            "penalties": self.penalties(),
+        }
+
+
+def run_quality_checks(specs: Sequence[Mapping[str, Any]], valid_indices: Sequence[int], *,
+                       transcript: Sequence[Mapping[str, Any]] | None = None) -> QualityChecks:
+    return QualityChecks(
+        premature=check_premature_widgets(specs, valid_indices, transcript),
+        duplicates=check_duplicate_widgets(specs, valid_indices),
+        dead_controls=check_dead_controls(specs, valid_indices),
+        untitled_cells=check_untitled_cells(specs, valid_indices),
+    )
 
 
 def parse_judge_json(text: str) -> dict[str, Any] | None:
@@ -1347,6 +1542,11 @@ def evaluate_video(video_id: str, artifacts: Artifacts | None = None, *,
             for index in valid_indices
         ],
     }
+    quality_checks = run_quality_checks(
+        specs, valid_indices, transcript=artifacts.transcript)
+    penalties = quality_checks.penalties()
+    evidence["quality_checks"] = quality_checks.evidence()
+    quality_issues = quality_checks.issues()
     tolerance = tolerance_s if tolerance_s is not None else match_tolerance_s()
 
     if not valid_indices:
@@ -1354,13 +1554,14 @@ def evaluate_video(video_id: str, artifacts: Artifacts | None = None, *,
         evidence["hard_fail"] = True
         evidence["hard_fail_reasons"] = reasons
         evidence["coverage"] = compute_coverage([], [], tolerance)
-        correctness = _clamp_score(round(0.25 * structural_score))
+        correctness = _clamp_score(round(0.25 * structural_score)
+                                   - penalties.get("correctness", 0))
         subscores = {"correctness": correctness, "interactivity": 0,
                      "usefulness": 0, "coverage": 0}
         result["subscores"] = subscores
         result["score"] = _weighted_total(subscores)
         result["edu_meter"] = "1K"
-        result["issues"] = _build_issues(reasons, flags, structural, [])
+        result["issues"] = _build_issues(reasons, flags, structural, [], quality_issues)
         result["strengths"] = _build_strengths(
             structural_score, len(specs), 0, [], None, None, 0.0)
         result["runtime_ms"] = int((time.perf_counter() - started) * 1000)
@@ -1509,8 +1710,9 @@ def evaluate_video(video_id: str, artifacts: Artifacts | None = None, *,
               / len(judged_entries)) if judged_entries else 0.0
     mean_u = (sum(int(entry["usefulness"]) for entry in judged_entries)
               / len(judged_entries)) if judged_entries else 0.0
-    correctness = _clamp_score(round(0.25 * structural_score + 0.75 * mean_c))
-    usefulness = _clamp_score(round(mean_u))
+    correctness = _clamp_score(round(0.25 * structural_score + 0.75 * mean_c)
+                               - penalties.get("correctness", 0))
+    usefulness = _clamp_score(round(mean_u) - penalties.get("usefulness", 0))
     subscores = {
         "correctness": correctness,
         "interactivity": _clamp_score(interactivity_avg),
@@ -1532,7 +1734,7 @@ def evaluate_video(video_id: str, artifacts: Artifacts | None = None, *,
     evidence["hard_fail_reasons"] = reasons
     kinds = sorted({str(specs[index].get("widget")) for index in valid_indices
                     if isinstance(specs[index].get("widget"), str)})
-    result["issues"] = _build_issues(reasons, flags, structural, judged_entries)
+    result["issues"] = _build_issues(reasons, flags, structural, judged_entries, quality_issues)
     result["strengths"] = _build_strengths(
         structural_score, len(specs), len(valid_indices), kinds,
         mean_c if judged_entries else None,

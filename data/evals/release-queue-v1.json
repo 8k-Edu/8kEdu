@@ -25,7 +25,7 @@
         "video duration unknown",
         "no production local concepts.json"
       ],
-      "rubric_version": "edu-meter-v1",
+      "rubric_version": "edu-meter-v2",
       "score": 64,
       "share_page": "https://8kedu.com/v/hufXoUBiTY0",
       "status": "blocked",
@@ -56,7 +56,7 @@
         "video duration unknown",
         "no production local concepts.json"
       ],
-      "rubric_version": "edu-meter-v1",
+      "rubric_version": "edu-meter-v2",
       "score": 64,
       "share_page": "https://8kedu.com/v/Op022xEZDbk",
       "status": "blocked",
@@ -85,7 +85,7 @@
         "no transcript",
         "no production local concepts.json"
       ],
-      "rubric_version": "edu-meter-v1",
+      "rubric_version": "edu-meter-v2",
       "score": 63,
       "share_page": "https://8kedu.com/v/991Sw9U9nQU",
       "status": "blocked",
@@ -114,7 +114,7 @@
         "no frame/keyframe available",
         "no production local concepts.json"
       ],
-      "rubric_version": "edu-meter-v1",
+      "rubric_version": "edu-meter-v2",
       "score": 62,
       "share_page": "https://8kedu.com/v/NKtR3KpS83w",
       "status": "blocked",
@@ -145,7 +145,7 @@
         "quality score 4 below post threshold 60",
         "hard fail: no valid widgets"
       ],
-      "rubric_version": "edu-meter-v1",
+      "rubric_version": "edu-meter-v2",
       "score": 4,
       "share_page": "https://8kedu.com/v/1HKrqlZmYwM",
       "subscores": {
@@ -173,7 +173,7 @@
         "quality score 38 below post threshold 60",
         "hard fail: majority of sampled widgets judged incorrect (2/2 below 50)"
       ],
-      "rubric_version": "edu-meter-v1",
+      "rubric_version": "edu-meter-v2",
       "score": 38,
       "share_page": "https://8kedu.com/v/bF4bp-lRbDg",
       "subscores": {
@@ -201,7 +201,7 @@
         "quality score 43 below post threshold 60",
         "hard fail: majority of sampled widgets judged incorrect (3/3 below 50)"
       ],
-      "rubric_version": "edu-meter-v1",
+      "rubric_version": "edu-meter-v2",
       "score": 43,
       "share_page": "https://8kedu.com/v/_1b-0Vlmfa4",
       "subscores": {
@@ -226,7 +226,7 @@
       "reasons": [
         "quality score 44 below post threshold 60"
       ],
-      "rubric_version": "edu-meter-v1",
+      "rubric_version": "edu-meter-v2",
       "score": 44,
       "share_page": "https://8kedu.com/v/9-ODDKHRVkA",
       "subscores": {
@@ -251,7 +251,7 @@
       "reasons": [
         "quality score 45 below post threshold 60"
       ],
-      "rubric_version": "edu-meter-v1",
+      "rubric_version": "edu-meter-v2",
       "score": 45,
       "share_page": "https://8kedu.com/v/HXJx8j7JpKY",
       "subscores": {
@@ -276,7 +276,7 @@
       "reasons": [
         "quality score 50 below post threshold 60"
       ],
-      "rubric_version": "edu-meter-v1",
+      "rubric_version": "edu-meter-v2",
       "score": 50,
       "share_page": "https://8kedu.com/v/EnXb1u9UoBU",
       "subscores": {
@@ -301,7 +301,7 @@
       "reasons": [
         "quality score 50 below post threshold 60"
       ],
-      "rubric_version": "edu-meter-v1",
+      "rubric_version": "edu-meter-v2",
       "score": 50,
       "share_page": "https://8kedu.com/v/ToeioB7tbbQ",
       "subscores": {
@@ -326,7 +326,7 @@
       "reasons": [
         "quality score 53 below post threshold 60"
       ],
-      "rubric_version": "edu-meter-v1",
+      "rubric_version": "edu-meter-v2",
       "score": 53,
       "share_page": "https://8kedu.com/v/7x8vIvwYzFg",
       "subscores": {
@@ -351,7 +351,7 @@
       "reasons": [
         "quality score 54 below post threshold 60"
       ],
-      "rubric_version": "edu-meter-v1",
+      "rubric_version": "edu-meter-v2",
       "score": 54,
       "share_page": "https://8kedu.com/v/_yhQg5gFTtQ",
       "subscores": {
@@ -376,7 +376,7 @@
       "reasons": [
         "quality score 54 below post threshold 60"
       ],
-      "rubric_version": "edu-meter-v1",
+      "rubric_version": "edu-meter-v2",
       "score": 54,
       "share_page": "https://8kedu.com/v/l8pRSuU81PU",
       "subscores": {
@@ -404,7 +404,7 @@
         "quality score 54 below post threshold 60",
         "hard fail: majority of sampled widgets judged incorrect (2/2 below 50)"
       ],
-      "rubric_version": "edu-meter-v1",
+      "rubric_version": "edu-meter-v2",
       "score": 54,
       "share_page": "https://8kedu.com/v/qg4PchTECck",
       "subscores": {
@@ -429,7 +429,7 @@
       "reasons": [
         "quality score 58 below post threshold 60"
       ],
-      "rubric_version": "edu-meter-v1",
+      "rubric_version": "edu-meter-v2",
       "score": 58,
       "share_page": "https://8kedu.com/v/oLjatOYru1k",
       "subscores": {
@@ -456,7 +456,7 @@
       "reasons": [
         "hard fail: majority of sampled widgets judged incorrect (3/3 below 50)"
       ],
-      "rubric_version": "edu-meter-v1",
+      "rubric_version": "edu-meter-v2",
       "score": 61,
       "share_page": "https://8kedu.com/v/HLEEwG3dNcg",
       "subscores": {
@@ -487,7 +487,7 @@
         "no production local concepts.json/transcript.json",
         "no frame/keyframe available"
       ],
-      "rubric_version": "edu-meter-v1",
+      "rubric_version": "edu-meter-v2",
       "score": 76,
       "share_page": "https://8kedu.com/v/mrKKW3riVIA",
       "share_page_verifies": true,
@@ -519,7 +519,7 @@
         "no frame/keyframe available",
         "video duration unknown"
       ],
-      "rubric_version": "edu-meter-v1",
+      "rubric_version": "edu-meter-v2",
       "score": 75,
       "share_page": "https://8kedu.com/v/ExFWAYXr11s",
       "share_page_verifies": true,
@@ -550,7 +550,7 @@
         "no transcript",
         "no production local concepts.json (frames exist in storage)"
       ],
-      "rubric_version": "edu-meter-v1",
+      "rubric_version": "edu-meter-v2",
       "score": 69,
       "share_page": "https://8kedu.com/v/5IgOP7Lpk5g",
       "share_page_verifies": true,
@@ -581,7 +581,7 @@
         "no frame/keyframe available",
         "no production local concepts.json/transcript.json"
       ],
-      "rubric_version": "edu-meter-v1",
+      "rubric_version": "edu-meter-v2",
       "score": 67,
       "share_page": "https://8kedu.com/v/jmmW0F0biz0",
       "share_page_verifies": true,
@@ -611,7 +611,7 @@
         "only 1 valid widget spec (need 5)",
         "no production local concepts.json/transcript.json (frames exist in storage)"
       ],
-      "rubric_version": "edu-meter-v1",
+      "rubric_version": "edu-meter-v2",
       "score": 64,
       "share_page": "https://8kedu.com/v/4Bdc55j80l8",
       "share_page_verifies": true,
@@ -630,7 +630,7 @@
   ],
   "generated_at": "2026-12-27T01:32:56+00:00",
   "internal_readiness_checklist": [
-    "fresh current-rubric EDU-METER eval with status ok and score >= configured threshold (60 for edu-meter-v1)",
+    "fresh current-rubric EDU-METER eval with status ok and score >= configured threshold (60 for edu-meter-v2)",
     "at least 5 valid widget specs",
     "transcript present",
     "no X post red flags",
@@ -657,7 +657,7 @@
         "live": false,
         "media": "thumbnail.jpg",
         "quality_score": 83,
-        "rubric_version": "edu-meter-v1",
+        "rubric_version": "edu-meter-v2",
         "status": "dry_run",
         "text": "This lecture is now 55 widgets you can play with:\n\n\u2022 Probabilistic Text Generation via Softmax\n\u2022 Self-Attention Mechanism\n\u2022 Loss Curve Decay Model\n\n#MachineLearning #8kEdu\n\nhttps://8kedu.com/v/kCc8FmEb1nY",
         "trigger": "manual",
@@ -691,7 +691,7 @@
         "transcript": "pass",
         "valid_widgets": "pass (55 >= 5)"
       },
-      "rubric_version": "edu-meter-v1",
+      "rubric_version": "edu-meter-v2",
       "score": 83,
       "share_page": "https://8kedu.com/v/kCc8FmEb1nY",
       "status": "ready",
@@ -708,7 +708,7 @@
     }
   ],
   "queue_version": 1,
-  "rubric_version": "edu-meter-v1",
+  "rubric_version": "edu-meter-v2",
   "selection_rule": "Highest EDU-METER score that also passes the internal X post readiness checklist (quality gate >= 60, >=5 valid widgets, transcript, no red flags, keyframe/image, resolving share page).",
   "summary": {
     "blocked_backlog": 4,

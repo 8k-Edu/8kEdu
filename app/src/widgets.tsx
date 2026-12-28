@@ -619,7 +619,7 @@ def _capture(code, env, dark):
 }
 
 interface NotebookSlider { name: string, min: number, max: number, value: number, step?: number }
-type NotebookParams = WidgetParams & { cells?: string[], sliders?: NotebookSlider[] }
+type NotebookParams = WidgetParams & { cells?: string[], cell_titles?: string[], sliders?: NotebookSlider[] }
 interface NotebookOutput { text: string, imgs: string[], error?: true }
 interface PyResult { get: (index: number) => unknown, destroy?: () => void }
 interface PyList { toJs: () => string[] }
@@ -702,11 +702,16 @@ export function Notebook({ params, onState }: { params: NotebookParams, onState?
       ))}
       {cells.map((c, i) => (
         <div key={i} style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-          <button type="button" aria-expanded={shown.has(i)} onClick={() => toggleCell(i)}
-            style={{
-              alignSelf: 'flex-start', background: 'none', border: '1px solid var(--kw-line)',
-              color: 'var(--kw-muted)', borderRadius: 4, padding: '2px 7px', fontSize: 11, cursor: 'pointer',
-            }}>{shown.has(i) ? 'hide code' : '</> code'}</button>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+            <span style={{ fontSize: 12, fontWeight: 700, color: 'var(--kw-strong)' }}>
+              {params.cell_titles?.[i]?.trim() || `Cell ${i + 1}`}
+            </span>
+            <button type="button" aria-expanded={shown.has(i)} onClick={() => toggleCell(i)}
+              style={{
+                background: 'none', border: '1px solid var(--kw-line)',
+                color: 'var(--kw-muted)', borderRadius: 4, padding: '2px 7px', fontSize: 11, cursor: 'pointer',
+              }}>{shown.has(i) ? 'hide code' : '</> code'}</button>
+          </div>
           {shown.has(i) && (
             <textarea value={c} spellCheck={false}
               onChange={e => setCells(cs => cs.map((x, j) => (j === i ? e.target.value : x)))}

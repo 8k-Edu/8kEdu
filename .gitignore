@@ -88,3 +88,4 @@ secrets/
 
 # Local git worktrees
 .worktrees/
+data/evals/cache/

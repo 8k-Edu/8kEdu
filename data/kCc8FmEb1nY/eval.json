@@ -7,7 +7,7 @@
   "issues": [],
   "judge_calls": 0,
   "judge_model": "glm-5.3-flash",
-  "rubric_version": "edu-meter-v1",
+  "rubric_version": "edu-meter-v2",
   "runtime_ms": 0,
   "score": 83,
   "status": "ok",

@@ -56,7 +56,12 @@ def _codes(diagnostics: list[Diagnostic], severity: str = "error") -> set[str]:
 
 
 def _transcript() -> list[dict[str, Any]]:
-    return [{"start": 0.0, "end": 60.0, "text": "The rate scales the result by two."}]
+    return [
+        {"start": 0.0, "end": 4.0, "text": "The lecture explains the rate."},
+        {"start": 4.2, "end": 7.0,
+         "text": "Changing the rate scales the result and output by two."},
+        {"start": 20.0, "end": 24.0, "text": "Later we cover another idea."},
+    ]
 
 
 def test_healthy_notebook_and_bound_slider_pass() -> None:
@@ -243,7 +248,7 @@ def test_committed_sample_concepts_have_no_error_diagnostics() -> None:
     diagnostics = widget_checks.verify_specs(
         specs, duration=duration, frames=frames, frame_bytes=available,
         transcript=transcript)
-    assert _codes(diagnostics) == set()
+    assert _codes(diagnostics) == set(), diagnostics
 
 
 def test_slider_binding_helper_reports_controls_only() -> None:
@@ -252,3 +257,158 @@ def test_slider_binding_helper_reports_controls_only() -> None:
         sliders=[{"name": "eggs_per_serving", "min": 1, "max": 6, "value": 3}])
     diagnostics = widget_checks.check_slider_bindings(spec, index=0)
     assert "unbound_control" in _codes(diagnostics)
+
+
+def test_teach_timing_rejects_zero_mid_cue_and_premature_widgets() -> None:
+    at_zero = _spec("softmax", time=0.0)
+    diagnostics = widget_checks.verify_spec(
+        at_zero, index=0, transcript=_transcript())
+    assert "widget_before_taught" in _codes(diagnostics)
+
+    mid_cue_transcript = [
+        {"start": 0.0, "end": 6.0, "text": "The lecture explains changing the rate."},
+        {"start": 12.0, "end": 30.0, "text": "The rate scales the result and output."},
+    ]
+    mid_cue = _spec("softmax", time=20.0)
+    diagnostics = widget_checks.check_teach_timing(
+        mid_cue, 0, transcript=mid_cue_transcript)
+    assert _codes(diagnostics) == {"widget_before_taught"}
+    assert diagnostics[0]["evidence"]["reason"] == "inside_supporting_cue"
+
+    explained_later = [
+        {"start": 16.0, "end": 35.0,
+         "text": "The lecture shows changing the rate scales the result and output."}]
+    premature = _spec("softmax", time=10.0)
+    diagnostics = widget_checks.verify_spec(
+        premature, index=0, transcript=explained_later)
+    assert "widget_before_taught" in _codes(diagnostics)
+    timing = widget_checks.check_teach_timing(
+        premature, 0, transcript=explained_later)
+    assert timing[0]["evidence"]["completion_time"] == 35.0
+    assert timing[0]["evidence"]["settle_s"] == widget_checks.TEACH_SETTLE_S
+    assert widget_checks.teach_completion_time(premature, explained_later) == 35.0
+    assert widget_checks.teach_completion_time(premature, None) is None
+    assert widget_checks.teach_completion_time(premature, []) is None
+
+
+def test_teach_timing_accepts_widget_after_settle_and_silent_without_transcript() -> None:
+    explained = [
+        {"start": 16.0, "end": 35.0,
+         "text": "The lecture shows changing the rate scales the result and output."}]
+    after_taught = _spec("softmax", time=40.0)
+    assert widget_checks.check_teach_timing(
+        after_taught, 0, transcript=explained) == []
+    settled = _spec("softmax", time=36.0)
+    diagnostics = widget_checks.check_teach_timing(
+        settled, 0, transcript=explained)
+    assert "widget_before_taught" in _codes(diagnostics)
+    no_transcript = _spec("softmax", time=0.0)
+    assert widget_checks.check_teach_timing(no_transcript, 0, transcript=None) == []
+    assert widget_checks.check_teach_timing(
+        no_transcript, 0, transcript=[]) == []
+    invalid_time = _spec("softmax", time="soon")
+    assert widget_checks.check_teach_timing(
+        invalid_time, 0, transcript=explained) == []
+
+
+def test_notebook_slider_must_change_printed_or_plotted_output() -> None:
+    spec = _spec(
+        "notebook",
+        cells=["live_out = live * 2\nunused = dead * 2\nprint(live_out)"],
+        sliders=[
+            {"name": "live", "min": 1.0, "max": 4.0, "value": 2.0},
+            {"name": "dead", "min": 1.0, "max": 5.0, "value": 3.0},
+        ])
+    diagnostics = widget_checks.verify_spec(
+        spec, index=0, transcript=_transcript())
+    unbound = [item for item in diagnostics if item.get("code") == "unbound_control"]
+    assert [item.get("control") for item in unbound] == ["dead"]
+    assert "printed or plotted output" in str(unbound[0].get("message"))
+
+
+def test_multicell_notebook_requires_matching_cell_titles() -> None:
+    cells = ["value = 2\nprint(value)", "print(value * 3)"]
+    missing = _spec("notebook", cells=cells, sliders=[])
+    assert "missing_cell_titles" in _codes(widget_checks.verify_spec(
+        missing, index=0, transcript=_transcript()))
+    mismatched = _spec("notebook", cells=cells, cell_titles=["Only one"], sliders=[])
+    assert "missing_cell_titles" in _codes(widget_checks.verify_spec(
+        mismatched, index=0, transcript=_transcript()))
+    blank = _spec("notebook", cells=cells, cell_titles=["Set value", "  "], sliders=[])
+    assert "missing_cell_titles" in _codes(widget_checks.verify_spec(
+        blank, index=0, transcript=_transcript()))
+    titled = _spec(
+        "notebook", cells=cells, cell_titles=["Set value", "Scale value"], sliders=[])
+    assert "missing_cell_titles" not in _codes(widget_checks.verify_spec(
+        titled, index=0, transcript=_transcript()))
+    single = _spec("notebook", cells=["print(1)"], sliders=[])
+    assert "missing_cell_titles" not in _codes(widget_checks.verify_spec(
+        single, index=0, transcript=_transcript()))
+
+
+def _dimension_drop_spec(time_value: float, *, title: str) -> dict[str, Any]:
+    return _spec(
+        "notebook",
+        title=title,
+        explanation=("Slice the trailing embedding dimension with dims_to_keep."),
+        time=time_value,
+        cells=[
+            "import numpy as np\n"
+            "def reduce(x):\n"
+            "    return x[..., :dims_to_keep]\n"
+            "print(reduce(np.arange(24).reshape(2, 4, 3)))",
+        ],
+        cell_titles=["Drop dimension"],
+        sliders=[{"name": "dims_to_keep", "min": 1, "max": 3, "value": 2}],
+    )
+
+
+def test_semantic_duplicate_detection_flags_restated_widgets() -> None:
+    first = _dimension_drop_spec(0.0, title="Dropping the Last Dimension")
+    second = _dimension_drop_spec(10.0, title="Dropping the Last Dimension")
+    assert widget_checks.spec_similarity(first, second) >= 0.9
+    assert widget_checks.specs_are_duplicates(first, second)
+    near = _dimension_drop_spec(
+        10.0, title="Dropping Trailing Dimension by Slicing")
+    near["params"]["cells"] = [
+        "import numpy as np\n"
+        "def reduce(x):\n"
+        "    return x[..., :dims_to_keep]  # keep dims\n"
+        "print(reduce(np.arange(24).reshape(2, 4, 3)))",
+    ]
+    assert widget_checks.specs_are_duplicates(first, near)
+    distinct_sine = _spec(
+        "function_plot", expr="a * Math.sin(x)",
+        title="Sine wave amplitude",
+        explanation="Amplitude stretches the sine oscillation.",
+        sliders=[{"name": "a", "min": 0.0, "max": 2.0, "value": 1.0}])
+    distinct_quad = _spec(
+        "function_plot", expr="a * x * x + b",
+        title="Quadratic curve shape",
+        explanation="Bias shifts the parabola upward.",
+        sliders=[
+            {"name": "a", "min": 0.0, "max": 2.0, "value": 1.0},
+            {"name": "b", "min": -1.0, "max": 1.0, "value": 0.0},
+        ])
+    assert not widget_checks.specs_are_duplicates(distinct_sine, distinct_quad)
+    assert 0.0 <= widget_checks.spec_similarity(distinct_sine, distinct_quad) < 0.65
+    softmax = _spec("softmax", title="Softmax Temperature",
+                    explanation="Cooling logits sharpens the probability distribution.")
+    attention = _spec("attention", title="Attention Scores",
+                      explanation="Query key dot products weight the values.")
+    assert not widget_checks.specs_are_duplicates(softmax, attention)
+
+
+def test_find_duplicate_specs_reports_one_diagnostic_per_later_duplicate() -> None:
+    first = _dimension_drop_spec(0.0, title="Dropping the Last Dimension")
+    second = _dimension_drop_spec(10.0, title="Dropping the Last Dimension")
+    distinct = _spec(
+        "function_plot", expr="a * x + b", title="Linear transform",
+        explanation="Slope and intercept define a straight line.")
+    third = _dimension_drop_spec(20.0, title="Dropping the Last Dimension")
+    diagnostics = widget_checks.find_duplicate_specs([first, second, distinct, third])
+    assert [item.get("widget_index") for item in diagnostics] == [1, 3]
+    assert [item["evidence"]["duplicate_of"] for item in diagnostics] == [0, 0]
+    assert all(item.get("code") == "duplicate_widget" for item in diagnostics)
+    assert all(item.get("severity") == "error" for item in diagnostics)
+    assert all(0.0 <= item["evidence"]["similarity"] <= 1.0 for item in diagnostics)
