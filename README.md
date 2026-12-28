@@ -71,7 +71,6 @@ sidebar (collapsible, a hamburger menu on phones) links the main views.
 | URL | View |
 |---|---|
 | `/?v=<videoId>` | the video page: player, timeline, widgets, transcript, and remix/export tools for one lecture |
-| `/?view=about` | public landing page |
 | `/?view=explore` | feed of catalog lectures |
 | `/?view=library` | the HackerTube and TristanTube library |
 | `/?view=guides` | every processed lecture as a study guide |

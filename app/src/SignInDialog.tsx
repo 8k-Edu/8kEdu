@@ -9,8 +9,9 @@ import { useState } from 'react'
 import { Modal } from './Modal'
 import { SignIn } from './SignIn'
 import { announceIdentity } from './identity'
-import { go } from './surface'
 import { LOCAL_APP, isLocalOrigin, startChatGPTSignIn } from './siwc.js'
+
+const EXTENSION = 'https://github.com/8k-Edu/8kEdu/tree/dev/extension#readme'
 
 type Identity = import('./api-types').Identity
 type Theme = import('./surface').Theme
@@ -20,13 +21,12 @@ type Theme = import('./surface').Theme
 
 interface ChatGPTProps {
   T: Theme
-  onClose: () => void
 }
 
 // Spending a ChatGPT plan is only open to a server on the learner's own machine: its sign-in
 // must return to 127.0.0.1, and that server keeps the tokens. On a local page this really runs;
 // on the hosted site it can only point at the two places where it does.
-function ChatGPT({ T, onClose }: ChatGPTProps) {
+function ChatGPT({ T }: ChatGPTProps) {
   const [busy, setBusy] = useState(false)
   const [note, setNote] = useState('')
   const local = isLocalOrigin()
@@ -51,13 +51,13 @@ function ChatGPT({ T, onClose }: ChatGPTProps) {
       </>
     )
   }
-  return <Elsewhere T={T} onClose={onClose} />
+  return <Elsewhere T={T} />
 }
 
 // Deliberately does not probe localhost from here: an https page fetching a loopback address
 // makes Chrome ask the learner for local-network permission, which is a worse first impression
 // than simply naming the two places this works.
-function Elsewhere({ T, onClose }: ChatGPTProps) {
+function Elsewhere({ T }: ChatGPTProps) {
   const [open, setOpen] = useState(false)
   return (
     <>
@@ -72,7 +72,7 @@ function Elsewhere({ T, onClose }: ChatGPTProps) {
           machine can answer. Two places it works:
           <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginTop: 10 }}>
             <a href={LOCAL_APP} style={{ color: T.acc }}>Open 8kEdu on this machine →</a>
-            <a href="?view=about" onClick={(e) => { e.preventDefault(); onClose(); go('view=about') }}
+            <a href={EXTENSION} target="_blank" rel="noopener"
               style={{ color: T.acc }}>Get the Chrome extension →</a>
           </div>
           <div style={{ marginTop: 10, color: T.faint }}>
@@ -119,7 +119,7 @@ export function SignInDialog({ T, onClose, onIdentity, reason }: SignInDialogPro
       <div style={{ display: 'flex', alignItems: 'center', gap: 10, margin: '16px 0 12px', color: T.faint, fontSize: 11.5 }}>
         <span style={{ flex: 1, height: 1, background: T.line }} />or use your own plan<span style={{ flex: 1, height: 1, background: T.line }} />
       </div>
-      <ChatGPT T={T} onClose={onClose} />
+      <ChatGPT T={T} />
     </Modal>
   )
 }

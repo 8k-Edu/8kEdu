@@ -24,13 +24,12 @@ export const MORE_ITEMS = [
   { id: 'community', label: 'Community', icon: '⑃', query: 'view=community' },
   { id: 'agent', label: 'Agent live', icon: '●', query: 'view=agent' },
   { id: 'graph', label: 'Concept graph', icon: '⌬', query: 'view=graph' },
-  { id: 'about', label: 'About 8kEdu', icon: 'ⓘ', query: 'view=about' },
 ]
 
 /** @type {Record<string, string>} */
 const VIEW_TO_ITEM = {
   explore: 'explore', library: 'library', guides: 'guides', study: 'guides', concept: 'guides',
-  learn: 'learn', community: 'community', agent: 'agent', graph: 'graph', perf: 'graph', about: 'about',
+  learn: 'learn', community: 'community', agent: 'agent', graph: 'graph', perf: 'graph',
 }
 
 /**

@@ -14,7 +14,6 @@ const StudyGuide = lazy(() => import('./StudyGuidePage'))
 const ExploreFeed = lazy(() => import('./ExploreFeed'))
 const ExploreGuides = lazy(() => import('./ExploreGuides'))
 const Library = lazy(() => import('./Library'))
-const About = lazy(() => import('./About'))
 const ConceptPage = lazy(() => import('./ConceptPage'))
 const EmbedView = lazy(() => import('./EmbedView'))
 const QualityPage = lazy(() => import('./QualityPage'))
@@ -78,7 +77,6 @@ export default function App() {
   else if (view === 'explore') page = <ExploreFeed />
   else if (view === 'guides') page = <ExploreGuides />
   else if (view === 'library') page = <Library />
-  else if (view === 'about') page = <About />
   else if (view === 'concept') page = <ConceptPage slug={conceptSlug} onExit={exitView} />
   else if (view === 'embed') page = <EmbedView />
   else if (view === 'quality' || isQualityPath(pathname)) page = <QualityPage key={videoId || 'quality'} videoId={videoId} />

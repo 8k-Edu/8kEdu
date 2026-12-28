@@ -36,7 +36,7 @@ test('every deep link resolves to the sidebar item that owns it', () => {
     ['?view=guides', 'guides'],
     ['?view=study&v=kCc8FmEb1nY', 'guides'],
     ['?view=concept&c=softmax', 'guides'],
-    ['?view=about', 'about'],
+    ['?view=about', null],
     ['?view=agent', 'agent'],
     ['?view=embed', null],
   ]
