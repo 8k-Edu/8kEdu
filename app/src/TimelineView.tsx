@@ -1,8 +1,10 @@
-import type { CSSProperties, MouseEvent as ReactMouseEvent } from 'react'
+import type { CSSProperties, MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent } from 'react'
+import { useRef } from 'react'
 import {
   chapterTimelineRange,
   formatTimelineTime,
   timelinePlayheadPercent,
+  timelineSeekTime,
   timelineTickAppearance,
   timelineTickPercent,
 } from './timeline.js'
@@ -18,6 +20,8 @@ interface TimelineProps {
   time?: number | null
   active?: WidgetSpec | null
   onPick?: (concept: WidgetSpec) => void
+  onSeek?: (time: number) => void
+  variant?: 'page' | 'player'
   typeIcons?: Record<string, string>
   typeColors?: Record<string, string>
   theme?: Theme | null
@@ -30,14 +34,20 @@ export function Timeline({
   time,
   active,
   onPick,
+  onSeek,
+  variant = 'page',
   typeIcons = {},
   typeColors = {},
   theme,
 }: TimelineProps) {
+  const dragging = useRef(false)
   const playhead = timelinePlayheadPercent(time, duration)
-  const track: CSSProperties = theme
-    ? { background: theme.panel, border: `1px solid ${theme.line}` }
-    : { background: 'linear-gradient(180deg, #161b22, #10141a)', border: '1px solid #30363d' }
+  const playerVariant = variant === 'player'
+  const track: CSSProperties = playerVariant
+    ? { background: 'rgba(255,255,255,.18)', border: '1px solid rgba(255,255,255,.28)' }
+    : theme
+      ? { background: theme.panel, border: `1px solid ${theme.line}` }
+      : { background: 'linear-gradient(180deg, #161b22, #10141a)', border: '1px solid #30363d' }
   const cap = theme?.faint ?? '#6e7681'
   const pickNearest = (e: ReactMouseEvent<HTMLDivElement>) => {
     if (!onPick) return
@@ -54,13 +64,61 @@ export function Timeline({
     }
     if (best && bestDist <= Math.max(2, (10 / rect.width) * 100)) onPick(best)
   }
+  const seekAt = (clientX: number, target: HTMLDivElement) => {
+    if (!onSeek) return
+    const next = timelineSeekTime(clientX, target.getBoundingClientRect(), duration)
+    if (next != null) onSeek(next)
+  }
+  const onPlotPointerDown = (e: ReactPointerEvent<HTMLDivElement>) => {
+    if (!onSeek) return
+    const target = e.target instanceof Element ? e.target : null
+    if (target?.closest('[data-timeline-tick]')) return
+    e.preventDefault()
+    dragging.current = true
+    try { e.currentTarget.setPointerCapture(e.pointerId) } catch { /* ignore */ }
+    seekAt(e.clientX, e.currentTarget)
+  }
+  const onPlotPointerMove = (e: ReactPointerEvent<HTMLDivElement>) => {
+    if (!dragging.current) return
+    seekAt(e.clientX, e.currentTarget)
+  }
+  const endDrag = (e: ReactPointerEvent<HTMLDivElement>) => {
+    if (!dragging.current) return
+    dragging.current = false
+    try {
+      if (e.currentTarget.hasPointerCapture(e.pointerId)) e.currentTarget.releasePointerCapture(e.pointerId)
+    } catch { /* ignore */ }
+  }
 
   return (
-    <div data-timeline-track style={{
-      position: 'relative', height: 30, marginTop: 10, ...track,
-      borderRadius: 999, overflow: 'hidden',
+    <div data-timeline-track data-timeline-variant={variant} style={{
+      position: 'relative', height: playerVariant ? 28 : 30, marginTop: playerVariant ? 0 : 10, ...track,
+      borderRadius: 999, overflow: 'hidden', flexShrink: 0,
     }}>
-      <div data-timeline-plot onClick={pickNearest} style={{ position: 'absolute', inset: '0 8px', cursor: onPick ? 'pointer' : undefined }}>
+      <div data-timeline-plot
+        role={onSeek ? 'slider' : undefined}
+        aria-label={onSeek ? 'Seek video' : undefined}
+        aria-valuemin={onSeek ? 0 : undefined}
+        aria-valuemax={onSeek && duration && duration > 0 ? Math.floor(duration) : undefined}
+        aria-valuenow={onSeek && time != null ? Math.floor(time) : undefined}
+        tabIndex={onSeek ? 0 : undefined}
+        onClick={onSeek ? undefined : pickNearest}
+        onPointerDown={onPlotPointerDown}
+        onPointerMove={onPlotPointerMove}
+        onPointerUp={endDrag}
+        onPointerCancel={endDrag}
+        onLostPointerCapture={() => { dragging.current = false }}
+        style={{
+          position: 'absolute', inset: '0 8px',
+          cursor: onSeek || onPick ? 'pointer' : undefined,
+          touchAction: onSeek ? 'none' : undefined,
+        }}>
+        {playerVariant && playhead != null && (
+          <div data-timeline-progress style={{
+            position: 'absolute', left: 0, top: 0, bottom: 0, width: `${playhead}%`,
+            background: 'rgba(255,255,255,.28)', pointerEvents: 'none', zIndex: 1,
+          }} />
+        )}
         {chapters.map((chapter, index) => {
           if (index % 2 === 0) return null
           const range = chapterTimelineRange(chapter, duration)
@@ -92,7 +150,7 @@ export function Timeline({
               className="tl-tick"
               title={`${concept.title} · ${typeIcons[concept.widget] ?? ''}`}
               aria-label={`Jump to ${concept.title ?? 'widget'} at ${formatTimelineTime(concept.time)}`}
-              onClick={(e) => { if (e.detail === 0) { e.stopPropagation(); onPick?.(concept) } }}
+              onClick={(e) => { e.stopPropagation(); onPick?.(concept) }}
               style={{
                 position: 'absolute', left: `${left}%`, top: 0, bottom: 0, width: 20,
                 border: 'none', padding: 0, background: 'transparent',

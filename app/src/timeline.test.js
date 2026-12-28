@@ -14,6 +14,7 @@ import {
   mergeConcepts,
   resolveTimelineDuration,
   timelinePlayheadPercent,
+  timelineSeekTime,
   timelineTickAppearance,
   timelineTickPercent,
 } from './timeline.js'
@@ -67,6 +68,17 @@ test('ticks and playhead clamp to the timeline range', () => {
   assert.equal(timelinePlayheadPercent(-1, 300), 0)
   assert.equal(timelinePlayheadPercent(301, 300), 100)
   assert.equal(timelinePlayheadPercent(10, null), null)
+})
+
+test('seeking maps pointer position to a clamped video time', () => {
+  const rect = { left: 100, width: 400 }
+  assert.equal(timelineSeekTime(100, rect, 200), 0)
+  assert.equal(timelineSeekTime(300, rect, 200), 100)
+  assert.equal(timelineSeekTime(500, rect, 200), 200)
+  assert.equal(timelineSeekTime(50, rect, 200), 0)
+  assert.equal(timelineSeekTime(600, rect, 200), 200)
+  assert.equal(timelineSeekTime(300, rect, null), null)
+  assert.equal(timelineSeekTime(300, { left: 100, width: 0 }, 200), null)
 })
 
 test('chapter endpoints clamp independently with non-negative widths', () => {
@@ -201,6 +213,23 @@ describe('rendered timeline', () => {
       assert.doesNotMatch(markup, /data-timeline-playhead/)
       assert.doesNotMatch(markup, /data-timeline-chapter/)
     }
+  })
+
+  test('player variant exposes a seek slider and progress fill', () => {
+    const markup = renderTimeline({
+      duration: 100,
+      time: 25,
+      variant: 'player',
+      onSeek: () => {},
+      concepts: [{ time: 50, title: 'Middle', widget: 'spreadsheet' }],
+    })
+    assert.match(markup, /data-timeline-track[^>]*data-timeline-variant="player"/)
+    assert.match(markup, /data-timeline-plot[^>]*role="slider"/)
+    assert.match(markup, /aria-label="Seek video"/)
+    assert.match(markup, /aria-valuemax="100"/)
+    assert.match(markup, /aria-valuenow="25"/)
+    assert.match(markup, /data-timeline-progress/)
+    assert.equal(occurrences(markup, /data-timeline-tick/g), 1)
   })
 
   test('endpoint ticks expose scoped positions and the active branch', () => {

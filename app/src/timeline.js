@@ -92,6 +92,17 @@ export function timelineTickPercent(time, duration) {
 }
 
 /**
+ * @param {number} clientX
+ * @param {{ left: number, width: number }} rect
+ * @param {number|null|undefined} duration
+ * @returns {number|null}
+ */
+export function timelineSeekTime(clientX, rect, duration) {
+  if (!hasTimelineDuration(duration) || !rect.width || !isFiniteNumber(clientX)) return null
+  return clamp((clientX - rect.left) / rect.width, 0, 1) * duration
+}
+
+/**
  * @param {number|null|undefined} time
  * @param {number|null|undefined} duration
  * @returns {number|null}
