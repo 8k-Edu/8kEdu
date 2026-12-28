@@ -119,9 +119,10 @@ def test_url_to_rendered_widgets(offline, monkeypatch, tmp_path):
 
     assert backend.call_count == len(frames)
     score = score_file(out / "concepts.json")
-    # One frame carries two specs in the sample (3540.0 and 3548.1 share f_003548.jpg), and
-    # a model answers once per frame, so the replay yields one spec per distinct frame.
-    assert score["count"] == len(backend.by_frame) == 54, score
+    # The sample holds 55 specs on 55 distinct frames; the pipeline's semantic dedupe drops
+    # one near-duplicate pair, so the replay yields 54 specs with one model answer per frame.
+    assert len(backend.by_frame) == 55
+    assert score["count"] == 54, score
     assert score["quality_score"] == 1.0, score["problems"]
 
     if not _app_can_render():

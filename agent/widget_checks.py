@@ -286,7 +286,8 @@ def check_teach_timing(
     supporting = [cue for cue in cues if cue[2] & (target_terms or claim_terms)]
     inside = [
         cue for cue in cues
-        if cue[0] <= t <= cue[1] and cue[2] & (target_terms or claim_terms)
+        if completion is not None and cue[0] <= t <= cue[1]
+        and abs(cue[1] - completion) < 1e-6 and cue[2] & (target_terms or claim_terms)
     ]
     missing = target_terms - matched
     if not missing and not target_terms:
