@@ -213,10 +213,7 @@ def test_evaluate_all_dimensions_and_output_shape() -> None:
     assert result["edu_meter"] == "8K"
     assert result["weights"] == {
         "correctness": 40, "interactivity": 20, "usefulness": 25, "coverage": 15}
-    assert result["widgets"] == {
-        "total": 4, "valid": 3,
-        "types": {"softmax": 2, "attention": 1, "function_plot": 1},
-        "judged": 3, "sampled": [0, 1, 2]}
+    assert "widgets" not in result and "strengths" not in result
     assert result["judge_model"] == "fake-judge"
     assert result["judge_calls"] == 4
     assert result["usage"]["prompt_tokens"] == 50
@@ -233,7 +230,6 @@ def test_evaluate_all_dimensions_and_output_shape() -> None:
     assert result["evidence"]["judge"]["widgets"][0]["model"] == "fake-judge"
     assert result["evidence"]["judge"]["moments"]["frames_used"] == 4
     assert len(result["evidence"]["coverage"]["matches"]) == 3
-    assert result["strengths"]
     assert any("off by one" in issue for issue in result["issues"])
     assert any("structural" in issue for issue in result["issues"])
     assert result["runtime_ms"] >= 0
@@ -255,7 +251,7 @@ def test_zero_valid_widgets_hard_fail_and_missing_concepts_error() -> None:
     assert result["subscores"]["interactivity"] == 0
     assert result["evidence"]["hard_fail"] is True
     assert "no valid widgets" in result["evidence"]["hard_fail_reasons"]
-    assert result["widgets"]["valid"] == 0 and result["widgets"]["judged"] == 0
+    assert "widgets" not in result and result["evidence"]["judge"]["widgets"] == []
     assert judge.widget_calls == [] and judge.moment_calls == []
 
     missing = quality.evaluate_video(VID, _artifacts([]), judge=judge)
@@ -272,10 +268,8 @@ def test_evaluate_text_only_moments_and_sample_limit() -> None:
     judge = FakeJudge(correctness=85, usefulness=80)
     result = quality.evaluate_video(VID, artifacts, judge=judge, sample_limit=5)
     assert result["status"] == "ok"
-    assert len(result["widgets"]["sampled"]) == 5
-    assert result["widgets"]["sampled"][0] == 0
-    assert result["widgets"]["sampled"][-1] == 14
-    assert result["widgets"]["judged"] == 5
+    judged_indices = [entry["index"] for entry in result["evidence"]["judge"]["widgets"]]
+    assert judged_indices == [0, 3, 7, 10, 14]
     assert len(judge.widget_calls) == 5
     assert all(call.frame is None for call in judge.widget_calls)
     assert judge.moment_calls[0].frames == []
@@ -739,18 +733,16 @@ def test_save_eval_db_upserts_columns_and_skips_without_url(
     assert "insert into public.video_evals" in sql
     assert "on conflict (vid, rubric_version) do update" in sql
     for column in ("vid", "rubric_version", "status", "score", "edu_meter",
-                   "subscores", "important_moments", "widgets", "evidence",
-                   "strengths", "issues", "input_hash", "judge_model",
+                   "subscores", "evidence", "input_hash", "judge_model",
                    "runtime_ms", "created_at"):
         assert column in sql
-    assert "strengths=excluded.strengths" in sql and "issues=excluded.issues" in sql
-    assert len(params) == 15
+    for removed in ("important_moments", "widgets", "strengths", "issues"):
+        assert removed not in sql
+    assert len(params) == 11
     assert params[0] == VID and params[2] == "ok"
     assert isinstance(params[5], psycopg2.extras.Json)
-    assert isinstance(params[9], psycopg2.extras.Json)
-    assert isinstance(params[10], psycopg2.extras.Json)
-    assert params[9].adapted == ["good"]
-    assert params[10].adapted == ["minor"]
+    assert isinstance(params[6], psycopg2.extras.Json)
+    assert params[6].adapted == {"ok": True}
 
     db_conn = _FakeConn()
     monkeypatch.setenv("SUPABASE_DB_URL", "postgresql://user:pass@localhost/db")

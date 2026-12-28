@@ -98,17 +98,14 @@ def parse_reply(reply: str) -> dict[str, Any] | None:
 
 def fallback_overview(*, specs: Sequence[Mapping[str, Any]] = (),
                       moments: Sequence[Mapping[str, Any]] = (),
-                      strengths: Sequence[str] = (), title: str = "",
-                      genre: str = "") -> dict[str, Any]:
+                      title: str = "", genre: str = "") -> dict[str, Any]:
     labels = [str(m.get("label") or "").strip() for m in moments if str(m.get("label") or "").strip()]
     widget_titles = [str(s.get("title") or "").strip() for s in specs if str(s.get("title") or "").strip()]
-    points = (labels or widget_titles or [str(s).strip() for s in strengths if str(s).strip()])[:5]
+    points = (labels or widget_titles)[:5]
     if not points:
         points = ["Interactive widgets for this lecture"]
     if labels:
         summary = "Interactive widgets covering " + "; ".join(labels[:2])[:280] + "."
-    elif strengths:
-        summary = str(strengths[0])[:300]
     elif title:
         summary = f"Interactive widgets for {title}."
     else:
@@ -120,8 +117,7 @@ def fallback_overview(*, specs: Sequence[Mapping[str, Any]] = (),
 def generate_overview(video_id: str, *, cues: Sequence[Mapping[str, Any]],
                       specs: Sequence[Mapping[str, Any]],
                       moments: Sequence[Mapping[str, Any]] = (),
-                      strengths: Sequence[str] = (), title: str = "",
-                      channel: str = "", genre: str = "",
+                      title: str = "", channel: str = "", genre: str = "",
                       backend: Any | None = None) -> dict[str, Any]:
     prompt = SUMMARY_PROMPT.format(
         title=title or video_id, channel=channel or "unknown",
@@ -139,8 +135,8 @@ def generate_overview(video_id: str, *, cues: Sequence[Mapping[str, Any]],
                 return {**parsed, "model": model}
         except Exception:
             pass
-    return {**fallback_overview(specs=specs, moments=moments, strengths=strengths,
-                                title=title, genre=genre), "model": "deterministic"}
+    return {**fallback_overview(specs=specs, moments=moments, title=title, genre=genre),
+            "model": "deterministic"}
 
 
 def write_overview(video_id: str, data_dir: Path | str, overview: Mapping[str, Any]) -> Path:
@@ -295,7 +291,7 @@ def _db_sync(video_id: str, data_dir: Path | str, overview: Mapping[str, Any],
 def apply_catalog_metadata(video_id: str, data_dir: Path | str, *, cues: Sequence[Mapping[str, Any]],
                            specs: Sequence[Mapping[str, Any]],
                            moments: Sequence[Mapping[str, Any]] = (),
-                           strengths: Sequence[str] = (), title: str = "", channel: str = "",
+                           title: str = "", channel: str = "",
                            genre: str = "", backend: Any | None = None,
                            write_db: bool = True, resolve_remote: bool = True,
                            channel_runner: Callable[[str, float], Mapping[str, Any] | None] | None = None) -> dict[str, Any]:
@@ -307,8 +303,7 @@ def apply_catalog_metadata(video_id: str, data_dir: Path | str, *, cues: Sequenc
     title = title or str(channel_meta.get("title") or meta_map.get("title") or "")
     channel = channel or str(channel_meta.get("channel") or meta_map.get("channel") or "")
     overview = generate_overview(video_id, cues=cues, specs=specs, moments=moments,
-                                 strengths=strengths, title=title, channel=channel,
-                                 genre=genre, backend=backend)
+                                 title=title, channel=channel, genre=genre, backend=backend)
     path = write_overview(video_id, data_dir, overview)
     synced = _db_sync(video_id, data_dir, overview, channel_meta, write_db=write_db)
     return {"overview": overview, "path": str(path), "synced": synced, "channel": channel_meta}
