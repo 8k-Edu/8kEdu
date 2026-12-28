@@ -652,8 +652,8 @@ test('opening the popup does not overwrite the shared choice', async () => {
   }
 })
 
-// A restart empties the server's choice while the extension still remembers it. Saying nothing
-// leaves the dashboard on the server default (local) until somebody picks again.
+// An older server (or a fresh profile) has an empty shared choice while the extension still
+// remembers it. Saying nothing leaves the dashboard on the server default until somebody picks.
 test('the panel restores an empty shared choice from its own', async () => {
   const own = await stubApi({ status: { enabled: true, signed_in: false } })
   const { context: ctx, worker: w } = await launch(own.origin)
@@ -689,6 +689,37 @@ test('keys keep talking to the local server on every source', async () => {
     await expect(popup.locator('#providerList [data-provider="openai"]')).toHaveCount(1)
     await expect.poll(() => own.received.filter((r) => r.path === '/api/keys').length,
       { timeout: 10_000 }).toBeGreaterThan(0)
+  } finally {
+    await ctx.close()
+    own.close()
+  }
+})
+
+// The popup reads and writes prefs on the local server too. Without the bearer token a signed-in
+// user's popup writes under the local handle while the dashboard reads the account handle.
+test('the popup sends the signed-in token with prefs on load and when picking a source', async () => {
+  const own = await stubApi({ status: { enabled: true, signed_in: false } })
+  const { context: ctx, worker: w } = await launch(own.origin)
+  try {
+    await w.evaluate(() => chrome.storage.local.set({ token: 'account-token', handle: 'learner' }))
+    const popup = await openPopup(ctx, w)
+    const bearer = 'Bearer account-token'
+    /** @param {string} method */
+    const withAuth = (method) => own.received.find(
+      r => r.path === '/api/prefs' && r.method === method && r.headers.authorization === bearer)
+
+    await expect.poll(() => withAuth('GET')).toBeTruthy()
+    await expect.poll(() => withAuth('POST')).toBeTruthy()
+
+    await popup.click('#sources button[data-source="cloud"]')
+    const picked = () => own.received.filter(
+      r => r.path === '/api/prefs' && r.method === 'POST' && request(r).body?.source === 'cloud')
+    await expect.poll(() => picked().length).toBeGreaterThan(0)
+    const sent = request(picked().pop())
+    expect(sent.headers.authorization).toBe(bearer)
+    expect(sent.body?.source).toBe('cloud')
+    expect(sent.body?.engine).toBeTruthy()
+    expect(sent.body).toHaveProperty('model')
   } finally {
     await ctx.close()
     own.close()

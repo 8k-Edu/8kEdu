@@ -164,9 +164,10 @@ docker exec kedu-gw cat /var/log/squid/access.log | grep -E 'TCP_(TUNNEL|DENIED)
 - **Learner credentials.** BYOK API keys are persisted encrypted at rest in the gitignored
   `data/.provider_keys.json` (`0600`, Fernet keyed by handle) when `KEDU_BYOK_SECRET` (at least
   32 chars) is set — the sole key, with no fallback to `SUPABASE_SECRET_KEY` — and are otherwise
-  held in process memory; the optional Sign-in-with-ChatGPT session and
-  server-side preferences remain memory-only (`serve.py` `_siwc_session`, `_prefs`). Keys are
-  never returned — endpoints report only which providers are held. The operator-set cloud endpoint is the
+  held in process memory; the optional Sign-in-with-ChatGPT session remains memory-only
+  (`serve.py` `_siwc_session`), while server-side inference preferences persist in the
+  gitignored `data/.prefs.json` (`0600`, handle -> source/engine/model). Keys are never
+  returned — endpoints report only which providers are held. The operator-set cloud endpoint is the
   exception: its key is written to the gitignored `data/.cloud_endpoint.json`, now created
   `0600`; reads expose only the endpoint and model, and a URL carrying `user:password@` is
   rejected.
