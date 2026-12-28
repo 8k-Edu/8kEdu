@@ -220,3 +220,26 @@ def test_video_returns_offline_payload_when_catalog_db_is_not_configured(monkeyp
 
     assert response.status_code == 200
     assert response.json() == {"error": "catalog offline", "vid": "fNk_zzaMoSs"}
+
+
+def test_explore_feed_rankings_bias_toward_newer_uploads(monkeypatch):
+    calls: list[str] = []
+
+    def query(sql, params=None, one=False, write=False):
+        calls.append(sql)
+        if "from catalog_follow where follower" in sql:
+            return [{"feeds": [], "owns_custom": False}]
+        return []
+
+    monkeypatch.setattr(catalog_api, "_query", query)
+    client = _client()
+
+    assert client.get("/api/catalog/feed?tab=foryou").status_code == 200
+    foryou = " ".join(next(s for s in calls if "from catalog_video v" in s).split())
+    assert "order by (ov.vid is null), v.published desc nulls last, j.priority" in foryou
+
+    calls.clear()
+    assert client.get("/api/catalog/feed?tab=trending").status_code == 200
+    trending = " ".join(calls[0].split())
+    assert "order by (greatest(coalesce((ht.stats->>'recommenders')::numeric, 0), 0) / power(" in trending
+    assert "v.published" in trending and "0.5)) desc" in trending

@@ -201,16 +201,22 @@ left join lateral (
 ) ev on true
 """
 
+# Missing upload dates are treated as very old, so they get no freshness boost.
+AGE_DAYS = ("greatest(extract(epoch from (now() - "
+            "coalesce(v.published, '1970-01-01'::timestamptz))) / 86400, 0)")
+
 SORTS = {
     "best": "j.priority",
     "views": "v.views desc nulls last",
     "recent": "v.published desc nulls last, yt.rank nulls last, tt.rank desc",
     "long": "v.duration_s desc nulls last",
-    # What HN keeps recommending lately, then the cards worth reading.
-    "trending": "(ht.stats->>'last_year')::int desc nulls last, "
+    # HN recommenders decayed by upload age; last_year and total recommenders break ties.
+    "trending": "(greatest(coalesce((ht.stats->>'recommenders')::numeric, 0), 0)"
+                f" / power({AGE_DAYS} + 2, 0.5)) desc, "
+                "(ht.stats->>'last_year')::int desc nulls last, "
                 "(ht.stats->>'recommenders')::int desc nulls last, j.priority",
-    # A card with a summary and key points reads better than a bare title, so those lead.
-    "foryou": "(ov.vid is null), j.priority",
+    # Cards with a summary and key points lead; newer uploads rise within each group.
+    "foryou": "(ov.vid is null), v.published desc nulls last, j.priority",
 }
 
 IN_CATEGORY = ("exists (select 1 from catalog_video_category vc"
