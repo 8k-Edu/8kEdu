@@ -79,6 +79,7 @@ def test_notebook_cells_using_dark_mode_validate_and_execute() -> None:
         "bg = '#161b22' if dark_mode else '#ffffff'\n"
         "fg = '#e6edf3' if dark_mode else '#1f2328'\n"
         "print(bg, fg)\n"
+        "display_html('<button onclick=\"this.textContent=\\'ok\\'\">click</button>')\n"
     )
     spec = _spec("notebook", cells=[cell], sliders=[])
     diagnostics = widget_checks.verify_spec(
@@ -470,3 +471,36 @@ def test_static_second_notebook_cell_is_rejected() -> None:
         sliders=[{"name": "rate", "min": 1.0, "max": 5.0, "value": 2.0}])
     assert "cell_without_output" in _codes(widget_checks.verify_spec(
         no_output, index=0, transcript=_transcript()))
+
+
+def test_notebook_interactive_html_output_passes_and_static_fails() -> None:
+    interactive = _spec(
+        "notebook",
+        title="Rate canvas",
+        explanation="Show how the rate changes the result.",
+        cells=[
+            "display_html('<canvas id=\"c\"></canvas><input type=\"range\" oninput=\"draw(this.value)\"><script>function draw(v){}</script>')"
+        ],
+        sliders=[])
+    diagnostics = widget_checks.verify_spec(
+        interactive, index=0, transcript=_transcript(), run_code=True)
+    assert _codes(diagnostics) == set()
+    assert widget_checks.notebook_interaction_style(interactive) == "html"
+
+    static_html = _spec(
+        "notebook",
+        title="Rate summary",
+        explanation="Show how the rate changes the result.",
+        cells=["display_html('<div>just a static summary</div>')"],
+        sliders=[])
+    assert "noninteractive_html" in _codes(widget_checks.verify_spec(
+        static_html, index=0, transcript=_transcript(), run_code=True))
+
+    static_python = _spec(
+        "notebook",
+        title="Rate print",
+        explanation="Show how the rate changes the result.",
+        cells=["print('the result is two')"],
+        sliders=[])
+    assert "not_interactive" in _codes(widget_checks.verify_spec(
+        static_python, index=0, transcript=_transcript(), run_code=True))

@@ -381,11 +381,13 @@ _WIDGET_RULES = (
     "Only emit a widget for a claim the teacher has completely finished explaining by this "
     "moment; never at 0s, during opening setup, or mid-explanation. Match the section "
     "difficulty and use only terms/symbols the speaker used or that the widget explains in "
-    "plain language; prefer plain-language slider names. Every slider must materially change "
-    "the printed or plotted output. Prefer one notebook cell; extra cells must add distinct "
-    "slider-dependent output, never a static recap, and a multi-cell notebook needs one "
-    "cell_titles entry per cell. Recreating the frame's visual interactively is valid when it "
-    "adds manipulation. Never duplicate a widget or claim that already exists in this lecture."
+    "plain language. Every interactive element must materially change what the learner sees; "
+    "no decorative or dead controls. For notebooks, design the interaction yourself around "
+    "the idea rather than using a stock template: prefer one cell, extra cells must add "
+    "distinct interactive or visual value (never a static recap), and a multi-cell notebook "
+    "needs one cell_titles entry per cell. Recreating the frame's visual interactively is "
+    "valid when it adds manipulation. Never duplicate a widget or claim that already exists "
+    "in this lecture."
 )
 
 
@@ -394,9 +396,9 @@ def _repair_system(system: str) -> str:
         system
         + "\n\nREPAIR MODE: The previous widget spec failed deterministic checks. "
         "Return ONE complete replacement concept spec JSON for the same frame and teachable "
-        "moment that fixes every listed diagnostic. Keep all declared sliders genuinely bound "
-        "to the formula/code/rendered output, make computations finite and non-trivial, and "
-        "ground title/explanation/values in the transcript window and frame. "
+        "moment that fixes every listed diagnostic. Keep every interactive element genuinely "
+        "bound to the formula/code/rendered output, make computations finite and non-trivial, "
+        "and ground title/explanation/values in the transcript window and frame. "
         + _WIDGET_RULES + " Reply with ONLY the JSON object."
     )
 
@@ -644,6 +646,7 @@ def _existing_widgets(
             continue
         out.append({
             "widget": spec.get("widget"),
+            "interaction": widget_checks.notebook_interaction_style(spec),
             "title": spec.get("title"),
             "summary": spec.get("explanation"),
             "time": spec.get("time"),

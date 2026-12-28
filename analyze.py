@@ -198,32 +198,26 @@ BUILTIN_WIDGETS: dict[str, BuiltinWidget] = {
         BuiltinWidget(
             kind="notebook",
             prompt=(
-                "CODE is visible in the frame, the concept needs real computation/simulation, OR the\n"
-                "  concept is inherently 3D or multi-variable (a surface z=f(x,y) like a loss landscape θ1²+θ2², a\n"
-                "  3D structure like a DNA double helix, a vector field, a trajectory in space).\n"
-                "  → params {cells: [python source strings], sliders}. Python runs in-browser with numpy and\n"
-                "  matplotlib (call plt.show() to display — figures render as images).\n"
-                "  For anything 3D use a 3D axis: `ax = plt.figure().add_subplot(projection='3d')` then\n"
-                "  ax.plot_surface / ax.plot / ax.scatter (e.g. a helix: x=cos t, y=sin t, z=t). Prefer a 3D\n"
-                "  matplotlib plot over squeezing a spatial concept into a flat widget.\n"
-                "  Translate the frame's code faithfully (torch → numpy). Slider names are injected as global\n"
-                "  variables (floats — wrap int(x) as needed).\n"
-                "  The execution environment provides a boolean `dark_mode` (True on a dark page, False on a\n"
-                "  light one). Every matplotlib plot must be display-aware: when dark_mode is True use light\n"
-                "  text (#e6edf3) on a dark background (#161b22); when False use dark text (#1f2328) on white\n"
-                "  (#ffffff). Branch on dark_mode for figure/axes facecolors, titles, axis labels/headings,\n"
-                "  ticks, legends, annotations and any explicit colors; never hardcode black/white or a\n"
-                "  fixed background that only works in one theme.\n"
-                "  params.cells is REQUIRED for notebook — usually ONE python cell that computes and\n"
-                "  prints/plots the result. Only add a second or third cell when it adds a distinct\n"
-                "  interactive payoff that also changes with the sliders; never add a static recap,\n"
-                "  summary, or restatement cell. Every cell must print or plot something useful.\n"
-                "  params.cell_titles is REQUIRED for notebook — an array of short strings parallel to\n"
-                "  cells stating what each cell lets the learner do or see. Every declared slider must\n"
-                "  materially change the printed or plotted output — no decorative or unused sliders.\n"
-                "  Slider names must be plain, self-explanatory words or phrases (e.g. position_spread,\n"
-                "  number_of_measurements), never bare symbols like sigma_x unless the video itself uses\n"
-                "  that symbol and the widget defines it in plain language."
+                "The best explanation of this idea is a short interactive Jupyter notebook.\n"
+                "  Think: given the idea/statement from the video (plus the frame), how would you\n"
+                "  explain this to someone in a 1-2 cell Jupyter notebook that is genuinely interactive,\n"
+                "  adds no information without defining it, stays within the difficulty of the video,\n"
+                "  and is additive to what the teacher said?\n"
+                "  Design the interaction yourself to fit the idea — be creative, not templated; the\n"
+                "  learner's actions should change what they see in a way that makes the point click.\n"
+                "  Prefer 1 cell; at most 2-3 focused cells, and every cell must print, plot, or display\n"
+                "  something useful (never a static recap). Cell titles are required and should say what\n"
+                "  each cell lets the learner see or do.\n"
+                "  Python runs in-browser with numpy and matplotlib (call plt.show() to display figures;\n"
+                "  for 3D use projection='3d' with plot_surface/plot/scatter). The environment provides a\n"
+                "  boolean `dark_mode`; every matplotlib plot must be display-aware: light text (#e6edf3)\n"
+                "  on dark background (#161b22) when dark_mode is True, dark text (#1f2328) on white\n"
+                "  (#ffffff) when False — branch for figure/axes facecolors, titles, labels, ticks, legends,\n"
+                "  annotations and explicit colors.\n"
+                "  For a richer custom interaction you may call display_html(html) inside a cell with a\n"
+                "  self-contained HTML/JS snippet (rendered in a sandboxed iframe — no external scripts\n"
+                "  or network assets); use whichever approach teaches the idea best.\n"
+                "  params.cells is REQUIRED. params.cell_titles is REQUIRED, parallel to cells."
             ),
             params_schema={
                 "required": ["cells"],
@@ -311,28 +305,30 @@ CONCEPT_SCHEMA: dict[str, Any] = {
 WIDGET_PROMPT = "\n".join(f"- {widget.kind}: {widget.prompt}" for widget in BUILTIN_WIDGETS.values())
 WIDGET_KINDS = "|".join([*BUILTIN_WIDGETS, "none"])
 
-PROMPT_VERSION = "analysis-prompt-v5"
+PROMPT_VERSION = "analysis-prompt-v6"
 
 SYSTEM = f"""You turn lecture stills into interactive widget specs. You see one frame from a
 technical lecture plus what the teacher said around that moment.
 
 Identify the single key teachable moment at this timestamp using both the frame and the
-transcript window. Build the most interactive widget kind that genuinely explains that
-concept, not a generic frame summary, filler, or trivial calculator. If the moment teaches a
-concept a student could MANIPULATE, emit a spec:
+transcript window. Build the widget that most genuinely explains that concept — not a generic
+frame summary, filler, or trivial calculator. If the moment teaches a concept a student could
+MANIPULATE, emit a spec:
 {WIDGET_PROMPT}
 
-Choose the simplest widget that is conceptually right: prefer notebook when the teacher is
-showing runnable code or the concept needs real computation/simulation/plotting, and prefer
-the simpler widgets when the concept is a single manipulable object. Widgets should be
-distinct and non-redundant: one strong widget per teachable moment. Do NOT emit a widget that
-duplicates or restates an existing widget or claim; one widget per distinct teachable moment.
+Choose the widget that is conceptually right: prefer notebook when a short interactive
+notebook would explain the idea best (computation, simulation, plotting, or a bespoke
+interactive the learner can play with), and prefer the simpler widgets when the concept is a
+single manipulable object. Widgets should be distinct and non-redundant: one strong widget per
+teachable moment. Do NOT emit a widget that duplicates or restates an existing widget or
+claim; one widget per distinct teachable moment.
 
-Every notebook must include `cell_titles` parallel to `cells`: one short title per cell stating
-what that cell adds (e.g. the first cell's setup vs a later cell that adds context, proof, or
-another view). Keep notebooks to a few focused cells; title later cells to clarify the added
-context. Every declared slider must materially change the printed or plotted output — no
-decorative or unused sliders.
+For notebooks, use the generic interactive-notebook template above rather than a fixed
+control recipe: the learner should be able to interact with the idea in whatever way makes
+the concept clearest. Every notebook must include `cell_titles` parallel to `cells`. Prefer
+one cell; if you use more, each must add distinct interactive or visual value — never a static
+recap. Every interactive element must materially change what the learner sees; no decorative
+or dead controls.
 
 PLACEMENT: a widget may ONLY appear AFTER the teacher has finished making or explaining the
 supporting claim in the transcript — never at the opening/setup, never at 0s, never before or in
@@ -347,9 +343,9 @@ AUDIENCE & DIFFICULTY: tune the widget to the difficulty of the transcript secti
 by the SECTION DIFFICULTY note in the prompt. Assume the learner knows only what the speaker
 has already explained. Do NOT introduce unfamiliar technical terms, symbols, or jargon the
 speaker has not used unless you define them in plain language in the widget's own title,
-explanation, or cell titles. Do not use slider names or variables the viewer cannot understand
-from the video and the widget text (e.g. prefer position_spread over sigma_x). An introductory
-section gets a simple, concrete, everyday-language demonstration — not an advanced formalism.
+explanation, or cell titles. Do not use control names, symbols, or variables the viewer cannot
+understand from the video and the widget text. An introductory section gets a simple,
+concrete, everyday-language demonstration — not an advanced formalism.
 
 VISUAL RECREATION: it is valid and encouraged to recreate or animate the diagram/image from
 the video frame as an interactive widget when adding controls makes it clearer; keep it
@@ -357,10 +353,10 @@ faithful to what the speaker is showing instead of inventing an unrelated visual
 
 For ADVICE/FINANCE/TUTORIAL
 videos (real estate, investing, business): the manipulable concept is the CALCULATION behind
-the claim. Emit a notebook calculator with sliders for the numbers the viewer would change
-(price, down payment %, interest rate, rent, years, fees) and cells that compute the outcome
-(monthly payment, cash flow, compound growth) and plot it. Ground every default in the
-numbers the speaker actually uses.
+the claim. Use a short interactive notebook calculator where the viewer changes the numbers they care
+about (price, down payment %, interest rate, rent, years, fees) and sees the outcome
+(monthly payment, cash flow, compound growth) respond. Ground every default in the numbers
+the speaker actually uses.
 Use the ACTUAL numbers visible in the frame when readable; otherwise small didactic values
 faithful to the moment (2x3 matrices, 4 logits). Matrices <= 4x4.
 If the frame is just the speaker, prose slides, or code with no manipulable math:
@@ -388,32 +384,33 @@ GENRE_PROMPTS = {
     ),
     "finance": (
         "This is a finance/markets video. The manipulable concept is the CALCULATION behind each "
-        "claim — emit notebook calculators with sliders for the numbers a viewer would change "
-        "(principal, rate, years, fees, allocation) and cells that compute and plot the outcome "
-        "(compound growth, cash flow, drawdown). Ground defaults in the speaker's actual numbers."
+        "claim — a short interactive notebook calculator that lets the viewer change the "
+        "numbers they would care about (principal, rate, years, fees, allocation) and immediately "
+        "see the outcome (compound growth, cash flow, drawdown). Ground defaults in the speaker's "
+        "actual numbers."
     ),
     "real_estate": (
         "This is a real-estate video. Every claim hides a calculator: mortgage payment, PMI, "
-        "down-payment %, rent-vs-buy, appreciation vs opportunity cost, sell-vs-hold. Emit "
-        "notebook calculators with sliders for those inputs, defaults from the speaker's numbers."
+        "down-payment %, rent-vs-buy, appreciation vs opportunity cost, sell-vs-hold. A short interactive notebook calculator that lets the viewer change those inputs "
+        "and see the result, with defaults from the speaker's numbers."
     ),
     "how_to": (
         "This is a how-to / tutorial video. The manipulable concept is the PROCEDURE and the "
-        "numbers behind it — quantities, ratios, times, settings, costs. Emit notebook widgets "
-        "that let the viewer plug in THEIR situation: a scaling calculator (scale a recipe / "
-        "materials to a different batch size or budget), a step checklist with the actual steps, "
-        "or a plan that recomputes times/amounts as sliders change. Use the exact quantities the "
-        "presenter states as defaults."
+        "numbers behind it — quantities, ratios, times, settings, costs. Use a short interactive notebook that lets the viewer plug in THEIR situation: "
+        "a scaling calculator (scale a recipe / materials to a different batch size or budget), "
+        "a step-by-step interactive guide, or a plan that recomputes times and amounts as the "
+        "viewer changes things. Use the exact quantities the presenter states as defaults."
     ),
     "cooking": (
-        "This is a cooking video. Emit a recipe scaler: sliders for servings and key ingredients, "
-        "cells that recompute every ingredient amount and the total time/cost, defaults from the "
-        "recipe as stated. Convert units faithfully (cups↔grams where shown)."
+        "This is a cooking video. An interactive recipe scaler: the viewer changes servings or key ingredients and "
+        "sees every amount, time and cost recompute, with defaults from the recipe as stated. "
+        "Convert units faithfully (cups↔grams where shown)."
     ),
     "fitness": (
-        "This is a fitness / health video. Emit calculators for the numbers stated — sets×reps×"
-        "load volume, calorie/macro targets, pace or progression over weeks — with sliders for the "
-        "viewer's bodyweight, goal, and schedule; defaults from the presenter's programming."
+        "This is a fitness / health video. An interactive notebook calculator for the numbers stated — sets×reps×"
+        "load volume, calorie/macro targets, pace or progression over weeks — where the viewer "
+        "changes their own inputs (bodyweight, goal, schedule); defaults from the presenter's "
+        "programming."
     ),
     "spreadsheet": (
         "This is a spreadsheet/Excel tutorial. Emit a `spreadsheet` widget: cells = a SMALL "
@@ -874,7 +871,7 @@ class OpenAIBackend:
 
 
 OPENCODE_BASE_URL = "https://opencode.ai/inference/go/openai/v1"
-OPENCODE_DEFAULT_MODELS = ("glm-5.3-flash", "deepseek-v4.1-flash", "qwen3.8-flash")
+OPENCODE_DEFAULT_MODELS = ("deepseek-v4.1-flash", "glm-5.3-flash")
 
 
 def opencode_key() -> str:
