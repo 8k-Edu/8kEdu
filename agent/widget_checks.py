@@ -258,13 +258,21 @@ def check_teach_timing(
     transcript: Sequence[Mapping[str, Any]] | None = None,
     settle_s: float = TEACH_SETTLE_S,
 ) -> list[Diagnostic]:
-    if transcript is None or len(transcript) == 0:
-        return []
     time_value = spec.get("time")
     if not is_finite_number(time_value):
         return []
     t = float(time_value)
     if t < 0:
+        return []
+    if t < MIN_WIDGET_TIME_S:
+        return [_diag(
+            "widget_before_taught",
+            f"widget at {t:.2f}s is below the minimum placement time "
+            f"{MIN_WIDGET_TIME_S:.1f}s",
+            index, check="teach_timing", field="time",
+            evidence={"time": t, "completion_time": None, "settle_s": settle_s,
+                      "reason": "below_min_time"})]
+    if transcript is None or len(transcript) == 0:
         return []
     cues = _transcript_cues(transcript)
     if not cues:
