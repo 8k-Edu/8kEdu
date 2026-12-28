@@ -20,3 +20,11 @@ export function qualityPath(vid = '') {
 export function appRoot(pathname = '/') {
   return pathname.replace(SHARE_PATH, '/').replace(QUALITY_PATH, '/') || '/'
 }
+
+/** Old Library watch links opened the canonical video page with its extras now. */
+export function legacyWatchQuery(search = '') {
+  const p = new URLSearchParams(search)
+  if (p.get('view') !== 'library') return null
+  const watch = p.get('watch') || ''
+  return /^[A-Za-z0-9_-]{11}$/.test(watch) ? `v=${encodeURIComponent(watch)}` : null
+}

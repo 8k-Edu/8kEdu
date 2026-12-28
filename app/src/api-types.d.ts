@@ -79,7 +79,6 @@ export interface CatalogCard {
   summary: string | null
   key_points: string[] | null
   topic: string | null
-  why: string | null
   content_type: string | null
   level: string | null
   shelf_life: string | null
@@ -89,7 +88,6 @@ export interface CatalogCard {
   channel_id: string | null
   tier: string | null
   transcript: TranscriptState
-  sources: string[]
   edu_meter?: string | null
 }
 
@@ -119,13 +117,6 @@ export interface QualityReport {
   judge_model: string
 }
 
-export interface CatalogCategoryRef {
-  id: string
-  name: string
-  area: string
-  area_name: string
-}
-
 export interface CatalogChannel {
   id: string
   source?: string
@@ -145,8 +136,6 @@ export interface CatalogMention {
   month: string
   story_title: string | null
   stance: string
-  why: string | null
-  quote: string | null
   body: string
 }
 
@@ -166,8 +155,6 @@ export interface CatalogJob {
 }
 
 export interface CatalogVideo extends CatalogCard {
-  categories: CatalogCategoryRef[]
-  channel: CatalogChannel | null
   mentions: CatalogMention[]
   related: RelatedVideo[]
   job: CatalogJob | null
