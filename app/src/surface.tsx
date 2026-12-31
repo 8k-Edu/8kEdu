@@ -88,9 +88,9 @@ export function useRailMode(): 'sheet' | 'float' | 'dock' {
   return mode
 }
 
-export const jsonOr = async <T,>(url: string, fallback: T): Promise<T> => {
+export const jsonOr = async <T,>(url: string, fallback: T, init?: RequestInit): Promise<T> => {
   try {
-    const r = await fetch(url)
+    const r = await fetch(url, init)
     return r.ok ? (await r.json()) as T : fallback
   } catch { return fallback }
 }

@@ -312,7 +312,7 @@ function Feeds({ T, me, narrow, onClose, onChange }: FeedsProps) {
 
   const load = useCallback(async () => {
     const qs = new URLSearchParams({ follower: me, q, mine: tab === 'yours' ? 'true' : 'false', limit: '120' })
-    setList(await jsonOr<Feed[]>(`${API}/feeds?${qs}`, []))
+    setList(await jsonOr<Feed[]>(`${API}/feeds?${qs}`, [], { cache: 'no-cache' }))
   }, [me, q, tab])
   useEffect(() => { const t = setTimeout(() => { void load() }, 200); return () => clearTimeout(t) }, [load])
   useEffect(() => { void jsonOr<CatalogOverview | null>(`${API}/overview`, null).then(o => setAreas(o?.areas || [])) }, [])
@@ -418,14 +418,14 @@ export default function ExploreFeed() {
   const [saved, setSaved] = useState<string[]>(readSaved)
 
   const loadMine = useCallback(() => {
-    void jsonOr<Feed[]>(`${API}/feeds?${new URLSearchParams({ follower: me, mine: 'true', limit: '50' })}`, []).then(setMine)
+    void jsonOr<Feed[]>(`${API}/feeds?${new URLSearchParams({ follower: me, mine: 'true', limit: '50' })}`, [], { cache: 'no-cache' }).then(setMine)
   }, [me])
   useEffect(loadMine, [loadMine])
 
   const page = useCallback(async (offset: number): Promise<CatalogCard[]> => {
     const qs = new URLSearchParams({ tab, follower: me, q: query, offset: String(offset), limit: String(PAGE) })
     if (feedId) qs.set('feed_id', feedId)
-    const rows = await jsonOr<CatalogCard[] | null>(`${API}/feed?${qs}`, null)
+    const rows = await jsonOr<CatalogCard[] | null>(`${API}/feed?${qs}`, null, { cache: 'no-cache' })
     setOffline(rows === null)
     return rows || []
   }, [tab, feedId, query, me])

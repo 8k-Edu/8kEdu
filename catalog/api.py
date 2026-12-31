@@ -124,8 +124,8 @@ def _cached_json(key: CacheKey, ttl: int, private: bool, if_none_match: str | No
     headers = {
         "ETag": entry.etag,
         "Cache-Control": (
-            f"{'private' if private else 'public'}, max-age={ttl}, "
-            f"stale-while-revalidate={max(30, ttl // 5)}"
+            "private, no-cache" if private
+            else f"public, max-age={ttl}, stale-while-revalidate={max(30, ttl // 5)}"
         ),
     }
     if _etag_matches(if_none_match, entry.etag):
