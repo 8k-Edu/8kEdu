@@ -472,6 +472,7 @@ def test_analyze_main_routes_opencode_backend_to_staged(
     monkeypatch.setenv("OPENCODE_API_KEY", "oc_sk_test")
     monkeypatch.delenv("OPENCODE_API_KEY_SHARED", raising=False)
     monkeypatch.delenv("KEDU_ANALYSIS_MODE", raising=False)
+    monkeypatch.setenv("KEDU_ALLOW_CLOUD", "1")
     captured: dict[str, Any] = {}
 
     def fake_staged(video_id: str, **kwargs: Any) -> dict[str, Any]:
@@ -487,6 +488,108 @@ def test_analyze_main_routes_opencode_backend_to_staged(
     assert captured["video_id"] == VID
     assert captured["kwargs"]["pipeline_config"].backend_name == "openrouter"
     assert captured["kwargs"]["pipeline_config"].score is True
+
+
+def test_cloud_guard_blocks_and_permits_the_staged_route(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+) -> None:
+    from agent import staged_pipeline
+
+    monkeypatch.setenv("OPENCODE_API_KEY", "oc_sk_test")
+    monkeypatch.delenv("OPENCODE_API_KEY_SHARED", raising=False)
+    monkeypatch.delenv("KEDU_ANALYSIS_MODE", raising=False)
+    monkeypatch.delenv("KEDU_ALLOW_CLOUD", raising=False)
+    monkeypatch.setattr(analyze, "load_dotenv", lambda: None)
+    monkeypatch.setattr(staged_pipeline, "run_staged_pipeline",
+                        lambda video_id, **kwargs: {"ok": True, "status": "ok", "specs": []})
+    monkeypatch.setattr(sys, "argv", [
+        "analyze.py", "--backend", "openrouter", "--data", str(tmp_path),
+        "--video", VID, "--genre", "general"])
+
+    with pytest.raises(SystemExit, match="cost guard"):
+        analyze.main()
+    with pytest.raises(SystemExit, match="cost guard"):
+        analyze.make_backend("gemini")
+
+    monkeypatch.setenv("KEDU_ALLOW_CLOUD", "1")
+    analyze.main()
+
+
+def test_recursive_flags_keep_auto_off_the_staged_route(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+) -> None:
+    from agent import staged_pipeline
+
+    monkeypatch.setenv("OPENCODE_API_KEY", "oc_sk_test")
+    monkeypatch.delenv("OPENCODE_API_KEY_SHARED", raising=False)
+    monkeypatch.delenv("KEDU_ANALYSIS_MODE", raising=False)
+    monkeypatch.setenv("KEDU_ALLOW_CLOUD", "1")
+    _video(tmp_path, transcript=False)
+    calls: list[str] = []
+
+    def fake_staged(video_id: str, **kwargs: Any) -> dict[str, Any]:
+        calls.append(video_id)
+        return {"ok": True, "status": "ok", "specs": []}
+
+    monkeypatch.setattr(staged_pipeline, "run_staged_pipeline", fake_staged)
+    argv = ["analyze.py", "--backend", "openrouter", "--data", str(tmp_path),
+            "--video", VID, "--genre", "general",
+            "--recursive-topic", "ai_stem", "--recursive-mode", "warm"]
+
+    monkeypatch.setattr(sys, "argv", [*argv, "--mode", "staged"])
+    analyze.main()
+    assert calls == [VID]
+
+    monkeypatch.setattr(sys, "argv", argv)
+    with pytest.raises(SystemExit) as gated:
+        analyze.main()
+    assert gated.value.code == 2
+    assert calls == [VID]
+
+
+def test_provided_config_backend_name_drives_staged_routing(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+) -> None:
+    from agent import staged_pipeline
+
+    monkeypatch.setenv("OPENCODE_API_KEY", "oc_sk_test")
+    captured: dict[str, Any] = {}
+
+    def fake_staged(video_id: str, **kwargs: Any) -> dict[str, Any]:
+        captured["video_id"] = video_id
+        return {"ok": True, "status": "ok", "specs": []}
+
+    monkeypatch.setattr(staged_pipeline, "run_staged_pipeline", fake_staged)
+    cfg = pipeline.PipelineConfig(video_id=VID, data_dir=tmp_path,
+                                  backend_name="openrouter")
+    result = pipeline.run_analysis_pipeline(
+        VID, data_dir=tmp_path, backend_name="mlx", config=cfg)
+    assert result["status"] == "ok"
+    assert captured["video_id"] == VID
+
+
+def test_batch_staged_routing_never_builds_the_legacy_backend(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+) -> None:
+    from agent import staged_pipeline
+
+    monkeypatch.setenv("OPENCODE_API_KEY", "oc_sk_test")
+    monkeypatch.delenv("KEDU_ANALYSIS_MODE", raising=False)
+    monkeypatch.delenv("KEDU_ALLOW_CLOUD", raising=False)
+    calls: list[str] = []
+
+    def refuse(name: str) -> Any:
+        raise AssertionError(f"staged batch built the legacy '{name}' backend")
+
+    def fake_staged(video_id: str, **kwargs: Any) -> dict[str, Any]:
+        calls.append(video_id)
+        return {"ok": True, "status": "ok", "video_id": video_id, "specs": []}
+
+    monkeypatch.setattr(analyze, "make_backend", refuse)
+    monkeypatch.setattr(staged_pipeline, "run_staged_pipeline", fake_staged)
+    result = pipeline.run_batch([VID], data_dir=tmp_path, backend_name="openrouter")
+    assert calls == [VID]
+    assert result["ok"] is True
 
 
 def test_cli_manifest_reader_accepts_json_and_lines(tmp_path: Path) -> None:

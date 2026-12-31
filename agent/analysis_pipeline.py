@@ -131,12 +131,14 @@ def analysis_mode_from_env() -> str:
     return raw if raw in ANALYSIS_MODES else "auto"
 
 
-def resolve_analysis_mode(config: PipelineConfig, *, backend_name: str | None = None) -> str:
+def resolve_analysis_mode(config: PipelineConfig, *, recursive: bool = False) -> str:
+    """auto routes staged only on the OpenCode cloud route; concept-graph runs need the sweep."""
     mode = config.mode.strip().lower()
     if mode in ("staged", "one_shot"):
         return mode
-    name = backend_name or config.backend_name
-    if name == "openrouter" and analyze.opencode_configured():
+    if recursive:
+        return "one_shot"
+    if config.backend_name == "openrouter" and analyze.opencode_configured():
         return "staged"
     return "one_shot"
 
@@ -1399,7 +1401,7 @@ def run_analysis_pipeline(
             genre=genre if genre is not None else "auto")
     elif genre is not None and config.genre != genre:
         config = replace(config, genre=genre)
-    if resolve_analysis_mode(config, backend_name=backend_name) == "staged":
+    if resolve_analysis_mode(config) == "staged":
         from agent import staged_pipeline
         return staged_pipeline.run_staged_pipeline(
             video_id, data_dir=base, pipeline_config=config,
@@ -1490,8 +1492,7 @@ def run_batch(
         ids = list(video_ids)
     results: list[dict[str, Any]] = []
     shared_backend = backend
-    if shared_backend is None and backend_factory is None:
-        shared_backend = analyze.make_backend(backend_name)
+    sweep_backend: Any | None = None
     for video_id in ids:
         config = config_from_env(video_id, base, backend_name=backend_name, genre=genre)
         if config_overrides is not None:
@@ -1499,6 +1500,11 @@ def run_batch(
         video_backend = shared_backend
         if video_backend is None and backend_factory is not None:
             video_backend = backend_factory(video_id)
+        if video_backend is None and resolve_analysis_mode(config) == "one_shot":
+            # staged routing never touches this backend, so building it up front trips the cost guard
+            if sweep_backend is None:
+                sweep_backend = analyze.make_backend(config.backend_name)
+            video_backend = sweep_backend
         try:
             result = run_analysis_pipeline(
                 video_id, data_dir=base, backend=video_backend,
