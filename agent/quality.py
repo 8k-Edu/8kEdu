@@ -23,6 +23,7 @@ from openai import OpenAI
 import analyze
 import transcripts
 from agent import db, paired, storage, video_page, widget_checks
+from agent.contracts import EvalStatus, WidgetKind
 from agent.redact import redact
 
 RUBRIC_VERSION = "edu-meter-v5"
@@ -76,12 +77,12 @@ PRESENTATION_PENALTY = {"correctness": 4, "usefulness": 3}
 PRESENTATION_CAP = {"correctness": 12, "usefulness": 9}
 
 INTERACTIVITY_SCORES: dict[str, int] = {
-    "notebook": 75,
-    "attention": 100,
-    "softmax": 100,
-    "matrix_mul": 75,
-    "function_plot": 25,
-    "spreadsheet": 50,
+    WidgetKind.NOTEBOOK: 75,
+    WidgetKind.ATTENTION: 100,
+    WidgetKind.SOFTMAX: 100,
+    WidgetKind.MATRIX_MUL: 75,
+    WidgetKind.FUNCTION_PLOT: 25,
+    WidgetKind.SPREADSHEET: 50,
     "summary": 0,
     "answer": 0,
     "text": 0,
@@ -280,7 +281,7 @@ def interactivity_score(spec: Mapping[str, Any]) -> int:
     score = INTERACTIVITY_SCORES.get(widget, 0)
     params = spec.get("params")
     params_map: Mapping[str, Any] = params if isinstance(params, Mapping) else {}
-    if widget == "notebook":
+    if widget == WidgetKind.NOTEBOOK:
         style = widget_checks.notebook_interaction_style(spec)
         if style == "html":
             return 100
@@ -291,10 +292,10 @@ def interactivity_score(spec: Mapping[str, Any]) -> int:
         if style == "sliders":
             return 75 if count >= 2 else 65
         return 30
-    if widget == "function_plot":
+    if widget == WidgetKind.FUNCTION_PLOT:
         sliders = params_map.get("sliders")
         return 75 if isinstance(sliders, list) and len(sliders) > 0 else 25
-    if widget == "spreadsheet":
+    if widget == WidgetKind.SPREADSHEET:
         features = params_map.get("features")
         has_features = bool(features) if isinstance(features, (list, tuple)) else bool(features)
         return 75 if _has_formula(params_map.get("cells")) or has_features else 50
@@ -593,7 +594,7 @@ def check_untitled_cells(specs: Sequence[Mapping[str, Any]],
     entries: list[dict[str, Any]] = []
     for index in indices:
         spec = specs[index]
-        if spec.get("widget") != "notebook":
+        if spec.get("widget") != WidgetKind.NOTEBOOK:
             continue
         params = spec.get("params")
         if not isinstance(params, Mapping):
@@ -606,7 +607,7 @@ def check_untitled_cells(specs: Sequence[Mapping[str, Any]],
         titles = params.get("cell_titles")
         entries.append({
             "index": index,
-            "widget": "notebook",
+            "widget": WidgetKind.NOTEBOOK,
             "title": spec.get("title"),
             "time": _as_float(spec.get("time")),
             "cells": len(cells),
@@ -620,7 +621,7 @@ def check_control_monotony(specs: Sequence[Mapping[str, Any]],
     slider_notebooks: list[int] = []
     for index in indices:
         spec = specs[index]
-        if spec.get("widget") != "notebook":
+        if spec.get("widget") != WidgetKind.NOTEBOOK:
             continue
         if widget_checks.notebook_interaction_style(spec) in ("sliders", "html-sliders"):
             slider_notebooks.append(index)
@@ -629,7 +630,7 @@ def check_control_monotony(specs: Sequence[Mapping[str, Any]],
     return [
         {
             "index": index,
-            "widget": "notebook",
+            "widget": WidgetKind.NOTEBOOK,
             "title": specs[index].get("title"),
             "time": _as_float(specs[index].get("time")),
             "style": widget_checks.notebook_interaction_style(specs[index]),
@@ -1464,7 +1465,7 @@ def _base_result(video_id: str, created_at: str, input_hash: str) -> dict[str, A
     return {
         "vid": video_id,
         "rubric_version": RUBRIC_VERSION,
-        "status": "ok",
+        "status": EvalStatus.OK,
         "score": None,
         "edu_meter": None,
         "subscores": {"correctness": 0, "interactivity": 0, "usefulness": 0, "coverage": 0},
@@ -1490,7 +1491,7 @@ def error_result(video_id: str, error: str, *, warnings: Sequence[str] = (),
                    sort_keys=True).encode()
     ).hexdigest()
     result = _base_result(video_id, created_at, input_hash)
-    result["status"] = "error"
+    result["status"] = EvalStatus.ERROR
     result["issues"] = [f"error: {error}"]
     result["evidence"] = {"error": error}
     result["warnings"] = list(warnings)
@@ -1543,7 +1544,7 @@ def _build_issues(hard_fail_reasons: Sequence[str], flags: Sequence[str],
 def _judge_unavailable(result: dict[str, Any], error: str, evidence: dict[str, Any],
                        usage: Mapping[str, Any], judge_calls: int,
                        models_used: Sequence[str], started: float) -> dict[str, Any]:
-    result["status"] = "judge_unavailable"
+    result["status"] = EvalStatus.JUDGE_UNAVAILABLE
     result["score"] = None
     result["edu_meter"] = None
     result["subscores"] = {"correctness": 0, "interactivity": 0, "usefulness": 0, "coverage": 0}
@@ -1629,7 +1630,7 @@ def evaluate_video(video_id: str, artifacts: Artifacts | None = None, *,
 
     if not specs:
         error = "missing concepts: no widget specs available"
-        result["status"] = "error"
+        result["status"] = EvalStatus.ERROR
         result["score"] = None
         result["edu_meter"] = None
         result["issues"] = [error]
@@ -1831,7 +1832,7 @@ def evaluate_video(video_id: str, artifacts: Artifacts | None = None, *,
     total = _weighted_total(subscores)
     hard_fail = bool(reasons)
     meter = meter_for(total, hard_fail=hard_fail)
-    result["status"] = "ok"
+    result["status"] = EvalStatus.OK
     result["score"] = total
     result["edu_meter"] = meter
     result["subscores"] = subscores
@@ -1949,7 +1950,7 @@ def is_fresh_eval(video_id: str, data_dir: Path | None = None,
     found = load_eval(video_id, data_dir)
     if found is None:
         return False
-    if str(found.get("status") or "") != "ok":
+    if str(found.get("status") or "") != EvalStatus.OK.value:
         return False
     if str(found.get("rubric_version") or "") != rubric_version:
         return False
@@ -1986,7 +1987,7 @@ def _log_eval_usage(result: Mapping[str, Any], video_id: str) -> None:
         judge_model = result.get("judge_model")
         status = result.get("status")
         error_text: Any = None
-        if status != "ok":
+        if status != EvalStatus.OK:
             evidence = result.get("evidence")
             if isinstance(evidence, Mapping):
                 error_text = evidence.get("error")
@@ -2094,7 +2095,7 @@ def _analysis_summary(video_id: str, data_dir: Path | None) -> dict[str, Any] | 
 def _eval_summary(found: Mapping[str, Any], fallback_vid: str,
                   data_dir: Path | None = None) -> dict[str, Any]:
     status = found.get("status")
-    ok = status == "ok"
+    ok = status == EvalStatus.OK
     subscores = found.get("subscores")
     moments = found.get("important_moments")
     video_id = str(found.get("vid") or fallback_vid)
@@ -2213,7 +2214,7 @@ def _existing_ok_result(path: Path, rubric_version: str) -> dict[str, Any] | Non
         data = json.loads(path.read_text())
     except (OSError, ValueError):
         return None
-    if (isinstance(data, dict) and data.get("status") == "ok"
+    if (isinstance(data, dict) and data.get("status") == EvalStatus.OK
             and data.get("rubric_version") == rubric_version):
         return data
     return None
@@ -2286,7 +2287,7 @@ def aggregate_results(results: Sequence[Mapping[str, Any]], elapsed_s: float,
     usage = _empty_usage()
     warning_count = 0
     for result in results:
-        status = str(result.get("status") or "error")
+        status = str(result.get("status") or EvalStatus.ERROR.value)
         status_counts[status] = status_counts.get(status, 0) + 1
         meter = result.get("edu_meter")
         if isinstance(meter, str) and meter in histogram:
@@ -2302,11 +2303,11 @@ def aggregate_results(results: Sequence[Mapping[str, Any]], elapsed_s: float,
             warning_count += len(warnings)
     ok_scores = [
         int(result["score"]) for result in results
-        if result.get("status") == "ok" and _number(result.get("score"))
+        if result.get("status") == EvalStatus.OK and _number(result.get("score"))
     ]
     summary = {
         "count": len(results),
-        "ok": status_counts.get("ok", 0),
+        "ok": status_counts.get(EvalStatus.OK.value, 0),
         "status_counts": status_counts,
         "avg_score": round(sum(ok_scores) / len(ok_scores), 1) if ok_scores else None,
         "judge_calls": total_calls,
@@ -2346,7 +2347,7 @@ def render_report(aggregate: Mapping[str, Any]) -> str:
     raw_results = aggregate.get("results")
     results: list[Mapping[str, Any]] = [item for item in raw_results if isinstance(item, Mapping)] if isinstance(raw_results, list) else []
     top = sorted(
-        [item for item in results if item.get("status") == "ok"],
+        [item for item in results if item.get("status") == EvalStatus.OK],
         key=lambda item: int(item.get("score") or 0), reverse=True)[:10]
     lines += ["", "## Top videos", "", "| Video | Meter | Score |", "|---|---|---|"]
     for item in top:
@@ -2454,7 +2455,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                              sample_limit=args.sample_limit,
                              fetch_transcripts=args.fetch_transcripts)
         print(json.dumps(result, indent=2, sort_keys=True, default=str))
-        return 0 if result.get("status") == "ok" else 1
+        return 0 if result.get("status") == EvalStatus.OK else 1
 
     started = time.perf_counter()
     if args.manifest is not None:

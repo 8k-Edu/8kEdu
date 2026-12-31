@@ -18,6 +18,7 @@ import psycopg2.extras
 
 from agent import db, storage, video_page
 from agent._paths import contained
+from agent.contracts import DurationSource
 
 ROOT = Path(__file__).resolve().parent.parent
 DATA_DIR = ROOT / "data"
@@ -64,7 +65,7 @@ class Readiness:
     frames_local: int = 0
     frames_remote: int = 0
     duration: float | None = None
-    duration_source: str = ""
+    duration_source: DurationSource | str = DurationSource.NONE
     title: str = ""
     eval_status: str = ""
     eval_rubric: str = ""
@@ -569,7 +570,7 @@ def check_video_artifacts(video_id: str, *, data_dir: Path | None = None,
     report.title = _meta_text(meta, "title")
     duration = _meta_duration(meta)
     if duration is not None:
-        report.duration, report.duration_source = duration, "metadata"
+        report.duration, report.duration_source = duration, DurationSource.METADATA
     if allow_db and (duration is None or not report.title):
         row = load_video_row()
         value = _as_float(row.get("duration_s")) if row is not None else None
@@ -582,10 +583,10 @@ def check_video_artifacts(video_id: str, *, data_dir: Path | None = None,
                 for value in (_as_float(cue.get("end")), _as_float(cue.get("start")))
                 if value is not None]
         if ends:
-            report.duration, report.duration_source = max(ends), "transcript"
+            report.duration, report.duration_source = max(ends), DurationSource.TRANSCRIPT
     if report.duration is None and frames:
         report.duration, report.duration_source = float(max(float(row["time"])
-                                                            for row in frames)), "frames"
+                                                            for row in frames)), DurationSource.FRAMES
     if report.duration is None:
         report.diagnostics.append(Diagnostic("duration_missing", "video duration unknown"))
 

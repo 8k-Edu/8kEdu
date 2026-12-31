@@ -6,13 +6,42 @@ import json
 import math
 import os
 import tempfile
+from enum import StrEnum
 from pathlib import Path
 from typing import Any, TypeGuard, TypedDict, cast
 
 SCHEMA_VERSION = "widget-spec-v2"
-WIDGET_KINDS: tuple[str, ...] = (
-    "matrix_mul", "attention", "softmax", "function_plot", "notebook", "spreadsheet",
-)
+
+
+class WidgetKind(StrEnum):
+    MATRIX_MUL = "matrix_mul"
+    ATTENTION = "attention"
+    SOFTMAX = "softmax"
+    FUNCTION_PLOT = "function_plot"
+    NOTEBOOK = "notebook"
+    SPREADSHEET = "spreadsheet"
+
+
+WIDGET_KINDS: tuple[WidgetKind, ...] = tuple(WidgetKind)
+_WIDGET_KIND_VALUES: frozenset[str] = frozenset(kind.value for kind in WidgetKind)
+
+
+class DurationSource(StrEnum):
+    METADATA = "metadata"
+    TRANSCRIPT = "transcript"
+    FRAMES = "frames"
+    CHAPTERS = "chapters"
+    DERIVED = "derived"
+    NONE = ""
+
+
+class EvalStatus(StrEnum):
+    OK = "ok"
+    BELOW_MINIMUM = "below_minimum"
+    JUDGE_UNAVAILABLE = "judge_unavailable"
+    ERROR = "error"
+    SKIPPED = "skipped"
+    INPUTS_INVALID = "inputs_invalid"
 SPREADSHEET_FEATURES = frozenset({
     "align_left", "align_center", "align_right", "wrap", "shrink", "orientation",
     "merge_center", "bold", "italic", "underline", "fill", "currency", "percent", "decimals",
@@ -403,29 +432,29 @@ def validate_params(
             "invalid_field", "'params' must not be empty", widget_index=index, field="params"))
         return diagnostics
     known: dict[str, set[str]] = {
-        "matrix_mul": {"a", "b"},
-        "attention": {"q", "k", "v"},
-        "softmax": {"logits", "temperature"},
-        "function_plot": {"expr", "sliders", "x_min", "x_max"},
-        "notebook": {"cells", "sliders", "cell_titles"},
-        "spreadsheet": {"cells", "features", "highlight"},
+        WidgetKind.MATRIX_MUL: {"a", "b"},
+        WidgetKind.ATTENTION: {"q", "k", "v"},
+        WidgetKind.SOFTMAX: {"logits", "temperature"},
+        WidgetKind.FUNCTION_PLOT: {"expr", "sliders", "x_min", "x_max"},
+        WidgetKind.NOTEBOOK: {"cells", "sliders", "cell_titles"},
+        WidgetKind.SPREADSHEET: {"cells", "features", "highlight"},
     }
     for key in params:
         if key not in known.get(kind, set()):
             diagnostics.append(make_diagnostic(
                 "unknown_field", f"unknown param '{key}' for widget '{kind}'",
                 severity="warning", widget_index=index, field=str(key)))
-    if kind == "matrix_mul":
+    if kind == WidgetKind.MATRIX_MUL:
         _validate_matrix_mul(params, index, diagnostics)
-    elif kind == "attention":
+    elif kind == WidgetKind.ATTENTION:
         _validate_attention(params, index, diagnostics)
-    elif kind == "softmax":
+    elif kind == WidgetKind.SOFTMAX:
         _validate_softmax(params, index, diagnostics)
-    elif kind == "function_plot":
+    elif kind == WidgetKind.FUNCTION_PLOT:
         _validate_function_plot(params, index, diagnostics)
-    elif kind == "notebook":
+    elif kind == WidgetKind.NOTEBOOK:
         _validate_notebook(params, index, diagnostics)
-    elif kind == "spreadsheet":
+    elif kind == WidgetKind.SPREADSHEET:
         _validate_spreadsheet(params, index, diagnostics)
     else:
         diagnostics.append(make_diagnostic(
@@ -466,7 +495,7 @@ def validate_spec(
             diagnostics.append(make_diagnostic(
                 "invalid_field", "'widget' must be a non-empty string", widget_index=index,
                 field="widget"))
-        elif widget not in WIDGET_KINDS:
+        elif widget not in _WIDGET_KIND_VALUES:
             diagnostics.append(make_diagnostic(
                 "unknown_widget", f"unknown widget kind {widget!r}", widget_index=index,
                 field="widget", evidence={"widget": widget}))
@@ -513,7 +542,7 @@ def validate_spec(
                 "invalid_field", "'id' must be a non-empty string", widget_index=index,
                 field="id"))
 
-    if isinstance(widget, str) and widget in WIDGET_KINDS and isinstance(params, dict):
+    if isinstance(widget, str) and widget in _WIDGET_KIND_VALUES and isinstance(params, dict):
         diagnostics.extend(validate_params(widget, params, index=index))
     return dedupe_diagnostics(diagnostics)
 
@@ -775,7 +804,7 @@ def check_analysis_inputs(
 
 def persist_analysis_metadata(
     video_id: str, data_dir: Path | str | None,
-    *, duration: float | None = None, duration_source: str = "",
+    *, duration: float | None = None, duration_source: DurationSource | str = DurationSource.NONE,
     transcript_source: str = "", frames_source: str = "",
 ) -> Path | None:
     _root, video_dir = _video_paths(video_id, data_dir)
@@ -793,7 +822,7 @@ def persist_analysis_metadata(
     existing = metadata.get("duration")
     if duration is not None and (not is_finite_number(existing) or float(existing) <= 0):
         metadata["duration"] = round(float(duration), 3)
-        metadata["duration_source"] = duration_source or "derived"
+        metadata["duration_source"] = duration_source or DurationSource.DERIVED
     elif "duration" in metadata and "duration_source" not in metadata and duration_source:
         metadata["duration_source"] = duration_source
     if transcript_source:

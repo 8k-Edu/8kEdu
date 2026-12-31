@@ -50,13 +50,15 @@ import anki
 import siwc
 import transcripts
 from agent import bf16, flags, free_models, health, video_page, widget_store
+from agent.contracts import WidgetKind
 from agent.redact import redact
 from agent.usage import auth_method_from_user, country_from_headers, sanitize_country
 from catalog import api as catalog_api
 
-from analyze import (BACKEND_CHOICES, CLOUD_BACKENDS, AnthropicBackend, OpenAIBackend, ResponsesBackend,
-                     compose_system, detect_genre, extract_json, make_backend, opencode_configured,
-                     opencode_model_chain, openrouter_backend, platform_backend, resolve_frame, valid)
+from analyze import (BACKEND_CHOICES, CLOUD_BACKENDS, AnthropicBackend, Genre, OpenAIBackend,
+                     ResponsesBackend, compose_system, detect_genre, extract_json, make_backend,
+                     opencode_configured, opencode_model_chain, openrouter_backend, platform_backend,
+                     resolve_frame, valid)
 
 class _Frame(TypedDict):
     time: float
@@ -1211,7 +1213,7 @@ def _ms(t0: float) -> int:
 # (genre omitted) reproduces the pre-genre key byte-for-byte — existing cached widgets still hit.
 def _prompt_hash(video: str, frame: str, context: str, genre: str | None = None,
                  model: str | None = None) -> str:
-    g = f"|g={genre}" if genre not in (None, "", "general") else ""
+    g = f"|g={genre}" if genre not in (None, "", Genre.GENERAL) else ""
     key = f"{PROMPT_VERSION}|{model or info.get('model','?')}|{video}|{frame}|{context}{g}"
     return hashlib.sha256(key.encode()).hexdigest()
 
@@ -1219,7 +1221,7 @@ def _prompt_hash(video: str, frame: str, context: str, genre: str | None = None,
 def _region_hash(video: str, frame: str, x: float, y: float, w: float, h: float,
                  genre: str | None = None, model: str | None = None) -> str:
     box = f"{x:.2f},{y:.2f},{w:.2f},{h:.2f}"  # what's in the box drives the result, not the words
-    g = f"|g={genre}" if genre not in (None, "", "general") else ""
+    g = f"|g={genre}" if genre not in (None, "", Genre.GENERAL) else ""
     key = f"{PROMPT_VERSION}|region|{model or info.get('model','?')}|{video}|{frame}|{box}{g}"
     return hashlib.sha256(key.encode()).hexdigest()
 
@@ -1271,10 +1273,10 @@ def _cache_get_first(hashes: list[str]) -> dict[str, object] | None:
     return None
 
 
-_genre_cache: dict[str, str] = {}
+_genre_cache: dict[str, Genre | str] = {}
 
 
-def _genre_for(video: str, text: str) -> str:
+def _genre_for(video: str, text: str) -> Genre | str:
     """Genre lens for this video: curator-assigned (db) if known, else detected from the passage,
     else 'general' (base prompt → legacy cache key). Resolved once per video, then in-process."""
     g = _genre_cache.get(video)
@@ -1501,7 +1503,7 @@ SS_MAX_ROWS, SS_MAX_COLS = 5, 8
 def _clamp_spreadsheet(spec: dict[str, object]) -> dict[str, object]:
     """Small local models ignore the prompt's 'at most 8x5' hint, so enforce it here:
     trim the grid to SS_MAX_ROWS x SS_MAX_COLS and drop an out-of-range highlight."""
-    if spec.get("widget") != "spreadsheet":
+    if spec.get("widget") != WidgetKind.SPREADSHEET:
         return spec
     p = spec.get("params")
     if not isinstance(p, dict):
@@ -1539,12 +1541,12 @@ def _bounded_refinement_source(source: dict[str, object]) -> tuple[dict[str, obj
     widget = spec.get("widget")
     cells = params.get("cells")
     editable_cells: list[object] = []
-    if widget in {"notebook", "spreadsheet"}:
+    if widget in {WidgetKind.NOTEBOOK, WidgetKind.SPREADSHEET}:
         if not isinstance(cells, list):
             return None, "the current widget has invalid editable parameters"
         editable_cells = cast(list[object], cells)
     for cell in editable_cells:
-        if widget == "notebook" and not isinstance(cell, str):
+        if widget == WidgetKind.NOTEBOOK and not isinstance(cell, str):
             return None, "the current notebook has an invalid cell"
         if widget == "spreadsheet" and not isinstance(cell, list):
             return None, "the current spreadsheet has an invalid row"
@@ -2201,7 +2203,7 @@ def make_widget(req: Ask, authorization: str | None = Header(default=None),
     genre = _genre_for(req.video, req.text)
     t0 = time.perf_counter()
     h = _prompt_hash(req.video, fr["file"], context, genre, model_name)
-    cands = [h] if genre == "general" else [h, _prompt_hash(req.video, fr["file"], context, None, model_name)]
+    cands = [h] if genre == Genre.GENERAL else [h, _prompt_hash(req.video, fr["file"], context, None, model_name)]
     cached = _cache_get_first(cands)
     ev["t_cache_lookup_ms"] = _ms(t0)
 
@@ -2357,7 +2359,7 @@ def make_region_widget(req: RegionAsk, authorization: str | None = Header(defaul
     genre = _genre_for(req.video, req.text)
     t0 = time.perf_counter()
     h = _region_hash(req.video, fr["file"], req.x, req.y, req.w, req.h, genre, model_name)
-    cands = [h] if genre == "general" else [
+    cands = [h] if genre == Genre.GENERAL else [
         h, _region_hash(req.video, fr["file"], req.x, req.y, req.w, req.h, None, model_name)]
     cached = _cache_get_first(cands)
     ev["t_cache_lookup_ms"] = _ms(t0)

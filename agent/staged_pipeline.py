@@ -1377,7 +1377,7 @@ def run_staged_pipeline(
     pipeline_config: analysis_pipeline.PipelineConfig | None = None,
     backends: StageBackends | None = None,
     judge: Any | None = None,
-    genre: str | None = None,
+    genre: analyze.Genre | str | None = None,
 ) -> dict[str, Any]:
     base = Path(data_dir)
     # Staged generation always spends on the OpenCode cloud route, whatever `backends`
@@ -1385,11 +1385,12 @@ def run_staged_pipeline(
     analyze.require_cloud_allowed("openrouter")
     if pipeline_config is None:
         pipeline_config = analysis_pipeline.config_from_env(
-            video_id, base, backend_name="openrouter", genre=genre or "auto")
+            video_id, base, backend_name="openrouter",
+            genre=genre or analyze.Genre.AUTO)
     cfg = resolve_staged_config(pipeline_config, config)
     pipeline_config = replace(
         pipeline_config, repair_rounds=0, min_widgets=cfg.min_widgets)
-    if pipeline_config.genre == "auto" and genre is not None:
+    if pipeline_config.genre == analyze.Genre.AUTO and genre is not None:
         pipeline_config = replace(pipeline_config, genre=genre)
     context, readiness = analysis_pipeline.prepare_analysis_inputs(
         video_id, base, skip_readiness=pipeline_config.skip_readiness)
@@ -1397,7 +1398,7 @@ def run_staged_pipeline(
         return analysis_pipeline.invalid_inputs_result(
             video_id, base, readiness, pipeline_config, system=analyze.SYSTEM)
     chosen_genre = pipeline_config.genre
-    if chosen_genre == "auto":
+    if chosen_genre == analyze.Genre.AUTO:
         chosen_genre = analyze.detect_genre(context.cues)
     system = analyze.compose_system(chosen_genre)
     if backends is None:
@@ -1447,7 +1448,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--no-decision-review", action="store_true")
     parser.add_argument("--decision-duel", action="store_true")
     parser.add_argument("--judge-repair-rounds", type=int, default=None)
-    parser.add_argument("--genre", default="auto")
+    parser.add_argument("--genre", default=analyze.Genre.AUTO.value)
     args = parser.parse_args(argv)
     cfg = replace(
         StagedConfig.from_env(),

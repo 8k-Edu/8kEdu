@@ -10,6 +10,7 @@ import sys
 import time
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
+from enum import StrEnum
 from pathlib import Path
 from typing import Any, Callable, cast
 
@@ -17,6 +18,8 @@ import analyze
 from agent import catalog_meta, contracts, widget_checks
 from agent.contracts import (
     Diagnostic,
+    DurationSource,
+    EvalStatus,
     FRAME_TIME_TOLERANCE_S,
     SCHEMA_VERSION,
     check_analysis_inputs,
@@ -27,7 +30,15 @@ from agent.contracts import (
 
 
 DEFAULT_RUBRIC_VERSION = "edu-meter-v1"
-ANALYSIS_MODES = ("auto", "staged", "one_shot")
+
+
+class AnalysisMode(StrEnum):
+    AUTO = "auto"
+    STAGED = "staged"
+    ONE_SHOT = "one_shot"
+
+
+ANALYSIS_MODES: tuple[AnalysisMode, ...] = tuple(AnalysisMode)
 VIDEO_ID_RE = re.compile(r"^[A-Za-z0-9_-]{11}$")
 
 
@@ -36,7 +47,7 @@ class PipelineConfig:
     video_id: str
     data_dir: Path
     backend_name: str = "mlx"
-    genre: str = "auto"
+    genre: analyze.Genre | str = analyze.Genre.AUTO
     max_px: int | None = None
     start: int = 0
     limit: int = 0
@@ -52,7 +63,7 @@ class PipelineConfig:
     concurrency: int = 1
     prompt_system: str | None = None
     write_db: bool = True
-    mode: str = "auto"
+    mode: AnalysisMode | str = AnalysisMode.AUTO
 
 
 @dataclass
@@ -63,7 +74,7 @@ class VideoContext:
     cues: list[dict[str, Any]]
     frames: list[dict[str, Any]]
     duration: float | None
-    duration_source: str = ""
+    duration_source: DurationSource = DurationSource.NONE
     metadata: dict[str, Any] = field(default_factory=dict)
     chapters: list[dict[str, Any]] = field(default_factory=list)
     ready: bool = True
@@ -102,7 +113,7 @@ def _env_bool(name: str, default: bool = False) -> bool:
 
 def config_from_env(
     video_id: str, data_dir: Path | str = "data", *,
-    backend_name: str = "mlx", genre: str = "auto",
+    backend_name: str = "mlx", genre: analyze.Genre | str = analyze.Genre.AUTO,
 ) -> PipelineConfig:
     base = Path(data_dir)
     return PipelineConfig(
@@ -126,21 +137,24 @@ def config_from_env(
     )
 
 
-def analysis_mode_from_env() -> str:
+def analysis_mode_from_env() -> AnalysisMode:
     raw = os.environ.get("KEDU_ANALYSIS_MODE", "auto").strip().lower()
-    return raw if raw in ANALYSIS_MODES else "auto"
+    try:
+        return AnalysisMode(raw)
+    except ValueError:
+        return AnalysisMode.AUTO
 
 
-def resolve_analysis_mode(config: PipelineConfig, *, recursive: bool = False) -> str:
+def resolve_analysis_mode(config: PipelineConfig, *, recursive: bool = False) -> AnalysisMode:
     """auto routes staged only on the OpenCode cloud route; concept-graph runs need the sweep."""
     mode = config.mode.strip().lower()
-    if mode in ("staged", "one_shot"):
-        return mode
+    if mode == AnalysisMode.STAGED or mode == AnalysisMode.ONE_SHOT:
+        return AnalysisMode(mode)
     if recursive:
-        return "one_shot"
+        return AnalysisMode.ONE_SHOT
     if config.backend_name == "openrouter" and analyze.opencode_configured():
-        return "staged"
-    return "one_shot"
+        return AnalysisMode.STAGED
+    return AnalysisMode.ONE_SHOT
 
 
 def _now() -> str:
@@ -176,26 +190,26 @@ def _read_json(path: Path) -> Any:
 def _derive_duration(
     cues: list[dict[str, Any]], frames: list[dict[str, Any]],
     chapters: list[dict[str, Any]],
-) -> tuple[float | None, str]:
-    values: list[tuple[float, str]] = []
+) -> tuple[float | None, DurationSource]:
+    values: list[tuple[float, DurationSource]] = []
     for cue in cues:
         end = cue.get("end")
         if contracts.is_finite_number(end):
-            values.append((float(end), "transcript"))
+            values.append((float(end), DurationSource.TRANSCRIPT))
         elif contracts.is_finite_number(cue.get("start")):
-            values.append((float(cue["start"]), "transcript"))
+            values.append((float(cue["start"]), DurationSource.TRANSCRIPT))
     for frame in frames:
         if contracts.is_finite_number(frame.get("time")):
-            values.append((float(frame["time"]), "frames"))
+            values.append((float(frame["time"]), DurationSource.FRAMES))
     for chapter in chapters:
         value = chapter.get("end")
         if not contracts.is_finite_number(value):
             value = chapter.get("start")
         if contracts.is_finite_number(value):
-            values.append((float(value), "chapters"))
+            values.append((float(value), DurationSource.CHAPTERS))
     positive = [(value, source) for value, source in values if value > 0]
     if not positive:
-        return None, ""
+        return None, DurationSource.NONE
     best_value, best_source = max(positive, key=lambda item: item[0])
     return best_value, best_source
 
@@ -224,11 +238,11 @@ def load_video_context(video_id: str, data_dir: Path | str = "data") -> VideoCon
         if isinstance(chapters_raw, list) else []
     )
     duration: float | None = None
-    duration_source = ""
+    duration_source = DurationSource.NONE
     meta_duration = metadata.get("duration")
     if contracts.is_finite_number(meta_duration) and float(meta_duration) > 0:
         duration = float(meta_duration)
-        duration_source = "metadata"
+        duration_source = DurationSource.METADATA
     if duration is None:
         duration, duration_source = _derive_duration(cues, frames, chapters)
     available: list[str] = []
@@ -692,7 +706,7 @@ def _judge_unavailable_result(video_id: str, error: str) -> dict[str, Any]:
     return {
         "vid": video_id,
         "rubric_version": _rubric_version(),
-        "status": "judge_unavailable",
+        "status": EvalStatus.JUDGE_UNAVAILABLE,
         "score": None,
         "edu_meter": None,
         "subscores": {"correctness": 0, "interactivity": 0, "usefulness": 0, "coverage": 0},
@@ -757,7 +771,7 @@ def _score_video(
 
 
 def _judge_needs_repair(result: dict[str, Any], config: PipelineConfig) -> bool:
-    if result.get("status") != "ok":
+    if result.get("status") != EvalStatus.OK:
         return False
     score = result.get("score")
     if not contracts.is_finite_number(score) or int(score) < config.target_score:
@@ -1063,7 +1077,8 @@ def finalize_analysis(
             try:
                 raw = _ask_frame(
                     backend, _frame_path(context, frame["file"]), expansion_context,
-                    config.max_px, analyze.compose_system(config.genre) if config.genre != "auto"
+                    config.max_px,
+                    analyze.compose_system(config.genre) if config.genre != analyze.Genre.AUTO
                     else system)
             except Exception as error:
                 repair_attempts.append({
@@ -1146,14 +1161,14 @@ def finalize_analysis(
             if error is not None:
                 attempt["error"] = _redact_short(error)
                 print(f"[analyze] EDU-METER scoring skipped: {error}")
-            elif result.get("status") == "ok":
+            elif result.get("status") == EvalStatus.OK:
                 print(f"[analyze] EDU-METER {video_id}: {result.get('status')} "
                       f"{result.get('edu_meter') or '-'} {result.get('score')}")
             else:
                 print(f"[analyze] EDU-METER {video_id}: {result.get('status')} "
                       f"{result.get('edu_meter') or '-'} {result.get('score')}")
             judge_attempts.append(attempt)
-            if result.get("status") != "ok":
+            if result.get("status") != EvalStatus.OK:
                 break
             if round_number > judge_rounds:
                 break
@@ -1191,19 +1206,20 @@ def finalize_analysis(
     minimum_met = len(specs) >= config.min_widgets
     judge_status = (
         str(final_result.get("status")) if isinstance(final_result, dict)
-        else ("skipped" if not config.score else "error"))
-    judge_ok = (not config.score) or judge_status == "ok"
+        else (EvalStatus.SKIPPED if not config.score else EvalStatus.ERROR))
+    judge_ok = (not config.score) or judge_status == EvalStatus.OK
     if not config.score:
-        final_status = "ok" if minimum_met else "below_minimum"
+        final_status: EvalStatus | str = (
+            EvalStatus.OK if minimum_met else EvalStatus.BELOW_MINIMUM)
         ok = minimum_met
     elif not minimum_met:
-        final_status = "below_minimum"
+        final_status = EvalStatus.BELOW_MINIMUM
         ok = False
     elif not judge_ok:
-        final_status = judge_status if judge_status else "judge_unavailable"
+        final_status = judge_status if judge_status else EvalStatus.JUDGE_UNAVAILABLE
         ok = False
     else:
-        final_status = "ok"
+        final_status = EvalStatus.OK
         ok = True
     judge_summary: dict[str, Any] = {
         "status": judge_status,
@@ -1345,7 +1361,7 @@ def invalid_inputs_result(
         "prompt_version": analyze.PROMPT_VERSION,
         "prompt_hash": analyze.prompt_hash(system or analyze.SYSTEM),
         "created_at": _now(),
-        "status": "inputs_invalid",
+        "status": EvalStatus.INPUTS_INVALID,
         "ok": False,
         "input_readiness": readiness,
         "diagnostics": readiness.get("diagnostics", []),
@@ -1367,7 +1383,7 @@ def invalid_inputs_result(
             report_path = None
     return {
         "ok": False,
-        "status": "inputs_invalid",
+        "status": EvalStatus.INPUTS_INVALID,
         "video_id": video_id,
         "specs": [],
         "out_path": str(base / video_id / config.out_name),
@@ -1390,7 +1406,7 @@ def run_analysis_pipeline(
     backend_name: str = "mlx",
     judge: Any | None = None,
     config: PipelineConfig | None = None,
-    genre: str | None = None,
+    genre: analyze.Genre | str | None = None,
     system: str | None = None,
     prompt_system: str | None = None,
 ) -> dict[str, Any]:
@@ -1398,10 +1414,10 @@ def run_analysis_pipeline(
     if config is None:
         config = config_from_env(
             video_id, base, backend_name=backend_name,
-            genre=genre if genre is not None else "auto")
+            genre=genre if genre is not None else analyze.Genre.AUTO)
     elif genre is not None and config.genre != genre:
         config = replace(config, genre=genre)
-    if resolve_analysis_mode(config) == "staged":
+    if resolve_analysis_mode(config) == AnalysisMode.STAGED:
         from agent import staged_pipeline
         return staged_pipeline.run_staged_pipeline(
             video_id, data_dir=base, pipeline_config=config,
@@ -1412,7 +1428,7 @@ def run_analysis_pipeline(
         return invalid_inputs_result(video_id, base, readiness, config, system=system)
     context = ready_context
     chosen_genre = config.genre
-    if chosen_genre == "auto":
+    if chosen_genre == analyze.Genre.AUTO:
         chosen_genre = analyze.detect_genre(context.cues)
     base_system = system or prompt_system or analyze.compose_system(chosen_genre)
     if backend is None:
@@ -1477,7 +1493,7 @@ def run_batch(
     backend: Any | None = None,
     backend_factory: Callable[[str], Any] | None = None,
     judge: Any | None = None,
-    genre: str = "auto",
+    genre: analyze.Genre | str = analyze.Genre.AUTO,
     config_overrides: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     base = Path(data_dir)
@@ -1500,7 +1516,7 @@ def run_batch(
         video_backend = shared_backend
         if video_backend is None and backend_factory is not None:
             video_backend = backend_factory(video_id)
-        if video_backend is None and resolve_analysis_mode(config) == "one_shot":
+        if video_backend is None and resolve_analysis_mode(config) == AnalysisMode.ONE_SHOT:
             # staged routing never touches this backend, so building it up front trips the cost guard
             if sweep_backend is None:
                 sweep_backend = analyze.make_backend(config.backend_name)
@@ -1512,7 +1528,7 @@ def run_batch(
         except Exception as error:
             result = {
                 "ok": False,
-                "status": "error",
+                "status": EvalStatus.ERROR,
                 "video_id": video_id,
                 "specs": [],
                 "error": _redact_short(error, 300),
@@ -1520,7 +1536,7 @@ def run_batch(
         results.append(result)
     statuses: dict[str, int] = {}
     for result in results:
-        status = str(result.get("status") or "error")
+        status = str(result.get("status") or EvalStatus.ERROR)
         statuses[status] = statuses.get(status, 0) + 1
     ok_count = sum(1 for result in results if result.get("ok"))
     return {
@@ -1550,7 +1566,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--data", default="data")
     parser.add_argument("--backend", default="vllm",
                         choices=["mlx", "lmstudio", "vllm", "gemini", "openai", "openrouter"])
-    parser.add_argument("--genre", default="auto")
+    parser.add_argument("--genre", default=analyze.Genre.AUTO.value)
     parser.add_argument("--max-px", type=int, default=0)
     parser.add_argument("--start", type=int, default=0)
     parser.add_argument("--limit", type=int, default=0)
@@ -1561,7 +1577,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--target-score", type=int, default=None)
     parser.add_argument("--no-judge", action="store_true")
     parser.add_argument("--skip-readiness", action="store_true")
-    parser.add_argument("--mode", choices=ANALYSIS_MODES, default=None)
+    parser.add_argument("--mode", choices=[mode.value for mode in AnalysisMode], default=None)
     args = parser.parse_args(argv)
     video_ids = [item for item in args.video if item.strip()]
     if args.manifest:
