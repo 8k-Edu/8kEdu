@@ -13,12 +13,19 @@ import sys
 from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Callable, Protocol
+from typing import Any, Callable, Mapping, Protocol
 
 import analyze
 from agent import db, kg
 from agent.contracts import WidgetKind
 from agent.kg import paired_quality_metrics
+from agent.video_meta import (
+    ArtifactError,
+    load_chapters,
+    load_cues,
+    load_frames,
+    load_video_meta,
+)
 
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -81,7 +88,7 @@ ConditionRunner = Callable[[PairedExperimentConfig, str], ConditionResult]
 class KgExperimentStore:
     def prepare(self, config: PairedExperimentConfig) -> list[dict[str, Any]]:
         frames_path = ROOT / config.data_dir / config.target_video_id / "frames.json"
-        frames = json.loads(frames_path.read_text())
+        frames = load_frames(frames_path.parent)
         if len(frames) != config.expected_frames:
             raise RuntimeError(
                 f"paired target must contain exactly {config.expected_frames} frames; found {len(frames)}"
@@ -251,19 +258,33 @@ def widget_correct(spec: dict[str, Any]) -> bool:
 def video_duration(video_dir: Path) -> float | None:
     """Ingest's metadata.json when present; older ingests only left the transcript, chapters
     and frame list, whose furthest timestamp is a lower bound on the real length."""
-    meta = video_dir / "metadata.json"
-    if meta.exists():
-        return float(json.loads(meta.read_text())["duration"])
+    try:
+        meta = load_video_meta(video_dir)
+    except ArtifactError:
+        meta = None
+    if meta is not None and meta.duration is not None:
+        return meta.duration
     ends: list[float] = []
-    for name, key in (("transcript.json", "end"), ("chapters.json", "end"), ("frames.json", "time")):
-        f = video_dir / name
-        if f.exists():
-            ends += [float(row[key]) for row in json.loads(f.read_text()) if _number(row.get(key))]
+    try:
+        ends += [cue["end"] for cue in load_cues(video_dir)]
+    except ArtifactError:
+        pass
+    try:
+        for chapter in load_chapters(video_dir):
+            value = chapter["end"] if chapter["end"] is not None else chapter["start"]
+            ends.append(value)
+    except ArtifactError:
+        pass
+    try:
+        ends += [frame["time"] for frame in load_frames(video_dir)]
+    except ArtifactError:
+        pass
+    ends = [value for value in ends if _number(value)]
     return max(ends) if ends else None
 
 
 def score_concepts(specs: Sequence[Any], *, duration: float | None = None,
-                   frames: list[dict[str, Any]] | None = None) -> dict[str, Any]:
+                   frames: Sequence[Mapping[str, Any]] | None = None) -> dict[str, Any]:
     """Quality of one run's output. Rates are over all specs, so a run that emits fewer but
     cleaner specs is not penalised for the count; `count` is reported for that."""
     frame_files = {f["file"] for f in frames} if frames is not None else None
@@ -302,7 +323,7 @@ def score_file(path: Path) -> dict[str, Any]:
     """Score a data/<id>/concepts*.json against its sibling ingest artifacts."""
     path = Path(path)
     frames_path = path.parent / "frames.json"
-    frames = json.loads(frames_path.read_text()) if frames_path.exists() else None
+    frames = load_frames(path.parent) if frames_path.exists() else None
     result = score_concepts(json.loads(path.read_text()),
                             duration=video_duration(path.parent), frames=frames)
     return {"path": str(path), **result}

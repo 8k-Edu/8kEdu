@@ -9,7 +9,7 @@ import shutil
 import tempfile
 import zlib
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 import genanki
 
@@ -45,10 +45,12 @@ def watch_link(video: str, t: float) -> str:
     return f"https://www.youtube.com/watch?v={video}&t={max(0, int(t))}s"
 
 
-def pick_moments(concepts: list[Any], times: list[float], tolerance: float = 1.5) -> list[dict[str, Any]]:
+def pick_moments(
+    concepts: list[dict[str, Any]], times: list[float], tolerance: float = 1.5,
+) -> list[dict[str, Any]]:
     """The concept nearest each requested time, if one sits within `tolerance` seconds — the
     video page sends back the float it was given, but a rounded URL value must still match."""
-    usable = [c for c in concepts if isinstance(c, dict) and isinstance(c.get("time"), (int, float))]
+    usable = [c for c in concepts if isinstance(c.get("time"), (int, float))]
     if not times:
         return sorted(usable, key=lambda c: c["time"])
     picked, seen = [], set()
@@ -60,11 +62,17 @@ def pick_moments(concepts: list[Any], times: list[float], tolerance: float = 1.5
     return picked
 
 
-def _text(value) -> str:
+def _text(value: object) -> str:
     return html.escape(str(value or "")).replace("\n", "<br>")
 
 
-def build_deck(video: str, title: str, moments: list[dict[str, Any]], quote_for, frame_for) -> bytes:
+def build_deck(
+    video: str,
+    title: str,
+    moments: list[dict[str, Any]],
+    quote_for: Callable[[float], str],
+    frame_for: Callable[[dict[str, Any]], str | Path | None],
+) -> bytes:
     """`quote_for(t)` returns the transcript around a moment; `frame_for(concept)` returns a
     local jpg path or None. A moment without a frame still becomes a card."""
     deck = genanki.Deck(zlib.crc32(f"8kedu:{video}".encode()) & 0x7FFFFFFF, f"8kEdu::{title or video}")

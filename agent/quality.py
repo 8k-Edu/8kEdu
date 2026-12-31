@@ -25,6 +25,22 @@ import transcripts
 from agent import db, paired, storage, video_page, widget_checks
 from agent.contracts import EvalStatus, WidgetKind
 from agent.redact import redact
+from agent.video_meta import (
+    ArtifactCorrupt,
+    ArtifactError,
+    ArtifactInvalid,
+    Chapter,
+    Cue,
+    Frame,
+    VideoMeta,
+    load_chapters,
+    load_cues,
+    load_frames,
+    load_video_meta,
+    normalize_chapters,
+    normalize_cues,
+    normalize_frames,
+)
 
 RUBRIC_VERSION = "edu-meter-v5"
 JUDGE_PROMPT_VERSION = "edu-meter-judge-v5"
@@ -144,10 +160,10 @@ KEY_MOMENT_JUDGE_SYSTEM = (
 class Artifacts:
     video_id: str
     specs: list[dict[str, Any]] = field(default_factory=list)
-    frames: list[dict[str, Any]] = field(default_factory=list)
+    frames: list[Frame] = field(default_factory=list)
     frame_bytes: dict[str, bytes] = field(default_factory=dict)
-    transcript: list[dict[str, Any]] = field(default_factory=list)
-    chapters: list[dict[str, Any]] = field(default_factory=list)
+    transcript: list[Cue] = field(default_factory=list)
+    chapters: list[Chapter] = field(default_factory=list)
     duration: float | None = None
     title: str = ""
     warnings: list[str] = field(default_factory=list)
@@ -209,7 +225,7 @@ class WidgetPrompt:
 @dataclass(frozen=True)
 class MomentsPrompt:
     transcript: str = ""
-    chapters: list[dict[str, Any]] = field(default_factory=list)
+    chapters: list[Chapter] = field(default_factory=list)
     frames: list[FrameSample] = field(default_factory=list)
     duration: float | None = None
     notes: tuple[str, ...] = ()
@@ -1143,23 +1159,6 @@ def _read_json_path(path: Path, warnings: list[str]) -> Any:
         return None
 
 
-def _normalize_frames(raw: Sequence[Any]) -> list[dict[str, Any]]:
-    frames: list[dict[str, Any]] = []
-    for row in raw:
-        if not isinstance(row, Mapping):
-            continue
-        time_value = _as_float(row.get("time"))
-        file_value = row.get("file")
-        if time_value is None or not isinstance(file_value, str):
-            continue
-        name = file_value.rsplit("/", 1)[-1]
-        if not name:
-            continue
-        frames.append({"time": time_value, "file": name})
-    frames.sort(key=lambda item: (_as_float(item.get("time")) or 0.0, str(item.get("file"))))
-    return frames
-
-
 def load_artifacts(video_id: str, *, data_dir: Path | None = None,
                    fetch_transcripts: bool = False, allow_db: bool = True,
                    allow_remote: bool = True) -> Artifacts:
@@ -1216,14 +1215,22 @@ def load_artifacts(video_id: str, *, data_dir: Path | None = None,
         warnings.append("no widget specs in concepts")
 
     frames_path = video_dir / "frames.json"
-    frames: list[dict[str, Any]] = []
+    frames: list[Frame] = []
     if frames_path.exists():
-        raw_frames = _read_json_path(frames_path, warnings)
-        if isinstance(raw_frames, list):
-            frames = _normalize_frames(raw_frames)
+        try:
+            frames = sorted(load_frames(video_dir), key=lambda item: (item["time"], item["file"]))
             artifacts.frames_source = "local"
-        elif raw_frames is not None:
-            warnings.append("frames.json is not a list")
+        except ArtifactCorrupt as error:
+            warnings.append(f"{frames_path.name} unreadable: {_short_error(error)}")
+        except ArtifactInvalid as error:
+            if error.is_root:
+                warnings.append("frames.json is not a list")
+            else:
+                partial = error.partial if isinstance(error.partial, list) else []
+                frames = sorted(
+                    (cast(Frame, row) for row in partial if isinstance(row, dict)),
+                    key=lambda item: (item["time"], item["file"]))
+                artifacts.frames_source = "local"
     if not artifacts.frames_source and allow_db:
         try:
             rows = _db_rows(
@@ -1234,7 +1241,12 @@ def load_artifacts(video_id: str, *, data_dir: Path | None = None,
                     raw_rows.append({"time": row.get("t_s"), "file": row.get("storage_path")})
                 elif isinstance(row, (list, tuple)) and len(row) >= 2:
                     raw_rows.append({"time": row[0], "file": row[1]})
-            frames = _normalize_frames(raw_rows)
+            try:
+                frames = normalize_frames(raw_rows, basename=True, sort=True)
+            except ArtifactInvalid as error:
+                partial = error.partial if isinstance(error.partial, list) else []
+                frames = [cast(Frame, item) for item in partial if isinstance(item, dict)]
+                frames.sort(key=lambda item: (item["time"], item["file"]))
             artifacts.frames_source = "db"
         except Exception as error:
             warnings.append(f"frames manifest unavailable: {_short_error(error)}")
@@ -1248,12 +1260,10 @@ def load_artifacts(video_id: str, *, data_dir: Path | None = None,
                 if spec_time is not None:
                     nearest = min(
                         artifacts.frames,
-                        key=lambda row: abs((_as_float(row.get("time")) or 0.0) - spec_time))
+                        key=lambda row: abs(row["time"] - spec_time))
                     spec["frame"] = nearest["file"]
     for row in artifacts.frames:
-        name = row.get("file")
-        if not isinstance(name, str):
-            continue
+        name = row["file"]
         local = video_dir / "frames" / name
         data: bytes | None = None
         if local.is_file():
@@ -1276,14 +1286,20 @@ def load_artifacts(video_id: str, *, data_dir: Path | None = None,
         warnings.append("no frame images available; judge runs text-only")
 
     transcript_path = video_dir / "transcript.json"
-    cues: list[dict[str, Any]] = []
+    cues: list[Cue] = []
     if transcript_path.exists():
-        raw_transcript = _read_json_path(transcript_path, warnings)
-        if isinstance(raw_transcript, list):
-            cues = [cue for cue in raw_transcript if isinstance(cue, dict)]
+        try:
+            cues = load_cues(video_dir)
             artifacts.transcript_source = "local"
-        elif raw_transcript is not None:
-            warnings.append("transcript.json is not a list")
+        except ArtifactCorrupt as error:
+            warnings.append(f"{transcript_path.name} unreadable: {_short_error(error)}")
+        except ArtifactInvalid as error:
+            if error.is_root:
+                warnings.append("transcript.json is not a list")
+            else:
+                partial = error.partial if isinstance(error.partial, list) else []
+                cues = [cast(Cue, cue) for cue in partial if isinstance(cue, dict)]
+                artifacts.transcript_source = "local"
     if not artifacts.transcript_source and allow_db:
         try:
             rows = _db_rows("select cues from transcripts where video_id=%s", (video_id,))
@@ -1299,16 +1315,24 @@ def load_artifacts(video_id: str, *, data_dir: Path | None = None,
                 except ValueError:
                     raw_cues = None
             if isinstance(raw_cues, list):
-                cues = [cue for cue in raw_cues if isinstance(cue, dict)]
+                try:
+                    cues = normalize_cues(raw_cues)
+                except ArtifactInvalid as error:
+                    partial = error.partial if isinstance(error.partial, list) else []
+                    cues = [cast(Cue, cue) for cue in partial if isinstance(cue, dict)]
                 artifacts.transcript_source = "db"
         except Exception as error:
             warnings.append(f"transcript unavailable: {_short_error(error)}")
     if not artifacts.transcript_source and fetch_transcripts:
         try:
-            fetched: Any = transcripts.fetch(video_id)
+            fetched = transcripts.fetch(video_id)
             fetched_cues = fetched.get("cues") if isinstance(fetched, Mapping) else None
             if isinstance(fetched_cues, list):
-                cues = [cue for cue in fetched_cues if isinstance(cue, dict)]
+                try:
+                    cues = normalize_cues(fetched_cues)
+                except ArtifactInvalid as error:
+                    partial = error.partial if isinstance(error.partial, list) else []
+                    cues = [cast(Cue, cue) for cue in partial if isinstance(cue, dict)]
                 artifacts.transcript_source = "fetch"
             fetched_title = fetched.get("title") if isinstance(fetched, Mapping) else None
             if isinstance(fetched_title, str) and fetched_title:
@@ -1321,24 +1345,31 @@ def load_artifacts(video_id: str, *, data_dir: Path | None = None,
             warnings.append("transcript unavailable; judging without transcript")
 
     chapters_path = video_dir / "chapters.json"
-    chapters: list[dict[str, Any]] = []
+    chapters: list[Chapter] = []
     if chapters_path.exists():
-        raw_chapters = _read_json_path(chapters_path, warnings)
-        if isinstance(raw_chapters, list):
-            chapters = [chapter for chapter in raw_chapters if isinstance(chapter, dict)]
+        try:
+            chapters = load_chapters(video_dir)
             artifacts.chapters_source = "local"
-        elif raw_chapters is not None:
-            warnings.append("chapters.json is not a list")
+        except ArtifactCorrupt as error:
+            warnings.append(f"{chapters_path.name} unreadable: {_short_error(error)}")
+        except ArtifactInvalid as error:
+            if error.is_root:
+                warnings.append("chapters.json is not a list")
+            else:
+                partial = error.partial if isinstance(error.partial, list) else []
+                chapters = [cast(Chapter, item) for item in partial if isinstance(item, dict)]
+                artifacts.chapters_source = "local"
 
     metadata_path = video_dir / "metadata.json"
-    metadata: dict[str, Any] = {}
+    metadata = VideoMeta()
     if metadata_path.exists():
-        raw_metadata = _read_json_path(metadata_path, warnings)
-        if isinstance(raw_metadata, dict):
-            metadata = raw_metadata
-    meta_title = metadata.get("title")
-    if isinstance(meta_title, str):
-        artifacts.title = meta_title
+        try:
+            metadata = load_video_meta(video_dir)
+        except ArtifactError as error:
+            warnings.append(f"{metadata_path.name} unreadable: {_short_error(error)}")
+    metadata_io = metadata.to_io()
+    if "title" in metadata_io:
+        artifacts.title = metadata.title
 
     video_row_data: dict[str, Any] | None = None
     video_row_attempted = False
@@ -1376,32 +1407,26 @@ def load_artifacts(video_id: str, *, data_dir: Path | None = None,
             except ValueError:
                 raw_chapters = None
         if isinstance(raw_chapters, list):
-            chapters = [chapter for chapter in raw_chapters if isinstance(chapter, dict)]
+            try:
+                chapters = normalize_chapters(raw_chapters)
+            except ArtifactInvalid as error:
+                partial = error.partial if isinstance(error.partial, list) else []
+                chapters = [cast(Chapter, item) for item in partial if isinstance(item, dict)]
             artifacts.chapters_source = "db"
     artifacts.chapters = chapters
 
     duration: float | None = None
-    meta_duration = _as_float(metadata.get("duration"))
+    meta_duration = metadata.duration
     if meta_duration is not None and meta_duration > 0:
         duration = meta_duration
     if duration is None:
         ends: list[float] = []
-        for row in artifacts.frames:
-            value = _as_float(row.get("time"))
-            if value is not None:
-                ends.append(value)
+        for frame in artifacts.frames:
+            ends.append(frame["time"])
         for cue in artifacts.transcript:
-            value = _as_float(cue.get("end"))
-            if value is None:
-                value = _as_float(cue.get("start"))
-            if value is not None:
-                ends.append(value)
+            ends.append(cue["end"])
         for chapter in artifacts.chapters:
-            value = _as_float(chapter.get("end"))
-            if value is None:
-                value = _as_float(chapter.get("start"))
-            if value is not None:
-                ends.append(value)
+            ends.append(chapter["end"] if chapter["end"] is not None else chapter["start"])
         if ends:
             duration = max(ends)
     if duration is None or duration <= 0:

@@ -10,6 +10,8 @@ from pathlib import Path
 from typing import Any, Callable, Mapping, Sequence
 from urllib.parse import urlsplit
 
+from agent.video_meta import ArtifactError, VideoMeta, load_video_meta
+
 LEVELS = {"intro", "intermediate", "advanced"}
 DEFAULT_MODEL = "analysis-pipeline"
 SUMMARY_PROMPT = """Title: {title}
@@ -32,13 +34,6 @@ AVATAR_IDS = ("avatar_uncropped", "7")
 AVATAR_HOSTS = {"yt3.googleusercontent.com", "yt3.ggpht.com"}
 AVATAR_SIZE = "=s176-c-k-c0x00ffffff-no-rj"
 _AVATAR_SUFFIX = re.compile(r"=[^/=]+$")
-
-
-def _read_json(path: Path) -> Any:
-    try:
-        return json.loads(path.read_text())
-    except (OSError, ValueError):
-        return None
 
 
 def _write_json(path: Path, payload: Any) -> None:
@@ -231,15 +226,19 @@ def _db_sync(video_id: str, data_dir: Path | str, overview: Mapping[str, Any],
         db_url = os.environ.get("KEDU_APP_DB_URL") or os.environ.get("SUPABASE_DB_URL")
         if db_url is None or db_url == "":
             return False
-        meta = _read_json(Path(data_dir) / video_id / "metadata.json")
-        meta_map = meta if isinstance(meta, Mapping) else {}
-        title = str(channel_meta.get("title") or meta_map.get("title") or "").strip() or video_id
-        channel_name = str(channel_meta.get("channel") or meta_map.get("channel") or "").strip()
-        duration_raw = channel_meta.get("duration_s", meta_map.get("duration"))
+        try:
+            meta = load_video_meta(Path(data_dir) / video_id)
+        except ArtifactError:
+            meta = VideoMeta()
+        title = str(channel_meta.get("title") or meta.title or "").strip() or video_id
+        channel_name = str(channel_meta.get("channel") or meta.channel or "").strip()
+        duration_raw: Any = channel_meta.get("duration_s")
+        if duration_raw is None:
+            duration_raw = meta.duration
         duration = int(round(float(duration_raw))) if isinstance(duration_raw, (int, float)) and duration_raw > 0 else None
-        channel_id = str(channel_meta.get("channel_id") or meta_map.get("channel_id") or "").strip()
+        channel_id = str(channel_meta.get("channel_id") or meta.extra.get("channel_id") or "").strip()
         channel_url = str(channel_meta.get("channel_url") or "").strip()
-        avatar = str(channel_meta.get("avatar_url") or meta_map.get("avatar_url") or "").strip()
+        avatar = str(channel_meta.get("avatar_url") or meta.extra.get("avatar_url") or "").strip()
         channel_row_id = f"youtube:{channel_id}" if channel_id else ""
         with db.conn() as connection:
             with connection.cursor() as cursor:
@@ -295,13 +294,15 @@ def apply_catalog_metadata(video_id: str, data_dir: Path | str, *, cues: Sequenc
                            genre: str = "", backend: Any | None = None,
                            write_db: bool = True, resolve_remote: bool = True,
                            channel_runner: Callable[[str, float], Mapping[str, Any] | None] | None = None) -> dict[str, Any]:
-    meta = _read_json(Path(data_dir) / video_id / "metadata.json")
-    meta_map = meta if isinstance(meta, Mapping) else {}
+    try:
+        meta = load_video_meta(Path(data_dir) / video_id)
+    except ArtifactError:
+        meta = VideoMeta()
     channel_meta: dict[str, Any] = {}
-    if resolve_remote and (write_db or not meta_map.get("avatar_url")):
+    if resolve_remote and (write_db or not meta.extra.get("avatar_url")):
         channel_meta = resolve_channel(video_id, runner=channel_runner)
-    title = title or str(channel_meta.get("title") or meta_map.get("title") or "")
-    channel = channel or str(channel_meta.get("channel") or meta_map.get("channel") or "")
+    title = title or str(channel_meta.get("title") or meta.title or "")
+    channel = channel or str(channel_meta.get("channel") or meta.channel or "")
     overview = generate_overview(video_id, cues=cues, specs=specs, moments=moments,
                                  title=title, channel=channel, genre=genre, backend=backend)
     path = write_overview(video_id, data_dir, overview)

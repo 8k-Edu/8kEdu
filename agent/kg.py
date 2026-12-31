@@ -11,6 +11,7 @@ import threading
 import time
 import unicodedata
 from collections import Counter
+from collections.abc import Sequence
 from difflib import SequenceMatcher
 from pathlib import Path
 from typing import Any, Iterable, TypedDict
@@ -19,6 +20,7 @@ import psycopg2.extras
 
 from agent import db
 from agent._paths import contained
+from agent.video_meta import Cue, Frame, load_cues, load_frames
 
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -447,14 +449,14 @@ def _context_match(context: str, nodes: list[dict[str, Any]]) -> tuple[dict[str,
     return (best_node, round(best_score, 3)) if best_score >= 0.6 else (None, round(best_score, 3))
 
 
-def _transcript_window(cues: list[dict[str, Any]], t_s: float, radius: float = 24.0) -> str:
+def _transcript_window(cues: Sequence[Cue], t_s: float, radius: float = 24.0) -> str:
     window: list[str] = [
         cue["text"] for cue in cues if t_s - radius <= cue["start"] <= t_s + radius
     ]
     return " ".join(window)[:1800]
 
 
-def plan_frames(topic: str, cues: list[dict[str, Any]], frames: list[dict[str, Any]],
+def plan_frames(topic: str, cues: Sequence[Cue], frames: Sequence[Frame],
                 exploration_rate: float = 0.125) -> list[dict[str, Any]]:
     nodes = graph_snapshot(topic)["nodes"]
     if not nodes:
@@ -628,8 +630,8 @@ def replay_benchmark(topic: str, target_video_id: str, add_to_graph: bool = True
 
     frames_path = _data_file(target_video_id, "frames.json")
     cues_path = _data_file(target_video_id, "transcript.json")
-    frames = json.loads(frames_path.read_text()) if frames_path.exists() else []
-    cues = json.loads(cues_path.read_text()) if cues_path.exists() else []
+    frames = load_frames(frames_path.parent) if frames_path.exists() else []
+    cues = load_cues(cues_path.parent) if cues_path.exists() else []
     plans = plan_frames(topic, cues, frames) if frames and cues else []
     warm_calls = sum(1 for plan in plans if plan["kind"] == "explore")
     warm_reuses = sum(1 for plan in plans if plan["kind"] == "reuse")

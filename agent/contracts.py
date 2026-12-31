@@ -2,13 +2,27 @@
 from __future__ import annotations
 
 import ast
-import json
 import math
 import os
 import tempfile
 from enum import StrEnum
 from pathlib import Path
 from typing import Any, TypeGuard, TypedDict, cast
+
+from agent.video_meta import (
+    ArtifactCorrupt,
+    ArtifactError,
+    ArtifactInvalid,
+    Chapter,
+    Cue,
+    Frame,
+    VideoMeta,
+    load_chapters,
+    load_cues,
+    load_frames,
+    load_video_meta,
+    write_video_meta,
+)
 
 SCHEMA_VERSION = "widget-spec-v2"
 
@@ -547,15 +561,6 @@ def validate_spec(
     return dedupe_diagnostics(diagnostics)
 
 
-def _load_json(path: Path) -> tuple[Any, str | None]:
-    try:
-        return json.loads(path.read_text()), None
-    except FileNotFoundError:
-        return None, "missing"
-    except (OSError, ValueError) as error:
-        return None, str(error)[:200]
-
-
 def _video_paths(
     video_id: str, data_dir: Path | str | None,
 ) -> tuple[Path, Path]:
@@ -568,71 +573,29 @@ def _video_paths(
     return root, video_dir
 
 
-def _cue_diagnostics(cues: Any, diagnostics: list[Diagnostic]) -> list[dict[str, Any]]:
-    if not isinstance(cues, list):
-        diagnostics.append(make_diagnostic(
-            "invalid_transcript", "transcript.json must be a list of cues", field="transcript"))
-        return []
-    valid: list[dict[str, Any]] = []
+def _transcript_order_diagnostic(
+    cues: list[Cue], diagnostics: list[Diagnostic],
+) -> None:
     previous_start: float | None = None
     out_of_order = False
-    for cue_index, cue in enumerate(cues):
-        if not isinstance(cue, dict):
-            diagnostics.append(make_diagnostic(
-                "invalid_transcript_cue", "transcript cue must be an object",
-                field="transcript", evidence={"cue_index": cue_index}))
-            continue
-        start = cue.get("start")
-        end = cue.get("end")
-        text = cue.get("text")
-        if (not is_finite_number(start) or not is_finite_number(end)
-                or not isinstance(text, str) or not text.strip()):
-            diagnostics.append(make_diagnostic(
-                "invalid_transcript_cue",
-                "transcript cue requires finite start/end and non-empty text",
-                field="transcript", evidence={"cue_index": cue_index}))
-            continue
-        start_value = float(start)
-        end_value = float(end)
-        if start_value < 0 or end_value < start_value:
-            diagnostics.append(make_diagnostic(
-                "invalid_transcript_cue",
-                "transcript cue timestamps must satisfy 0 <= start <= end",
-                field="transcript", evidence={"cue_index": cue_index}))
-            continue
+    for cue in cues:
+        start_value = cue["start"]
         if previous_start is not None and start_value < previous_start - 0.01:
             out_of_order = True
         previous_start = start_value
-        valid.append({"start": start_value, "end": end_value, "text": text})
-    if cues and not valid:
-        diagnostics.append(make_diagnostic(
-            "missing_transcript", "transcript has no valid cues", field="transcript"))
-    if out_of_order and valid:
+    if out_of_order and cues:
         diagnostics.append(make_diagnostic(
             "transcript_out_of_order", "transcript cue starts are not monotonic",
             severity="warning", field="transcript"))
-    return valid
 
 
 def _derive_duration(
-    valid_cues: list[dict[str, Any]], frames: Any, chapters: Any,
+    valid_cues: list[Cue], frames: list[Frame], chapters: list[Chapter],
 ) -> float | None:
-    ends: list[float] = []
-    for cue in valid_cues:
-        ends.append(float(cue["end"]))
-    if isinstance(frames, list):
-        for row in frames:
-            if isinstance(row, dict) and is_finite_number(row.get("time")):
-                ends.append(float(row["time"]))
-    if isinstance(chapters, list):
-        for row in chapters:
-            if not isinstance(row, dict):
-                continue
-            value = row.get("end")
-            if not is_finite_number(value):
-                value = row.get("start")
-            if is_finite_number(value):
-                ends.append(float(value))
+    ends: list[float] = [cue["end"] for cue in valid_cues]
+    ends.extend(frame["time"] for frame in frames)
+    for chapter in chapters:
+        ends.append(chapter["end"] if chapter["end"] is not None else chapter["start"])
     positive = [value for value in ends if value > 0]
     return max(positive) if positive else None
 
@@ -678,79 +641,102 @@ def check_analysis_inputs(
             field="video_dir"))
 
     transcript_path = video_dir / "transcript.json"
-    raw_transcript, transcript_error = _load_json(transcript_path)
-    valid_cues: list[dict[str, Any]] = []
-    if transcript_error == "missing":
+    valid_cues: list[Cue] = []
+    if not transcript_path.exists():
         diagnostics.append(make_diagnostic(
             "missing_transcript", "transcript.json is missing", field="transcript"))
-    elif transcript_error is not None:
-        diagnostics.append(make_diagnostic(
-            "corrupt_transcript", f"transcript.json is unreadable: {transcript_error}",
-            field="transcript", evidence={"error": transcript_error}))
-    elif isinstance(raw_transcript, list):
-        valid_cues = _cue_diagnostics(raw_transcript, diagnostics)
-        if not raw_transcript:
-            diagnostics.append(make_diagnostic(
-                "missing_transcript", "transcript.json has no cues", field="transcript"))
     else:
-        _cue_diagnostics(raw_transcript, diagnostics)
-        diagnostics.append(make_diagnostic(
-            "invalid_transcript", "transcript.json must be a list of cues", field="transcript"))
+        try:
+            valid_cues = load_cues(video_dir)
+        except ArtifactCorrupt as error:
+            message = str(error)[:200]
+            diagnostics.append(make_diagnostic(
+                "corrupt_transcript", f"transcript.json is unreadable: {message}",
+                field="transcript", evidence={"error": message}))
+        except ArtifactInvalid as error:
+            partial = error.partial if isinstance(error.partial, list) else []
+            valid_cues = [cue for cue in partial if isinstance(cue, dict)]
+            if error.is_root:
+                diagnostics.append(make_diagnostic(
+                    "invalid_transcript", "transcript.json must be a list of cues",
+                    field="transcript"))
+            else:
+                for issue in error.issues:
+                    diagnostics.append(make_diagnostic(
+                        "invalid_transcript_cue", issue.message,
+                        field="transcript", evidence={"cue_index": issue.index}))
+                if not valid_cues:
+                    diagnostics.append(make_diagnostic(
+                        "missing_transcript", "transcript has no valid cues",
+                        field="transcript"))
+        else:
+            if not valid_cues:
+                diagnostics.append(make_diagnostic(
+                    "missing_transcript", "transcript.json has no cues", field="transcript"))
+        _transcript_order_diagnostic(valid_cues, diagnostics)
 
-    metadata_path = video_dir / "metadata.json"
-    raw_metadata, metadata_error = _load_json(metadata_path)
     duration: float | None = None
-    if metadata_error is None and isinstance(raw_metadata, dict):
-        meta_duration = raw_metadata.get("duration")
-        if is_finite_number(meta_duration) and float(meta_duration) > 0:
-            duration = float(meta_duration)
-        elif "duration" in raw_metadata:
+    try:
+        meta = load_video_meta(video_dir)
+    except ArtifactCorrupt as error:
+        message = str(error)[:200]
+        diagnostics.append(make_diagnostic(
+            "corrupt_metadata", f"metadata.json is unreadable: {message}",
+            severity="warning", field="metadata"))
+    except ArtifactInvalid as error:
+        if any(issue.field.split(".", 1)[0] == "duration" for issue in error.issues):
             diagnostics.append(make_diagnostic(
                 "invalid_duration_metadata", "metadata.json duration must be positive",
                 severity="warning", field="metadata"))
-    elif metadata_error not in (None, "missing"):
-        diagnostics.append(make_diagnostic(
-            "corrupt_metadata", f"metadata.json is unreadable: {metadata_error}",
-            severity="warning", field="metadata"))
+        else:
+            message = str(error)[:200]
+            diagnostics.append(make_diagnostic(
+                "corrupt_metadata", f"metadata.json is unreadable: {message}",
+                severity="warning", field="metadata"))
+    else:
+        if meta.duration is not None and meta.duration > 0:
+            duration = meta.duration
+        elif "duration" in meta.to_io():
+            diagnostics.append(make_diagnostic(
+                "invalid_duration_metadata", "metadata.json duration must be positive",
+                severity="warning", field="metadata"))
 
-    raw_chapters, _chapter_error = _load_json(video_dir / "chapters.json")
+    try:
+        chapters = load_chapters(video_dir)
+    except ArtifactError:
+        chapters = []
 
-    raw_frames, frames_error = _load_json(video_dir / "frames.json")
-    frames: list[dict[str, Any]] = []
-    if frames_error == "missing":
+    frames_path = video_dir / "frames.json"
+    frames: list[Frame] = []
+    if not frames_path.exists():
         diagnostics.append(make_diagnostic(
             "missing_frames", "frames.json is missing", field="frames"))
-    elif frames_error is not None:
-        diagnostics.append(make_diagnostic(
-            "corrupt_frames", f"frames.json is unreadable: {frames_error}", field="frames"))
-    elif not isinstance(raw_frames, list):
-        diagnostics.append(make_diagnostic(
-            "invalid_frames", "frames.json must be a list of frame entries", field="frames"))
     else:
-        for frame_index, row in enumerate(raw_frames):
-            if not isinstance(row, dict):
-                diagnostics.append(make_diagnostic(
-                    "invalid_frame_entry",
-                    "frame entry requires finite time >= 0 and a file name",
-                    field="frames", evidence={"frame_index": frame_index}))
-                continue
-            row_map = cast(dict[str, Any], row)
-            row_time = row_map.get("time")
-            row_file = row_map.get("file")
-            if (not is_finite_number(row_time) or float(row_time) < 0
-                    or not isinstance(row_file, str) or not row_file.strip()):
-                diagnostics.append(make_diagnostic(
-                    "invalid_frame_entry",
-                    "frame entry requires finite time >= 0 and a file name",
-                    field="frames", evidence={"frame_index": frame_index}))
-                continue
-            frames.append({"time": float(row_time), "file": row_file.strip()})
-        if not raw_frames:
+        try:
+            frames = load_frames(video_dir)
+        except ArtifactCorrupt as error:
+            message = str(error)[:200]
             diagnostics.append(make_diagnostic(
-                "missing_frames", "frames.json has no frames", field="frames"))
+                "corrupt_frames", f"frames.json is unreadable: {message}", field="frames"))
+        except ArtifactInvalid as error:
+            partial = error.partial if isinstance(error.partial, list) else []
+            frames = [frame for frame in partial if isinstance(frame, dict)]
+            if error.is_root:
+                diagnostics.append(make_diagnostic(
+                    "invalid_frames", "frames.json must be a list of frame entries",
+                    field="frames"))
+            else:
+                for issue in error.issues:
+                    diagnostics.append(make_diagnostic(
+                        "invalid_frame_entry", issue.message,
+                        field="frames", evidence={"frame_index": issue.index}))
+        else:
+            if not frames:
+                diagnostics.append(make_diagnostic(
+                    "missing_frames", "frames.json has no frames", field="frames"))
 
     if duration is None:
-        duration = _derive_duration(valid_cues, frames, raw_chapters)
+        duration = _derive_duration(valid_cues, frames, chapters)
     if duration is None:
         diagnostics.append(make_diagnostic(
             "missing_duration", "positive video duration is unavailable", field="duration"))
@@ -810,34 +796,24 @@ def persist_analysis_metadata(
     _root, video_dir = _video_paths(video_id, data_dir)
     if not video_dir.is_dir():
         return None
-    metadata_path = video_dir / "metadata.json"
-    metadata: dict[str, Any] = {}
-    if metadata_path.is_file():
-        try:
-            loaded = json.loads(metadata_path.read_text())
-            if isinstance(loaded, dict):
-                metadata = loaded
-        except (OSError, ValueError):
-            metadata = {}
-    existing = metadata.get("duration")
-    if duration is not None and (not is_finite_number(existing) or float(existing) <= 0):
-        metadata["duration"] = round(float(duration), 3)
-        metadata["duration_source"] = duration_source or DurationSource.DERIVED
-    elif "duration" in metadata and "duration_source" not in metadata and duration_source:
-        metadata["duration_source"] = duration_source
-    if transcript_source:
-        metadata["transcript_source"] = transcript_source
-    if frames_source:
-        metadata["frames_source"] = frames_source
-    metadata["contract_version"] = SCHEMA_VERSION
-    temp = metadata_path.with_name(f".{metadata_path.name}.{os.getpid()}.tmp")
     try:
-        temp.write_text(json.dumps(metadata, indent=1, sort_keys=True))
-        os.replace(temp, metadata_path)
+        metadata = load_video_meta(video_dir)
+    except ArtifactError:
+        metadata = VideoMeta()
+    existing = metadata.duration
+    if duration is not None and (existing is None or not is_finite_number(existing)
+                                 or existing <= 0):
+        metadata.duration = round(float(duration), 3)
+        metadata.duration_source = str(duration_source or DurationSource.DERIVED)
+    elif (metadata.duration is not None and metadata.duration_source == ""
+            and "duration_source" not in metadata.to_io() and duration_source):
+        metadata.duration_source = str(duration_source)
+    if transcript_source:
+        metadata.transcript_source = transcript_source
+    if frames_source:
+        metadata.frames_source = frames_source
+    metadata.extra["contract_version"] = SCHEMA_VERSION
+    try:
+        return write_video_meta(video_dir, metadata, sort_keys=True)
     except OSError:
-        try:
-            temp.unlink(missing_ok=True)
-        except OSError:
-            pass
         return None
-    return metadata_path

@@ -47,7 +47,7 @@ from dataclasses import dataclass, replace
 from enum import StrEnum
 from pathlib import Path
 from types import SimpleNamespace
-from typing import TYPE_CHECKING, Any, Callable, Sequence, cast, override
+from typing import TYPE_CHECKING, Any, Callable, Mapping, Sequence, cast, override
 
 if TYPE_CHECKING:
     from openai.types.chat import ChatCompletionMessageParam
@@ -495,7 +495,7 @@ GENRE_KEYWORDS: dict[Genre, list[str]] = {
 }
 
 
-def detect_genre(cues: list[dict[str, Any]]) -> Genre:
+def detect_genre(cues: Sequence[Mapping[str, Any]]) -> Genre:
     """Cheap g = G(Tr) — keyword vote over the first ~10 minutes of transcript."""
     text = " ".join(c["text"] for c in cues[:600]).lower()
     scores = {g: sum(text.count(k) for k in kws) for g, kws in GENRE_KEYWORDS.items()}
@@ -561,7 +561,7 @@ _DIFFICULTY_TECH_TERMS = frozenset({
 
 
 def section_difficulty(
-    cues: list[dict[str, Any]], t: float, duration: float | None = None,
+    cues: Sequence[Mapping[str, Any]], t: float, duration: float | None = None,
 ) -> tuple[Difficulty, str]:
     """Deterministic hint for the transcript section ending at t."""
     past = [cue for cue in cues
@@ -584,13 +584,13 @@ def section_difficulty(
     return label, DIFFICULTY_GUIDES[label]
 
 
-def difficulty_note(cues: list[dict[str, Any]], t: float,
+def difficulty_note(cues: Sequence[Mapping[str, Any]], t: float,
                     duration: float | None = None) -> str:
     label, guide = section_difficulty(cues, t, duration)
     return f"SECTION DIFFICULTY: {label.value} — {guide}"
 
 
-def transcript_window(cues: list[dict[str, Any]], t: float, radius: float = 30.0) -> str:
+def transcript_window(cues: Sequence[Mapping[str, Any]], t: float, radius: float = 30.0) -> str:
     return " ".join(
         str(c["text"]) for c in cues if t - radius <= c["start"] <= t)[:1500]
 
@@ -1636,7 +1636,7 @@ def main() -> None:
 
     cues = context.cues
     all_frames = [frame for frame in context.frames
-                  if float(frame.get("time", 0.0)) >= widget_checks.MIN_WIDGET_TIME_S]
+                  if frame["time"] >= widget_checks.MIN_WIDGET_TIME_S]
     frames = all_frames[args.start:]
     if args.limit:
         frames = frames[: args.limit]
