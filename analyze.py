@@ -1442,17 +1442,22 @@ def load_dotenv() -> None:
 CLOUD_BACKENDS = {"gemini", "openai", "openrouter"}
 
 
+def require_cloud_allowed(name: str) -> None:
+    """Cost guard: cloud vision is OFF unless explicitly allowed. The staged route spends cloud
+    tokens without building a legacy backend, so it calls this too."""
+    load_dotenv()
+    if name not in CLOUD_BACKENDS or os.environ.get("KEDU_ALLOW_CLOUD") == "1":
+        return
+    raise SystemExit(
+        f"cloud backend '{name}' is BLOCKED (cost guard).\n"
+        f"Local backends (mlx / lmstudio) are free and unrestricted.\n"
+        f"To deliberately spend on cloud vision, set KEDU_ALLOW_CLOUD=1 for this one run."
+    )
+
+
 def make_backend(name: str):
     """local: mlx (in-process) · lmstudio · vllm (local servers) — BYOK: gemini · openai (generic/vLLM)."""
-    load_dotenv()
-    # cost guard: cloud vision (Gemini/OpenAI) is OFF unless explicitly allowed.
-    # a runaway batch over hundreds of frames is how a bill explodes.
-    if name in CLOUD_BACKENDS and os.environ.get("KEDU_ALLOW_CLOUD") != "1":
-        raise SystemExit(
-            f"cloud backend '{name}' is BLOCKED (cost guard).\n"
-            f"Local backends (mlx / lmstudio) are free and unrestricted.\n"
-            f"To deliberately spend on cloud vision, set KEDU_ALLOW_CLOUD=1 for this one run."
-        )
+    require_cloud_allowed(name)
     if name == "mlx":
         return MlxBackend()
     if name == "lmstudio":
@@ -1560,7 +1565,12 @@ def main() -> None:
         video_id, base_data, backend_name=args.backend, genre=args.genre)
     if args.mode is not None:
         config = replace(config, mode=args.mode)
-    if analysis_pipeline.resolve_analysis_mode(config, backend_name=args.backend) == "staged":
+    # the sweep owns kg.plan_frames/ingest_specs/log_processing_run, so --recursive-* stays one_shot
+    mode = analysis_pipeline.resolve_analysis_mode(
+        config, recursive=bool(args.recursive_topic) or args.recursive_mode != "off")
+    if mode == "staged":
+        # staged generation always spends on the OpenCode cloud route, whatever --backend says.
+        require_cloud_allowed("openrouter")
         from agent import staged_pipeline
         score_enabled = (
             args.out_name == "concepts.json" and bool(args.video)
