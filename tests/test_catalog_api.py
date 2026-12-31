@@ -123,6 +123,32 @@ def test_anonymous_feed_queries_share_cards_result_across_follower_ids(monkeypat
     assert "from catalog_follow where follower" in new_sql[0]
 
 
+def test_personalized_feed_responses_revalidate_in_browser(monkeypatch):
+    calls: list[str] = []
+
+    def query(sql, params=None, one=False, write=False):
+        calls.append(sql)
+        return [{"id": "area:math", "kind": "area", "name": "Math",
+                 "owner": "HackerTube", "description": "", "videos": 1,
+                 "followers": 0, "following": False}]
+
+    monkeypatch.setattr(catalog_api, "_query", query)
+    client = _client()
+    first = client.get("/api/catalog/feeds?follower=zfeedcache1")
+    assert first.status_code == 200
+    assert first.headers["cache-control"].startswith("private,")
+    assert "no-cache" in first.headers["cache-control"]
+    assert "max-age" not in first.headers["cache-control"]
+
+    revalidated = client.get(
+        "/api/catalog/feeds?follower=zfeedcache1",
+        headers={"If-None-Match": first.headers["etag"]},
+    )
+    assert revalidated.status_code == 304
+    assert revalidated.headers["cache-control"] == first.headers["cache-control"]
+    assert len(calls) == 1
+
+
 def test_empty_mine_feeds_skips_the_expensive_feed_list_query(monkeypatch):
     calls: list[str] = []
 
