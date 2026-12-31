@@ -426,6 +426,69 @@ def test_analyze_main_repairs_invalid_spec_and_keeps_schema(
     assert report["counts"]["repaired"] == 1
 
 
+def test_analysis_mode_auto_selects_staged_only_for_opencode(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("OPENCODE_API_KEY", "oc_sk_test")
+    monkeypatch.delenv("OPENCODE_API_KEY_SHARED", raising=False)
+    cfg = pipeline.PipelineConfig(video_id=VID, data_dir=Path("data"),
+                                  backend_name="openrouter")
+    assert pipeline.resolve_analysis_mode(cfg) == "staged"
+    assert pipeline.resolve_analysis_mode(
+        pipeline.PipelineConfig(video_id=VID, data_dir=Path("data"),
+                                mode="one_shot")) == "one_shot"
+    assert pipeline.resolve_analysis_mode(
+        pipeline.PipelineConfig(video_id=VID, data_dir=Path("data"),
+                                backend_name="vllm")) == "one_shot"
+
+
+def test_run_analysis_pipeline_routes_staged_mode(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+) -> None:
+    from agent import staged_pipeline
+
+    captured: dict[str, Any] = {}
+
+    def fake_staged(video_id: str, **kwargs: Any) -> dict[str, Any]:
+        captured["video_id"] = video_id
+        captured["kwargs"] = kwargs
+        return {"ok": True, "status": "ok", "specs": []}
+
+    monkeypatch.setattr(staged_pipeline, "run_staged_pipeline", fake_staged)
+    cfg = pipeline.PipelineConfig(
+        video_id=VID, data_dir=tmp_path, backend_name="openrouter",
+        mode="staged", min_widgets=3)
+    result = pipeline.run_analysis_pipeline(VID, data_dir=tmp_path, config=cfg)
+    assert result["status"] == "ok"
+    assert captured["video_id"] == VID
+    assert captured["kwargs"]["pipeline_config"] is cfg
+
+
+def test_analyze_main_routes_opencode_backend_to_staged(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+) -> None:
+    from agent import staged_pipeline
+
+    monkeypatch.setenv("OPENCODE_API_KEY", "oc_sk_test")
+    monkeypatch.delenv("OPENCODE_API_KEY_SHARED", raising=False)
+    monkeypatch.delenv("KEDU_ANALYSIS_MODE", raising=False)
+    captured: dict[str, Any] = {}
+
+    def fake_staged(video_id: str, **kwargs: Any) -> dict[str, Any]:
+        captured["video_id"] = video_id
+        captured["kwargs"] = kwargs
+        return {"ok": True, "status": "ok", "specs": [{"widget": "notebook"}]}
+
+    monkeypatch.setattr(staged_pipeline, "run_staged_pipeline", fake_staged)
+    monkeypatch.setattr(sys, "argv", [
+        "analyze.py", "--backend", "openrouter", "--data", str(tmp_path),
+        "--video", VID, "--genre", "general"])
+    analyze.main()
+    assert captured["video_id"] == VID
+    assert captured["kwargs"]["pipeline_config"].backend_name == "openrouter"
+    assert captured["kwargs"]["pipeline_config"].score is True
+
+
 def test_cli_manifest_reader_accepts_json_and_lines(tmp_path: Path) -> None:
     json_manifest = tmp_path / "manifest.json"
     json_manifest.write_text(json.dumps({"videos": [{"video_id": "aaaaaaaaaaa"},

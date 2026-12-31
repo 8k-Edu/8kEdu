@@ -1,3 +1,4 @@
+import time
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, cast
@@ -137,6 +138,22 @@ def test_opencode_backend_all_models_failing_records_attempts(monkeypatch):
     assert backend.last_provider == "opencode-go"
     assert len(backend.last_attempts) == 6
     assert backend.last_attempts[-1]["final_model"] == "model-b"
+
+
+def test_run_with_timeout_returns_value_and_times_out():
+    assert analyze.run_with_timeout(lambda: "ok", 1.0) == "ok"
+    with pytest.raises(TimeoutError):
+        analyze.run_with_timeout(lambda: time.sleep(1.0), 0.01)
+
+
+def test_opencode_backend_rejects_error_payload_and_retries(monkeypatch):
+    backend, fake = _with_client(monkeypatch, [
+        _response('{"error": true, "message": "upstream"}'),
+        _response('{"has_concept": false}'),
+    ])
+    raw = backend.complete_json("question", "system", max_tokens=100)
+    assert analyze.extract_json(raw) == {"has_concept": False}
+    assert backend.call_count == 2
 
 
 def test_serve_reports_opencode_provider_when_configured(monkeypatch):
