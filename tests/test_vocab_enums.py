@@ -77,3 +77,20 @@ def test_eval_status_members_are_exact():
         "ok", "below_minimum", "judge_unavailable", "error", "skipped", "inputs_invalid",
     }
     assert EvalStatus.OK == "ok"
+
+
+def test_prompt_hash_omits_genre_suffix_identically():
+    import serve
+    base = serve._prompt_hash("v", "f", "ctx", None, "m")
+    assert serve._prompt_hash("v", "f", "ctx", "general", "m") == base
+    assert serve._prompt_hash("v", "f", "ctx", "", "m") == base
+    assert serve._prompt_hash("v", "f", "ctx", analyze.Genre.GENERAL, "m") == base
+    assert serve._prompt_hash("v", "f", "ctx", analyze.Genre.FINANCE, "m") != base
+
+
+def test_region_hash_omits_genre_suffix_identically():
+    import serve
+    base = serve._region_hash("v", "f", 0, 0, 100, 100, None, "m")
+    assert serve._region_hash("v", "f", 0, 0, 100, 100, "general", "m") == base
+    assert serve._region_hash("v", "f", 0, 0, 100, 100, "", "m") == base
+    assert serve._region_hash("v", "f", 0, 0, 100, 100, analyze.Genre.FINANCE, "m") != base
