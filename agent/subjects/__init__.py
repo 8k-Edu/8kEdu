@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from agent.subjects.general import General
+from agent.subjects.language.subject import LanguageImmersion, LanguageLesson
 from agent.subjects.types import Detector, Subject, SubjectHooks
 from agent.video_meta import VideoMeta
 
@@ -11,11 +12,17 @@ __all__ = [
     "Subject",
     "SubjectHooks",
     "General",
+    "LanguageImmersion",
+    "LanguageLesson",
     "register",
     "resolve",
 ]
 
-SUBJECTS: dict[str, Subject] = {General.name: General}
+SUBJECTS: dict[str, Subject] = {
+    General.name: General,
+    LanguageLesson.name: LanguageLesson,
+    LanguageImmersion.name: LanguageImmersion,
+}
 
 
 def register(subject: Subject) -> None:

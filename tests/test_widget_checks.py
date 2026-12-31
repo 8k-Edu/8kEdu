@@ -518,6 +518,17 @@ def test_explanation_copy_and_dark_mode_checks() -> None:
     assert "misattributed_explanation" in _codes(widget_checks.verify_spec(
         misattributed, index=0, transcript=_transcript(), run_code=False))
 
+    third_person = _spec(
+        "softmax", title="Softmax",
+        explanation="A runnable notebook lets students apply the row operations.")
+    assert "third_person_copy" in _codes(widget_checks.verify_spec(
+        third_person, index=0, transcript=_transcript(), run_code=False))
+    second_person = _spec(
+        "softmax", title="Softmax",
+        explanation="A runnable notebook lets you apply the row operations.")
+    assert "third_person_copy" not in _codes(widget_checks.verify_spec(
+        second_person, index=0, transcript=_transcript(), run_code=False))
+
     dark_cell = "display_html('<input type=\"range\"><button onclick=\"this.textContent=1\">go</button>')"
     dark_only = _spec(
         "notebook",

@@ -525,6 +525,8 @@ _MISATTRIBUTION_RE = re.compile(
     r"\bteacher\s+(?:is\s+|was\s+)?argu(?:es|ing|ed)\b|\bteacher\s+claims?\b",
     re.IGNORECASE,
 )
+_THIRD_PERSON_LEARNER_RE = re.compile(
+    r"\b(?:students?|learners?)\b", re.IGNORECASE)
 
 
 def check_explanation_style(
@@ -551,6 +553,14 @@ def check_explanation_style(
                 f"else's: {misattributed.group(0)!r}",
                 index, check="copy", field=field_name,
                 evidence={"phrase": misattributed.group(0)}))
+        third_person = _THIRD_PERSON_LEARNER_RE.search(value)
+        if third_person:
+            diagnostics.append(_diag(
+                "third_person_copy",
+                f"{field_name} addresses the learner in third person "
+                f"({third_person.group(0)!r}); use second person ('you')",
+                index, check="copy", field=field_name,
+                evidence={"phrase": third_person.group(0)}))
     return diagnostics
 
 
@@ -1623,7 +1633,8 @@ def check_slider_bindings(
         if item.get("code") in ("unbound_control", "non_functional", "stub_or_placeholder",
                                  "noninteractive_cell", "cell_without_output",
                                  "noninteractive_html", "not_interactive", "missing_dark_mode",
-                                 "meta_explanation", "misattributed_explanation")
+                                 "meta_explanation", "misattributed_explanation",
+                                 "third_person_copy")
     ]
 
 

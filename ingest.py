@@ -137,8 +137,9 @@ def extract_frames(video: Path, out: Path, duration: float | None = None) -> lis
     return meta
 
 
-def write_metadata(out: Path, duration: float) -> None:
-    write_video_meta(out, VideoMeta(duration=round(duration, 3)))
+def write_metadata(out: Path, duration: float, meta: VideoMeta | None = None) -> None:
+    payload = (meta or VideoMeta()).model_copy(update={"duration": round(duration, 3)})
+    write_video_meta(out, payload)
 
 
 FRAME_LEAD_S = 2  # section starts this far before the target so the cut lands on a keyframe
@@ -175,6 +176,46 @@ def fetch_one_frame(vid: str, t_s: float, frame_file: str, frames_dir: Path,
     except Exception as e:
         print(f"! frame recovery failed for {vid}@{t_s}: {e}")
         return None
+
+
+METADATA_PRINT = (
+    '{"title":%(title|"")j,"channel":%(channel|"")j,"description":%(description|"")j,'
+    '"tags":%(tags|[])j,"categories":%(categories|[])j,"language":%(language|"")j}'
+)
+
+
+def _as_str(value: object) -> str:
+    return value if isinstance(value, str) else ""
+
+
+def _as_str_list(value: object) -> list[str]:
+    if not isinstance(value, list):
+        return []
+    return [item for item in value if isinstance(item, str)]
+
+
+def fetch_metadata(url: str) -> VideoMeta:
+    try:
+        p = subprocess.run(
+            YTDLP + ["--skip-download", "--print", METADATA_PRINT, url],
+            capture_output=True, text=True, timeout=60,
+        )
+        if p.returncode != 0:
+            raise RuntimeError(f"yt-dlp exited {p.returncode}")
+        raw: Any = json.loads(p.stdout.strip() or "{}")
+    except Exception as e:
+        print(f"! metadata fetch failed: {e}")
+        return VideoMeta()
+    if not isinstance(raw, dict):
+        return VideoMeta()
+    return VideoMeta(
+        title=_as_str(raw.get("title")),
+        channel=_as_str(raw.get("channel")),
+        description=_as_str(raw.get("description")),
+        tags=_as_str_list(raw.get("tags")),
+        categories=_as_str_list(raw.get("categories")),
+        language=_as_str(raw.get("language")),
+    )
 
 
 def fetch_chapters(url: str, out: Path) -> list[Chapter]:
@@ -308,8 +349,9 @@ def main() -> None:
     duration = duration_sec(video)
     frames = extract_frames(video, out, duration)
     chapters = fetch_chapters(args.url, out)
+    meta = fetch_metadata(args.url)
 
-    write_metadata(out, duration)
+    write_metadata(out, duration, meta)
     write_cues(out, cues)
     write_frames(out, frames)
     published = publish_frames(video_id(args.url), out, frames)
