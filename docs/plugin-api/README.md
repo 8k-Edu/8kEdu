@@ -13,7 +13,7 @@ and lets a third party add a widget kind without forking the app.
 
 `tests/test_plugin_api.py` validates every moment of the committed sample lecture
 (`data/kCc8FmEb1nY/concepts.json`) against the schema, checks that its built-in kinds and
-params rules match `analyze.BUILTIN_WIDGETS`, and checks that specs `analyze.valid()` rejects
+params rules match `agent.widgets.WIDGETS`, and checks that specs `analyze.valid()` rejects
 fail the schema too. `app/src/widgets.test.js` checks that the app's pipeline widget registry
 matches the schema, and `app/src/plugins.test.js` covers the loader.
 
@@ -35,7 +35,7 @@ matches the schema, and `app/src/plugins.test.js` covers the loader.
   and `frame` (keyframe under `data/<videoId>/frames/`) are present on everything the
   pipeline emits.
 - Extra properties are allowed: saved widgets also carry `id`, `user_made` and attribution.
-- Built-in kinds are owned by `analyze.BUILTIN_WIDGETS` (validation, prompt guidance and
+- Built-in kinds are owned by `agent.widgets.WIDGETS` (validation, prompt guidance and
   params schema), `app/src/widgets.tsx` (component, color, icon, pipeline exposure) and the
   schemas here. The tests above keep all of them in sync. Rules the schema cannot express,
   such as matrix shapes and notebook cells that parse as Python, live in each widget's
