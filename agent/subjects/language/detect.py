@@ -69,6 +69,11 @@ _GRAMMAR_RE = re.compile(
     r"conjugaci|konjugation|\btenses?\b|\bverbs?\b|verbos|verbes|pronoun|subjunctive|"
     r"agreement|declension|déclinaison|syntax|particle|aspect"
 )
+_STRONG_GRAMMAR_RE = re.compile(
+    r"\b(?:grammar|grammaire|gramática|grammatica|grammatik|conjugat\w*|"
+    r"conjugaison|conjugaci\w*|konjugation|tenses?|verbs?|verbos|verbes|"
+    r"moods?|subjunctive)\b"
+)
 _VOCAB_RE = re.compile(
     r"vocab|vocabulary|vocabulaire|vocabulario|word\s*list|words|lexique|léxico|"
     r"phrases?|expressions?|slang|flashcards?|most\s+(?:common|used)|"
@@ -83,7 +88,7 @@ _ACADEMIC_RE = re.compile(
     r"\bprogrammation\b|\bsoftware\b|\blecture\b|\buniversity\b|\buniversité\b|"
     r"\béquation\b|\bmathématiques?\b"
 )
-_IMMERSION_RE = re.compile(
+_NATIVE_CONTENT_RE = re.compile(
     r"\b(?:vlogs?|vloggers?|news|noticias|actualités|notícias|journal|podcasts?|"
     r"documentary|documentaire|documental|interview|entrevista|entretien|reportage|"
     r"story|stories|historia|história|cuento|conto|novel|reading|prose|native|"
@@ -155,6 +160,10 @@ def _combined_text(meta: VideoMeta) -> str:
     return "\n".join(part for part in parts if part)
 
 
+def _headline_text(meta: VideoMeta) -> str:
+    return "\n".join(part for part in (_text(meta.title), _text(meta.channel)) if part)
+
+
 def _has_content(meta: VideoMeta) -> bool:
     return bool(
         _text(meta.title)
@@ -197,6 +206,8 @@ def _lesson_signals(text: str, target: str) -> tuple[int, bool]:
 
 def _lesson_type(text: str) -> str:
     lowered = text.lower()
+    if _STRONG_GRAMMAR_RE.search(lowered):
+        return "grammar_dense"
     grammar = len(_GRAMMAR_RE.findall(lowered))
     vocab = len(_VOCAB_RE.findall(lowered))
     if grammar > vocab:
@@ -211,15 +222,24 @@ def _heuristic(meta: VideoMeta) -> _Classification | None:
         return None
     text = _combined_text(meta)
     lowered = text.lower()
+    headline = _headline_text(meta)
     target = _target_language(meta, text)
     field_code = _language_code(meta.language)
     non_english = bool(
         (field_code and field_code != "en") or (target and target != "en")
     )
-    native_content = non_english and bool(_IMMERSION_RE.search(lowered))
+    native_content = non_english and bool(_NATIVE_CONTENT_RE.search(headline.lower()))
+    headline_unambiguous = _lesson_signals(headline, target)[1]
 
     score, unambiguous = _lesson_signals(text, target)
     academic = bool(_ACADEMIC_RE.search(lowered))
+    if native_content and not headline_unambiguous:
+        return _Classification(
+            subject=SUBJECT_IMMERSION,
+            target_language=target,
+            lesson_type="",
+            confidence=0.45,
+        )
     if unambiguous:
         return _Classification(
             subject=SUBJECT_LESSON,
@@ -228,13 +248,6 @@ def _heuristic(meta: VideoMeta) -> _Classification | None:
             confidence=0.5,
         )
     if academic:
-        if native_content:
-            return _Classification(
-                subject=SUBJECT_IMMERSION,
-                target_language=target,
-                lesson_type="",
-                confidence=0.45,
-            )
         return _Classification(
             subject=SUBJECT_OTHER,
             target_language=target,
@@ -249,16 +262,9 @@ def _heuristic(meta: VideoMeta) -> _Classification | None:
         immersion += 1
     if _text(meta.description) and (field_code or (target and target != "en")):
         immersion += 1
-    if _IMMERSION_RE.search(lowered):
+    if _NATIVE_CONTENT_RE.search(lowered):
         immersion += 2
 
-    if native_content:
-        return _Classification(
-            subject=SUBJECT_IMMERSION,
-            target_language=target,
-            lesson_type="",
-            confidence=0.45,
-        )
     if score > 0:
         return _Classification(
             subject=SUBJECT_LESSON,

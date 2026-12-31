@@ -106,6 +106,68 @@ def test_native_content_survives_an_academic_word(
     assert result.target_language == "fr"
 
 
+def test_french_math_lecture_with_music_credit_stays_other(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _no_client(monkeypatch)
+    meta = VideoMeta(
+        title="Tout comprendre en Mathématiques collège/lycée",
+        channel="Maths Collège",
+        description=(
+            "Tout comprendre en mathématiques au collège et au lycée : équations, "
+            "géométrie, théorèmes et méthodes expliqués simplement. "
+            "Musique de fond libre de droits."
+        ),
+        language="fr",
+    )
+    result = detect_subject(meta)
+
+    assert result.subject == "other"
+    assert result.target_language == "fr"
+    assert result.lesson_type == ""
+
+
+def test_vlog_native_content_beats_lesson_words_from_description(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _no_client(monkeypatch)
+    meta = VideoMeta(
+        title="A cosy winter day in Provence | French Vlog with Subtitles",
+        channel="Piece of French",
+        description=(
+            "A cosy winter day in Provence. Apprendre le français en immersion "
+            "avec des sous-titres. Learn French with subtitles and improve your "
+            "vocabulary."
+        ),
+        language="fr",
+    )
+    result = detect_subject(meta)
+
+    assert result.subject == "language_immersion"
+    assert result.target_language == "fr"
+    assert result.lesson_type == ""
+
+
+def test_grammar_course_is_grammar_dense_despite_vocabulary_description(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _no_client(monkeypatch)
+    meta = VideoMeta(
+        title="Learn French Grammar in 2 Hours - ALL the Basics You Need",
+        channel="Learn French with FrenchPod101.com",
+        description=(
+            "In this French lesson, you'll learn essential vocabulary, common words, "
+            "phrases, expressions and greetings to speak French fast."
+        ),
+        language="en",
+    )
+    result = detect_subject(meta)
+
+    assert result.subject == "language_lesson"
+    assert result.target_language == "fr"
+    assert result.lesson_type == "grammar_dense"
+
+
 def test_decision_path_asks_typed_questions_and_writes_choice(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
