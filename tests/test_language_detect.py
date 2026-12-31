@@ -148,6 +148,38 @@ def test_vlog_native_content_beats_lesson_words_from_description(
     assert result.lesson_type == ""
 
 
+def test_description_only_vlog_signal_beats_weak_vocab_lesson(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _no_client(monkeypatch)
+    meta = VideoMeta(
+        title="Une semaine au Québec",
+        description="Vlog de ma semaine. Vocabulaire québécois.",
+        language="fr",
+    )
+    result = detect_subject(meta)
+
+    assert result.subject == "language_immersion"
+    assert result.target_language == "fr"
+    assert result.lesson_type == ""
+
+
+def test_description_only_vlog_signal_beats_weak_grammar_lesson(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _no_client(monkeypatch)
+    meta = VideoMeta(
+        title="Ma routine matinale",
+        description="Vlog quotidien, un peu de vocabulaire et de grammaire.",
+        language="fr",
+    )
+    result = detect_subject(meta)
+
+    assert result.subject == "language_immersion"
+    assert result.target_language == "fr"
+    assert result.lesson_type == ""
+
+
 def test_grammar_course_is_grammar_dense_despite_vocabulary_description(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

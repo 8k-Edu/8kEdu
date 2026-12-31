@@ -254,6 +254,13 @@ def _heuristic(meta: VideoMeta) -> _Classification | None:
             lesson_type="",
             confidence=0.35,
         )
+    if non_english and _NATIVE_CONTENT_RE.search(lowered):
+        return _Classification(
+            subject=SUBJECT_IMMERSION,
+            target_language=target,
+            lesson_type="",
+            confidence=0.45,
+        )
 
     immersion = 0
     if field_code and field_code != "en":
