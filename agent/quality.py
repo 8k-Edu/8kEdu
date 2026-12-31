@@ -3,9 +3,7 @@
 from __future__ import annotations
 
 import argparse
-import base64
 import hashlib
-import io
 import json
 import math
 import os
@@ -859,20 +857,6 @@ def _merge_usage(total: dict[str, Any], usage: Mapping[str, Any]) -> None:
             total[target] = float(total.get(target, 0.0)) + number
 
 
-def _prepare_frame(data: bytes, max_px: int = 768) -> bytes:
-    try:
-        from PIL import Image
-        image = Image.open(io.BytesIO(data))
-        if max(image.size) <= max_px:
-            return data
-        image.thumbnail((max_px, max_px))
-        buffer = io.BytesIO()
-        image.convert("RGB").save(buffer, format="JPEG", quality=85)
-        return buffer.getvalue()
-    except Exception:
-        return data
-
-
 def judge_models() -> list[str]:
     primary = os.environ.get("EDU_METER_JUDGE_MODEL", "").strip() or DEFAULT_JUDGE_MODEL
     raw = os.environ.get("EDU_METER_FALLBACK_MODELS", "").strip()
@@ -902,8 +886,11 @@ def _cache_key(prompt_version: str, model: str, payload: Mapping[str, Any]) -> s
 
 
 def _image_content(image: bytes) -> dict[str, Any]:
-    encoded = base64.b64encode(_prepare_frame(image)).decode()
-    return {"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{encoded}"}}
+    """An undecodable frame is sent unchanged rather than failing the whole verdict."""
+    try:
+        return analyze.image_block(image)
+    except Exception:
+        return analyze.image_block(image, None)
 
 
 class OpenCodeJudge:

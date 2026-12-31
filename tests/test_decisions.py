@@ -86,12 +86,14 @@ def test_decision_client_sends_typed_request_and_parses_answers(monkeypatch):
     assert body["questions"]["level"]["criteria"] == ["skip", "minor", "core"]
     assert body["questions"]["pick"]["criteria"] == {"a": "first", "b": "second"}
 
-    assert answers["pick"].choice() == "b"
-    assert answers["pick"].probability("b") == pytest.approx(0.8)
-    assert answers["pick"].kind == "choice"
-    assert answers["level"].expected_level() == pytest.approx(1.5)
-    assert answers["yes"].noul == pytest.approx(0.7)
-    assert answers["yes"].confidence == pytest.approx(0.7)
+    assert answers.choice("pick") == "b"
+    assert answers.probability("pick", "b") == pytest.approx(0.8)
+    assert answers.level("level") == pytest.approx(1.5)
+    assert answers.fraction("level") == pytest.approx(0.75)
+    assert answers.noul("yes") == pytest.approx(0.7)
+    assert len(answers) == 3
+    assert set(answers.names()) == {"yes", "level", "pick"}
+    assert "yes" in answers
     assert client.calls == 1
     assert client.usage == [{"input_tokens": 12}]
 
@@ -144,9 +146,10 @@ def test_ask_rejects_malformed_questions_before_posting(monkeypatch):
                         lambda *args, **kwargs: pytest.fail("posted a malformed request"))
     client = decisions.DecisionClient(api_key="key")
     with pytest.raises(decisions.DecisionUnavailable):
-        client.ask("state", {"yes": {"type": "noul", "instructions": "missing criteria"}})
+        client.ask("state", cast(Any, {
+            "yes": {"type": "noul", "instructions": "missing criteria"}}))
     with pytest.raises(decisions.DecisionUnavailable):
-        client.ask("state", {"yes": {"type": "verdict", "instructions": "x"}})
+        client.ask("state", cast(Any, {"yes": {"type": "verdict", "instructions": "x"}}))
 
 
 def test_ask_rejects_malformed_state_before_posting(monkeypatch):
@@ -205,7 +208,7 @@ def test_decision_client_retries_retryable_http_errors(monkeypatch):
     _scripted(monkeypatch, [_http_error(503), {"answers": {"yes": _ANSWERS["yes"]}}])
     client = decisions.DecisionClient(api_key="key")
     answers = client.ask("state", {"yes": decisions.noul("q", "yes", "no")})
-    assert answers["yes"].noul == pytest.approx(0.7)
+    assert answers.noul("yes") == pytest.approx(0.7)
     assert client.calls == 2
     assert sleeps == [0.5]
 
@@ -271,6 +274,52 @@ def test_decision_answer_rejects_mismatched_kind_and_raw():
         decisions.DecisionAnswer(kind="score", raw={"type": "noul", "noul": 0.4})
     with pytest.raises(ValidationError):
         decisions.DecisionAnswer(kind="noul", raw=cast(Any, "not an answer"))
+
+
+def _answers(questions: dict[str, decisions.Question],
+             raw: dict[str, Any]) -> decisions.DecisionAnswers:
+    return decisions.DecisionAnswers(
+        questions,
+        {name: decisions.DecisionAnswer(kind=str(body.get("type")), raw=body)
+         for name, body in raw.items()})
+
+
+@pytest.mark.parametrize("raw", [
+    {"yes": _ANSWERS["yes"]},
+    {"yes": _ANSWERS["yes"], "level": _ANSWERS["level"], "pick": _ANSWERS["pick"],
+     "surprise": _ANSWERS["yes"]},
+    {"yes": _ANSWERS["yes"], "level": _ANSWERS["pick"], "pick": _ANSWERS["pick"]},
+])
+def test_answers_reject_missing_extra_and_wrong_kind(raw):
+    with pytest.raises(decisions.DecisionUnavailable):
+        _answers(_questions(), raw)
+
+
+def test_answers_fraction_is_relative_to_its_own_scale():
+    questions = {
+        "three": decisions.score("q", ["a", "b", "c"]),
+        "five": decisions.score("q", ["a", "b", "c", "d", "e"]),
+        "one": decisions.score("q", ["only"]),
+    }
+    answers = _answers(questions, {
+        "three": {"type": "score", "probabilities": {"2": 1.0}},
+        "five": {"type": "score", "probabilities": {"4": 1.0}},
+        "one": {"type": "score", "probabilities": {"0": 1.0}},
+    })
+    assert answers.fraction("three") == pytest.approx(1.0)
+    assert answers.fraction("five") == pytest.approx(1.0)
+    assert answers.fraction("one") == pytest.approx(0.0)
+    assert answers.level("three") == pytest.approx(2.0)
+
+
+def test_answers_accessors_reject_the_wrong_kind_and_unknown_names():
+    answers = _answers(_questions(), dict(_ANSWERS))
+    with pytest.raises(TypeError):
+        answers.noul("pick")
+    with pytest.raises(TypeError):
+        answers.fraction("yes")
+    with pytest.raises(KeyError):
+        answers.noul("absent")
 
 
 def test_decision_image_block_encodes_frame(monkeypatch, tmp_path):

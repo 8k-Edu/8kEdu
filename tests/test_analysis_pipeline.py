@@ -500,18 +500,19 @@ def test_cloud_guard_blocks_and_permits_the_staged_route(
     monkeypatch.delenv("KEDU_ANALYSIS_MODE", raising=False)
     monkeypatch.delenv("KEDU_ALLOW_CLOUD", raising=False)
     monkeypatch.setattr(analyze, "load_dotenv", lambda: None)
+
+    # The guard lives in the library entry, so calling it directly is enough to block.
+    with pytest.raises(SystemExit, match="cost guard"):
+        staged_pipeline.run_staged_pipeline(VID, tmp_path)
+    with pytest.raises(SystemExit, match="cost guard"):
+        analyze.make_backend("gemini")
+
+    monkeypatch.setenv("KEDU_ALLOW_CLOUD", "1")
     monkeypatch.setattr(staged_pipeline, "run_staged_pipeline",
                         lambda video_id, **kwargs: {"ok": True, "status": "ok", "specs": []})
     monkeypatch.setattr(sys, "argv", [
         "analyze.py", "--backend", "openrouter", "--data", str(tmp_path),
         "--video", VID, "--genre", "general"])
-
-    with pytest.raises(SystemExit, match="cost guard"):
-        analyze.main()
-    with pytest.raises(SystemExit, match="cost guard"):
-        analyze.make_backend("gemini")
-
-    monkeypatch.setenv("KEDU_ALLOW_CLOUD", "1")
     analyze.main()
 
 
@@ -777,3 +778,18 @@ def test_judge_repair_cannot_introduce_a_duplicate(
     assert repairs[0]["widget_index"] == 1
     assert repairs[0]["accepted"] is False
     assert repairs[0]["duplicate"] is True
+
+
+def test_existing_widgets_describes_the_interaction_and_skips_the_excluded() -> None:
+    first = pipeline.Candidate(
+        frame={"time": 1.0, "file": "f.jpg"}, context="", source="generated",
+        spec={"widget": "notebook", "title": "Rate", "explanation": "e", "time": 5.0,
+              "params": {"cells": ["print(1)"], "sliders": [{"name": "r"}]}})
+    second = pipeline.Candidate(
+        frame={"time": 2.0, "file": "g.jpg"}, context="", source="generated",
+        spec={"widget": "softmax", "title": "Softmax", "explanation": "p", "time": 9.0})
+    described = pipeline.existing_widgets([first, second])
+    assert [item["title"] for item in described] == ["Rate", "Softmax"]
+    assert described[0]["interaction"] == "sliders"
+    assert described[1]["interaction"] == "softmax"
+    assert pipeline.existing_widgets([first, second], exclude=first) == [described[1]]
