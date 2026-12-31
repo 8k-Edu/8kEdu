@@ -101,6 +101,7 @@ def test_url_to_rendered_widgets(offline, monkeypatch, tmp_path):
     monkeypatch.setattr(ingest, "run", tools.run)
     monkeypatch.setattr(ingest, "duration_sec", lambda _video: tools.duration)
     monkeypatch.setattr(ingest, "fetch_chapters", tools.chapters)
+    monkeypatch.setattr(ingest, "fetch_metadata", lambda _url: ingest.VideoMeta())
 
     monkeypatch.setattr(sys, "argv", ["ingest.py", URL, "--out", str(out)])
     ingest.main()
