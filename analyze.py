@@ -616,22 +616,34 @@ def _safe_frame(frame: Path, video_id: str) -> Path:
     return _contained(candidate.parent, candidate)
 
 
-def _jpeg_bytes(frame: Path, max_px: int | None) -> bytes:
-    """JPEG bytes for the frame, downscaled so the long edge is <= max_px. A 1280x720
-    frame carries ~6x the visual tokens of a 512-wide one, and the VLM call scales with
-    that — see the perf baseline. max_px=None returns the original bytes untouched."""
-    frame = _safe_media(frame)
+def resize_jpeg(data: bytes, max_px: int | None) -> bytes:
+    """Downscale JPEG bytes so the long edge is <= max_px. A 1280x720 frame carries ~6x the
+    visual tokens of a 512-wide one, and the VLM call scales with that — see the perf
+    baseline. max_px=None (or 0) and already-small frames pass through untouched."""
     if max_px is None or max_px == 0:
-        return frame.read_bytes()
+        return data
     from PIL import Image
     import io
-    img = Image.open(frame)
+    img = Image.open(io.BytesIO(data))
     if max(img.size) <= max_px:
-        return frame.read_bytes()
+        return data
     img.thumbnail((max_px, max_px))
     buf = io.BytesIO()
     img.convert("RGB").save(buf, format="JPEG", quality=85)
     return buf.getvalue()
+
+
+def _jpeg_bytes(frame: Path, max_px: int | None) -> bytes:
+    """JPEG bytes for the frame, downscaled to max_px — see `resize_jpeg`."""
+    return resize_jpeg(_safe_media(frame).read_bytes(), max_px)
+
+
+def image_block(frame: Path | bytes, max_px: int | None = 768) -> dict[str, Any]:
+    """An OpenAI image block for a frame path or JPEG bytes, downscaled to max_px."""
+    data = (_jpeg_bytes(frame, max_px) if isinstance(frame, Path)
+            else resize_jpeg(frame, max_px))
+    encoded = base64.standard_b64encode(data).decode()
+    return {"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{encoded}"}}
 
 
 def _materialize(frame: Path, data: bytes) -> Path:
@@ -1442,17 +1454,22 @@ def load_dotenv() -> None:
 CLOUD_BACKENDS = {"gemini", "openai", "openrouter"}
 
 
+def require_cloud_allowed(name: str) -> None:
+    """Cost guard: cloud vision is OFF unless explicitly allowed. The staged route spends cloud
+    tokens without building a legacy backend, so it calls this too."""
+    load_dotenv()
+    if name not in CLOUD_BACKENDS or os.environ.get("KEDU_ALLOW_CLOUD") == "1":
+        return
+    raise SystemExit(
+        f"cloud backend '{name}' is BLOCKED (cost guard).\n"
+        f"Local backends (mlx / lmstudio) are free and unrestricted.\n"
+        f"To deliberately spend on cloud vision, set KEDU_ALLOW_CLOUD=1 for this one run."
+    )
+
+
 def make_backend(name: str):
     """local: mlx (in-process) · lmstudio · vllm (local servers) — BYOK: gemini · openai (generic/vLLM)."""
-    load_dotenv()
-    # cost guard: cloud vision (Gemini/OpenAI) is OFF unless explicitly allowed.
-    # a runaway batch over hundreds of frames is how a bill explodes.
-    if name in CLOUD_BACKENDS and os.environ.get("KEDU_ALLOW_CLOUD") != "1":
-        raise SystemExit(
-            f"cloud backend '{name}' is BLOCKED (cost guard).\n"
-            f"Local backends (mlx / lmstudio) are free and unrestricted.\n"
-            f"To deliberately spend on cloud vision, set KEDU_ALLOW_CLOUD=1 for this one run."
-        )
+    require_cloud_allowed(name)
     if name == "mlx":
         return MlxBackend()
     if name == "lmstudio":
@@ -1560,7 +1577,10 @@ def main() -> None:
         video_id, base_data, backend_name=args.backend, genre=args.genre)
     if args.mode is not None:
         config = replace(config, mode=args.mode)
-    if analysis_pipeline.resolve_analysis_mode(config, backend_name=args.backend) == "staged":
+    # the sweep owns kg.plan_frames/ingest_specs/log_processing_run, so --recursive-* stays one_shot
+    mode = analysis_pipeline.resolve_analysis_mode(
+        config, recursive=bool(args.recursive_topic) or args.recursive_mode != "off")
+    if mode == "staged":
         from agent import staged_pipeline
         score_enabled = (
             args.out_name == "concepts.json" and bool(args.video)

@@ -131,12 +131,14 @@ def analysis_mode_from_env() -> str:
     return raw if raw in ANALYSIS_MODES else "auto"
 
 
-def resolve_analysis_mode(config: PipelineConfig, *, backend_name: str | None = None) -> str:
+def resolve_analysis_mode(config: PipelineConfig, *, recursive: bool = False) -> str:
+    """auto routes staged only on the OpenCode cloud route; concept-graph runs need the sweep."""
     mode = config.mode.strip().lower()
     if mode in ("staged", "one_shot"):
         return mode
-    name = backend_name or config.backend_name
-    if name == "openrouter" and analyze.opencode_configured():
+    if recursive:
+        return "one_shot"
+    if config.backend_name == "openrouter" and analyze.opencode_configured():
         return "staged"
     return "one_shot"
 
@@ -656,7 +658,7 @@ def _drop_duplicates(
     return kept
 
 
-def _existing_widgets(
+def existing_widgets(
     candidates: list[Candidate], *, exclude: Candidate | None = None,
 ) -> list[dict[str, Any]]:
     out: list[dict[str, Any]] = []
@@ -862,7 +864,7 @@ def _apply_judge_repair(
         frame_path = _frame_path(context, str(candidate.frame.get("file", "")))
         repair_context = _repair_context(
             candidate, [], feedback,
-            existing=_existing_widgets(candidates, exclude=candidate))
+            existing=existing_widgets(candidates, exclude=candidate))
         try:
             raw = _ask_frame(
                 backend, frame_path, repair_context, max_px, _judge_repair_system(system))
@@ -911,7 +913,7 @@ def _apply_judge_repair(
         moment_payload = {
             "missed_moment": moment,
             "judge_feedback": feedback,
-            "existing_widgets": _existing_widgets(candidates),
+            "existing_widgets": existing_widgets(candidates),
             "request": "Add or replace a widget covering this missed teachable moment.",
         }
         moment_difficulty = _difficulty_note(context, center)
@@ -1008,7 +1010,7 @@ def finalize_analysis(
         if contracts.has_errors(diagnostics):
             candidate, diagnostics, attempts = _repair_candidate(
                 candidate, index, diagnostics, context, backend, system, config.max_px,
-                config.repair_rounds, existing=_existing_widgets(candidates, exclude=candidate))
+                config.repair_rounds, existing=existing_widgets(candidates, exclude=candidate))
             repair_attempts.extend(attempts)
         if candidate.spec is not None and not contracts.has_errors(diagnostics):
             kept.append(candidate)
@@ -1055,7 +1057,7 @@ def finalize_analysis(
                 "widget for a claim the teacher has already finished explaining by this "
                 "moment.\n\n" + _WIDGET_RULES
                 + "\n\nExisting widgets: "
-                + json.dumps(_existing_widgets(merged), ensure_ascii=False, default=str)
+                + json.dumps(existing_widgets(merged), ensure_ascii=False, default=str)
                 + "\n\nIdentify the key teachable moment in this frame and transcript window "
                 "and emit one concept spec JSON.")
             try:
@@ -1087,7 +1089,7 @@ def finalize_analysis(
             if contracts.has_errors(diagnostics):
                 candidate, diagnostics, attempts = _repair_candidate(
                     candidate, next_index, diagnostics, context, backend, system,
-                    config.max_px, config.repair_rounds, existing=_existing_widgets(merged))
+                    config.max_px, config.repair_rounds, existing=existing_widgets(merged))
                 repair_attempts.extend(attempts)
             duplicate = _duplicate_diagnostic(merged, candidate.spec)
             accepted = (
@@ -1399,7 +1401,7 @@ def run_analysis_pipeline(
             genre=genre if genre is not None else "auto")
     elif genre is not None and config.genre != genre:
         config = replace(config, genre=genre)
-    if resolve_analysis_mode(config, backend_name=backend_name) == "staged":
+    if resolve_analysis_mode(config) == "staged":
         from agent import staged_pipeline
         return staged_pipeline.run_staged_pipeline(
             video_id, data_dir=base, pipeline_config=config,
@@ -1490,8 +1492,7 @@ def run_batch(
         ids = list(video_ids)
     results: list[dict[str, Any]] = []
     shared_backend = backend
-    if shared_backend is None and backend_factory is None:
-        shared_backend = analyze.make_backend(backend_name)
+    sweep_backend: Any | None = None
     for video_id in ids:
         config = config_from_env(video_id, base, backend_name=backend_name, genre=genre)
         if config_overrides is not None:
@@ -1499,6 +1500,11 @@ def run_batch(
         video_backend = shared_backend
         if video_backend is None and backend_factory is not None:
             video_backend = backend_factory(video_id)
+        if video_backend is None and resolve_analysis_mode(config) == "one_shot":
+            # staged routing never touches this backend, so building it up front trips the cost guard
+            if sweep_backend is None:
+                sweep_backend = analyze.make_backend(config.backend_name)
+            video_backend = sweep_backend
         try:
             result = run_analysis_pipeline(
                 video_id, data_dir=base, backend=video_backend,

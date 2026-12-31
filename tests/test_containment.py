@@ -104,6 +104,10 @@ def test_reasoner_image_ships_every_local_import():
     assert "agent/staged_pipeline.py" in dockerfile
     assert "agent/decisions.py" in dockerfile
     assert "import siwc" in (ROOT / "analyze.py").read_text()
+    install = re.search(r"^RUN pip install.*$", dockerfile, re.MULTILINE)
+    assert install is not None
+    for dep in ("numpy", "matplotlib"):
+        assert dep in install.group(0)
 
 
 def test_default_demo_video_id_is_valid():

@@ -11,7 +11,6 @@ The pipeline is composed of small, model-matched stages instead of a one-shot fr
 from __future__ import annotations
 
 import argparse
-import copy
 import json
 import os
 import time
@@ -156,6 +155,28 @@ AUTHOR_SYSTEM = (
 REVIEW_SYSTEM = "You review an educational widget against its lecture moment."
 
 
+def _env_str(name: str, default: str) -> str:
+    return os.environ.get(name, "").strip() or default
+
+
+def _env_float(name: str, default: float, *, minimum: float = 0.0) -> float:
+    raw = os.environ.get(name, "").strip()
+    if not raw:
+        return default
+    try:
+        value = float(raw)
+    except ValueError:
+        return default
+    return value if value >= minimum else default
+
+
+def _env_models(name: str, default: tuple[str, ...]) -> tuple[str, ...]:
+    raw = os.environ.get(name, "").strip()
+    if not raw:
+        return default
+    return tuple(part.strip() for part in raw.split(",") if part.strip())
+
+
 @dataclass(frozen=True)
 class StagedConfig:
     min_widgets: int = 5
@@ -175,10 +196,182 @@ class StagedConfig:
     max_repairs: int = 2
     max_review_repairs: int = 1
     max_moments: int = 0
+    deadline_s: float = 0.0
 
     @property
     def moment_limit(self) -> int:
         return self.max_moments if self.max_moments > 0 else self.min_widgets + 3
+
+    @classmethod
+    def from_env(cls, base: StagedConfig | None = None) -> StagedConfig:
+        current = base or cls()
+        return replace(
+            current,
+            planner_model=_env_str("KEDU_STAGED_PLANNER_MODEL", current.planner_model),
+            vision_model=_env_str("KEDU_STAGED_VISION_MODEL", current.vision_model),
+            designer_model=_env_str("KEDU_STAGED_DESIGNER_MODEL", current.designer_model),
+            author_model=_env_str("KEDU_STAGED_AUTHOR_MODEL", current.author_model),
+            alt_author_model=_env_str(
+                "KEDU_STAGED_ALT_AUTHOR_MODEL", current.alt_author_model or "") or None,
+            author_fallbacks=_env_models(
+                "KEDU_STAGED_AUTHOR_FALLBACKS", current.author_fallbacks),
+            reasoning_effort=_env_str(
+                "KEDU_STAGED_REASONING_EFFORT", current.reasoning_effort),
+            max_px=analysis_pipeline._env_int(
+                "KEDU_STAGED_MAX_PX", current.max_px or 0) or None,
+            candidate_moments=analysis_pipeline._env_int(
+                "KEDU_STAGED_CANDIDATE_MOMENTS", current.candidate_moments, minimum=1),
+            max_moments=analysis_pipeline._env_int(
+                "KEDU_STAGED_MAX_MOMENTS", current.max_moments),
+            deadline_s=_env_float("KEDU_STAGED_DEADLINE_S", current.deadline_s),
+        )
+
+
+@dataclass
+class Moment:
+    """A planned teachable moment plus the grounding attached during ranking."""
+
+    index: int
+    start: float
+    end: float
+    label: str
+    claim: str
+    why_interactive: str = ""
+    suggested_interaction: str = ""
+    key_terms: list[str] = field(default_factory=list)
+    frame: dict[str, Any] | None = None
+    context: str = ""
+    difficulty: str = ""
+    score: float = 0.0
+    decision: dict[str, Any] = field(default_factory=dict)
+
+    def attach(self, context: analysis_pipeline.VideoContext) -> None:
+        self.frame = _frame_for(context, self.start, self.end)
+        self.context = _window(context, self.start, self.end)
+        self.difficulty = analysis_pipeline._difficulty_note(context, self.start)
+
+    def report(self) -> dict[str, Any]:
+        return {
+            "index": self.index,
+            "start": self.start,
+            "end": self.end,
+            "label": self.label,
+            "claim": self.claim,
+            "frame": (self.frame or {}).get("file"),
+            "score": self.score,
+            "decision": self.decision,
+        }
+
+
+@dataclass
+class Brief:
+    """What the vision stage actually saw/stated for one moment."""
+
+    claim: str
+    frame_visual: str = ""
+    on_screen_text: str = ""
+    numbers: list[str] = field(default_factory=list)
+    bounds: list[str] = field(default_factory=list)
+    terms_introduced: list[str] = field(default_factory=list)
+    what_not_to_invent: list[str] = field(default_factory=list)
+    best_interaction: str = ""
+    manipulable: bool = True
+
+    @classmethod
+    def from_moment(cls, moment: Moment) -> Brief:
+        return cls(
+            claim=moment.claim,
+            terms_introduced=list(moment.key_terms),
+            best_interaction=moment.suggested_interaction,
+        )
+
+    @classmethod
+    def merged(cls, fallback: Brief, payload: Mapping[str, object]) -> Brief:
+        def text(key: str, default: str) -> str:
+            value = payload.get(key)
+            if isinstance(value, str) and value.strip():
+                return value.strip()
+            return default
+
+        def items(key: str, default: list[str]) -> list[str]:
+            value = payload.get(key)
+            if not isinstance(value, list):
+                return default
+            return [str(item)[:200] for item in value if str(item).strip()][:12]
+
+        manipulable = payload.get("manipulable")
+        return cls(
+            claim=text("claim", fallback.claim),
+            frame_visual=text("frame_visual", fallback.frame_visual),
+            on_screen_text=text("on_screen_text", fallback.on_screen_text),
+            numbers=items("numbers", fallback.numbers),
+            bounds=items("bounds", fallback.bounds),
+            terms_introduced=items("terms_introduced", fallback.terms_introduced),
+            what_not_to_invent=items("what_not_to_invent", fallback.what_not_to_invent),
+            best_interaction=text("best_interaction", fallback.best_interaction),
+            manipulable=manipulable if isinstance(manipulable, bool) else fallback.manipulable,
+        )
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "claim": self.claim,
+            "frame_visual": self.frame_visual,
+            "on_screen_text": self.on_screen_text,
+            "numbers": self.numbers,
+            "bounds": self.bounds,
+            "terms_introduced": self.terms_introduced,
+            "what_not_to_invent": self.what_not_to_invent,
+            "best_interaction": self.best_interaction,
+            "manipulable": self.manipulable,
+        }
+
+
+@dataclass
+class Approach:
+    """One candidate interaction the designer proposed for a moment."""
+
+    widget_kind: str
+    mechanic: str
+    student_action: str = ""
+    what_changes: str = ""
+    why_better_than_reading: str = ""
+    grounding: str = ""
+    recommended: bool = False
+
+    def summary(self) -> str:
+        return (f"{self.widget_kind}: {self.mechanic} — {self.student_action} -> "
+                f"{self.what_changes}")[:220]
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "widget_kind": self.widget_kind,
+            "mechanic": self.mechanic,
+            "student_action": self.student_action,
+            "what_changes": self.what_changes,
+            "why_better_than_reading": self.why_better_than_reading,
+            "grounding": self.grounding,
+            "recommended": self.recommended,
+        }
+
+
+@dataclass
+class ApproachSelection:
+    """Designer recommendation plus whatever the decision model chose."""
+
+    recommended: int
+    chosen: int
+    decision: dict[str, dict[str, Any]] = field(default_factory=dict)
+    choice: str = ""
+
+    def to_dict(self) -> dict[str, Any]:
+        out: dict[str, Any] = {
+            "recommended": self.recommended,
+            "chosen": self.chosen,
+            "decision": self.decision,
+        }
+        if self.choice:
+            out["decision_choice"] = self.choice
+        return out
 
 
 @dataclass
@@ -308,14 +501,13 @@ def _window(context: analysis_pipeline.VideoContext, start: float, end: float,
     return analyze.transcript_window(context.cues, center, radius=radius)
 
 
-def _frame_for(context: analysis_pipeline.VideoContext, start: float, end: float,
-               *, not_before: float | None = None) -> dict[str, Any] | None:
+def _frame_for(context: analysis_pipeline.VideoContext, start: float,
+               end: float) -> dict[str, Any] | None:
     if not context.frames:
         return None
     frames = [frame for frame in context.frames
               if is_finite_number(frame.get("time"))
-              and float(frame["time"]) >= max(widget_checks.MIN_WIDGET_TIME_S,
-                                             not_before or 0.0)]
+              and float(frame["time"]) >= widget_checks.MIN_WIDGET_TIME_S]
     if not frames:
         return None
     target = end if end >= start else start
@@ -342,8 +534,8 @@ def _planner_prompt(context: analysis_pipeline.VideoContext, count: int) -> str:
 
 def _plan_moments(
     context: analysis_pipeline.VideoContext, backends: StageBackends, config: StagedConfig,
-    *, warnings: list[str],
-) -> list[dict[str, Any]]:
+    warnings: list[str],
+) -> list[Moment]:
     count = max(config.candidate_moments, config.moment_limit)
     try:
         payload = _complete_json(
@@ -353,7 +545,7 @@ def _plan_moments(
         warnings.append(f"planner failed: {str(error)[:160]}")
         payload = None
     raw_moments = payload.get("moments") if isinstance(payload, dict) else None
-    moments: list[dict[str, Any]] = []
+    moments: list[Moment] = []
     if isinstance(raw_moments, list):
         for index, item in enumerate(raw_moments):
             if not isinstance(item, Mapping):
@@ -375,40 +567,34 @@ def _plan_moments(
             raw_terms = item.get("key_terms")
             key_terms = ([str(term)[:60] for term in raw_terms if isinstance(term, str)][:8]
                          if isinstance(raw_terms, list) else [])
-            moments.append({
-                "index": index,
-                "start": start_value,
-                "end": end_value,
-                "label": str(item.get("label") or claim)[:120],
-                "claim": claim[:600],
-                "why_interactive": str(item.get("why_interactive") or "")[:500],
-                "suggested_interaction": str(item.get("suggested_interaction") or "")[:500],
-                "key_terms": key_terms,
-            })
+            moments.append(Moment(
+                index=index,
+                start=start_value,
+                end=end_value,
+                label=str(item.get("label") or claim)[:120],
+                claim=claim[:600],
+                why_interactive=str(item.get("why_interactive") or "")[:500],
+                suggested_interaction=str(item.get("suggested_interaction") or "")[:500],
+                key_terms=key_terms,
+            ))
     if not moments:
         warnings.append("planner returned no usable moments")
-    deduped: list[dict[str, Any]] = []
-    for moment in sorted(moments, key=lambda item: float(item["start"])):
-        if any(abs(float(moment["start"]) - float(other["start"])) < 12.0
-               for other in deduped):
+    deduped: list[Moment] = []
+    for moment in sorted(moments, key=lambda item: item.start):
+        if any(abs(moment.start - other.start) < 12.0 for other in deduped):
             continue
         deduped.append(moment)
     return deduped
 
 
 def _rank_moments(
-    context: analysis_pipeline.VideoContext, moments: list[dict[str, Any]],
-    backends: StageBackends, config: StagedConfig, *, warnings: list[str],
-) -> list[dict[str, Any]]:
+    context: analysis_pipeline.VideoContext, moments: list[Moment],
+    backends: StageBackends, config: StagedConfig, warnings: list[str],
+) -> list[Moment]:
     if not moments:
         return []
     for moment in moments:
-        frame = _frame_for(context, float(moment["start"]), float(moment["end"]))
-        moment["frame"] = frame
-        moment["context"] = _window(context, float(moment["start"]), float(moment["end"]))
-        moment["difficulty"] = analysis_pipeline._difficulty_note(context, float(moment["start"]))
-        moment["score"] = 0.0
-        moment["decision"] = {}
+        moment.attach(context)
     ordered = list(moments)
     client = backends.decision if config.use_decision_ranking else None
     if client is not None and client.available:
@@ -421,19 +607,23 @@ def _rank_moments(
                     "the lecture frame at that moment."
                 ),
             }]
-            questions: dict[str, dict[str, Any]] = {}
+            questions: dict[str, decisions.Question] = {}
             for position, moment in enumerate(ordered):
                 state.append({
                     "type": "text",
                     "text": (
-                        f"Moment {position + 1} at {float(moment['start']):.1f}s: "
-                        f"{moment['claim']}\nTranscript: {moment['context'][:900]}"
+                        f"Moment {position + 1} at {moment.start:.1f}s: "
+                        f"{moment.claim}\nTranscript: {moment.context[:900]}"
                     ),
                 })
-                frame = moment.get("frame")
-                if frame is not None:
-                    state.append(decisions.image_block(
-                        _frame_path(context, frame), max_px=512))
+                if moment.frame is not None:
+                    try:
+                        state.append(decisions.image_block(
+                            _frame_path(context, moment.frame), max_px=512))
+                    except Exception as error:
+                        warnings.append(
+                            f"moment {position + 1} frame unavailable for ranking: "
+                            f"{str(error)[:160]}")
                 questions[f"m{position}_teach"] = decisions.noul(
                     f"Moment {position + 1}: does it teach a concrete manipulable idea a "
                     "learner could understand better by interacting with it?",
@@ -455,39 +645,31 @@ def _rank_moments(
                      "Core concept of the lecture"])
             answers = client.ask(state, questions)
             for position, moment in enumerate(ordered):
-                teach = answers.get(f"m{position}_teach")
-                visual = answers.get(f"m{position}_visual")
-                ground = answers.get(f"m{position}_ground")
-                importance = answers.get(f"m{position}_importance")
-                if teach is None or importance is None:
-                    continue
-                teach_p = teach.noul
-                visual_p = visual.noul if visual else 0.5
-                ground_p = ground.noul if ground else 0.5
-                importance_level = importance.expected_level()
-                moment["score"] = round(
-                    teach_p * (0.35 + importance_level / 3.0) * (0.6 + 0.4 * visual_p)
+                teach_p = answers.noul(f"m{position}_teach")
+                visual_p = answers.noul(f"m{position}_visual")
+                ground_p = answers.noul(f"m{position}_ground")
+                importance = answers.fraction(f"m{position}_importance")
+                moment.score = round(
+                    teach_p * (0.35 + importance) * (0.6 + 0.4 * visual_p)
                     * (0.7 + 0.3 * ground_p), 4)
-                moment["decision"] = {
+                moment.decision = {
                     "teach": round(teach_p, 4),
                     "visual": round(visual_p, 4),
                     "ground": round(ground_p, 4),
-                    "importance": round(importance_level, 3),
-                    "score": moment["score"],
+                    "importance": round(importance, 3),
+                    "score": moment.score,
                 }
-            ordered.sort(key=lambda item: (-float(item["score"]), float(item["start"])))
+            ordered.sort(key=lambda item: (-item.score, item.start))
         except decisions.DecisionUnavailable as error:
             warnings.append(f"decision ranking unavailable: {error}")
     return ordered
 
 
-def _brief_prompt(context: analysis_pipeline.VideoContext, moment: Mapping[str, Any]) -> str:
+def _brief_prompt(moment: Moment) -> str:
     return "\n\n".join([
-        f"Moment at {float(moment['start']):.1f}-{float(moment['end']):.1f}s: "
-        f"{moment['claim']}",
-        "Transcript window:\n" + str(moment.get("context") or _window(
-            context, float(moment["start"]), float(moment["end"]))),
-        str(moment.get("difficulty") or ""),
+        f"Moment at {moment.start:.1f}-{moment.end:.1f}s: {moment.claim}",
+        "Transcript window:\n" + moment.context,
+        moment.difficulty,
         "Extract the grounded brief. Report frame_visual literally (what objects, curves, "
         "labels, numbers, code or diagram appear), list numbers/units/bounds/terms actually "
         "stated, and list what must not be invented. Return JSON only.",
@@ -495,27 +677,16 @@ def _brief_prompt(context: analysis_pipeline.VideoContext, moment: Mapping[str, 
 
 
 def _extract_brief(
-    context: analysis_pipeline.VideoContext, moment: dict[str, Any], backends: StageBackends,
-    config: StagedConfig, *, warnings: list[str],
-) -> dict[str, Any]:
-    frame = moment.get("frame")
-    fallback = {
-        "claim": moment.get("claim", ""),
-        "frame_visual": "",
-        "on_screen_text": "",
-        "numbers": [],
-        "bounds": [],
-        "terms_introduced": list(moment.get("key_terms") or []),
-        "what_not_to_invent": [],
-        "best_interaction": moment.get("suggested_interaction", ""),
-        "manipulable": True,
-    }
-    if frame is None:
+    context: analysis_pipeline.VideoContext, moment: Moment, backends: StageBackends,
+    config: StagedConfig, warnings: list[str],
+) -> Brief:
+    fallback = Brief.from_moment(moment)
+    if moment.frame is None:
         return fallback
     try:
         brief = _vision_json(
-            backends.vision, _frame_path(context, frame),
-            _brief_prompt(context, moment), BRIEF_SYSTEM, config.max_px,
+            backends.vision, _frame_path(context, moment.frame),
+            _brief_prompt(moment), BRIEF_SYSTEM, config.max_px,
             schema=BRIEF_SCHEMA, max_tokens=2500)
     except Exception as error:
         warnings.append(f"brief failed: {str(error)[:160]}")
@@ -523,24 +694,14 @@ def _extract_brief(
     if not isinstance(brief, dict):
         warnings.append("brief returned invalid JSON")
         return fallback
-    out = dict(fallback)
-    for key in ("claim", "frame_visual", "on_screen_text", "best_interaction"):
-        if isinstance(brief.get(key), str) and brief[key].strip():
-            out[key] = brief[key].strip()
-    for key in ("numbers", "bounds", "terms_introduced", "what_not_to_invent"):
-        value = brief.get(key)
-        if isinstance(value, list):
-            out[key] = [str(item)[:200] for item in value if str(item).strip()][:12]
-    if isinstance(brief.get("manipulable"), bool):
-        out["manipulable"] = bool(brief["manipulable"])
-    return out
+    return Brief.merged(fallback, brief)
 
 
-def _design_prompt(moment: Mapping[str, Any], brief: Mapping[str, Any]) -> str:
+def _design_prompt(moment: Moment, brief: Brief) -> str:
     return "\n\n".join([
-        "Grounded moment brief:\n" + json.dumps(brief, ensure_ascii=False, indent=1),
-        "Transcript window:\n" + str(moment.get("context") or ""),
-        str(moment.get("difficulty") or ""),
+        "Grounded moment brief:\n" + json.dumps(brief.to_dict(), ensure_ascii=False, indent=1),
+        "Transcript window:\n" + moment.context,
+        moment.difficulty,
         "Widget catalog (choose the conceptually right one; notebook supports short "
         "numpy/matplotlib cells or a bespoke HTML/JS snippet via display_html):\n"
         + analyze.WIDGET_PROMPT,
@@ -550,10 +711,32 @@ def _design_prompt(moment: Mapping[str, Any], brief: Mapping[str, Any]) -> str:
     ])
 
 
+def _parse_approaches(payload: dict[str, Any] | None) -> list[Approach]:
+    raw = payload.get("approaches") if isinstance(payload, dict) else None
+    approaches: list[Approach] = []
+    if isinstance(raw, list):
+        for item in raw[:4]:
+            if not isinstance(item, Mapping):
+                continue
+            mechanic = str(item.get("mechanic") or "").strip()
+            if not mechanic:
+                continue
+            approaches.append(Approach(
+                widget_kind=str(item.get("widget_kind") or "notebook").strip(),
+                mechanic=mechanic[:400],
+                student_action=str(item.get("student_action") or "")[:300],
+                what_changes=str(item.get("what_changes") or "")[:300],
+                why_better_than_reading=str(item.get("why_better_than_reading") or "")[:300],
+                grounding=str(item.get("grounding") or "")[:300],
+                recommended=bool(item.get("recommended")),
+            ))
+    return approaches
+
+
 def _design_approaches(
-    moment: dict[str, Any], brief: Mapping[str, Any], backends: StageBackends,
-    config: StagedConfig, *, warnings: list[str],
-) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+    moment: Moment, brief: Brief, backends: StageBackends,
+    config: StagedConfig, warnings: list[str],
+) -> tuple[list[Approach], ApproachSelection]:
     try:
         payload = _complete_json(
             backends.designer, _design_prompt(moment, brief), DESIGNER_SYSTEM,
@@ -561,40 +744,21 @@ def _design_approaches(
     except Exception as error:
         warnings.append(f"designer failed: {str(error)[:160]}")
         payload = None
-    raw = payload.get("approaches") if isinstance(payload, dict) else None
-    approaches: list[dict[str, Any]] = []
-    if isinstance(raw, list):
-        for item in raw[:4]:
-            if not isinstance(item, Mapping):
-                continue
-            widget_kind = str(item.get("widget_kind") or "notebook").strip()
-            mechanic = str(item.get("mechanic") or "").strip()
-            if not mechanic:
-                continue
-            approaches.append({
-                "widget_kind": widget_kind,
-                "mechanic": mechanic[:400],
-                "student_action": str(item.get("student_action") or "")[:300],
-                "what_changes": str(item.get("what_changes") or "")[:300],
-                "why_better_than_reading": str(item.get("why_better_than_reading") or "")[:300],
-                "grounding": str(item.get("grounding") or "")[:300],
-                "recommended": bool(item.get("recommended")),
-            })
+    approaches = _parse_approaches(payload)
     if not approaches:
         warnings.append("designer returned no approaches; using planner suggestion")
-        approaches = [{
-            "widget_kind": "notebook",
-            "mechanic": moment.get("suggested_interaction") or brief.get("best_interaction")
-            or "interactive exploration of the claim",
-            "student_action": "manipulate the key parameter",
-            "what_changes": "the computed/plotted result changes",
-            "why_better_than_reading": "shows how the claim depends on the input",
-            "grounding": brief.get("frame_visual") or brief.get("claim") or "",
-            "recommended": True,
-        }]
-    recommended = next((i for i, item in enumerate(approaches) if item["recommended"]), 0)
-    selection: dict[str, Any] = {"recommended": recommended, "chosen": recommended,
-                                 "decision": {}}
+        approaches = [Approach(
+            widget_kind="notebook",
+            mechanic=(moment.suggested_interaction or brief.best_interaction
+                      or "interactive exploration of the claim"),
+            student_action="manipulate the key parameter",
+            what_changes="the computed/plotted result changes",
+            why_better_than_reading="shows how the claim depends on the input",
+            grounding=brief.frame_visual or brief.claim,
+            recommended=True,
+        )]
+    recommended = next((i for i, item in enumerate(approaches) if item.recommended), 0)
+    selection = ApproachSelection(recommended=recommended, chosen=recommended)
     client = backends.decision if config.use_decision_approach else None
     if client is not None and client.available:
         try:
@@ -602,17 +766,16 @@ def _design_approaches(
                 "type": "text",
                 "text": (
                     "Choose the best interaction approach for this lecture moment.\n\n"
-                    "Brief:\n" + json.dumps(brief, ensure_ascii=False)
-                    + "\n\nApproaches:\n" + json.dumps(approaches, ensure_ascii=False)
+                    "Brief:\n" + json.dumps(brief.to_dict(), ensure_ascii=False)
+                    + "\n\nApproaches:\n" + json.dumps(
+                        [item.to_dict() for item in approaches], ensure_ascii=False)
                 ),
             }]
-            questions: dict[str, dict[str, Any]] = {}
+            questions: dict[str, decisions.Question] = {}
             criteria: dict[str, str] = {}
             for position, approach in enumerate(approaches):
                 key = f"a{position}"
-                summary = (f"{approach['widget_kind']}: {approach['mechanic']} — "
-                           f"{approach['student_action']} -> {approach['what_changes']}")[:220]
-                criteria[key] = summary
+                criteria[key] = approach.summary()
                 questions[f"{key}_useful"] = decisions.score(
                     f"Approach {position + 1}: how much would this help a learner "
                     "understand the concept better than reading the slide?",
@@ -640,19 +803,14 @@ def _design_approaches(
                 "Which approach is best overall?", criteria)
             answers = client.ask(state, questions)
             values: list[tuple[float, int]] = []
-            detail: dict[str, Any] = {}
+            detail: dict[str, dict[str, Any]] = {}
             for position, approach in enumerate(approaches):
                 key = f"a{position}"
-                useful = answers.get(f"{key}_useful")
-                grounded = answers.get(f"{key}_grounded")
-                fit = answers.get(f"{key}_fit")
-                faithful = answers.get(f"{key}_faithful")
-                variety = answers.get(f"{key}_variety")
-                u = useful.expected_level() / 4.0 if useful else 0.5
-                g = grounded.noul if grounded else 0.5
-                f = fit.noul if fit else 0.5
-                fa = faithful.noul if faithful else 0.5
-                v = variety.noul if variety else 0.5
+                u = answers.fraction(f"{key}_useful")
+                g = answers.noul(f"{key}_grounded")
+                f = answers.noul(f"{key}_fit")
+                fa = answers.noul(f"{key}_faithful")
+                v = answers.noul(f"{key}_variety")
                 composite = round(u * (0.4 * g + 0.3 * f + 0.3 * fa) * (0.85 + 0.15 * v), 4)
                 values.append((composite, position))
                 detail[key] = {
@@ -660,35 +818,33 @@ def _design_approaches(
                     "fit": round(f, 4), "faithful": round(fa, 4),
                     "variety": round(v, 4), "composite": composite,
                 }
-            pick = answers.get("pick")
+            choice = answers.choice("pick")
             picked = -1
-            if pick is not None:
-                choice = pick.choice()
-                if choice.startswith("a") and choice[1:].isdigit():
-                    index = int(choice[1:])
-                    if 0 <= index < len(approaches):
-                        picked = index
+            if choice.startswith("a") and choice[1:].isdigit():
+                index = int(choice[1:])
+                if 0 <= index < len(approaches):
+                    picked = index
             if picked < 0 and values:
                 picked = max(values, key=lambda item: (item[0], -item[1]))[1]
-            selection["decision"] = detail
+            selection.decision = detail
             if picked >= 0:
-                selection["chosen"] = picked
-                selection["decision_choice"] = (pick.choice() if pick is not None else "")
+                selection.chosen = picked
+                selection.choice = choice
         except decisions.DecisionUnavailable as error:
             warnings.append(f"decision approach selection unavailable: {error}")
     return approaches, selection
 
 
 def _author_prompt(
-    context: analysis_pipeline.VideoContext, moment: Mapping[str, Any],
-    brief: Mapping[str, Any], approach: Mapping[str, Any], existing: Sequence[Mapping[str, Any]],
+    moment: Moment, brief: Brief, approach: Approach, existing: Sequence[Mapping[str, Any]],
 ) -> str:
     return "\n\n".join([
-        f"Moment at {float(moment['start']):.1f}-{float(moment['end']):.1f}s",
-        "Grounded brief:\n" + json.dumps(brief, ensure_ascii=False, indent=1),
-        "Chosen interaction approach:\n" + json.dumps(approach, ensure_ascii=False, indent=1),
-        "Transcript window:\n" + str(moment.get("context") or ""),
-        str(moment.get("difficulty") or ""),
+        f"Moment at {moment.start:.1f}-{moment.end:.1f}s",
+        "Grounded brief:\n" + json.dumps(brief.to_dict(), ensure_ascii=False, indent=1),
+        "Chosen interaction approach:\n" + json.dumps(
+            approach.to_dict(), ensure_ascii=False, indent=1),
+        "Transcript window:\n" + moment.context,
+        moment.difficulty,
         "Existing widgets to avoid duplicating:\n"
         + json.dumps(list(existing), ensure_ascii=False),
         "Write the complete concept spec JSON "
@@ -701,6 +857,11 @@ def _author_prompt(
 def _place_candidate(
     candidate: analysis_pipeline.Candidate, context: analysis_pipeline.VideoContext,
 ) -> None:
+    """Re-anchor a widget to the first frame after its teach moment completes.
+
+    The transcript window and difficulty note follow the emitted frame so review and
+    repair judge the widget against the context it will actually appear in.
+    """
     spec = candidate.spec
     if not isinstance(spec, dict):
         return
@@ -718,16 +879,20 @@ def _place_candidate(
     if not later:
         return
     nearest = min(later, key=lambda frame: float(frame["time"]))
-    if float(nearest["time"]) - desired <= 30.0:
-        candidate.frame = nearest
+    if float(nearest["time"]) - desired > 30.0:
+        return
+    candidate.frame = nearest
+    anchor = float(nearest["time"])
+    candidate.context = _window(context, anchor, anchor)
+    candidate.difficulty = analysis_pipeline._difficulty_note(context, anchor)
 
 
 def _author_spec(
-    context: analysis_pipeline.VideoContext, moment: Mapping[str, Any],
-    brief: Mapping[str, Any], approach: Mapping[str, Any], existing: Sequence[Mapping[str, Any]],
+    context: analysis_pipeline.VideoContext, moment: Moment,
+    brief: Brief, approach: Approach, existing: Sequence[Mapping[str, Any]],
     backend: Any, config: StagedConfig, source: str,
 ) -> tuple[analysis_pipeline.Candidate | None, dict[str, Any]]:
-    prompt = _author_prompt(context, moment, brief, approach, existing)
+    prompt = _author_prompt(moment, brief, approach, existing)
     try:
         raw_spec = _complete_json(
             backend, prompt, AUTHOR_SYSTEM, schema=analyze.CONCEPT_SCHEMA,
@@ -737,12 +902,11 @@ def _author_spec(
                       "error": str(error)[:200]}
     if not isinstance(raw_spec, dict) or analysis_pipeline._is_no_concept(raw_spec):
         return None, {"stage": "author", "accepted": False, "error": "no usable spec"}
-    frame = moment.get("frame")
-    if frame is None:
+    if moment.frame is None:
         return None, {"stage": "author", "accepted": False, "error": "no frame"}
     candidate = analysis_pipeline.Candidate(
-        frame=frame, context=str(moment.get("context") or ""), spec=dict(raw_spec),
-        source=source, difficulty=str(moment.get("difficulty") or ""))
+        frame=moment.frame, context=moment.context, spec=dict(raw_spec),
+        source=source, difficulty=moment.difficulty)
     _place_candidate(candidate, context)
     diagnostics = analysis_pipeline._verify_candidate(candidate, 0, context)
     attempts: list[dict[str, Any]] = []
@@ -752,10 +916,10 @@ def _author_spec(
         repair_prompt = "\n\n".join([
             "Fix this widget spec so it passes every deterministic diagnostic. Return the "
             "complete replacement concept spec JSON only.",
-            "Grounded brief:\n" + json.dumps(brief, ensure_ascii=False),
-            "Chosen approach:\n" + json.dumps(approach, ensure_ascii=False),
-            "Transcript window:\n" + str(moment.get("context") or ""),
-            str(moment.get("difficulty") or ""),
+            "Grounded brief:\n" + json.dumps(brief.to_dict(), ensure_ascii=False),
+            "Chosen approach:\n" + json.dumps(approach.to_dict(), ensure_ascii=False),
+            "Transcript window:\n" + candidate.context,
+            candidate.difficulty,
             "Current spec:\n" + json.dumps(candidate.spec, ensure_ascii=False),
             "Diagnostics:\n" + json.dumps(
                 analysis_pipeline._compact_diagnostics(diagnostics),
@@ -774,8 +938,8 @@ def _author_spec(
                              "accepted": False, "error": "unusable repair response"})
             continue
         trial = analysis_pipeline.Candidate(
-            frame=frame, context=str(moment.get("context") or ""), spec=dict(fixed),
-            source="staged_repair", difficulty=str(moment.get("difficulty") or ""))
+            frame=candidate.frame, context=candidate.context, spec=dict(fixed),
+            source="staged_repair", difficulty=candidate.difficulty)
         _place_candidate(trial, context)
         trial_diagnostics = analysis_pipeline._verify_candidate(trial, 0, context)
         accepted = not contracts.has_errors(trial_diagnostics)
@@ -795,95 +959,92 @@ def _author_spec(
     return candidate, {"stage": "verify", "accepted": True, "attempts": attempts}
 
 
-def _review_questions() -> dict[str, dict[str, Any]]:
+def _review_questions(subject: str = "the widget") -> dict[str, decisions.Question]:
     return {
         "correct": decisions.score(
-            "Is the widget technically/mathematically correct and faithful to the "
+            f"Is {subject} technically/mathematically correct and faithful to the "
             "lecture's claim?",
             ["Incorrect", "Major errors", "Minor errors", "Mostly correct", "Correct"]),
         "useful": decisions.score(
-            "Would a learner understand the concept better by manipulating this widget "
+            f"Would a learner understand the concept better by manipulating {subject} "
             "than by reading the slide?",
             ["Hindering", "Trivial", "Serviceable", "Strong intuition",
              "Excellent, better than reading"]),
         "grounded": decisions.noul(
-            "Does the widget use only numbers, terms, and claims present in the brief, "
+            f"Does {subject} use only numbers, terms, and claims present in the brief, "
             "frame, or transcript (or plainly define any added term)?",
             "all grounded or plainly defined",
             "invents numbers, terms, visuals, or misstates the claim"),
         "bounds": decisions.noul(
-            "Does every control/output respect the numeric bounds or limits stated in the "
-            "video?",
+            f"Does every control/output in {subject} respect the numeric bounds or limits "
+            "stated in the video?",
             "consistent with the stated claim bounds",
             "contradicts a stated bound or limit"),
         "difficulty": decisions.noul(
-            "Does the widget match the difficulty and vocabulary of this transcript "
+            f"Does {subject} match the difficulty and vocabulary of this transcript "
             "section?",
             "matches the section level",
             "too advanced or introduces unexplained jargon"),
         "faithful": decisions.noul(
-            "Is the visual/calculation faithful to the frame or something the speaker "
-            "actually showed/described?",
+            f"Is the visual/calculation in {subject} faithful to the frame or something "
+            "the speaker actually showed/described?",
             "recreates or extends the lecture's visual/calculation",
             "invents an unrelated or unfaithful visualization"),
         "copy": decisions.noul(
-            "Is the title/explanation concept-focused (no widget advertising, no "
-            "self-justifying copy, no false attribution to the teacher)?",
+            f"Is the title/explanation of {subject} concept-focused (no widget "
+            "advertising, no self-justifying copy, no false attribution to the teacher)?",
             "explains the concept directly and accurately",
             "advertises the widget or misattributes the claim"),
         "interactive": decisions.noul(
-            "Do the controls produce a meaningful change that demonstrates the point "
-            "(not cosmetic, dead, or always-true)?",
+            f"Do the controls of {subject} produce a meaningful change that demonstrates "
+            "the point (not cosmetic, dead, or always-true)?",
             "meaningful change tied to the concept",
             "cosmetic, dead, decorative, or always-true control"),
     }
 
 
 def _decision_review(
-    context: analysis_pipeline.VideoContext, moment: Mapping[str, Any],
-    brief: Mapping[str, Any], candidate: analysis_pipeline.Candidate,
-    client: decisions.DecisionClient,
-) -> tuple[dict[str, Any], float]:
-    frame = candidate.frame
+    context: analysis_pipeline.VideoContext, brief: Brief,
+    candidate: analysis_pipeline.Candidate, client: decisions.DecisionClient,
+) -> tuple[dict[str, float], float]:
     state: list[dict[str, Any]] = [{
         "type": "text",
         "text": "\n\n".join([
-            "Lecture moment brief:\n" + json.dumps(brief, ensure_ascii=False),
-            "Transcript window:\n" + str(moment.get("context") or ""),
-            str(moment.get("difficulty") or ""),
+            "Lecture moment brief:\n" + json.dumps(brief.to_dict(), ensure_ascii=False),
+            "Transcript window:\n" + candidate.context,
+            candidate.difficulty,
             "Widget spec:\n" + json.dumps(candidate.spec, ensure_ascii=False),
         ]),
     }]
     try:
-        state.append(decisions.image_block(_frame_path(context, frame), max_px=512))
+        state.append(decisions.image_block(_frame_path(context, candidate.frame), max_px=512))
     except Exception:
         pass
     answers = client.ask(state, _review_questions())
-    correct = answers.get("correct")
-    useful = answers.get("useful")
-    grounded = answers.get("grounded")
-    bounds = answers.get("bounds")
-    difficulty = answers.get("difficulty")
-    faithful = answers.get("faithful")
-    copy_ok = answers.get("copy")
-    interactive = answers.get("interactive")
-    correct_level = correct.expected_level() if correct else 0.0
-    useful_level = useful.expected_level() if useful else 0.0
     probs = {
-        "correct": round(correct_level / 4.0, 4),
-        "useful": round(useful_level / 4.0, 4),
-        "grounded": round(grounded.noul if grounded else 0.0, 4),
-        "bounds": round(bounds.noul if bounds else 0.0, 4),
-        "difficulty": round(difficulty.noul if difficulty else 0.0, 4),
-        "faithful": round(faithful.noul if faithful else 0.0, 4),
-        "copy": round(copy_ok.noul if copy_ok else 0.0, 4),
-        "interactive": round(interactive.noul if interactive else 0.0, 4),
+        "correct": round(answers.fraction("correct"), 4),
+        "useful": round(answers.fraction("useful"), 4),
+        "grounded": round(answers.noul("grounded"), 4),
+        "bounds": round(answers.noul("bounds"), 4),
+        "difficulty": round(answers.noul("difficulty"), 4),
+        "faithful": round(answers.noul("faithful"), 4),
+        "copy": round(answers.noul("copy"), 4),
+        "interactive": round(answers.noul("interactive"), 4),
     }
     score = round(0.30 * probs["useful"] + 0.25 * probs["correct"]
                   + 0.10 * probs["grounded"] + 0.10 * probs["bounds"]
                   + 0.10 * probs["faithful"] + 0.05 * probs["difficulty"]
                   + 0.05 * probs["copy"] + 0.05 * probs["interactive"], 4)
     return probs, score
+
+
+def _review_passes(probs: Mapping[str, float], score: float) -> bool:
+    return (
+        score >= 0.68 and probs["grounded"] >= 0.6 and probs["bounds"] >= 0.6
+        and probs["difficulty"] >= 0.6 and probs["faithful"] >= 0.6
+        and probs["copy"] >= 0.6 and probs["interactive"] >= 0.6
+        and probs["useful"] >= 0.5
+    )
 
 
 def _review_feedback(probs: Mapping[str, float]) -> list[str]:
@@ -911,24 +1072,18 @@ def _review_feedback(probs: Mapping[str, float]) -> list[str]:
 
 
 def _maybe_review_repair(
-    context: analysis_pipeline.VideoContext, moment: Mapping[str, Any],
-    brief: Mapping[str, Any], approach: Mapping[str, Any], candidate: analysis_pipeline.Candidate,
-    existing: Sequence[Mapping[str, Any]], backend: Any,
+    context: analysis_pipeline.VideoContext, brief: Brief, approach: Approach,
+    candidate: analysis_pipeline.Candidate, backend: Any,
     client: decisions.DecisionClient | None, config: StagedConfig,
 ) -> tuple[analysis_pipeline.Candidate, dict[str, Any]]:
     if client is None or not client.available:
         return candidate, {}
     try:
-        probs, score = _decision_review(context, moment, brief, candidate, client)
+        probs, score = _decision_review(context, brief, candidate, client)
     except decisions.DecisionUnavailable as error:
         return candidate, {"error": str(error)}
     info: dict[str, Any] = {"probs": probs, "score": score}
-    passes = (
-        score >= 0.68 and probs["grounded"] >= 0.6 and probs["bounds"] >= 0.6
-        and probs["difficulty"] >= 0.6 and probs["faithful"] >= 0.6
-        and probs["copy"] >= 0.6 and probs["interactive"] >= 0.6
-        and probs["useful"] >= 0.5
-    )
+    passes = _review_passes(probs, score)
     info["passes"] = passes
     if passes:
         return candidate, info
@@ -940,10 +1095,10 @@ def _maybe_review_repair(
             "Improve this widget spec based on the review. Keep what works, fix every "
             "flagged problem, and return the complete replacement concept spec JSON only.",
             "Review feedback:\n" + "\n".join(feedback),
-            "Grounded brief:\n" + json.dumps(brief, ensure_ascii=False),
-            "Chosen approach:\n" + json.dumps(approach, ensure_ascii=False),
-            "Transcript window:\n" + str(moment.get("context") or ""),
-            str(moment.get("difficulty") or ""),
+            "Grounded brief:\n" + json.dumps(brief.to_dict(), ensure_ascii=False),
+            "Chosen approach:\n" + json.dumps(approach.to_dict(), ensure_ascii=False),
+            "Transcript window:\n" + candidate.context,
+            candidate.difficulty,
             "Current spec:\n" + json.dumps(candidate.spec, ensure_ascii=False),
         ])
         try:
@@ -967,7 +1122,7 @@ def _maybe_review_repair(
             })
             continue
         try:
-            new_probs, new_score = _decision_review(context, moment, brief, trial, client)
+            new_probs, new_score = _decision_review(context, brief, trial, client)
         except decisions.DecisionUnavailable as error:
             info.setdefault("repair_errors", []).append(str(error)[:160])
             break
@@ -976,85 +1131,67 @@ def _maybe_review_repair(
             "round": round_number, "accepted": improved,
             "old_score": score, "new_score": new_score,
         })
-        if improved:
-            candidate = trial
-            probs, score = new_probs, new_score
-            info["probs"], info["score"] = probs, score
-            info["passes"] = (
-                score >= 0.68 and probs["grounded"] >= 0.6 and probs["bounds"] >= 0.6
-                and probs["difficulty"] >= 0.6 and probs["faithful"] >= 0.6
-                and probs["copy"] >= 0.6 and probs["interactive"] >= 0.6
-                and probs["useful"] >= 0.5
-            )
-            feedback = [] if info["passes"] else _review_feedback(probs)
-            if not feedback:
-                break
-        else:
+        if not improved:
+            break
+        candidate = trial
+        probs, score = new_probs, new_score
+        info["probs"], info["score"] = probs, score
+        info["passes"] = _review_passes(probs, score)
+        feedback = [] if info["passes"] else _review_feedback(probs)
+        if not feedback:
             break
     return candidate, info
 
 
 def _duel_choice(
-    context: analysis_pipeline.VideoContext, moment: Mapping[str, Any],
-    brief: Mapping[str, Any], left: analysis_pipeline.Candidate,
-    right: analysis_pipeline.Candidate, client: decisions.DecisionClient,
+    context: analysis_pipeline.VideoContext, brief: Brief,
+    left: analysis_pipeline.Candidate, right: analysis_pipeline.Candidate,
+    client: decisions.DecisionClient,
 ) -> tuple[int, dict[str, Any]]:
     state: list[dict[str, Any]] = [{
         "type": "text",
         "text": (
             "Compare two candidate educational widgets for this lecture moment and choose "
             "the one that better teaches the concept while staying grounded.\n\n"
-            "Brief:\n" + json.dumps(brief, ensure_ascii=False)
-            + "\n\nTranscript:\n" + str(moment.get("context") or "")
+            "Brief:\n" + json.dumps(brief.to_dict(), ensure_ascii=False)
+            + "\n\nTranscript:\n" + left.context
             + "\n\nWidget A:\n" + json.dumps(left.spec, ensure_ascii=False)
             + "\n\nWidget B:\n" + json.dumps(right.spec, ensure_ascii=False)
         ),
     }]
-    frame = moment.get("frame")
-    if frame is not None:
-        try:
-            state.append(decisions.image_block(_frame_path(context, frame), max_px=512))
-        except Exception:
-            pass
-    questions: dict[str, dict[str, Any]] = {
+    try:
+        state.append(decisions.image_block(_frame_path(context, left.frame), max_px=512))
+    except Exception:
+        pass
+    questions: dict[str, decisions.Question] = {
         "pick": decisions.choice(
-            "Which widget is better overall?",
+            "Which widget is better overall, Widget A or Widget B?",
             {"a": "Widget A", "b": "Widget B"}),
     }
-    for label, candidate in (("a", left), ("b", right)):
-        questions[f"{label}_useful"] = _review_questions()["useful"]
-        questions[f"{label}_grounded"] = _review_questions()["grounded"]
-        questions[f"{label}_faithful"] = _review_questions()["faithful"]
-        questions[f"{label}_correct"] = _review_questions()["correct"]
+    for label, subject in (("a", "Widget A"), ("b", "Widget B")):
+        named = _review_questions(subject)
+        for criterion in ("useful", "grounded", "faithful", "correct"):
+            questions[f"{label}_{criterion}"] = named[criterion]
     answers = client.ask(state, questions)
-    pick = answers.get("pick")
-    choice = pick.choice() if pick is not None else ""
+    choice = answers.choice("pick")
     if choice not in ("a", "b"):
         scores: list[tuple[float, int]] = []
         for position, label in enumerate(("a", "b")):
-            useful = answers.get(f"{label}_useful")
-            grounded = answers.get(f"{label}_grounded")
-            faithful = answers.get(f"{label}_faithful")
-            correct = answers.get(f"{label}_correct")
-            score = (0.4 * (useful.expected_level() / 4.0 if useful else 0.0)
-                     + 0.3 * (correct.expected_level() / 4.0 if correct else 0.0)
-                     + 0.2 * (grounded.noul if grounded else 0.0)
-                     + 0.1 * (faithful.noul if faithful else 0.0))
+            score = (0.4 * answers.fraction(f"{label}_useful")
+                     + 0.3 * answers.fraction(f"{label}_correct")
+                     + 0.2 * answers.noul(f"{label}_grounded")
+                     + 0.1 * answers.noul(f"{label}_faithful"))
             scores.append((score, position))
-        winner = max(scores, key=lambda item: item[0])[1] if scores else 0
+        winner = max(scores, key=lambda item: item[0])[1]
     else:
         winner = 0 if choice == "a" else 1
     detail: dict[str, Any] = {"pick": choice, "winner": "a" if winner == 0 else "b"}
     for label in ("a", "b"):
         detail[label] = {
-            "useful": round(answers[f"{label}_useful"].expected_level(), 3)
-            if f"{label}_useful" in answers else None,
-            "correct": round(answers[f"{label}_correct"].expected_level(), 3)
-            if f"{label}_correct" in answers else None,
-            "grounded": round(answers[f"{label}_grounded"].noul, 4)
-            if f"{label}_grounded" in answers else None,
-            "faithful": round(answers[f"{label}_faithful"].noul, 4)
-            if f"{label}_faithful" in answers else None,
+            "useful": round(answers.fraction(f"{label}_useful"), 4),
+            "correct": round(answers.fraction(f"{label}_correct"), 4),
+            "grounded": round(answers.noul(f"{label}_grounded"), 4),
+            "faithful": round(answers.noul(f"{label}_faithful"), 4),
         }
     return winner, detail
 
@@ -1065,8 +1202,8 @@ def generate_staged_candidates(
 ) -> StagedResult:
     warnings: list[str] = []
     started = time.perf_counter()
-    planned = _plan_moments(context, backends, config, warnings=warnings)
-    ranked = _rank_moments(context, planned, backends, config, warnings=warnings)
+    planned = _plan_moments(context, backends, config, warnings)
+    ranked = _rank_moments(context, planned, backends, config, warnings)
     metadata: dict[str, Any] = {
         "prompt_version": PROMPT_VERSION,
         "models": {
@@ -1084,53 +1221,57 @@ def generate_staged_candidates(
             "decision_review": bool(config.use_decision_review),
             "decision_duel": bool(config.use_decision_duel),
         },
+        "budget": {
+            "candidate_moments": config.candidate_moments,
+            "max_moments": config.moment_limit,
+            "deadline_s": config.deadline_s,
+        },
         "warnings": warnings,
-        "moments": [{
-            "index": moment.get("index"),
-            "start": moment["start"], "end": moment["end"], "label": moment["label"],
-            "claim": moment["claim"], "frame": (moment.get("frame") or {}).get("file"),
-            "score": moment.get("score"), "decision": moment.get("decision"),
-        } for moment in ranked],
+        "moments": [moment.report() for moment in ranked],
         "stage_log": [],
     }
     candidates: list[analysis_pipeline.Candidate] = []
     used_frames: set[str] = set()
-    for moment in ranked:
+    processed = 0
+    stop_reason = "moments_exhausted"
+    budget = ranked[:config.moment_limit]
+    for position, moment in enumerate(budget):
         if len(candidates) >= config.min_widgets:
+            stop_reason = "min_widgets"
             break
-        frame = moment.get("frame")
+        if processed > 0 and config.deadline_s > 0 \
+                and time.perf_counter() - started >= config.deadline_s:
+            stop_reason = "deadline"
+            warnings.append(
+                f"deadline {config.deadline_s:.0f}s reached after {processed} moments "
+                f"({len(candidates)}/{config.min_widgets} widgets)")
+            break
+        processed += 1
+        frame = moment.frame
         if frame is None:
             continue
-        if str(frame.get("file")) in used_frames and len(ranked) > config.min_widgets:
+        # Reusing a frame is only worth skipping while the moments left can still cover
+        # the widgets still missing.
+        still_needed = config.min_widgets - len(candidates)
+        if str(frame.get("file")) in used_frames and len(budget) - position - 1 >= still_needed:
             continue
         moment_started = time.perf_counter()
         brief_started = time.perf_counter()
-        brief = _extract_brief(context, moment, backends, config, warnings=warnings)
+        brief = _extract_brief(context, moment, backends, config, warnings)
         brief_ms = int((time.perf_counter() - brief_started) * 1000)
-        if not brief.get("manipulable", True):
+        if not brief.manipulable:
             metadata["stage_log"].append({
-                "start": moment["start"], "stage": "brief", "skipped": "not manipulable"})
+                "start": moment.start, "stage": "brief", "skipped": "not manipulable"})
             continue
         design_started = time.perf_counter()
         approaches, selection = _design_approaches(
-            moment, brief, backends, config, warnings=warnings)
+            moment, brief, backends, config, warnings)
         design_ms = int((time.perf_counter() - design_started) * 1000)
-        chosen = int(selection.get("chosen") or 0)
-        approach = approaches[min(chosen, len(approaches) - 1)]
-        existing: list[dict[str, Any]] = []
-        for item in candidates:
-            spec = item.spec
-            if isinstance(spec, dict):
-                existing.append({
-                    "widget": spec.get("widget"),
-                    "title": spec.get("title"),
-                    "summary": spec.get("explanation"),
-                    "time": spec.get("time"),
-                })
+        approach = approaches[min(selection.chosen, len(approaches) - 1)]
+        existing = analysis_pipeline.existing_widgets(candidates)
         author_started = time.perf_counter()
         candidate, author_info = _author_spec(
-            context, moment, brief, approach, existing, backends.author, config,
-            "staged")
+            context, moment, brief, approach, existing, backends.author, config, "staged")
         author_ms = int((time.perf_counter() - author_started) * 1000)
         duel_info: dict[str, Any] = {}
         if candidate is not None and config.use_decision_duel and backends.alt_author is not None:
@@ -1141,8 +1282,7 @@ def generate_staged_candidates(
                     and backends.decision.available:
                 try:
                     winner, duel_info = _duel_choice(
-                        context, moment, brief, candidate, alt_candidate,
-                        backends.decision)
+                        context, brief, candidate, alt_candidate, backends.decision)
                     if winner == 1:
                         alt_candidate.source = "staged_duel_alt"
                         candidate = alt_candidate
@@ -1153,10 +1293,9 @@ def generate_staged_candidates(
         review_info: dict[str, Any] = {}
         review_started = time.perf_counter()
         if candidate is not None:
-            client = (backends.decision if config.use_decision_review else None)
+            client = backends.decision if config.use_decision_review else None
             candidate, review_info = _maybe_review_repair(
-                context, moment, brief, approach, candidate, existing,
-                backends.author, client, config)
+                context, brief, approach, candidate, backends.author, client, config)
         review_ms = int((time.perf_counter() - review_started) * 1000)
         accepted = candidate is not None
         if accepted and isinstance(candidate.spec, dict):
@@ -1169,16 +1308,16 @@ def generate_staged_candidates(
             if duplicate is not None:
                 accepted = False
                 author_info["duplicate"] = True
-        entry: dict[str, Any] = {
-            "start": moment["start"],
-            "end": moment["end"],
-            "label": moment["label"],
-            "frame": frame.get("file"),
-            "rank_score": moment.get("score"),
-            "decision_rank": moment.get("decision"),
-            "brief": brief,
-            "approach": approach,
-            "approach_selection": selection,
+        metadata["stage_log"].append({
+            "start": moment.start,
+            "end": moment.end,
+            "label": moment.label,
+            "frame": (candidate.frame if candidate is not None else frame).get("file"),
+            "rank_score": moment.score,
+            "decision_rank": moment.decision,
+            "brief": brief.to_dict(),
+            "approach": approach.to_dict(),
+            "approach_selection": selection.to_dict(),
             "author": author_info,
             "review": review_info,
             "duel": duel_info or None,
@@ -1188,18 +1327,46 @@ def generate_staged_candidates(
                 "author": author_ms, "review": review_ms,
                 "total": int((time.perf_counter() - moment_started) * 1000),
             },
-            "elapsed_ms": int((time.perf_counter() - moment_started) * 1000),
-        }
-        metadata["stage_log"].append(entry)
+        })
         if accepted and candidate is not None and isinstance(candidate.spec, dict):
             candidates.append(candidate)
-            used_frames.add(str(frame.get("file")))
+            used_frames.add(str(candidate.frame.get("file")))
+    if stop_reason == "moments_exhausted" and len(candidates) < config.min_widgets \
+            and len(ranked) > config.moment_limit:
+        stop_reason = "moment_budget"
+        warnings.append(
+            f"moment budget {config.moment_limit} reached with "
+            f"{len(candidates)}/{config.min_widgets} widgets")
     metadata["warnings"] = warnings
     metadata["counts"] = {
-        "planned": len(planned), "ranked": len(ranked), "accepted": len(candidates),
+        "planned": len(planned), "ranked": len(ranked),
+        "processed": processed, "accepted": len(candidates),
+        "stop_reason": stop_reason,
     }
     metadata["elapsed_ms"] = int((time.perf_counter() - started) * 1000)
     return StagedResult(candidates=candidates, metadata=metadata)
+
+
+def _bounded_budget(config: StagedConfig, limit: int) -> StagedConfig:
+    """Map the one-shot frame `limit` onto the staged moment budget."""
+    if limit <= 0:
+        return config
+    return replace(
+        config,
+        candidate_moments=max(1, min(config.candidate_moments, limit)),
+        max_moments=max(1, min(config.moment_limit, limit)),
+    )
+
+
+def resolve_staged_config(
+    pipeline_config: analysis_pipeline.PipelineConfig,
+    config: StagedConfig | None = None,
+) -> StagedConfig:
+    if config is None:
+        config = StagedConfig.from_env(StagedConfig(
+            min_widgets=pipeline_config.min_widgets,
+            max_px=pipeline_config.max_px or 768))
+    return _bounded_budget(config, pipeline_config.limit)
 
 
 def run_staged_pipeline(
@@ -1213,19 +1380,15 @@ def run_staged_pipeline(
     genre: str | None = None,
 ) -> dict[str, Any]:
     base = Path(data_dir)
+    # Staged generation always spends on the OpenCode cloud route, whatever `backends`
+    # says, so the guard lives here where no library caller can skip it.
+    analyze.require_cloud_allowed("openrouter")
     if pipeline_config is None:
         pipeline_config = analysis_pipeline.config_from_env(
             video_id, base, backend_name="openrouter", genre=genre or "auto")
-    cfg = config or StagedConfig(
-        min_widgets=pipeline_config.min_widgets,
-        max_px=pipeline_config.max_px or 768)
+    cfg = resolve_staged_config(pipeline_config, config)
     pipeline_config = replace(
-        pipeline_config,
-        repair_rounds=0,
-        judge_repair_rounds=pipeline_config.judge_repair_rounds,
-        min_widgets=cfg.min_widgets,
-        score=pipeline_config.score,
-    )
+        pipeline_config, repair_rounds=0, min_widgets=cfg.min_widgets)
     if pipeline_config.genre == "auto" and genre is not None:
         pipeline_config = replace(pipeline_config, genre=genre)
     context, readiness = analysis_pipeline.prepare_analysis_inputs(
@@ -1249,19 +1412,36 @@ def run_staged_pipeline(
     return outcome
 
 
+def _cli_overrides(args: argparse.Namespace) -> dict[str, Any]:
+    pairs = (
+        ("min_widgets", args.min_widgets),
+        ("candidate_moments", args.candidate_moments),
+        ("planner_model", args.planner_model),
+        ("vision_model", args.vision_model),
+        ("designer_model", args.designer_model),
+        ("author_model", args.author_model),
+        ("alt_author_model", args.alt_author_model or None),
+        ("reasoning_effort", args.reasoning_effort),
+        ("max_px", args.max_px),
+        ("deadline_s", args.deadline_s),
+    )
+    return {name: value for name, value in pairs if value is not None}
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python -m agent.staged_pipeline")
     parser.add_argument("--video", required=True)
     parser.add_argument("--data", default="data")
-    parser.add_argument("--min-widgets", type=int, default=5)
-    parser.add_argument("--candidate-moments", type=int, default=12)
-    parser.add_argument("--planner-model", default="glm-5.3")
-    parser.add_argument("--vision-model", default="glm-5.3-flash")
-    parser.add_argument("--designer-model", default="glm-5.3")
-    parser.add_argument("--author-model", default=analyze.OPENCODE_COMPLEX_MODEL)
-    parser.add_argument("--alt-author-model", default="")
-    parser.add_argument("--reasoning-effort", default="low")
-    parser.add_argument("--max-px", type=int, default=768)
+    parser.add_argument("--min-widgets", type=int, default=None)
+    parser.add_argument("--candidate-moments", type=int, default=None)
+    parser.add_argument("--planner-model", default=None)
+    parser.add_argument("--vision-model", default=None)
+    parser.add_argument("--designer-model", default=None)
+    parser.add_argument("--author-model", default=None)
+    parser.add_argument("--alt-author-model", default=None)
+    parser.add_argument("--reasoning-effort", default=None)
+    parser.add_argument("--max-px", type=int, default=None)
+    parser.add_argument("--deadline-s", type=float, default=None)
     parser.add_argument("--no-decision-rank", action="store_true")
     parser.add_argument("--no-decision-approach", action="store_true")
     parser.add_argument("--no-decision-review", action="store_true")
@@ -1269,16 +1449,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--judge-repair-rounds", type=int, default=None)
     parser.add_argument("--genre", default="auto")
     args = parser.parse_args(argv)
-    cfg = StagedConfig(
-        min_widgets=args.min_widgets,
-        candidate_moments=args.candidate_moments,
-        planner_model=args.planner_model,
-        vision_model=args.vision_model,
-        designer_model=args.designer_model,
-        author_model=args.author_model,
-        alt_author_model=args.alt_author_model or None,
-        reasoning_effort=args.reasoning_effort,
-        max_px=args.max_px or None,
+    cfg = replace(
+        StagedConfig.from_env(),
+        **_cli_overrides(args),
         use_decision_ranking=not args.no_decision_rank,
         use_decision_approach=not args.no_decision_approach,
         use_decision_review=not args.no_decision_review,
