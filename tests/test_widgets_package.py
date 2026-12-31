@@ -50,7 +50,7 @@ EXPECTED_WIDGET_PROMPT = """\
   highlight: {row,col} of the focal cell}. Use the ACTUAL text/numbers in the frame."""
 
 EXPECTED_ENUM = ['matrix_mul', 'attention', 'softmax', 'function_plot', 'notebook', 'spreadsheet', 'none']
-EXPECTED_PROMPT_HASH = 'cde9a115f36a'
+EXPECTED_PROMPT_HASH = '415a9a4d5e42'
 
 
 def _module(name: str) -> Any:
