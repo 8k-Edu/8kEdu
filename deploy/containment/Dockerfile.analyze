@@ -9,5 +9,5 @@ WORKDIR /sandbox
 COPY analyze.py siwc.py ./
 RUN mkdir -p agent
 COPY agent/free_models.py agent/free_models.py
-COPY agent/contracts.py agent/widget_checks.py agent/analysis_pipeline.py agent/video_page.py agent/_paths.py agent/redact.py agent/bf16.py agent/
+COPY agent/contracts.py agent/widget_checks.py agent/analysis_pipeline.py agent/staged_pipeline.py agent/decisions.py agent/catalog_meta.py agent/video_page.py agent/_paths.py agent/redact.py agent/bf16.py agent/
 ENTRYPOINT ["python", "analyze.py"]

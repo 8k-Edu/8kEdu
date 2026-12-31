@@ -101,6 +101,8 @@ def test_reasoner_image_ships_every_local_import():
     dockerfile = (CONTAINMENT / "Dockerfile.analyze").read_text()
     assert "COPY analyze.py siwc.py" in dockerfile
     assert "agent/bf16.py" in dockerfile
+    assert "agent/staged_pipeline.py" in dockerfile
+    assert "agent/decisions.py" in dockerfile
     assert "import siwc" in (ROOT / "analyze.py").read_text()
 
 

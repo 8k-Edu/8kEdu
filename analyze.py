@@ -1542,6 +1542,7 @@ def main() -> None:
                     help="do not add warm target specs to recursive memory")
     ap.add_argument("--exploration-rate", type=float, default=0.125)
     ap.add_argument("--max-px", type=int, default=0)
+    ap.add_argument("--mode", choices=["auto", "staged", "one_shot"], default=None)
     args = ap.parse_args()
 
     from agent import analysis_pipeline, video_page
@@ -1557,6 +1558,28 @@ def main() -> None:
 
     config = analysis_pipeline.config_from_env(
         video_id, base_data, backend_name=args.backend, genre=args.genre)
+    if args.mode is not None:
+        config = replace(config, mode=args.mode)
+    if analysis_pipeline.resolve_analysis_mode(config, backend_name=args.backend) == "staged":
+        from agent import staged_pipeline
+        score_enabled = (
+            args.out_name == "concepts.json" and bool(args.video)
+            and video_page.is_video_id(args.video))
+        final_config = replace(
+            config, out_name=args.out_name, score=score_enabled,
+            max_px=int(args.max_px) or config.max_px)
+        outcome = staged_pipeline.run_staged_pipeline(
+            video_id, data_dir=base_data, pipeline_config=final_config,
+            genre=args.genre)
+        if outcome.get("status") == "inputs_invalid":
+            readiness = (outcome.get("report") or {}).get("input_readiness") or {}
+            print(f"[analyze] analysis inputs not ready for {video_id}: "
+                  f"{', '.join(str(code) for code in readiness.get('error_codes', []))}")
+            raise SystemExit(2)
+        merged = outcome["specs"]
+        print(f"[analyze] staged pipeline: {outcome.get('status')} · {len(merged)} widgets")
+        print(f"done: {len(merged)} concepts (staged) → {data}/{args.out_name}")
+        return
     context, readiness = analysis_pipeline.prepare_analysis_inputs(
         video_id, base_data, skip_readiness=config.skip_readiness)
     if context is None:

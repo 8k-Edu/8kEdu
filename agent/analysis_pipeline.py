@@ -27,6 +27,7 @@ from agent.contracts import (
 
 
 DEFAULT_RUBRIC_VERSION = "edu-meter-v1"
+ANALYSIS_MODES = ("auto", "staged", "one_shot")
 VIDEO_ID_RE = re.compile(r"^[A-Za-z0-9_-]{11}$")
 
 
@@ -51,6 +52,7 @@ class PipelineConfig:
     concurrency: int = 1
     prompt_system: str | None = None
     write_db: bool = True
+    mode: str = "auto"
 
 
 @dataclass
@@ -120,7 +122,23 @@ def config_from_env(
         score=not _env_bool("KEDU_ANALYSIS_SKIP_JUDGE"),
         judge_max_widget_repairs=_env_int("KEDU_ANALYSIS_JUDGE_MAX_WIDGET_REPAIRS", 4),
         write_db=_env_bool("KEDU_ANALYSIS_WRITE_DB", True),
+        mode=analysis_mode_from_env(),
     )
+
+
+def analysis_mode_from_env() -> str:
+    raw = os.environ.get("KEDU_ANALYSIS_MODE", "auto").strip().lower()
+    return raw if raw in ANALYSIS_MODES else "auto"
+
+
+def resolve_analysis_mode(config: PipelineConfig, *, backend_name: str | None = None) -> str:
+    mode = config.mode.strip().lower()
+    if mode in ("staged", "one_shot"):
+        return mode
+    name = backend_name or config.backend_name
+    if name == "openrouter" and analyze.opencode_configured():
+        return "staged"
+    return "one_shot"
 
 
 def _now() -> str:
@@ -1381,6 +1399,11 @@ def run_analysis_pipeline(
             genre=genre if genre is not None else "auto")
     elif genre is not None and config.genre != genre:
         config = replace(config, genre=genre)
+    if resolve_analysis_mode(config, backend_name=backend_name) == "staged":
+        from agent import staged_pipeline
+        return staged_pipeline.run_staged_pipeline(
+            video_id, data_dir=base, pipeline_config=config,
+            judge=judge, genre=genre)
     ready_context, readiness = prepare_analysis_inputs(
         video_id, base, skip_readiness=config.skip_readiness)
     if ready_context is None:
@@ -1532,6 +1555,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--target-score", type=int, default=None)
     parser.add_argument("--no-judge", action="store_true")
     parser.add_argument("--skip-readiness", action="store_true")
+    parser.add_argument("--mode", choices=ANALYSIS_MODES, default=None)
     args = parser.parse_args(argv)
     video_ids = [item for item in args.video if item.strip()]
     if args.manifest:
@@ -1556,6 +1580,8 @@ def main(argv: list[str] | None = None) -> int:
         overrides["min_widgets"] = max(0, args.min_widgets)
     if args.target_score is not None:
         overrides["target_score"] = max(0, args.target_score)
+    if args.mode is not None:
+        overrides["mode"] = args.mode
     if len(video_ids) == 1:
         config = config_from_env(
             video_ids[0], args.data, backend_name=args.backend, genre=args.genre)

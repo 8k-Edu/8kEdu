@@ -1212,11 +1212,13 @@ def run_staged_pipeline(
     judge: Any | None = None,
     genre: str | None = None,
 ) -> dict[str, Any]:
-    cfg = config or StagedConfig()
     base = Path(data_dir)
     if pipeline_config is None:
         pipeline_config = analysis_pipeline.config_from_env(
             video_id, base, backend_name="openrouter", genre=genre or "auto")
+    cfg = config or StagedConfig(
+        min_widgets=pipeline_config.min_widgets,
+        max_px=pipeline_config.max_px or 768)
     pipeline_config = replace(
         pipeline_config,
         repair_rounds=0,
@@ -1264,7 +1266,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--no-decision-approach", action="store_true")
     parser.add_argument("--no-decision-review", action="store_true")
     parser.add_argument("--decision-duel", action="store_true")
-    parser.add_argument("--judge-repair-rounds", type=int, default=0)
+    parser.add_argument("--judge-repair-rounds", type=int, default=None)
     parser.add_argument("--genre", default="auto")
     args = parser.parse_args(argv)
     cfg = StagedConfig(
@@ -1282,10 +1284,11 @@ def main(argv: list[str] | None = None) -> int:
         use_decision_review=not args.no_decision_review,
         use_decision_duel=args.decision_duel,
     )
-    pipeline_config = replace(
-        analysis_pipeline.config_from_env(
-            args.video, args.data, backend_name="openrouter", genre=args.genre),
-        judge_repair_rounds=max(0, args.judge_repair_rounds))
+    pipeline_config = analysis_pipeline.config_from_env(
+        args.video, args.data, backend_name="openrouter", genre=args.genre)
+    if args.judge_repair_rounds is not None:
+        pipeline_config = replace(
+            pipeline_config, judge_repair_rounds=max(0, args.judge_repair_rounds))
     outcome = run_staged_pipeline(
         args.video, data_dir=args.data, config=cfg,
         pipeline_config=pipeline_config, genre=args.genre)
