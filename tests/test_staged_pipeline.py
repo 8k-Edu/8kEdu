@@ -34,7 +34,7 @@ class FakeDecision:
         self.overrides = overrides or {}
         self.calls: list[dict[str, Any]] = []
 
-    def ask(self, state: Any, questions: dict[str, dict[str, Any]], **kwargs: Any):
+    def ask(self, state: Any, questions: dict[str, decisions.Question], **kwargs: Any):
         self.calls.append({"state": state, "questions": dict(questions)})
         answers: dict[str, decisions.DecisionAnswer] = {}
         for name, question in questions.items():
@@ -51,7 +51,7 @@ class FakeDecision:
                 raw = {"type": "choice", "choice": key}
             answers[name] = decisions.DecisionAnswer(
                 kind=str(raw.get("type") or question["type"]), raw=raw)
-        return answers
+        return decisions.DecisionAnswers(questions, answers)
 
 
 class ScriptedBackend:
@@ -124,14 +124,17 @@ def _approaches_payload() -> dict[str, Any]:
     ]}
 
 
-def _backends(planner: dict[str, Any], vision: dict[str, Any],
-              designer: dict[str, Any], author: list[dict[str, Any]],
-              decision: FakeDecision | None) -> staged_pipeline.StageBackends:
+def _backends(
+    planner: dict[str, Any], vision: dict[str, Any], designer: dict[str, Any],
+    author: list[dict[str, Any]], decision: FakeDecision | None, *,
+    alt_author: list[dict[str, Any]] | None = None,
+) -> staged_pipeline.StageBackends:
     return staged_pipeline.StageBackends(
         planner=ScriptedBackend([planner]),
         vision=ScriptedBackend([vision]),
         designer=ScriptedBackend([designer]),
         author=ScriptedBackend(author),
+        alt_author=(ScriptedBackend(alt_author) if alt_author is not None else None),
         decision=cast(Any, decision),
     )
 
@@ -381,8 +384,81 @@ def test_placement_moves_frame_and_reviews_against_the_new_window(monkeypatch, t
     candidate = result.candidates[0]
     assert candidate.frame["time"] == FRAME_TIME
     assert "Growth depends on the rate." in candidate.context
+    assert result.metadata["stage_log"][0]["frame"] == "f_000045.jpg"
     review_states = [call["state"] for call in decision.calls
                      if "correct" in call["questions"]]
     assert len(review_states) == 1
     assert "Growth depends on the rate." in json.dumps(review_states[0], default=str)
+
+
+def test_frame_reuse_is_skipped_only_while_other_moments_cover_the_widgets(
+    monkeypatch, tmp_path,
+):
+    monkeypatch.setattr(decisions, "image_block", _text_image_block)
+    context = _context(tmp_path)
+    planner = {"moments": [
+        {"start": 40.0, "end": 50.0, "label": "rates", "claim": "The rate doubles growth.",
+         "why_interactive": "rate changes output", "suggested_interaction": "slider"},
+        {"start": 55.0, "end": 60.0, "label": "softmax again",
+         "claim": "Softmax turns logits into probabilities.",
+         "why_interactive": "temperature changes probabilities",
+         "suggested_interaction": "dial"},
+        {"start": 95.0, "end": 110.0, "label": "softmax",
+         "claim": "Softmax turns logits into probabilities.",
+         "why_interactive": "temperature changes probabilities",
+         "suggested_interaction": "dial"},
+    ]}
+    softmax = {
+        "has_concept": True, "widget": "softmax", "title": "Softmax",
+        "explanation": "Softmax turns logits into probabilities.",
+        "params": {"logits": [1.0, 2.0], "temperature": 1.0},
+    }
+    backends = _backends(
+        planner,
+        {"claim": "The rate doubles growth.", "frame_visual": "graph",
+         "numbers": [], "bounds": [], "terms_introduced": [], "what_not_to_invent": [],
+         "best_interaction": "slider"},
+        _approaches_payload(),
+        [_spec("Growth rate"), softmax],
+        None,
+    )
+    config = staged_pipeline.StagedConfig(
+        min_widgets=2, candidate_moments=3, max_moments=2, use_decision_ranking=False,
+        use_decision_approach=False, use_decision_review=False, max_repairs=0)
+    result = staged_pipeline.generate_staged_candidates(context, backends, config)
+    assert [candidate.frame["file"] for candidate in result.candidates] == [
+        "f_000045.jpg", "f_000120.jpg"]
+
+
+def test_duel_questions_name_widget_a_and_widget_b(monkeypatch, tmp_path):
+    monkeypatch.setattr(decisions, "image_block", _text_image_block)
+    context = _context(tmp_path)
+    decision = FakeDecision({"pick": {"type": "choice", "choice": "b"}})
+    planner = {"moments": [{
+        "start": 20.0, "end": 30.0, "label": "growth",
+        "claim": "The rate doubles growth.", "why_interactive": "rate changes output",
+        "suggested_interaction": "slider"}]}
+    backends = _backends(
+        planner,
+        {"claim": "The rate doubles growth.", "frame_visual": "graph",
+         "numbers": [], "bounds": [], "terms_introduced": [], "what_not_to_invent": [],
+         "best_interaction": "slider"},
+        _approaches_payload(),
+        [_spec("Growth rate")],
+        decision,
+        alt_author=[_spec("Growth tripled", "print(rate * 3)")],
+    )
+    config = staged_pipeline.StagedConfig(
+        min_widgets=1, candidate_moments=1, use_decision_ranking=False,
+        use_decision_approach=False, use_decision_review=False, use_decision_duel=True,
+        max_repairs=0)
+    result = staged_pipeline.generate_staged_candidates(context, backends, config)
+    assert result.candidates[0].spec is not None
+    assert result.candidates[0].spec["title"] == "Growth tripled"
+    duel_questions = next(call["questions"] for call in decision.calls
+                          if "pick" in call["questions"])
+    instructions = " ".join(str(question["instructions"])
+                            for name, question in duel_questions.items() if name != "pick")
+    assert "Widget A" in instructions
+    assert "Widget B" in instructions
 

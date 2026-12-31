@@ -607,7 +607,7 @@ def _rank_moments(
                     "the lecture frame at that moment."
                 ),
             }]
-            questions: dict[str, dict[str, Any]] = {}
+            questions: dict[str, decisions.Question] = {}
             for position, moment in enumerate(ordered):
                 state.append({
                     "type": "text",
@@ -645,24 +645,18 @@ def _rank_moments(
                      "Core concept of the lecture"])
             answers = client.ask(state, questions)
             for position, moment in enumerate(ordered):
-                teach = answers.get(f"m{position}_teach")
-                visual = answers.get(f"m{position}_visual")
-                ground = answers.get(f"m{position}_ground")
-                importance = answers.get(f"m{position}_importance")
-                if teach is None or importance is None:
-                    continue
-                teach_p = teach.noul
-                visual_p = visual.noul if visual else 0.5
-                ground_p = ground.noul if ground else 0.5
-                importance_level = importance.expected_level()
+                teach_p = answers.noul(f"m{position}_teach")
+                visual_p = answers.noul(f"m{position}_visual")
+                ground_p = answers.noul(f"m{position}_ground")
+                importance = answers.fraction(f"m{position}_importance")
                 moment.score = round(
-                    teach_p * (0.35 + importance_level / 3.0) * (0.6 + 0.4 * visual_p)
+                    teach_p * (0.35 + importance) * (0.6 + 0.4 * visual_p)
                     * (0.7 + 0.3 * ground_p), 4)
                 moment.decision = {
                     "teach": round(teach_p, 4),
                     "visual": round(visual_p, 4),
                     "ground": round(ground_p, 4),
-                    "importance": round(importance_level, 3),
+                    "importance": round(importance, 3),
                     "score": moment.score,
                 }
             ordered.sort(key=lambda item: (-item.score, item.start))
@@ -777,7 +771,7 @@ def _design_approaches(
                         [item.to_dict() for item in approaches], ensure_ascii=False)
                 ),
             }]
-            questions: dict[str, dict[str, Any]] = {}
+            questions: dict[str, decisions.Question] = {}
             criteria: dict[str, str] = {}
             for position, approach in enumerate(approaches):
                 key = f"a{position}"
@@ -812,16 +806,11 @@ def _design_approaches(
             detail: dict[str, dict[str, Any]] = {}
             for position, approach in enumerate(approaches):
                 key = f"a{position}"
-                useful = answers.get(f"{key}_useful")
-                grounded = answers.get(f"{key}_grounded")
-                fit = answers.get(f"{key}_fit")
-                faithful = answers.get(f"{key}_faithful")
-                variety = answers.get(f"{key}_variety")
-                u = useful.expected_level() / 4.0 if useful else 0.5
-                g = grounded.noul if grounded else 0.5
-                f = fit.noul if fit else 0.5
-                fa = faithful.noul if faithful else 0.5
-                v = variety.noul if variety else 0.5
+                u = answers.fraction(f"{key}_useful")
+                g = answers.noul(f"{key}_grounded")
+                f = answers.noul(f"{key}_fit")
+                fa = answers.noul(f"{key}_faithful")
+                v = answers.noul(f"{key}_variety")
                 composite = round(u * (0.4 * g + 0.3 * f + 0.3 * fa) * (0.85 + 0.15 * v), 4)
                 values.append((composite, position))
                 detail[key] = {
@@ -829,20 +818,18 @@ def _design_approaches(
                     "fit": round(f, 4), "faithful": round(fa, 4),
                     "variety": round(v, 4), "composite": composite,
                 }
-            pick = answers.get("pick")
+            choice = answers.choice("pick")
             picked = -1
-            if pick is not None:
-                choice = pick.choice()
-                if choice.startswith("a") and choice[1:].isdigit():
-                    index = int(choice[1:])
-                    if 0 <= index < len(approaches):
-                        picked = index
+            if choice.startswith("a") and choice[1:].isdigit():
+                index = int(choice[1:])
+                if 0 <= index < len(approaches):
+                    picked = index
             if picked < 0 and values:
                 picked = max(values, key=lambda item: (item[0], -item[1]))[1]
             selection.decision = detail
             if picked >= 0:
                 selection.chosen = picked
-                selection.choice = pick.choice() if pick is not None else ""
+                selection.choice = choice
         except decisions.DecisionUnavailable as error:
             warnings.append(f"decision approach selection unavailable: {error}")
     return approaches, selection
@@ -972,45 +959,45 @@ def _author_spec(
     return candidate, {"stage": "verify", "accepted": True, "attempts": attempts}
 
 
-def _review_questions() -> dict[str, dict[str, Any]]:
+def _review_questions(subject: str = "the widget") -> dict[str, decisions.Question]:
     return {
         "correct": decisions.score(
-            "Is the widget technically/mathematically correct and faithful to the "
+            f"Is {subject} technically/mathematically correct and faithful to the "
             "lecture's claim?",
             ["Incorrect", "Major errors", "Minor errors", "Mostly correct", "Correct"]),
         "useful": decisions.score(
-            "Would a learner understand the concept better by manipulating this widget "
+            f"Would a learner understand the concept better by manipulating {subject} "
             "than by reading the slide?",
             ["Hindering", "Trivial", "Serviceable", "Strong intuition",
              "Excellent, better than reading"]),
         "grounded": decisions.noul(
-            "Does the widget use only numbers, terms, and claims present in the brief, "
+            f"Does {subject} use only numbers, terms, and claims present in the brief, "
             "frame, or transcript (or plainly define any added term)?",
             "all grounded or plainly defined",
             "invents numbers, terms, visuals, or misstates the claim"),
         "bounds": decisions.noul(
-            "Does every control/output respect the numeric bounds or limits stated in the "
-            "video?",
+            f"Does every control/output in {subject} respect the numeric bounds or limits "
+            "stated in the video?",
             "consistent with the stated claim bounds",
             "contradicts a stated bound or limit"),
         "difficulty": decisions.noul(
-            "Does the widget match the difficulty and vocabulary of this transcript "
+            f"Does {subject} match the difficulty and vocabulary of this transcript "
             "section?",
             "matches the section level",
             "too advanced or introduces unexplained jargon"),
         "faithful": decisions.noul(
-            "Is the visual/calculation faithful to the frame or something the speaker "
-            "actually showed/described?",
+            f"Is the visual/calculation in {subject} faithful to the frame or something "
+            "the speaker actually showed/described?",
             "recreates or extends the lecture's visual/calculation",
             "invents an unrelated or unfaithful visualization"),
         "copy": decisions.noul(
-            "Is the title/explanation concept-focused (no widget advertising, no "
-            "self-justifying copy, no false attribution to the teacher)?",
+            f"Is the title/explanation of {subject} concept-focused (no widget "
+            "advertising, no self-justifying copy, no false attribution to the teacher)?",
             "explains the concept directly and accurately",
             "advertises the widget or misattributes the claim"),
         "interactive": decisions.noul(
-            "Do the controls produce a meaningful change that demonstrates the point "
-            "(not cosmetic, dead, or always-true)?",
+            f"Do the controls of {subject} produce a meaningful change that demonstrates "
+            "the point (not cosmetic, dead, or always-true)?",
             "meaningful change tied to the concept",
             "cosmetic, dead, decorative, or always-true control"),
     }
@@ -1034,25 +1021,15 @@ def _decision_review(
     except Exception:
         pass
     answers = client.ask(state, _review_questions())
-    correct = answers.get("correct")
-    useful = answers.get("useful")
-    grounded = answers.get("grounded")
-    bounds = answers.get("bounds")
-    difficulty = answers.get("difficulty")
-    faithful = answers.get("faithful")
-    copy_ok = answers.get("copy")
-    interactive = answers.get("interactive")
-    correct_level = correct.expected_level() if correct else 0.0
-    useful_level = useful.expected_level() if useful else 0.0
     probs = {
-        "correct": round(correct_level / 4.0, 4),
-        "useful": round(useful_level / 4.0, 4),
-        "grounded": round(grounded.noul if grounded else 0.0, 4),
-        "bounds": round(bounds.noul if bounds else 0.0, 4),
-        "difficulty": round(difficulty.noul if difficulty else 0.0, 4),
-        "faithful": round(faithful.noul if faithful else 0.0, 4),
-        "copy": round(copy_ok.noul if copy_ok else 0.0, 4),
-        "interactive": round(interactive.noul if interactive else 0.0, 4),
+        "correct": round(answers.fraction("correct"), 4),
+        "useful": round(answers.fraction("useful"), 4),
+        "grounded": round(answers.noul("grounded"), 4),
+        "bounds": round(answers.noul("bounds"), 4),
+        "difficulty": round(answers.noul("difficulty"), 4),
+        "faithful": round(answers.noul("faithful"), 4),
+        "copy": round(answers.noul("copy"), 4),
+        "interactive": round(answers.noul("interactive"), 4),
     }
     score = round(0.30 * probs["useful"] + 0.25 * probs["correct"]
                   + 0.10 * probs["grounded"] + 0.10 * probs["bounds"]
@@ -1186,62 +1163,37 @@ def _duel_choice(
         state.append(decisions.image_block(_frame_path(context, left.frame), max_px=512))
     except Exception:
         pass
-    review = _review_questions()
-    questions: dict[str, dict[str, Any]] = {
+    questions: dict[str, decisions.Question] = {
         "pick": decisions.choice(
-            "Which widget is better overall?",
+            "Which widget is better overall, Widget A or Widget B?",
             {"a": "Widget A", "b": "Widget B"}),
     }
-    for label in ("a", "b"):
+    for label, subject in (("a", "Widget A"), ("b", "Widget B")):
+        named = _review_questions(subject)
         for criterion in ("useful", "grounded", "faithful", "correct"):
-            questions[f"{label}_{criterion}"] = review[criterion]
+            questions[f"{label}_{criterion}"] = named[criterion]
     answers = client.ask(state, questions)
-    pick = answers.get("pick")
-    choice = pick.choice() if pick is not None else ""
+    choice = answers.choice("pick")
     if choice not in ("a", "b"):
         scores: list[tuple[float, int]] = []
         for position, label in enumerate(("a", "b")):
-            useful = answers.get(f"{label}_useful")
-            grounded = answers.get(f"{label}_grounded")
-            faithful = answers.get(f"{label}_faithful")
-            correct = answers.get(f"{label}_correct")
-            score = (0.4 * (useful.expected_level() / 4.0 if useful else 0.0)
-                     + 0.3 * (correct.expected_level() / 4.0 if correct else 0.0)
-                     + 0.2 * (grounded.noul if grounded else 0.0)
-                     + 0.1 * (faithful.noul if faithful else 0.0))
+            score = (0.4 * answers.fraction(f"{label}_useful")
+                     + 0.3 * answers.fraction(f"{label}_correct")
+                     + 0.2 * answers.noul(f"{label}_grounded")
+                     + 0.1 * answers.noul(f"{label}_faithful"))
             scores.append((score, position))
-        winner = max(scores, key=lambda item: item[0])[1] if scores else 0
+        winner = max(scores, key=lambda item: item[0])[1]
     else:
         winner = 0 if choice == "a" else 1
     detail: dict[str, Any] = {"pick": choice, "winner": "a" if winner == 0 else "b"}
     for label in ("a", "b"):
         detail[label] = {
-            "useful": round(answers[f"{label}_useful"].expected_level(), 3)
-            if f"{label}_useful" in answers else None,
-            "correct": round(answers[f"{label}_correct"].expected_level(), 3)
-            if f"{label}_correct" in answers else None,
-            "grounded": round(answers[f"{label}_grounded"].noul, 4)
-            if f"{label}_grounded" in answers else None,
-            "faithful": round(answers[f"{label}_faithful"].noul, 4)
-            if f"{label}_faithful" in answers else None,
+            "useful": round(answers.fraction(f"{label}_useful"), 4),
+            "correct": round(answers.fraction(f"{label}_correct"), 4),
+            "grounded": round(answers.noul(f"{label}_grounded"), 4),
+            "faithful": round(answers.noul(f"{label}_faithful"), 4),
         }
     return winner, detail
-
-
-def _existing_widgets(
-    candidates: Sequence[analysis_pipeline.Candidate],
-) -> list[dict[str, Any]]:
-    out: list[dict[str, Any]] = []
-    for item in candidates:
-        spec = item.spec
-        if isinstance(spec, dict):
-            out.append({
-                "widget": spec.get("widget"),
-                "title": spec.get("title"),
-                "summary": spec.get("explanation"),
-                "time": spec.get("time"),
-            })
-    return out
 
 
 def generate_staged_candidates(
@@ -1282,7 +1234,8 @@ def generate_staged_candidates(
     used_frames: set[str] = set()
     processed = 0
     stop_reason = "moments_exhausted"
-    for moment in ranked[:config.moment_limit]:
+    budget = ranked[:config.moment_limit]
+    for position, moment in enumerate(budget):
         if len(candidates) >= config.min_widgets:
             stop_reason = "min_widgets"
             break
@@ -1297,7 +1250,10 @@ def generate_staged_candidates(
         frame = moment.frame
         if frame is None:
             continue
-        if str(frame.get("file")) in used_frames and len(ranked) > config.min_widgets:
+        # Reusing a frame is only worth skipping while the moments left can still cover
+        # the widgets still missing.
+        still_needed = config.min_widgets - len(candidates)
+        if str(frame.get("file")) in used_frames and len(budget) - position - 1 >= still_needed:
             continue
         moment_started = time.perf_counter()
         brief_started = time.perf_counter()
@@ -1312,7 +1268,7 @@ def generate_staged_candidates(
             moment, brief, backends, config, warnings)
         design_ms = int((time.perf_counter() - design_started) * 1000)
         approach = approaches[min(selection.chosen, len(approaches) - 1)]
-        existing = _existing_widgets(candidates)
+        existing = analysis_pipeline.existing_widgets(candidates)
         author_started = time.perf_counter()
         candidate, author_info = _author_spec(
             context, moment, brief, approach, existing, backends.author, config, "staged")
@@ -1356,7 +1312,7 @@ def generate_staged_candidates(
             "start": moment.start,
             "end": moment.end,
             "label": moment.label,
-            "frame": frame.get("file"),
+            "frame": (candidate.frame if candidate is not None else frame).get("file"),
             "rank_score": moment.score,
             "decision_rank": moment.decision,
             "brief": brief.to_dict(),
@@ -1374,7 +1330,7 @@ def generate_staged_candidates(
         })
         if accepted and candidate is not None and isinstance(candidate.spec, dict):
             candidates.append(candidate)
-            used_frames.add(str(frame.get("file")))
+            used_frames.add(str(candidate.frame.get("file")))
     if stop_reason == "moments_exhausted" and len(candidates) < config.min_widgets \
             and len(ranked) > config.moment_limit:
         stop_reason = "moment_budget"
@@ -1424,6 +1380,9 @@ def run_staged_pipeline(
     genre: str | None = None,
 ) -> dict[str, Any]:
     base = Path(data_dir)
+    # Staged generation always spends on the OpenCode cloud route, whatever `backends`
+    # says, so the guard lives here where no library caller can skip it.
+    analyze.require_cloud_allowed("openrouter")
     if pipeline_config is None:
         pipeline_config = analysis_pipeline.config_from_env(
             video_id, base, backend_name="openrouter", genre=genre or "auto")

@@ -1,7 +1,6 @@
 """Typed decision calls to OpenCode Go's System One endpoint (gemini-decision-2)."""
 from __future__ import annotations
 
-import base64
 import json
 import os
 import threading
@@ -56,6 +55,11 @@ class ScoreQuestion(_Strict):
     type: Literal["score"] = "score"
     instructions: str
     criteria: list[str] = Field(min_length=1)
+
+    @property
+    def span(self) -> int:
+        """Highest level index: the denominator that turns a level into a fraction."""
+        return max(1, len(self.criteria) - 1)
 
 
 class ChoiceQuestion(_Strict):
@@ -114,9 +118,7 @@ _STATE: TypeAdapter[str | list[StateBlock]] = TypeAdapter(str | list[StateBlock]
 
 
 def image_block(frame: Path | str, max_px: int | None = 768) -> dict[str, Any]:
-    data = analyze._jpeg_bytes(Path(frame), max_px)
-    encoded = base64.standard_b64encode(data).decode()
-    return ImageBlock(image_url=ImageUrl(url=f"data:image/jpeg;base64,{encoded}")).model_dump()
+    return analyze.image_block(Path(frame), max_px)
 
 
 class SystemOneRequest(_Strict):
@@ -175,7 +177,7 @@ def _level_index(label: str) -> int | None:
 
 
 class DecisionAnswer(BaseModel):
-    """One validated answer, with the accessors the staged pipeline and judge read."""
+    """One validated answer, with the accessors the staged pipeline reads."""
 
     model_config = ConfigDict(frozen=True)
 
@@ -233,6 +235,72 @@ class DecisionAnswer(BaseModel):
         return raw.score if raw.score is not None else 0.0
 
 
+class DecisionAnswers:
+    """One request's answers, validated against the questions that asked for them.
+
+    The container is the only way to read an answer, so a missing, extra, or
+    wrong-kind answer fails here instead of silently defaulting downstream.
+    """
+
+    def __init__(self, questions: Mapping[str, Question],
+                 answers: Mapping[str, DecisionAnswer]) -> None:
+        missing = sorted(set(questions) - set(answers))
+        extra = sorted(set(answers) - set(questions))
+        if missing or extra:
+            raise DecisionUnavailable(
+                "decision answers do not match the request: "
+                f"missing={missing or 'none'} extra={extra or 'none'}")
+        for name, answer in answers.items():
+            asked = questions[name].body.type
+            if answer.kind != asked:
+                raise DecisionUnavailable(
+                    f"answer {name!r} is {answer.kind!r} but the question asks for "
+                    f"{asked!r}")
+        self._questions = dict(questions)
+        self._answers = dict(answers)
+
+    def __len__(self) -> int:
+        return len(self._answers)
+
+    def __contains__(self, name: object) -> bool:
+        return name in self._answers
+
+    def names(self) -> tuple[str, ...]:
+        return tuple(self._answers)
+
+    def noul(self, name: str) -> float:
+        return self._typed(name, "noul").noul
+
+    def level(self, name: str) -> float:
+        return self._typed(name, "score").expected_level()
+
+    def fraction(self, name: str) -> float:
+        """The score level as 0..1 of its own question scale."""
+        level = self.level(name)
+        body = self._questions[name].body
+        if not isinstance(body, ScoreQuestion):
+            raise TypeError(f"question {name!r} is not a score question")
+        return level / body.span
+
+    def choice(self, name: str) -> str:
+        return self._typed(name, "choice").choice()
+
+    def probability(self, name: str, label: str) -> float:
+        return self._answer(name).probability(label)
+
+    def _answer(self, name: str) -> DecisionAnswer:
+        try:
+            return self._answers[name]
+        except KeyError:
+            raise KeyError(f"no decision answer for {name!r}") from None
+
+    def _typed(self, name: str, kind: str) -> DecisionAnswer:
+        answer = self._answer(name)
+        if answer.kind != kind:
+            raise TypeError(f"question {name!r} is {answer.kind!r}, not {kind!r}")
+        return answer
+
+
 class DecisionResponse(BaseModel):
     answers: dict[str, AnswerPayload]
     usage: DecisionUsage | None = None
@@ -286,24 +354,26 @@ class DecisionClient:
     def ask(
         self,
         state: str | Sequence[Mapping[str, Any]],
-        questions: Mapping[str, Mapping[str, Any]],
+        questions: Mapping[str, Question],
         *,
         assets: Mapping[str, Any] | None = None,
-    ) -> dict[str, DecisionAnswer]:
+    ) -> DecisionAnswers:
         if not self.api_key:
             raise DecisionUnavailable(
                 "decision model needs OPENCODE_API_KEY_SHARED or OPENCODE_API_KEY")
         if not questions:
             raise DecisionUnavailable("decision request has no questions")
+        typed = {name: Question(body) for name, body in
+                 _validated(_QUESTIONS, dict(questions), "questions").items()}
         body = SystemOneRequest(
             model=self.model,
             state=_validated(_STATE, state, "state"),
-            questions=_validated(_QUESTIONS, dict(questions), "questions"),
+            questions={name: question.body for name, question in typed.items()},
             assets=dict(assets) if assets is not None else None,
         )
         payload = json.dumps(body.model_dump(mode="json", exclude_none=True),
                              ensure_ascii=False, default=str).encode()
-        return self._parse(self._post(payload))
+        return self._parse(self._post(payload), typed)
 
     def _post(self, payload: bytes) -> str:
         request = urllib.request.Request(
@@ -334,7 +404,7 @@ class DecisionClient:
             time.sleep(0.5 * 2 ** attempt)
             attempt += 1
 
-    def _parse(self, raw: str) -> dict[str, DecisionAnswer]:
+    def _parse(self, raw: str, questions: Mapping[str, Question]) -> DecisionAnswers:
         try:
             response = DecisionResponse.model_validate_json(raw)
         except ValidationError as error:
@@ -345,8 +415,9 @@ class DecisionClient:
         if response.usage is not None:
             with self._lock:
                 self.usage.append(response.usage.model_dump(exclude_none=True))
-        return {name: DecisionAnswer(kind=answer.type, raw=answer)
-                for name, answer in response.answers.items()}
+        answers = {name: DecisionAnswer(kind=answer.type, raw=answer)
+                   for name, answer in response.answers.items()}
+        return DecisionAnswers(questions, answers)
 
 
 def default_client() -> DecisionClient | None:

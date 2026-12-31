@@ -658,7 +658,7 @@ def _drop_duplicates(
     return kept
 
 
-def _existing_widgets(
+def existing_widgets(
     candidates: list[Candidate], *, exclude: Candidate | None = None,
 ) -> list[dict[str, Any]]:
     out: list[dict[str, Any]] = []
@@ -864,7 +864,7 @@ def _apply_judge_repair(
         frame_path = _frame_path(context, str(candidate.frame.get("file", "")))
         repair_context = _repair_context(
             candidate, [], feedback,
-            existing=_existing_widgets(candidates, exclude=candidate))
+            existing=existing_widgets(candidates, exclude=candidate))
         try:
             raw = _ask_frame(
                 backend, frame_path, repair_context, max_px, _judge_repair_system(system))
@@ -913,7 +913,7 @@ def _apply_judge_repair(
         moment_payload = {
             "missed_moment": moment,
             "judge_feedback": feedback,
-            "existing_widgets": _existing_widgets(candidates),
+            "existing_widgets": existing_widgets(candidates),
             "request": "Add or replace a widget covering this missed teachable moment.",
         }
         moment_difficulty = _difficulty_note(context, center)
@@ -1010,7 +1010,7 @@ def finalize_analysis(
         if contracts.has_errors(diagnostics):
             candidate, diagnostics, attempts = _repair_candidate(
                 candidate, index, diagnostics, context, backend, system, config.max_px,
-                config.repair_rounds, existing=_existing_widgets(candidates, exclude=candidate))
+                config.repair_rounds, existing=existing_widgets(candidates, exclude=candidate))
             repair_attempts.extend(attempts)
         if candidate.spec is not None and not contracts.has_errors(diagnostics):
             kept.append(candidate)
@@ -1057,7 +1057,7 @@ def finalize_analysis(
                 "widget for a claim the teacher has already finished explaining by this "
                 "moment.\n\n" + _WIDGET_RULES
                 + "\n\nExisting widgets: "
-                + json.dumps(_existing_widgets(merged), ensure_ascii=False, default=str)
+                + json.dumps(existing_widgets(merged), ensure_ascii=False, default=str)
                 + "\n\nIdentify the key teachable moment in this frame and transcript window "
                 "and emit one concept spec JSON.")
             try:
@@ -1089,7 +1089,7 @@ def finalize_analysis(
             if contracts.has_errors(diagnostics):
                 candidate, diagnostics, attempts = _repair_candidate(
                     candidate, next_index, diagnostics, context, backend, system,
-                    config.max_px, config.repair_rounds, existing=_existing_widgets(merged))
+                    config.max_px, config.repair_rounds, existing=existing_widgets(merged))
                 repair_attempts.extend(attempts)
             duplicate = _duplicate_diagnostic(merged, candidate.spec)
             accepted = (

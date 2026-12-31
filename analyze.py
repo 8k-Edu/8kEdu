@@ -616,22 +616,34 @@ def _safe_frame(frame: Path, video_id: str) -> Path:
     return _contained(candidate.parent, candidate)
 
 
-def _jpeg_bytes(frame: Path, max_px: int | None) -> bytes:
-    """JPEG bytes for the frame, downscaled so the long edge is <= max_px. A 1280x720
-    frame carries ~6x the visual tokens of a 512-wide one, and the VLM call scales with
-    that — see the perf baseline. max_px=None returns the original bytes untouched."""
-    frame = _safe_media(frame)
+def resize_jpeg(data: bytes, max_px: int | None) -> bytes:
+    """Downscale JPEG bytes so the long edge is <= max_px. A 1280x720 frame carries ~6x the
+    visual tokens of a 512-wide one, and the VLM call scales with that — see the perf
+    baseline. max_px=None (or 0) and already-small frames pass through untouched."""
     if max_px is None or max_px == 0:
-        return frame.read_bytes()
+        return data
     from PIL import Image
     import io
-    img = Image.open(frame)
+    img = Image.open(io.BytesIO(data))
     if max(img.size) <= max_px:
-        return frame.read_bytes()
+        return data
     img.thumbnail((max_px, max_px))
     buf = io.BytesIO()
     img.convert("RGB").save(buf, format="JPEG", quality=85)
     return buf.getvalue()
+
+
+def _jpeg_bytes(frame: Path, max_px: int | None) -> bytes:
+    """JPEG bytes for the frame, downscaled to max_px — see `resize_jpeg`."""
+    return resize_jpeg(_safe_media(frame).read_bytes(), max_px)
+
+
+def image_block(frame: Path | bytes, max_px: int | None = 768) -> dict[str, Any]:
+    """An OpenAI image block for a frame path or JPEG bytes, downscaled to max_px."""
+    data = (_jpeg_bytes(frame, max_px) if isinstance(frame, Path)
+            else resize_jpeg(frame, max_px))
+    encoded = base64.standard_b64encode(data).decode()
+    return {"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{encoded}"}}
 
 
 def _materialize(frame: Path, data: bytes) -> Path:
@@ -1569,8 +1581,6 @@ def main() -> None:
     mode = analysis_pipeline.resolve_analysis_mode(
         config, recursive=bool(args.recursive_topic) or args.recursive_mode != "off")
     if mode == "staged":
-        # staged generation always spends on the OpenCode cloud route, whatever --backend says.
-        require_cloud_allowed("openrouter")
         from agent import staged_pipeline
         score_enabled = (
             args.out_name == "concepts.json" and bool(args.video)
