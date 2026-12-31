@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Any
 
 from agent._paths import contained
+from agent.contracts import WidgetKind
 
 ROOT = Path(__file__).resolve().parent.parent
 DATA = ROOT / "data"
@@ -19,13 +20,13 @@ VIDEO_ID = re.compile(r"^[A-Za-z0-9_-]{11}$")
 DEFAULT_PUBLIC_URL = "https://8kedu.com"
 SITE_NAME = "8kEdu"
 
-WIDGET_NAMES = {
-    "softmax": "softmax",
-    "attention": "attention",
-    "matrix_mul": "matrix multiplication",
-    "function_plot": "function plots",
-    "notebook": "runnable code",
-    "spreadsheet": "spreadsheets",
+WIDGET_NAMES: dict[str, str] = {
+    WidgetKind.SOFTMAX: "softmax",
+    WidgetKind.ATTENTION: "attention",
+    WidgetKind.MATRIX_MUL: "matrix multiplication",
+    WidgetKind.FUNCTION_PLOT: "function plots",
+    WidgetKind.NOTEBOOK: "runnable code",
+    WidgetKind.SPREADSHEET: "spreadsheets",
 }
 
 

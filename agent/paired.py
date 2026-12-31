@@ -17,6 +17,7 @@ from typing import Any, Callable, Protocol
 
 import analyze
 from agent import db, kg
+from agent.contracts import WidgetKind
 from agent.kg import paired_quality_metrics
 
 
@@ -225,24 +226,24 @@ def widget_correct(spec: dict[str, Any]) -> bool:
     if not analyze.valid(dict(spec)):
         return False
     p, w = spec["params"], spec["widget"]
-    if w == "softmax":
+    if w == WidgetKind.SOFTMAX:
         t = p.get("temperature", 1)
         return all(_number(v) for v in p["logits"]) and _number(t) and bool(t > 0)
-    if w == "matrix_mul":
+    if w == WidgetKind.MATRIX_MUL:
         return _matrix(p["a"]) and _matrix(p["b"])
-    if w == "attention":
+    if w == WidgetKind.ATTENTION:
         v = p.get("v")
         return (_matrix(p["q"]) and _matrix(p["k"])
                 and (v is None or (_matrix(v) and len(v) == len(p["k"]))))
-    if w == "function_plot":
+    if w == WidgetKind.FUNCTION_PLOT:
         if not _sliders_ok(p.get("sliders")):
             return False
         expr = re.sub(r"^\s*[A-Za-z_]\w*\s*=\s*", "", p["expr"])
         allowed = {"x"} | _slider_names(p.get("sliders")) | _JS_LITERALS
         return set(_IDENT.findall(re.sub(r"\d+(\.\d*)?([eE][-+]?\d+)?", "0", expr))) <= allowed
-    if w == "notebook":
+    if w == WidgetKind.NOTEBOOK:
         return _sliders_ok(p.get("sliders"))
-    if w == "spreadsheet":
+    if w == WidgetKind.SPREADSHEET:
         return True
     return False
 
