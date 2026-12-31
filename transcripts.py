@@ -15,15 +15,9 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
-from typing import NotRequired, TypedDict
+from typing import TypedDict
 
-
-class Cue(TypedDict):
-    """A transcript cue, times in seconds."""
-
-    start: float
-    text: str
-    end: NotRequired[float]
+from agent.video_meta import Cue
 
 
 class Transcript(TypedDict):

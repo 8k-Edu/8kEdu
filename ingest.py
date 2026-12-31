@@ -12,7 +12,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
-from typing import Any, TypedDict
+from typing import Any
 
 # host uses `uv run yt-dlp`; the sandbox has yt-dlp on PATH but no uv
 YTDLP = ["uv", "run", "yt-dlp"] if shutil.which("uv") is not None else ["yt-dlp"]
@@ -26,15 +26,19 @@ if os.environ.get("KEDU_SANDBOX") == "1":
     YTDLP = YTDLP + ["--no-check-certificates"]
 from pathlib import Path
 
-from transcripts import Cue
+from agent.video_meta import (
+    Chapter,
+    Cue,
+    Frame,
+    VideoMeta,
+    write_chapters,
+    write_cues,
+    write_frames,
+    write_video_meta,
+)
 
 MAX_FRAMES = 120
 FRAME_HEIGHT = 720  # enough for VLM to read code/equations
-
-
-class Frame(TypedDict):
-    time: float
-    file: str
 
 
 def run(cmd: list[str], check: bool = True, timeout: int | None = None) -> int:
@@ -134,7 +138,7 @@ def extract_frames(video: Path, out: Path, duration: float | None = None) -> lis
 
 
 def write_metadata(out: Path, duration: float) -> None:
-    (out / "metadata.json").write_text(json.dumps({"duration": round(duration, 3)}, indent=1))
+    write_video_meta(out, VideoMeta(duration=round(duration, 3)))
 
 
 FRAME_LEAD_S = 2  # section starts this far before the target so the cut lands on a keyframe
@@ -173,20 +177,25 @@ def fetch_one_frame(vid: str, t_s: float, frame_file: str, frames_dir: Path,
         return None
 
 
-def fetch_chapters(url: str, out: Path) -> list[dict[str, Any]]:
+def fetch_chapters(url: str, out: Path) -> list[Chapter]:
     p = subprocess.run(
         YTDLP + ["--skip-download", "--print", "%(chapters)j", url],
         capture_output=True, text=True,
     )
     try:
-        raw = json.loads(p.stdout.strip() or "null") or []
+        raw: Any = json.loads(p.stdout.strip() or "null") or []
     except json.JSONDecodeError:
         raw = []
-    chapters: list[dict[str, Any]] = [
-        {"start": c["start_time"], "end": c.get("end_time"), "title": c["title"]}
+    chapters: list[Chapter] = [
+        {
+            "start": float(c["start_time"]),
+            "end": float(c["end_time"]) if c.get("end_time") is not None else None,
+            "title": str(c["title"]),
+        }
         for c in raw
+        if isinstance(c, dict)
     ]
-    (out / "chapters.json").write_text(json.dumps(chapters, indent=1))
+    write_chapters(out, chapters)
     return chapters
 
 
@@ -265,11 +274,12 @@ def ingest_file(src: Path, vid: str, out: Path) -> dict[str, int]:
         shutil.copyfile(src, video)
     duration = duration_sec(video)
     frames = extract_frames(video, out, duration)
-    (out / "metadata.json").write_text(json.dumps(
-        {"duration": round(duration, 3), "source": "upload", "filename": src.name}, indent=1))
-    (out / "transcript.json").write_text("[]")
-    (out / "chapters.json").write_text("[]")
-    (out / "frames.json").write_text(json.dumps(frames, indent=1))
+    write_video_meta(
+        out, VideoMeta(duration=round(duration, 3),
+                       extra={"source": "upload", "filename": src.name}))
+    write_cues(out, [])
+    write_chapters(out, [])
+    write_frames(out, frames)
     published = publish_frames(vid, out, frames)
     return {"frames": len(frames), "published": published}
 
@@ -300,8 +310,8 @@ def main() -> None:
     chapters = fetch_chapters(args.url, out)
 
     write_metadata(out, duration)
-    (out / "transcript.json").write_text(json.dumps(cues, indent=1))
-    (out / "frames.json").write_text(json.dumps(frames, indent=1))
+    write_cues(out, cues)
+    write_frames(out, frames)
     published = publish_frames(video_id(args.url), out, frames)
     print(f"done: {len(cues)} cues, {len(frames)} frames, {len(chapters)} chapters, "
           f"{published} frames published → {out}/")

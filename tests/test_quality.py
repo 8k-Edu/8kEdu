@@ -9,10 +9,11 @@ import psycopg2.extras
 import pytest
 
 from agent import quality
+from agent.video_meta import Chapter, Cue, Frame
 
 VID = "kCc8FmEb1nY"
 
-DEFAULT_CUES: list[dict[str, Any]] = [
+DEFAULT_CUES: list[Cue] = [
     {"start": 0.0, "end": 6.0, "text": "Welcome back to the lecture."},
     {"start": 8.0, "end": 18.0, "text": "This section explains the core concept step by step."},
     {"start": 22.0, "end": 38.0, "text": "We restate the idea clearly before building anything."},
@@ -45,25 +46,27 @@ def _spec(widget: str = "softmax", time: float = 60.0, title: str = "Widget",
 
 
 def _artifacts(specs: list[dict[str, Any]], *, duration: float | None = 600.0,
-               frames: list[dict[str, Any]] | None = None,
+               frames: list[Frame] | None = None,
                frame_bytes: dict[str, bytes] | None = None,
-               transcript: list[dict[str, Any]] | None = None,
-               chapters: list[dict[str, Any]] | None = None) -> quality.Artifacts:
+               transcript: list[Cue] | None = None,
+               chapters: list[Chapter] | None = None) -> quality.Artifacts:
     frame_names: list[str] = []
     for spec in specs:
         frame = spec.get("frame")
         if isinstance(frame, str) and frame not in frame_names:
             frame_names.append(frame)
     if frames is None:
-        frames = [
-            {"time": float(spec["time"]), "file": spec["frame"]}
-            for spec in specs
-            if isinstance(spec.get("frame"), str)
-        ]
+        frames = []
+        for spec in specs:
+            if isinstance(spec.get("frame"), str):
+                frames.append({
+                    "time": float(spec["time"]),
+                    "file": spec["frame"],
+                })
     if frame_bytes is None:
         frame_bytes = {name: b"\xff\xd8\xff" + name.encode() for name in frame_names}
     if transcript is None:
-        transcript = [dict(cue) for cue in DEFAULT_CUES]
+        transcript = list(DEFAULT_CUES)
     if chapters is None:
         chapters = [{"start": 0.0, "end": duration or 600.0, "title": "Lecture"}]
     return quality.Artifacts(

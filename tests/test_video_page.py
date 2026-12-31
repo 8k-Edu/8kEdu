@@ -121,7 +121,7 @@ def test_traversing_video_ids_cannot_read_outside_data(tmp_path):
     (secret / "transcript.json").write_text(json.dumps([{"start": 0, "end": 5, "text": "x"}]))
 
     assert video_page.concepts("../secret", data) == []
-    assert video_page.metadata("../secret", data) == {}
+    assert video_page.metadata("../secret", data) is None
     assert video_page.transcript("../secret", data) == []
     assert video_page.duration("../secret", data) is None
     with pytest.raises(ValueError):

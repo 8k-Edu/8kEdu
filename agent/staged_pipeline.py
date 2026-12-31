@@ -21,6 +21,7 @@ from typing import Any, Mapping, Sequence
 import analyze
 from agent import analysis_pipeline, contracts, decisions, widget_checks
 from agent.contracts import is_finite_number
+from agent.video_meta import Frame
 
 PROMPT_VERSION = "staged-pipeline-v1"
 
@@ -239,7 +240,7 @@ class Moment:
     why_interactive: str = ""
     suggested_interaction: str = ""
     key_terms: list[str] = field(default_factory=list)
-    frame: dict[str, Any] | None = None
+    frame: Frame | None = None
     context: str = ""
     difficulty: str = ""
     score: float = 0.0
@@ -502,22 +503,21 @@ def _window(context: analysis_pipeline.VideoContext, start: float, end: float,
 
 
 def _frame_for(context: analysis_pipeline.VideoContext, start: float,
-               end: float) -> dict[str, Any] | None:
+               end: float) -> Frame | None:
     if not context.frames:
         return None
     frames = [frame for frame in context.frames
-              if is_finite_number(frame.get("time"))
-              and float(frame["time"]) >= widget_checks.MIN_WIDGET_TIME_S]
+              if frame["time"] >= widget_checks.MIN_WIDGET_TIME_S]
     if not frames:
         return None
     target = end if end >= start else start
-    return min(frames, key=lambda frame: (0.0 if start - 2 <= float(frame["time"]) <= end + 3
-                                          else abs(float(frame["time"]) - target),
-                                          abs(float(frame["time"]) - target)))
+    return min(frames, key=lambda frame: (0.0 if start - 2 <= frame["time"] <= end + 3
+                                          else abs(frame["time"] - target),
+                                          abs(frame["time"] - target)))
 
 
-def _frame_path(context: analysis_pipeline.VideoContext, frame: Mapping[str, Any]) -> Path:
-    return analysis_pipeline._frame_path(context, str(frame.get("file", "")))
+def _frame_path(context: analysis_pipeline.VideoContext, frame: Frame) -> Path:
+    return analysis_pipeline._frame_path(context, frame["file"])
 
 
 def _planner_prompt(context: analysis_pipeline.VideoContext, count: int) -> str:
@@ -863,26 +863,20 @@ def _place_candidate(
     repair judge the widget against the context it will actually appear in.
     """
     spec = candidate.spec
-    if not isinstance(spec, dict):
-        return
     completion = widget_checks.teach_completion_time(spec, context.cues)
     if completion is None:
         return
     desired = max(widget_checks.MIN_WIDGET_TIME_S, completion + widget_checks.TEACH_SETTLE_S)
-    frame_time = candidate.frame.get("time")
-    frame_value = float(frame_time) if is_finite_number(frame_time) else 0.0
-    if frame_value >= desired:
+    if candidate.frame["time"] >= desired:
         return
-    later = [frame for frame in context.frames
-             if is_finite_number(frame.get("time"))
-             and float(frame["time"]) >= desired]
+    later = [frame for frame in context.frames if frame["time"] >= desired]
     if not later:
         return
-    nearest = min(later, key=lambda frame: float(frame["time"]))
-    if float(nearest["time"]) - desired > 30.0:
+    nearest = min(later, key=lambda frame: frame["time"])
+    if nearest["time"] - desired > 30.0:
         return
     candidate.frame = nearest
-    anchor = float(nearest["time"])
+    anchor = nearest["time"]
     candidate.context = _window(context, anchor, anchor)
     candidate.difficulty = analysis_pipeline._difficulty_note(context, anchor)
 
@@ -1253,7 +1247,7 @@ def generate_staged_candidates(
         # Reusing a frame is only worth skipping while the moments left can still cover
         # the widgets still missing.
         still_needed = config.min_widgets - len(candidates)
-        if str(frame.get("file")) in used_frames and len(budget) - position - 1 >= still_needed:
+        if frame["file"] in used_frames and len(budget) - position - 1 >= still_needed:
             continue
         moment_started = time.perf_counter()
         brief_started = time.perf_counter()
@@ -1298,7 +1292,7 @@ def generate_staged_candidates(
                 context, brief, approach, candidate, backends.author, client, config)
         review_ms = int((time.perf_counter() - review_started) * 1000)
         accepted = candidate is not None
-        if accepted and isinstance(candidate.spec, dict):
+        if candidate is not None:
             diagnostics = analysis_pipeline._verify_candidate(candidate, len(candidates), context)
             if contracts.has_errors(diagnostics):
                 accepted = False
@@ -1312,7 +1306,7 @@ def generate_staged_candidates(
             "start": moment.start,
             "end": moment.end,
             "label": moment.label,
-            "frame": (candidate.frame if candidate is not None else frame).get("file"),
+            "frame": (candidate.frame if candidate is not None else frame)["file"],
             "rank_score": moment.score,
             "decision_rank": moment.decision,
             "brief": brief.to_dict(),
@@ -1328,9 +1322,9 @@ def generate_staged_candidates(
                 "total": int((time.perf_counter() - moment_started) * 1000),
             },
         })
-        if accepted and candidate is not None and isinstance(candidate.spec, dict):
+        if accepted and candidate is not None:
             candidates.append(candidate)
-            used_frames.add(str(candidate.frame.get("file")))
+            used_frames.add(candidate.frame["file"])
     if stop_reason == "moments_exhausted" and len(candidates) < config.min_widgets \
             and len(ranked) > config.moment_limit:
         stop_reason = "moment_budget"
