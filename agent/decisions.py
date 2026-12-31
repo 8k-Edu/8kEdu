@@ -9,9 +9,17 @@ import time
 import urllib.error
 import urllib.request
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Annotated, Any, Literal, TypeVar, cast
+
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    TypeAdapter,
+    ValidationError,
+    model_validator,
+)
 
 import analyze
 
@@ -19,61 +27,225 @@ DEFAULT_DECISION_MODEL = "gemini-decision-2"
 DEFAULT_DECISION_BASE_URL = "https://opencode.ai/inference/go/systemone/v1/systemone"
 DEFAULT_DECISION_TIMEOUT_S = 60.0
 _SESSION_HEADER = "x-opencode-session"
+_ATTEMPTS = 3
+_RETRYABLE_STATUS = frozenset({429, 500, 502, 503, 504})
 
 
 class DecisionUnavailable(RuntimeError):
     """The decision endpoint is not configured or did not return usable answers."""
 
 
-@dataclass(frozen=True)
-class DecisionAnswer:
+class _Strict(BaseModel):
+    """Request-side contract: an unknown field is a bug, never passthrough."""
+
+    model_config = ConfigDict(extra="forbid")
+
+
+class NoulCriteria(_Strict):
+    true: str
+    false: str
+
+
+class NoulQuestion(_Strict):
+    type: Literal["noul"] = "noul"
+    instructions: str
+    criteria: NoulCriteria
+
+
+class ScoreQuestion(_Strict):
+    type: Literal["score"] = "score"
+    instructions: str
+    criteria: list[str] = Field(min_length=1)
+
+
+class ChoiceQuestion(_Strict):
+    type: Literal["choice"] = "choice"
+    instructions: str
+    criteria: dict[str, str] = Field(min_length=1)
+
+
+type QuestionBody = NoulQuestion | ScoreQuestion | ChoiceQuestion
+type TypedQuestion = Annotated[QuestionBody, Field(discriminator="type")]
+
+_QUESTIONS: TypeAdapter[dict[str, TypedQuestion]] = TypeAdapter(dict[str, TypedQuestion])
+
+
+class Question(dict[str, Any]):
+    """A question's wire body; `body` is the validated contract behind the mapping."""
+
+    body: QuestionBody
+
+    def __init__(self, body: QuestionBody) -> None:
+        super().__init__(body.model_dump(mode="json"))
+        self.body = body
+
+
+def noul(instructions: str, true_description: str, false_description: str) -> Question:
+    return Question(NoulQuestion(
+        instructions=instructions,
+        criteria=NoulCriteria(true=true_description, false=false_description)))
+
+
+def score(instructions: str, criteria: Sequence[str]) -> Question:
+    return Question(ScoreQuestion(instructions=instructions, criteria=list(criteria)))
+
+
+def choice(instructions: str, criteria: Mapping[str, str]) -> Question:
+    return Question(ChoiceQuestion(instructions=instructions, criteria=dict(criteria)))
+
+
+class TextBlock(_Strict):
+    type: Literal["text"] = "text"
+    text: str
+
+
+class ImageUrl(_Strict):
+    url: str
+
+
+class ImageBlock(_Strict):
+    type: Literal["image_url"] = "image_url"
+    image_url: ImageUrl
+
+
+type StateBlock = TextBlock | ImageBlock
+
+_STATE: TypeAdapter[str | list[StateBlock]] = TypeAdapter(str | list[StateBlock])
+
+
+def image_block(frame: Path | str, max_px: int | None = 768) -> dict[str, Any]:
+    data = analyze._jpeg_bytes(Path(frame), max_px)
+    encoded = base64.standard_b64encode(data).decode()
+    return ImageBlock(image_url=ImageUrl(url=f"data:image/jpeg;base64,{encoded}")).model_dump()
+
+
+class SystemOneRequest(_Strict):
+    model: str
+    state: str | list[StateBlock]
+    questions: dict[str, TypedQuestion]
+    assets: dict[str, Any] | None = None
+
+
+class DecisionUsage(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    input_tokens: int | None = None
+    output_tokens: int | None = None
+    total_tokens: int | None = None
+    cost: float | None = None
+
+
+type Probability = Annotated[float, Field(ge=0.0, le=1.0)]
+
+
+class _Answer(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    confidence: Probability | None = None
+
+
+class NoulAnswer(_Answer):
+    type: Literal["noul"]
+    noul: Probability
+
+
+class ChoiceAnswer(_Answer):
+    type: Literal["choice"]
+    choice: str
+    probabilities: dict[str, Probability] = Field(default_factory=dict)
+
+
+class ScoreAnswer(_Answer):
+    type: Literal["score"]
+    score: float | None = None
+    probabilities: dict[int, Probability] = Field(default_factory=dict)
+
+
+type AnswerPayload = Annotated[
+    NoulAnswer | ChoiceAnswer | ScoreAnswer, Field(discriminator="type")]
+
+_ANSWER: TypeAdapter[AnswerPayload] = TypeAdapter(AnswerPayload)
+
+
+def _level_index(label: str) -> int | None:
+    try:
+        return int(label)
+    except ValueError:
+        return None
+
+
+class DecisionAnswer(BaseModel):
+    """One validated answer, with the accessors the staged pipeline and judge read."""
+
+    model_config = ConfigDict(frozen=True)
+
     kind: str
-    raw: Mapping[str, Any]
+    raw: AnswerPayload
+
+    @model_validator(mode="before")
+    @classmethod
+    def _align_kind(cls, data: Any) -> Any:
+        if not isinstance(data, Mapping):
+            raise ValueError("decision answer must be an object")
+        payload = _ANSWER.validate_python(data.get("raw"))
+        declared = data.get("kind")
+        if declared != payload.type:
+            raise ValueError(
+                f"answer kind {declared!r} does not match payload type {payload.type!r}")
+        return {"kind": payload.type, "raw": payload}
 
     @property
     def noul(self) -> float:
-        value = self.raw.get("noul")
-        return float(value) if isinstance(value, (int, float)) and not isinstance(value, bool) else 0.0
-
-    def probability(self, label: str) -> float:
-        probabilities = self.raw.get("probabilities")
-        if isinstance(probabilities, Mapping):
-            value = probabilities.get(label)
-            if isinstance(value, (int, float)) and not isinstance(value, bool):
-                return float(value)
-        choice = self.raw.get("choice")
-        if isinstance(choice, str) and choice == label:
-            return self.confidence
-        return 0.0
-
-    def choice(self) -> str:
-        value = self.raw.get("choice")
-        return value if isinstance(value, str) else ""
-
-    def expected_level(self) -> float:
-        probabilities = self.raw.get("probabilities")
-        if isinstance(probabilities, Mapping) and probabilities:
-            total = 0.0
-            measured = 0.0
-            for key, value in probabilities.items():
-                try:
-                    index = float(key)
-                except (TypeError, ValueError):
-                    continue
-                if isinstance(value, (int, float)) and not isinstance(value, bool):
-                    total += index * float(value)
-                    measured += float(value)
-            if measured > 0:
-                return total / measured
-        score = self.raw.get("score")
-        return float(score) if isinstance(score, (int, float)) and not isinstance(score, bool) else 0.0
+        raw = self.raw
+        return raw.noul if isinstance(raw, NoulAnswer) else 0.0
 
     @property
     def confidence(self) -> float:
-        value = self.raw.get("confidence")
-        if isinstance(value, (int, float)) and not isinstance(value, bool):
-            return float(value)
+        value = self.raw.confidence
+        return value if value is not None else 0.0
+
+    def probability(self, label: str) -> float:
+        raw = self.raw
+        if isinstance(raw, ChoiceAnswer):
+            if label in raw.probabilities:
+                return raw.probabilities[label]
+            return (raw.confidence or 0.0) if raw.choice == label else 0.0
+        if isinstance(raw, ScoreAnswer):
+            level = _level_index(label)
+            return raw.probabilities.get(level, 0.0) if level is not None else 0.0
         return 0.0
+
+    def choice(self) -> str:
+        raw = self.raw
+        return raw.choice if isinstance(raw, ChoiceAnswer) else ""
+
+    def expected_level(self) -> float:
+        raw = self.raw
+        if not isinstance(raw, ScoreAnswer):
+            return 0.0
+        weighted = 0.0
+        measured = 0.0
+        for level, probability in raw.probabilities.items():
+            weighted += level * probability
+            measured += probability
+        if measured > 0:
+            return weighted / measured
+        return raw.score if raw.score is not None else 0.0
+
+
+class DecisionResponse(BaseModel):
+    answers: dict[str, AnswerPayload]
+    usage: DecisionUsage | None = None
+
+
+_T = TypeVar("_T")
+
+
+def _validated(adapter: TypeAdapter[_T], value: object, what: str) -> _T:
+    try:
+        return adapter.validate_python(value)
+    except ValidationError as error:
+        raise DecisionUnavailable(f"invalid decision {what}: {error}") from error
 
 
 def _decision_key() -> str:
@@ -113,7 +285,7 @@ class DecisionClient:
 
     def ask(
         self,
-        state: str | dict[str, Any] | list[Any],
+        state: str | Sequence[Mapping[str, Any]],
         questions: Mapping[str, Mapping[str, Any]],
         *,
         assets: Mapping[str, Any] | None = None,
@@ -123,14 +295,17 @@ class DecisionClient:
                 "decision model needs OPENCODE_API_KEY_SHARED or OPENCODE_API_KEY")
         if not questions:
             raise DecisionUnavailable("decision request has no questions")
-        body: dict[str, Any] = {
-            "model": self.model,
-            "state": state,
-            "questions": dict(questions),
-        }
-        if assets is not None:
-            body["assets"] = dict(assets)
-        payload = json.dumps(body, ensure_ascii=False, default=str).encode()
+        body = SystemOneRequest(
+            model=self.model,
+            state=_validated(_STATE, state, "state"),
+            questions=_validated(_QUESTIONS, dict(questions), "questions"),
+            assets=dict(assets) if assets is not None else None,
+        )
+        payload = json.dumps(body.model_dump(mode="json", exclude_none=True),
+                             ensure_ascii=False, default=str).encode()
+        return self._parse(self._post(payload))
+
+    def _post(self, payload: bytes) -> str:
         request = urllib.request.Request(
             self.base_url,
             data=payload,
@@ -142,82 +317,36 @@ class DecisionClient:
                 _SESSION_HEADER: self.session,
             },
         )
-        last_error: BaseException | None = None
-        for attempt in range(3):
+        attempt = 0
+        while True:
             try:
                 with self._lock:
                     self.calls += 1
                 with urllib.request.urlopen(request, timeout=self.timeout) as response:
-                    raw = response.read().decode()
-                break
+                    return cast(bytes, response.read()).decode()
             except urllib.error.HTTPError as error:
                 detail = error.read().decode(errors="replace")[:300]
-                last_error = RuntimeError(f"HTTP {error.code}: {detail}")
-                if error.code not in (429, 500, 502, 503, 504) or attempt == 2:
-                    raise DecisionUnavailable(str(last_error)) from error
+                if error.code not in _RETRYABLE_STATUS or attempt >= _ATTEMPTS - 1:
+                    raise DecisionUnavailable(f"HTTP {error.code}: {detail}") from error
             except (urllib.error.URLError, TimeoutError, OSError) as error:
-                last_error = error
-                if attempt == 2:
+                if attempt >= _ATTEMPTS - 1:
                     raise DecisionUnavailable(f"decision request failed: {error}") from error
-            time.sleep(0.5 * (2 ** attempt))
-        else:
-            raise DecisionUnavailable(str(last_error))
+            time.sleep(0.5 * 2 ** attempt)
+            attempt += 1
+
+    def _parse(self, raw: str) -> dict[str, DecisionAnswer]:
         try:
-            parsed = json.loads(raw)
-        except ValueError as error:
-            raise DecisionUnavailable("decision endpoint returned invalid JSON") from error
-        if not isinstance(parsed, dict):
-            raise DecisionUnavailable("decision endpoint returned a non-object response")
-        answers_raw = parsed.get("answers")
-        if not isinstance(answers_raw, dict):
+            response = DecisionResponse.model_validate_json(raw)
+        except ValidationError as error:
+            raise DecisionUnavailable(
+                f"decision response failed validation: {error}") from error
+        if not response.answers:
             raise DecisionUnavailable("decision response has no answers")
-        usage = parsed.get("usage")
-        if isinstance(usage, dict):
+        if response.usage is not None:
             with self._lock:
-                self.usage.append(usage)
-        answers: dict[str, DecisionAnswer] = {}
-        for name, value in answers_raw.items():
-            if not isinstance(value, dict):
-                continue
-            kind = value.get("type")
-            answers[str(name)] = DecisionAnswer(
-                kind=kind if isinstance(kind, str) else "",
-                raw=value,
-            )
-        return answers
-
-
-def image_block(frame: Path | str, max_px: int | None = 768) -> dict[str, Any]:
-    data = analyze._jpeg_bytes(Path(frame), max_px)
-    encoded = base64.standard_b64encode(data).decode()
-    return {"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{encoded}"}}
-
-
-def noul(instructions: str, true_description: str, false_description: str) -> dict[str, Any]:
-    return {
-        "type": "noul",
-        "instructions": instructions,
-        "criteria": {
-            "true": true_description,
-            "false": false_description,
-        },
-    }
-
-
-def score(instructions: str, criteria: Sequence[str]) -> dict[str, Any]:
-    return {
-        "type": "score",
-        "instructions": instructions,
-        "criteria": list(criteria),
-    }
-
-
-def choice(instructions: str, criteria: Mapping[str, str]) -> dict[str, Any]:
-    return {
-        "type": "choice",
-        "instructions": instructions,
-        "criteria": dict(criteria),
-    }
+                self.usage.append(response.usage.model_dump(exclude_none=True))
+        return {name: DecisionAnswer(kind=answer.type, raw=answer)
+                for name, answer in response.answers.items()}
 
 
 def default_client() -> DecisionClient | None:
