@@ -172,7 +172,7 @@ WIDGET_PROMPT = "\n".join(
     f"- {kind.value}: {definition.prompt}" for kind, definition in WIDGETS.items())
 WIDGET_KINDS = "|".join([*(kind.value for kind in WIDGETS), "none"])
 
-PROMPT_VERSION = "analysis-prompt-v7"
+PROMPT_VERSION = "analysis-prompt-v8"
 
 SYSTEM = f"""You turn lecture stills into interactive widget specs. You see one frame from a
 technical lecture plus what the teacher said around that moment.
@@ -210,6 +210,11 @@ interactive lets the learner...", "this self-contained interactive", or "which n
 can show"). Report attribution accurately: when the speaker is summarising someone else's
 theory, result, or argument, say the video presents/explains it; do not assert "the teacher is
 arguing" or invent the speaker's stance.
+
+VOICE: Address the learner directly in second person in the title, explanation, and cell
+titles ("you"/"your"). Do not refer to "the student", "students", "the learner", or "learners"
+in third person. For example: "a runnable notebook lets you apply the elementary row
+operations", not "lets students apply the elementary row operations".
 
 Respect the video's claim bounds: if the speaker states a limit, factor, range, or relationship
 (e.g. a precision gain is at most twice as good), every control value and output in the widget

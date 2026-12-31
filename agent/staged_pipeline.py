@@ -23,7 +23,7 @@ from agent import analysis_pipeline, contracts, decisions, widget_checks
 from agent.contracts import is_finite_number
 from agent.video_meta import Frame
 
-PROMPT_VERSION = "staged-pipeline-v1"
+PROMPT_VERSION = "staged-pipeline-v2"
 
 MOMENTS_SCHEMA: dict[str, Any] = {
     "type": "object",
@@ -134,7 +134,8 @@ AUTHOR_SYSTEM = (
     "and transcript plus the chosen interaction approach. Emit the complete spec for this "
     "moment; keep the title and explanation concept-focused (never advertise the widget), "
     "stay within the difficulty and claim bounds, and make every control materially change "
-    "the output.\n\n"
+    "the output. Address the learner as 'you' in second person; never write 'the student', "
+    "'students', 'the learner', or 'learners'.\n\n"
     "CRITICAL NOTEBOOK CHECKLIST:\n"
     "- Never import IPython or ipywidgets. `display_html(html)` is already a global function "
     "in the cell namespace; call it directly.\n"
@@ -985,10 +986,12 @@ def _review_questions(subject: str = "the widget") -> dict[str, decisions.Questi
             "recreates or extends the lecture's visual/calculation",
             "invents an unrelated or unfaithful visualization"),
         "copy": decisions.noul(
-            f"Is the title/explanation of {subject} concept-focused (no widget "
-            "advertising, no self-justifying copy, no false attribution to the teacher)?",
-            "explains the concept directly and accurately",
-            "advertises the widget or misattributes the claim"),
+            f"Is the title/explanation of {subject} concept-focused and addressed to the "
+            "learner as 'you' (no widget advertising, no self-justifying copy, no false "
+            "attribution to the teacher, no third-person 'student'/'learner')?",
+            "explains the concept directly in second person",
+            "advertises the widget, misattributes the claim, or addresses the learner in "
+            "third person"),
         "interactive": decisions.noul(
             f"Do the controls of {subject} produce a meaningful change that demonstrates "
             "the point (not cosmetic, dead, or always-true)?",
@@ -1050,7 +1053,8 @@ def _review_feedback(probs: Mapping[str, float]) -> list[str]:
         "difficulty": "Match the section difficulty and define or remove unexplained terms.",
         "faithful": "Recreate or extend the lecture's actual visual/calculation instead of "
                     "inventing an unrelated one.",
-        "copy": "Write concept-focused copy; no widget advertising or false attribution.",
+        "copy": "Write concept-focused second-person copy ('you'); no widget advertising, "
+                "false attribution, or third-person 'student'/'learner'.",
         "interactive": "Make controls produce a meaningful change that demonstrates the "
                        "point; remove cosmetic or dead controls.",
     }

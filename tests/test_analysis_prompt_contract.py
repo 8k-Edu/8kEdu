@@ -45,7 +45,10 @@ def test_transcript_window_excludes_future_cues():
 
 def test_prompt_tunes_difficulty_terminology_and_notebook_cells() -> None:
     system = analyze.compose_system("general")
-    assert analyze.PROMPT_VERSION == "analysis-prompt-v7"
+    assert analyze.PROMPT_VERSION == "analysis-prompt-v8"
+    assert "second person" in system
+    assert "lets students apply" in system
+    assert "lets you apply" in system
     assert "AUDIENCE & DIFFICULTY" in system
     assert "VISUAL RECREATION" in system
     assert "generic interactive-notebook template" in system
