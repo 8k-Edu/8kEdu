@@ -11,13 +11,34 @@ import time
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, TypeVar
+from typing import Any, TypeVar, cast
 
 import psycopg2
 import psycopg2.extras
 
 from agent import db, storage, video_page
 from agent._paths import contained
+from agent.contracts import DurationSource
+from agent.video_meta import (
+    ArtifactCorrupt,
+    ArtifactError,
+    ArtifactInvalid,
+    Chapter,
+    Cue,
+    Frame,
+    VideoMeta,
+    load_chapters,
+    load_cues,
+    load_frames,
+    load_video_meta,
+    normalize_chapters,
+    normalize_cues,
+    normalize_frames,
+    write_chapters,
+    write_cues,
+    write_frames,
+    write_video_meta,
+)
 
 ROOT = Path(__file__).resolve().parent.parent
 DATA_DIR = ROOT / "data"
@@ -64,7 +85,7 @@ class Readiness:
     frames_local: int = 0
     frames_remote: int = 0
     duration: float | None = None
-    duration_source: str = ""
+    duration_source: DurationSource | str = DurationSource.NONE
     title: str = ""
     eval_status: str = ""
     eval_rubric: str = ""
@@ -268,35 +289,22 @@ def _count_specs(rows: Sequence[Mapping[str, Any]]) -> int:
     return len(rows)
 
 
-def _frame_rows(raw: Any) -> list[dict[str, Any]]:
-    if not isinstance(raw, list):
-        return []
-    rows: list[dict[str, Any]] = []
-    for item in raw:
-        if not isinstance(item, Mapping):
-            continue
-        moment = _as_float(item.get("time"))
-        name = _frame_name(item.get("file"))
-        if moment is None or name is None:
-            continue
-        rows.append({"time": moment, "file": name})
-    rows.sort(key=lambda row: (float(row["time"]), str(row["file"])))
-    return rows
+def _frame_rows(raw: Any) -> list[Frame]:
+    try:
+        return normalize_frames(raw, basename=True, sort=True)
+    except ArtifactInvalid as error:
+        partial = error.partial if isinstance(error.partial, list) else []
+        rows = [cast(Frame, item) for item in partial if isinstance(item, dict)]
+        rows.sort(key=lambda row: (row["time"], row["file"]))
+        return rows
 
 
-def _frame_name(value: Any) -> str | None:
-    if not isinstance(value, str):
-        return None
-    name = str(value).rsplit("/", 1)[-1]
-    if name in ("", ".", "..") or "/" in name or "\\" in name:
-        return None
-    return name
-
-
-def _cues(raw: Any) -> list[dict[str, Any]]:
-    if not isinstance(raw, list):
-        return []
-    return [dict(item) for item in raw if isinstance(item, Mapping)]
+def _cues(raw: Any) -> list[Cue]:
+    try:
+        return normalize_cues(raw)
+    except ArtifactInvalid as error:
+        partial = error.partial if isinstance(error.partial, list) else []
+        return [item for item in partial if isinstance(item, dict)]
 
 
 def _json_bytes(value: Any) -> bytes:
@@ -366,18 +374,20 @@ def _db_read(diagnostics: list[Diagnostic], read: Callable[[], T]) -> T | None:
         return None
 
 
-def _transcript_from_db(video_id: str) -> list[dict[str, Any]] | None:
+def _transcript_from_db(video_id: str) -> list[Cue] | None:
     cues = db.get_transcript(video_id)
     return _cues(cues) if cues is not None else None
 
 
-def _frames_from_db(video_id: str) -> list[dict[str, Any]] | None:
+def _frames_from_db(video_id: str) -> list[Frame] | None:
     return _frame_rows(db.frames_manifest(video_id))
 
 
-def _local_metadata(video_dir: Path) -> dict[str, Any]:
-    status, raw = _load(video_dir / "metadata.json")
-    return dict(raw) if status == "ok" and isinstance(raw, Mapping) else {}
+def _local_metadata(video_dir: Path) -> VideoMeta:
+    try:
+        return load_video_meta(video_dir)
+    except ArtifactError:
+        return VideoMeta()
 
 
 def _local_eval(video_dir: Path) -> dict[str, Any] | None:
@@ -393,14 +403,6 @@ def _meta_text(meta: Mapping[str, Any], *keys: str) -> str:
             if text.strip():
                 return text.strip()
     return ""
-
-
-def _meta_duration(meta: Mapping[str, Any]) -> float | None:
-    for key in ("duration", "duration_s"):
-        value = _as_float(meta.get(key))
-        if value is not None and value > 0:
-            return value
-    return None
 
 
 def _eval_fields(evaluation: Mapping[str, Any] | None,
@@ -432,7 +434,7 @@ def _eval_evidence(evaluation: Mapping[str, Any] | None) -> Mapping[str, Any]:
     return artifacts if isinstance(artifacts, Mapping) else {}
 
 
-def _chapter_rows(raw: Any) -> list[dict[str, Any]]:
+def _chapter_rows(raw: Any) -> list[Chapter]:
     if isinstance(raw, str):
         try:
             raw = json.loads(raw)
@@ -440,7 +442,11 @@ def _chapter_rows(raw: Any) -> list[dict[str, Any]]:
             return []
     if not isinstance(raw, list):
         return []
-    return [dict(item) for item in raw if isinstance(item, Mapping)]
+    try:
+        return normalize_chapters(raw)
+    except ArtifactInvalid as error:
+        partial = error.partial if isinstance(error.partial, list) else []
+        return [item for item in partial if isinstance(item, dict)]
 
 
 def check_video_artifacts(video_id: str, *, data_dir: Path | None = None,
@@ -487,15 +493,26 @@ def check_video_artifacts(video_id: str, *, data_dir: Path | None = None,
                 video_row = _db_read(report.diagnostics, lambda: _video_row(video_id))
         return video_row
 
-    status, raw = _load(video_dir / "transcript.json")
-    transcript: list[dict[str, Any]] = []
-    if status == "ok" and isinstance(raw, list):
-        transcript = _cues(raw)
-        report.transcript_cues = len(transcript)
-        report.transcript_source = "local"
-    elif status == "invalid":
-        report.diagnostics.append(Diagnostic(
-            "transcript_unreadable", "transcript.json is not valid JSON", blocking=False))
+    transcript: list[Cue] = []
+    if (video_dir / "transcript.json").exists():
+        try:
+            transcript = load_cues(video_dir)
+            report.transcript_cues = len(transcript)
+            report.transcript_source = "local"
+        except ArtifactCorrupt as error:
+            report.diagnostics.append(Diagnostic(
+                "transcript_unreadable", f"transcript.json is not valid JSON: {_short_error(error)}",
+                blocking=False))
+        except ArtifactInvalid as error:
+            if error.is_root:
+                report.diagnostics.append(Diagnostic(
+                    "transcript_unreadable", error.issues[0].message if error.issues else str(error),
+                    blocking=False))
+            else:
+                partial = error.partial if isinstance(error.partial, list) else []
+                transcript = [item for item in partial if isinstance(item, dict)]
+                report.transcript_cues = len(transcript)
+                report.transcript_source = "local"
     if not report.transcript_source and allow_db:
         found = _db_read(report.diagnostics, lambda: _transcript_from_db(video_id))
         if found is not None and len(found) > 0:
@@ -505,15 +522,26 @@ def check_video_artifacts(video_id: str, *, data_dir: Path | None = None,
     if report.transcript_cues == 0:
         report.diagnostics.append(Diagnostic("transcript_missing", "no transcript cues available"))
 
-    status, raw = _load(video_dir / "chapters.json")
-    chapters: list[dict[str, Any]] = []
-    if status == "ok" and isinstance(raw, list):
-        chapters = _chapter_rows(raw)
-        report.chapters = len(chapters)
-        report.chapters_source = "local"
-    elif status == "invalid":
-        report.diagnostics.append(Diagnostic(
-            "chapters_unreadable", "chapters.json is not valid JSON", blocking=False))
+    chapters: list[Chapter] = []
+    if (video_dir / "chapters.json").exists():
+        try:
+            chapters = load_chapters(video_dir)
+            report.chapters = len(chapters)
+            report.chapters_source = "local"
+        except ArtifactCorrupt as error:
+            report.diagnostics.append(Diagnostic(
+                "chapters_unreadable", f"chapters.json is not valid JSON: {_short_error(error)}",
+                blocking=False))
+        except ArtifactInvalid as error:
+            if error.is_root:
+                report.diagnostics.append(Diagnostic(
+                    "chapters_unreadable", error.issues[0].message if error.issues else str(error),
+                    blocking=False))
+            else:
+                partial = error.partial if isinstance(error.partial, list) else []
+                chapters = [item for item in partial if isinstance(item, dict)]
+                report.chapters = len(chapters)
+                report.chapters_source = "local"
     if not report.chapters_source and allow_db:
         row = load_video_row()
         if row is not None:
@@ -525,15 +553,26 @@ def check_video_artifacts(video_id: str, *, data_dir: Path | None = None,
         report.diagnostics.append(Diagnostic(
             "chapters_missing", "no chapters available", blocking=False))
 
-    status, raw = _load(video_dir / "frames.json")
-    frames: list[dict[str, Any]] = []
-    if status == "ok" and isinstance(raw, list):
-        frames = _frame_rows(raw)
-        report.frames = len(frames)
-        report.frames_source = "local"
-    elif status == "invalid":
-        report.diagnostics.append(Diagnostic(
-            "frames_unreadable", "frames.json is not valid JSON", blocking=False))
+    frames: list[Frame] = []
+    if (video_dir / "frames.json").exists():
+        try:
+            frames = load_frames(video_dir)
+            report.frames = len(frames)
+            report.frames_source = "local"
+        except ArtifactCorrupt as error:
+            report.diagnostics.append(Diagnostic(
+                "frames_unreadable", f"frames.json is not valid JSON: {_short_error(error)}",
+                blocking=False))
+        except ArtifactInvalid as error:
+            if error.is_root:
+                report.diagnostics.append(Diagnostic(
+                    "frames_unreadable", error.issues[0].message if error.issues else str(error),
+                    blocking=False))
+            else:
+                partial = error.partial if isinstance(error.partial, list) else []
+                frames = [item for item in partial if isinstance(item, dict)]
+                report.frames = len(frames)
+                report.frames_source = "local"
     if not report.frames_source and allow_db:
         manifest = _db_read(report.diagnostics, lambda: _frames_from_db(video_id))
         if manifest is not None and len(manifest) > 0:
@@ -566,10 +605,12 @@ def check_video_artifacts(video_id: str, *, data_dir: Path | None = None,
             blocking=False))
 
     meta = _local_metadata(video_dir)
-    report.title = _meta_text(meta, "title")
-    duration = _meta_duration(meta)
+    report.title = meta.title.strip()
+    duration = meta.duration if meta.duration is not None and meta.duration > 0 else None
+    if duration is None:
+        duration = _as_float(meta.extra.get("duration_s"))
     if duration is not None:
-        report.duration, report.duration_source = duration, "metadata"
+        report.duration, report.duration_source = duration, DurationSource.METADATA
     if allow_db and (duration is None or not report.title):
         row = load_video_row()
         value = _as_float(row.get("duration_s")) if row is not None else None
@@ -578,14 +619,11 @@ def check_video_artifacts(video_id: str, *, data_dir: Path | None = None,
         if not report.title and row is not None:
             report.title = _meta_text(row, "title")
     if report.duration is None and transcript:
-        ends = [value for cue in transcript
-                for value in (_as_float(cue.get("end")), _as_float(cue.get("start")))
-                if value is not None]
+        ends = [cue["end"] for cue in transcript]
         if ends:
-            report.duration, report.duration_source = max(ends), "transcript"
+            report.duration, report.duration_source = max(ends), DurationSource.TRANSCRIPT
     if report.duration is None and frames:
-        report.duration, report.duration_source = float(max(float(row["time"])
-                                                            for row in frames)), "frames"
+        report.duration, report.duration_source = max(row["time"] for row in frames), DurationSource.FRAMES
     if report.duration is None:
         report.diagnostics.append(Diagnostic("duration_missing", "video duration unknown"))
 
@@ -668,7 +706,11 @@ def materialize_video(video_id: str, *, data_dir: Path | None = None,
     else:
         cues = _db_read(result.diagnostics, lambda: _transcript_from_db(video_id))
         if cues is not None and len(cues) > 0:
-            emit("transcript.json", transcript_path, cues)
+            if dry_run:
+                result.planned.append("transcript.json")
+            else:
+                write_cues(video_dir, cues)
+                result.written.append("transcript.json")
         else:
             result.diagnostics.append(Diagnostic(
                 "transcript_missing", "no transcript cues on disk or in DB"))
@@ -688,19 +730,23 @@ def materialize_video(video_id: str, *, data_dir: Path | None = None,
         result.skipped.append("metadata.json")
     else:
         row = load_video_row()
-        meta: dict[str, Any] = {}
+        meta = VideoMeta()
         if row is not None:
             duration = _as_float(row.get("duration_s"))
             if duration is not None and duration > 0:
-                meta["duration"] = round(duration, 3)
+                meta.duration = round(duration, 3)
             title = _meta_text(row, "title")
             if title:
-                meta["title"] = title
+                meta.title = title
             channel = _meta_text(row, "channel_name")
             if channel:
-                meta["channel"] = channel
-        if meta:
-            emit("metadata.json", metadata_path, meta)
+                meta.channel = channel
+        if meta.to_io():
+            if dry_run:
+                result.planned.append("metadata.json")
+            else:
+                write_video_meta(video_dir, meta)
+                result.written.append("metadata.json")
         else:
             result.diagnostics.append(Diagnostic(
                 "metadata_missing", "no duration or title on disk or in DB",
@@ -713,22 +759,32 @@ def materialize_video(video_id: str, *, data_dir: Path | None = None,
         row = load_video_row()
         chapters = _chapter_rows(row.get("chapters")) if row is not None else []
         if chapters:
-            emit("chapters.json", chapters_path, chapters)
+            if dry_run:
+                result.planned.append("chapters.json")
+            else:
+                write_chapters(video_dir, chapters)
+                result.written.append("chapters.json")
         else:
             result.diagnostics.append(Diagnostic(
                 "chapters_missing", "no chapters on disk or in DB", blocking=False))
 
     frames_path = video_dir / "frames.json"
-    frames: list[dict[str, Any]] = []
+    frames: list[Frame] = []
     if frames_path.exists():
         result.skipped.append("frames.json")
-        status, raw = _load(frames_path)
-        frames = _frame_rows(raw) if status == "ok" else []
+        try:
+            frames = load_frames(video_dir)
+        except ArtifactError:
+            frames = []
     else:
         manifest = _db_read(result.diagnostics, lambda: _frames_from_db(video_id))
         if manifest is not None and len(manifest) > 0:
             frames = manifest
-            emit("frames.json", frames_path, manifest)
+            if dry_run:
+                result.planned.append("frames.json")
+            else:
+                write_frames(video_dir, manifest)
+                result.written.append("frames.json")
     if not frames:
         result.diagnostics.append(Diagnostic(
             "frames_manifest_missing", "no frame manifest entries on disk or in DB"))
@@ -783,10 +839,10 @@ def _catalog_fields(video_id: str, video_dir: Path,
                     evaluation: Mapping[str, Any] | None,
                     allow_db: bool) -> tuple[str, str, float | None, str | None]:
     meta = _local_metadata(video_dir)
-    title = _meta_text(meta, "title")
-    channel = _meta_text(meta, "channel", "channel_name")
-    duration = _meta_duration(meta)
-    raw_published = meta.get("published")
+    title = meta.title.strip()
+    channel = (meta.channel or str(meta.extra.get("channel_name") or "")).strip()
+    duration = meta.duration if meta.duration is not None and meta.duration > 0 else None
+    raw_published = meta.extra.get("published")
     published: str | None = raw_published if isinstance(raw_published, str) else None
     if (not title or not channel or duration is None) and allow_db:
         try:

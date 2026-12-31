@@ -10,13 +10,28 @@ import sys
 import time
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
+from enum import StrEnum
 from pathlib import Path
-from typing import Any, Callable, cast
+from typing import Any, Callable, Sequence, cast
 
 import analyze
 from agent import catalog_meta, contracts, widget_checks
+from agent.video_meta import (
+    ArtifactError,
+    ArtifactInvalid,
+    Chapter,
+    Cue,
+    Frame,
+    VideoMeta,
+    load_chapters,
+    load_cues,
+    load_frames,
+    load_video_meta,
+)
 from agent.contracts import (
     Diagnostic,
+    DurationSource,
+    EvalStatus,
     FRAME_TIME_TOLERANCE_S,
     SCHEMA_VERSION,
     check_analysis_inputs,
@@ -27,7 +42,15 @@ from agent.contracts import (
 
 
 DEFAULT_RUBRIC_VERSION = "edu-meter-v1"
-ANALYSIS_MODES = ("auto", "staged", "one_shot")
+
+
+class AnalysisMode(StrEnum):
+    AUTO = "auto"
+    STAGED = "staged"
+    ONE_SHOT = "one_shot"
+
+
+ANALYSIS_MODES: tuple[AnalysisMode, ...] = tuple(AnalysisMode)
 VIDEO_ID_RE = re.compile(r"^[A-Za-z0-9_-]{11}$")
 
 
@@ -36,7 +59,7 @@ class PipelineConfig:
     video_id: str
     data_dir: Path
     backend_name: str = "mlx"
-    genre: str = "auto"
+    genre: analyze.Genre | str = analyze.Genre.AUTO
     max_px: int | None = None
     start: int = 0
     limit: int = 0
@@ -52,7 +75,7 @@ class PipelineConfig:
     concurrency: int = 1
     prompt_system: str | None = None
     write_db: bool = True
-    mode: str = "auto"
+    mode: AnalysisMode | str = AnalysisMode.AUTO
 
 
 @dataclass
@@ -60,12 +83,12 @@ class VideoContext:
     video_id: str
     data_dir: Path
     video_dir: Path
-    cues: list[dict[str, Any]]
-    frames: list[dict[str, Any]]
+    cues: list[Cue]
+    frames: list[Frame]
     duration: float | None
-    duration_source: str = ""
-    metadata: dict[str, Any] = field(default_factory=dict)
-    chapters: list[dict[str, Any]] = field(default_factory=list)
+    duration_source: DurationSource = DurationSource.NONE
+    metadata: VideoMeta = field(default_factory=VideoMeta)
+    chapters: list[Chapter] = field(default_factory=list)
     ready: bool = True
     readiness: dict[str, Any] = field(default_factory=dict)
     frame_bytes_available: list[str] = field(default_factory=list)
@@ -73,12 +96,20 @@ class VideoContext:
 
 @dataclass
 class Candidate:
-    frame: dict[str, Any]
+    frame: Frame
     context: str
-    spec: dict[str, Any] | None
+    spec: dict[str, Any]
     source: str = "generated"
-    raw_error: str | None = None
     repaired: bool = False
+    difficulty: str = ""
+
+
+@dataclass
+class RejectedCandidate:
+    frame: Frame
+    context: str
+    raw_error: str
+    source: str = "generated"
     difficulty: str = ""
 
 
@@ -102,7 +133,7 @@ def _env_bool(name: str, default: bool = False) -> bool:
 
 def config_from_env(
     video_id: str, data_dir: Path | str = "data", *,
-    backend_name: str = "mlx", genre: str = "auto",
+    backend_name: str = "mlx", genre: analyze.Genre | str = analyze.Genre.AUTO,
 ) -> PipelineConfig:
     base = Path(data_dir)
     return PipelineConfig(
@@ -126,21 +157,24 @@ def config_from_env(
     )
 
 
-def analysis_mode_from_env() -> str:
+def analysis_mode_from_env() -> AnalysisMode:
     raw = os.environ.get("KEDU_ANALYSIS_MODE", "auto").strip().lower()
-    return raw if raw in ANALYSIS_MODES else "auto"
+    try:
+        return AnalysisMode(raw)
+    except ValueError:
+        return AnalysisMode.AUTO
 
 
-def resolve_analysis_mode(config: PipelineConfig, *, recursive: bool = False) -> str:
+def resolve_analysis_mode(config: PipelineConfig, *, recursive: bool = False) -> AnalysisMode:
     """auto routes staged only on the OpenCode cloud route; concept-graph runs need the sweep."""
     mode = config.mode.strip().lower()
-    if mode in ("staged", "one_shot"):
-        return mode
+    if mode == AnalysisMode.STAGED or mode == AnalysisMode.ONE_SHOT:
+        return AnalysisMode(mode)
     if recursive:
-        return "one_shot"
+        return AnalysisMode.ONE_SHOT
     if config.backend_name == "openrouter" and analyze.opencode_configured():
-        return "staged"
-    return "one_shot"
+        return AnalysisMode.STAGED
+    return AnalysisMode.ONE_SHOT
 
 
 def _now() -> str:
@@ -174,28 +208,19 @@ def _read_json(path: Path) -> Any:
 
 
 def _derive_duration(
-    cues: list[dict[str, Any]], frames: list[dict[str, Any]],
-    chapters: list[dict[str, Any]],
-) -> tuple[float | None, str]:
-    values: list[tuple[float, str]] = []
+    cues: list[Cue], frames: list[Frame], chapters: list[Chapter],
+) -> tuple[float | None, DurationSource]:
+    values: list[tuple[float, DurationSource]] = []
     for cue in cues:
-        end = cue.get("end")
-        if contracts.is_finite_number(end):
-            values.append((float(end), "transcript"))
-        elif contracts.is_finite_number(cue.get("start")):
-            values.append((float(cue["start"]), "transcript"))
+        values.append((cue["end"], DurationSource.TRANSCRIPT))
     for frame in frames:
-        if contracts.is_finite_number(frame.get("time")):
-            values.append((float(frame["time"]), "frames"))
+        values.append((frame["time"], DurationSource.FRAMES))
     for chapter in chapters:
-        value = chapter.get("end")
-        if not contracts.is_finite_number(value):
-            value = chapter.get("start")
-        if contracts.is_finite_number(value):
-            values.append((float(value), "chapters"))
+        value = chapter["end"] if chapter["end"] is not None else chapter["start"]
+        values.append((value, DurationSource.CHAPTERS))
     positive = [(value, source) for value, source in values if value > 0]
     if not positive:
-        return None, ""
+        return None, DurationSource.NONE
     best_value, best_source = max(positive, key=lambda item: item[0])
     return best_value, best_source
 
@@ -203,32 +228,34 @@ def _derive_duration(
 def load_video_context(video_id: str, data_dir: Path | str = "data") -> VideoContext:
     base = Path(data_dir)
     _root, video_dir = _paths(video_id, base)
-    metadata_raw = _read_json(video_dir / "metadata.json")
-    metadata: dict[str, Any] = metadata_raw if isinstance(metadata_raw, dict) else {}
-    cues_raw = _read_json(video_dir / "transcript.json")
-    cues: list[dict[str, Any]] = (
-        [cue for cue in cues_raw if isinstance(cue, dict)]
-        if isinstance(cues_raw, list) else []
-    )
-    frames_raw = _read_json(video_dir / "frames.json")
-    frames: list[dict[str, Any]] = []
-    if isinstance(frames_raw, list):
-        for row in frames_raw:
-            if (isinstance(row, dict) and isinstance(row.get("file"), str)
-                    and contracts.is_finite_number(row.get("time"))):
-                frames.append({"time": float(row["time"]),
-                               "file": str(row["file"]).strip()})
-    chapters_raw = _read_json(video_dir / "chapters.json")
-    chapters: list[dict[str, Any]] = (
-        [chapter for chapter in chapters_raw if isinstance(chapter, dict)]
-        if isinstance(chapters_raw, list) else []
-    )
+    try:
+        metadata = load_video_meta(video_dir)
+    except ArtifactError:
+        metadata = VideoMeta()
+    try:
+        cues = load_cues(video_dir)
+    except ArtifactInvalid as error:
+        cues = error.partial if isinstance(error.partial, list) else []
+    except ArtifactError:
+        cues = []
+    try:
+        frames = load_frames(video_dir)
+    except ArtifactInvalid as error:
+        frames = error.partial if isinstance(error.partial, list) else []
+    except ArtifactError:
+        frames = []
+    try:
+        chapters = load_chapters(video_dir)
+    except ArtifactInvalid as error:
+        chapters = error.partial if isinstance(error.partial, list) else []
+    except ArtifactError:
+        chapters = []
     duration: float | None = None
-    duration_source = ""
-    meta_duration = metadata.get("duration")
-    if contracts.is_finite_number(meta_duration) and float(meta_duration) > 0:
-        duration = float(meta_duration)
-        duration_source = "metadata"
+    duration_source = DurationSource.NONE
+    meta_duration = metadata.duration
+    if meta_duration is not None and meta_duration > 0:
+        duration = meta_duration
+        duration_source = DurationSource.METADATA
     if duration is None:
         duration, duration_source = _derive_duration(cues, frames, chapters)
     available: list[str] = []
@@ -293,11 +320,11 @@ def prepare_analysis_inputs(
             duration_source=context.duration_source,
             transcript_source="local" if context.cues else "",
             frames_source="local" if context.frames else "")
-        refreshed = _read_json(context.video_dir / "metadata.json")
-        if isinstance(refreshed, dict):
-            context.metadata = refreshed
+        try:
+            context.metadata = load_video_meta(context.video_dir)
+        except ArtifactError:
+            pass
     return context, readiness
-
 
 def _frame_path(context: VideoContext, frame_file: str) -> Path:
     name = Path(frame_file).name
@@ -354,21 +381,18 @@ def _is_no_concept(spec: Any) -> bool:
 
 
 def _placed_spec(candidate: Candidate, context: VideoContext) -> dict[str, Any]:
-    spec: dict[str, Any] = dict(candidate.spec or {})
+    spec: dict[str, Any] = dict(candidate.spec)
     frame = candidate.frame
-    frame_time = (float(frame["time"]) if contracts.is_finite_number(frame.get("time"))
-                  else None)
+    frame_time = float(frame["time"])
     completion = widget_checks.teach_completion_time(spec, context.cues)
     placement = frame_time
     if completion is not None:
         desired = max(widget_checks.MIN_WIDGET_TIME_S,
                       completion + widget_checks.TEACH_SETTLE_S)
-        if frame_time is None or abs(frame_time - desired) <= FRAME_TIME_TOLERANCE_S:
+        if abs(frame_time - desired) <= FRAME_TIME_TOLERANCE_S:
             placement = desired
-    if placement is not None:
-        spec["time"] = placement
-    if isinstance(frame.get("file"), str):
-        spec["frame"] = frame["file"]
+    spec["time"] = placement
+    spec["frame"] = frame["file"]
     candidate.spec = spec
     return spec
 
@@ -376,15 +400,21 @@ def _placed_spec(candidate: Candidate, context: VideoContext) -> dict[str, Any]:
 def _verify_candidate(
     candidate: Candidate, index: int, context: VideoContext, *, run_code: bool = True,
 ) -> list[Diagnostic]:
-    if candidate.spec is None:
-        return [make_diagnostic(
-            "invalid_json", candidate.raw_error or "model response was not valid JSON",
-            widget_index=index)]
     spec = _placed_spec(candidate, context)
     return widget_checks.verify_spec(
         spec, index=index, duration=context.duration, frames=context.frames,
         frame_bytes=context.frame_bytes_available,
         transcript=context.cues, run_code=run_code)
+
+
+def _initial_diagnostics(
+    candidate: Candidate | RejectedCandidate, index: int, context: VideoContext,
+) -> list[Diagnostic]:
+    if isinstance(candidate, RejectedCandidate):
+        return [make_diagnostic(
+            "invalid_json", candidate.raw_error or "model response was not valid JSON",
+            widget_index=index)]
+    return _verify_candidate(candidate, index, context)
 
 
 def _compact_diagnostic(item: Diagnostic) -> dict[str, Any]:
@@ -437,12 +467,14 @@ def _judge_repair_system(system: str) -> str:
 
 
 def _repair_context(
-    candidate: Candidate, diagnostics: list[Diagnostic],
+    candidate: Candidate | RejectedCandidate, diagnostics: list[Diagnostic],
     feedback: dict[str, Any] | None = None,
     existing: list[dict[str, Any]] | None = None,
 ) -> str:
+    current_spec: dict[str, Any] | None = (
+        candidate.spec if isinstance(candidate, Candidate) else None)
     payload: dict[str, Any] = {
-        "current_spec": candidate.spec,
+        "current_spec": current_spec,
         "diagnostics": _compact_diagnostics(diagnostics),
     }
     if feedback is not None:
@@ -454,7 +486,7 @@ def _repair_context(
         sections.append(candidate.difficulty)
     sections.extend([
         f'Teacher is saying: "{candidate.context}"',
-        "Current widget spec: " + json.dumps(candidate.spec, ensure_ascii=False, default=str),
+        "Current widget spec: " + json.dumps(current_spec, ensure_ascii=False, default=str),
         "Structured feedback: " + json.dumps(payload, ensure_ascii=False, default=str),
         _WIDGET_RULES,
         "Fix every error-level diagnostic. Return the complete replacement concept spec JSON only.",
@@ -463,10 +495,10 @@ def _repair_context(
 
 
 def _repair_candidate(
-    candidate: Candidate, index: int, diagnostics: list[Diagnostic],
+    candidate: Candidate | RejectedCandidate, index: int, diagnostics: list[Diagnostic],
     context: VideoContext, backend: Any, system: str, max_px: int | None,
     max_rounds: int, existing: list[dict[str, Any]] | None = None,
-) -> tuple[Candidate, list[Diagnostic], list[dict[str, Any]]]:
+) -> tuple[Candidate | RejectedCandidate, list[Diagnostic], list[dict[str, Any]]]:
     attempts: list[dict[str, Any]] = []
     current = diagnostics
     if max_rounds <= 0:
@@ -474,7 +506,7 @@ def _repair_candidate(
     for round_number in range(1, max_rounds + 1):
         if not contracts.has_errors(current):
             break
-        frame_path = _frame_path(context, str(candidate.frame.get("file", "")))
+        frame_path = _frame_path(context, candidate.frame["file"])
         repair_context = _repair_context(candidate, current, existing=existing)
         try:
             raw = _ask_frame(
@@ -612,14 +644,12 @@ def recent_analysis_reports(
 
 
 def _duplicate_diagnostic(
-    candidates: list[Candidate], spec: dict[str, Any] | None,
+    candidates: list[Candidate], spec: dict[str, Any],
     *, exclude: Candidate | None = None,
 ) -> Diagnostic | None:
-    if spec is None:
-        return None
     for position, existing in enumerate(candidates):
         other = existing.spec
-        if existing is exclude or not isinstance(other, dict):
+        if existing is exclude:
             continue
         if not widget_checks.specs_are_duplicates(other, spec):
             continue
@@ -642,15 +672,15 @@ def _drop_duplicates(
 ) -> list[Candidate]:
     kept: list[Candidate] = []
     for candidate in candidates:
-        spec = candidate.spec if isinstance(candidate.spec, dict) else None
+        spec = candidate.spec
         duplicate = _duplicate_diagnostic(kept, spec)
         if duplicate is not None:
             dropped.append({
                 "stage": stage,
                 "widget_index": None,
-                "widget": spec.get("widget") if spec is not None else None,
-                "time": spec.get("time") if spec is not None else None,
-                "frame": candidate.frame.get("file"),
+                "widget": spec.get("widget"),
+                "time": spec.get("time"),
+                "frame": candidate.frame["file"],
                 "diagnostics": [_compact_diagnostic(duplicate)],
             })
             continue
@@ -664,7 +694,7 @@ def existing_widgets(
     out: list[dict[str, Any]] = []
     for candidate in candidates:
         spec = candidate.spec
-        if candidate is exclude or not isinstance(spec, dict):
+        if candidate is exclude:
             continue
         out.append({
             "widget": spec.get("widget"),
@@ -692,7 +722,7 @@ def _judge_unavailable_result(video_id: str, error: str) -> dict[str, Any]:
     return {
         "vid": video_id,
         "rubric_version": _rubric_version(),
-        "status": "judge_unavailable",
+        "status": EvalStatus.JUDGE_UNAVAILABLE,
         "score": None,
         "edu_meter": None,
         "subscores": {"correctness": 0, "interactivity": 0, "usefulness": 0, "coverage": 0},
@@ -757,7 +787,7 @@ def _score_video(
 
 
 def _judge_needs_repair(result: dict[str, Any], config: PipelineConfig) -> bool:
-    if result.get("status") != "ok":
+    if result.get("status") != EvalStatus.OK:
         return False
     score = result.get("score")
     if not contracts.is_finite_number(score) or int(score) < config.target_score:
@@ -839,12 +869,12 @@ def _judge_feedback(
     }
 
 
-def _nearest_frame(context: VideoContext, target: float) -> dict[str, Any] | None:
+def _nearest_frame(context: VideoContext, target: float) -> Frame | None:
     if not context.frames:
         return None
     return min(
         context.frames,
-        key=lambda frame: abs(float(frame["time"]) - target))
+        key=lambda frame: abs(frame["time"] - target))
 
 
 def _apply_judge_repair(
@@ -861,7 +891,7 @@ def _apply_judge_repair(
         if not isinstance(index_raw, int) or not (0 <= index_raw < len(candidates)):
             continue
         candidate = candidates[index_raw]
-        frame_path = _frame_path(context, str(candidate.frame.get("file", "")))
+        frame_path = _frame_path(context, candidate.frame["file"])
         repair_context = _repair_context(
             candidate, [], feedback,
             existing=existing_widgets(candidates, exclude=candidate))
@@ -892,7 +922,7 @@ def _apply_judge_repair(
             "accepted": accepted, "codes": diagnostic_codes(trial_diags[:8]),
             "duplicate": duplicate is not None,
         })
-        if accepted and trial.spec is not None:
+        if accepted:
             candidate.spec = trial.spec
             candidate.repaired = True
             changed = True
@@ -907,7 +937,7 @@ def _apply_judge_repair(
         if contracts.is_finite_number(end):
             center = (center + float(end)) / 2.0
         frame = _nearest_frame(context, center)
-        if frame is None or float(frame.get("time", 0.0)) < widget_checks.MIN_WIDGET_TIME_S:
+        if frame is None or frame["time"] < widget_checks.MIN_WIDGET_TIME_S:
             continue
         moment_context = analyze.transcript_window(context.cues, center)
         moment_payload = {
@@ -956,7 +986,7 @@ def _apply_judge_repair(
             "codes": diagnostic_codes(trial_diags[:8]),
             "duplicate": duplicate is not None,
         })
-        if accepted and trial.spec is not None:
+        if accepted:
             candidates.append(trial)
             changed = True
         next_index += 1
@@ -966,7 +996,7 @@ def _apply_judge_repair(
 def finalize_analysis(
     video_id: str, *,
     data_dir: Path | str,
-    candidates: list[Candidate],
+    candidates: Sequence[Candidate | RejectedCandidate],
     backend: Any,
     config: PipelineConfig,
     context: VideoContext,
@@ -1005,37 +1035,43 @@ def finalize_analysis(
     report_diagnostics = cast(list[dict[str, Any]], report["diagnostics"])
     initial_count = len(candidates)
     kept: list[Candidate] = []
-    for index, candidate in enumerate(candidates):
-        diagnostics = _verify_candidate(candidate, index, context)
+    all_items: list[Candidate | RejectedCandidate] = list(candidates)
+    initial_candidates = [item for item in all_items if isinstance(item, Candidate)]
+    for index, item in enumerate(all_items):
+        diagnostics = _initial_diagnostics(item, index, context)
+        candidate: Candidate | RejectedCandidate = item
         if contracts.has_errors(diagnostics):
+            exclude = item if isinstance(item, Candidate) else None
             candidate, diagnostics, attempts = _repair_candidate(
                 candidate, index, diagnostics, context, backend, system, config.max_px,
-                config.repair_rounds, existing=existing_widgets(candidates, exclude=candidate))
+                config.repair_rounds,
+                existing=existing_widgets(initial_candidates, exclude=exclude))
             repair_attempts.extend(attempts)
-        if candidate.spec is not None and not contracts.has_errors(diagnostics):
+        if isinstance(candidate, Candidate) and not contracts.has_errors(diagnostics):
             kept.append(candidate)
         else:
+            spec_map = candidate.spec if isinstance(candidate, Candidate) else None
             dropped.append({
                 "widget_index": index,
-                "widget": candidate.spec.get("widget") if isinstance(candidate.spec, dict) else None,
-                "time": candidate.frame.get("time"),
-                "frame": candidate.frame.get("file"),
+                "widget": spec_map.get("widget") if spec_map is not None else None,
+                "time": candidate.frame["time"],
+                "frame": candidate.frame["file"],
                 "diagnostics": _compact_diagnostics(diagnostics[:12]),
             })
         report_diagnostics.extend(_compact_diagnostics(diagnostics))
     kept.sort(key=lambda item: (
-        float(item.spec.get("time", 0)) if isinstance(item.spec, dict)
-        and contracts.is_finite_number(item.spec.get("time")) else 0.0))
+        float(item.spec.get("time", 0))
+        if contracts.is_finite_number(item.spec.get("time")) else 0.0))
     merged = _drop_duplicates(kept, dropped, stage="merge")
     expanded_count = 0
     next_index = initial_count
     if len(merged) < config.min_widgets and context.frames:
         needed = config.min_widgets - len(merged)
-        used_frames = {str(item.frame.get("file")) for item in merged}
-        used_frames.update(str(item.frame.get("file")) for item in candidates)
+        used_frames = {item.frame["file"] for item in merged}
+        used_frames.update(item.frame["file"] for item in all_items)
         unused = [frame for frame in context.frames
-                  if str(frame.get("file")) not in used_frames
-                  and float(frame.get("time", 0.0)) >= widget_checks.MIN_WIDGET_TIME_S]
+                  if frame["file"] not in used_frames
+                  and frame["time"] >= widget_checks.MIN_WIDGET_TIME_S]
         max_attempts = min(len(unused), max(needed * 3, needed))
         if max_attempts > 0 and len(unused) > max_attempts:
             last_unused = len(unused) - 1
@@ -1063,7 +1099,8 @@ def finalize_analysis(
             try:
                 raw = _ask_frame(
                     backend, _frame_path(context, frame["file"]), expansion_context,
-                    config.max_px, analyze.compose_system(config.genre) if config.genre != "auto"
+                    config.max_px,
+                    analyze.compose_system(config.genre) if config.genre != analyze.Genre.AUTO
                     else system)
             except Exception as error:
                 repair_attempts.append({
@@ -1087,35 +1124,31 @@ def finalize_analysis(
                 difficulty=frame_difficulty)
             diagnostics = _verify_candidate(candidate, next_index, context)
             if contracts.has_errors(diagnostics):
-                candidate, diagnostics, attempts = _repair_candidate(
+                repaired, diagnostics, attempts = _repair_candidate(
                     candidate, next_index, diagnostics, context, backend, system,
                     config.max_px, config.repair_rounds, existing=existing_widgets(merged))
                 repair_attempts.extend(attempts)
+                if isinstance(repaired, Candidate):
+                    candidate = repaired
             duplicate = _duplicate_diagnostic(merged, candidate.spec)
-            accepted = (
-                candidate.spec is not None and not contracts.has_errors(diagnostics)
-                and duplicate is None)
+            accepted = not contracts.has_errors(diagnostics) and duplicate is None
             repair_attempts.append({
                 "stage": "expansion", "widget_index": next_index,
                 "frame": frame["file"], "accepted": accepted,
                 "codes": diagnostic_codes(diagnostics[:8]),
                 "duplicate": duplicate is not None,
             })
-            if candidate.spec is not None and accepted:
+            if accepted:
                 merged.append(candidate)
                 expanded_count += 1
             report_diagnostics.extend(_compact_diagnostics(diagnostics[:8]))
             next_index += 1
         merged.sort(key=lambda item: (
-            float(item.spec.get("time", 0)) if isinstance(item.spec, dict)
-            and contracts.is_finite_number(item.spec.get("time")) else 0.0))
+            float(item.spec.get("time", 0))
+            if contracts.is_finite_number(item.spec.get("time")) else 0.0))
 
     def current_specs() -> list[dict[str, Any]]:
-        out: list[dict[str, Any]] = []
-        for item in merged:
-            if isinstance(item.spec, dict):
-                out.append(_final_spec_dict(item.spec))
-        return out
+        return [_final_spec_dict(item.spec) for item in merged]
 
     specs = current_specs()
     _write_concepts(output_path, specs)
@@ -1146,14 +1179,14 @@ def finalize_analysis(
             if error is not None:
                 attempt["error"] = _redact_short(error)
                 print(f"[analyze] EDU-METER scoring skipped: {error}")
-            elif result.get("status") == "ok":
+            elif result.get("status") == EvalStatus.OK:
                 print(f"[analyze] EDU-METER {video_id}: {result.get('status')} "
                       f"{result.get('edu_meter') or '-'} {result.get('score')}")
             else:
                 print(f"[analyze] EDU-METER {video_id}: {result.get('status')} "
                       f"{result.get('edu_meter') or '-'} {result.get('score')}")
             judge_attempts.append(attempt)
-            if result.get("status") != "ok":
+            if result.get("status") != EvalStatus.OK:
                 break
             if round_number > judge_rounds:
                 break
@@ -1165,9 +1198,9 @@ def finalize_analysis(
                 feedback["failing_widgets"] = [
                     {
                         "index": index,
-                        "widget": item.spec.get("widget") if isinstance(item.spec, dict) else None,
-                        "title": item.spec.get("title") if isinstance(item.spec, dict) else None,
-                        "time": item.frame.get("time"),
+                        "widget": item.spec.get("widget"),
+                        "title": item.spec.get("title"),
+                        "time": item.frame["time"],
                         "correctness_issues": list(feedback["issues"][:3]),
                         "usefulness_issues": [],
                     }
@@ -1180,8 +1213,8 @@ def finalize_analysis(
             if not changed:
                 break
             merged.sort(key=lambda item: (
-                float(item.spec.get("time", 0)) if isinstance(item.spec, dict)
-                and contracts.is_finite_number(item.spec.get("time")) else 0.0))
+                float(item.spec.get("time", 0))
+                if contracts.is_finite_number(item.spec.get("time")) else 0.0))
             specs = current_specs()
             _write_concepts(output_path, specs)
         merged = _drop_duplicates(merged, dropped, stage="final")
@@ -1191,19 +1224,20 @@ def finalize_analysis(
     minimum_met = len(specs) >= config.min_widgets
     judge_status = (
         str(final_result.get("status")) if isinstance(final_result, dict)
-        else ("skipped" if not config.score else "error"))
-    judge_ok = (not config.score) or judge_status == "ok"
+        else (EvalStatus.SKIPPED if not config.score else EvalStatus.ERROR))
+    judge_ok = (not config.score) or judge_status == EvalStatus.OK
     if not config.score:
-        final_status = "ok" if minimum_met else "below_minimum"
+        final_status: EvalStatus | str = (
+            EvalStatus.OK if minimum_met else EvalStatus.BELOW_MINIMUM)
         ok = minimum_met
     elif not minimum_met:
-        final_status = "below_minimum"
+        final_status = EvalStatus.BELOW_MINIMUM
         ok = False
     elif not judge_ok:
-        final_status = judge_status if judge_status else "judge_unavailable"
+        final_status = judge_status if judge_status else EvalStatus.JUDGE_UNAVAILABLE
         ok = False
     else:
-        final_status = "ok"
+        final_status = EvalStatus.OK
         ok = True
     judge_summary: dict[str, Any] = {
         "status": judge_status,
@@ -1256,7 +1290,7 @@ def finalize_analysis(
         result = catalog_meta.apply_catalog_metadata(
             video_id, base, cues=context.cues, specs=specs,
             moments=final_map.get("important_moments") or [],
-            title=str(meta.get("title") or ""), channel=str(meta.get("channel") or ""),
+            title=meta.title, channel=meta.channel,
             genre=str(extra_report.get("genre") or "") if isinstance(extra_report, dict) else "",
             backend=backend, write_db=write_catalog, resolve_remote=write_catalog)
         overview_raw: Any = result.get("overview")
@@ -1290,8 +1324,8 @@ def finalize_analysis(
 
 def _generate_candidates(
     context: VideoContext, backend: Any, system: str, config: PipelineConfig,
-    frames: list[dict[str, Any]] | None = None,
-) -> list[Candidate]:
+    frames: list[Frame] | None = None,
+) -> list[Candidate | RejectedCandidate]:
     all_frames = frames if frames is not None else context.frames
     selected = all_frames[config.start:]
     if config.limit and len(selected) > config.limit:
@@ -1302,9 +1336,9 @@ def _generate_candidates(
             selected = selected[:config.limit]
     elif config.limit and config.start > 0:
         selected = selected[:config.limit]
-    candidates: list[Candidate] = []
+    candidates: list[Candidate | RejectedCandidate] = []
     for frame in selected:
-        frame_time = float(frame["time"])
+        frame_time = frame["time"]
         if frame_time < widget_checks.MIN_WIDGET_TIME_S:
             continue
         frame_context = analyze.transcript_window(context.cues, frame_time)
@@ -1322,8 +1356,8 @@ def _generate_candidates(
         parsed = analyze.extract_json(raw)
         if parsed is None:
             if raw.strip():
-                candidates.append(Candidate(
-                    frame=frame, context=frame_context, spec=None,
+                candidates.append(RejectedCandidate(
+                    frame=frame, context=frame_context,
                     raw_error="model response was not valid JSON",
                     difficulty=frame_difficulty))
             continue
@@ -1345,7 +1379,7 @@ def invalid_inputs_result(
         "prompt_version": analyze.PROMPT_VERSION,
         "prompt_hash": analyze.prompt_hash(system or analyze.SYSTEM),
         "created_at": _now(),
-        "status": "inputs_invalid",
+        "status": EvalStatus.INPUTS_INVALID,
         "ok": False,
         "input_readiness": readiness,
         "diagnostics": readiness.get("diagnostics", []),
@@ -1367,7 +1401,7 @@ def invalid_inputs_result(
             report_path = None
     return {
         "ok": False,
-        "status": "inputs_invalid",
+        "status": EvalStatus.INPUTS_INVALID,
         "video_id": video_id,
         "specs": [],
         "out_path": str(base / video_id / config.out_name),
@@ -1390,7 +1424,7 @@ def run_analysis_pipeline(
     backend_name: str = "mlx",
     judge: Any | None = None,
     config: PipelineConfig | None = None,
-    genre: str | None = None,
+    genre: analyze.Genre | str | None = None,
     system: str | None = None,
     prompt_system: str | None = None,
 ) -> dict[str, Any]:
@@ -1398,10 +1432,10 @@ def run_analysis_pipeline(
     if config is None:
         config = config_from_env(
             video_id, base, backend_name=backend_name,
-            genre=genre if genre is not None else "auto")
+            genre=genre if genre is not None else analyze.Genre.AUTO)
     elif genre is not None and config.genre != genre:
         config = replace(config, genre=genre)
-    if resolve_analysis_mode(config) == "staged":
+    if resolve_analysis_mode(config) == AnalysisMode.STAGED:
         from agent import staged_pipeline
         return staged_pipeline.run_staged_pipeline(
             video_id, data_dir=base, pipeline_config=config,
@@ -1412,7 +1446,7 @@ def run_analysis_pipeline(
         return invalid_inputs_result(video_id, base, readiness, config, system=system)
     context = ready_context
     chosen_genre = config.genre
-    if chosen_genre == "auto":
+    if chosen_genre == analyze.Genre.AUTO:
         chosen_genre = analyze.detect_genre(context.cues)
     base_system = system or prompt_system or analyze.compose_system(chosen_genre)
     if backend is None:
@@ -1477,7 +1511,7 @@ def run_batch(
     backend: Any | None = None,
     backend_factory: Callable[[str], Any] | None = None,
     judge: Any | None = None,
-    genre: str = "auto",
+    genre: analyze.Genre | str = analyze.Genre.AUTO,
     config_overrides: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     base = Path(data_dir)
@@ -1500,7 +1534,7 @@ def run_batch(
         video_backend = shared_backend
         if video_backend is None and backend_factory is not None:
             video_backend = backend_factory(video_id)
-        if video_backend is None and resolve_analysis_mode(config) == "one_shot":
+        if video_backend is None and resolve_analysis_mode(config) == AnalysisMode.ONE_SHOT:
             # staged routing never touches this backend, so building it up front trips the cost guard
             if sweep_backend is None:
                 sweep_backend = analyze.make_backend(config.backend_name)
@@ -1512,7 +1546,7 @@ def run_batch(
         except Exception as error:
             result = {
                 "ok": False,
-                "status": "error",
+                "status": EvalStatus.ERROR,
                 "video_id": video_id,
                 "specs": [],
                 "error": _redact_short(error, 300),
@@ -1520,7 +1554,7 @@ def run_batch(
         results.append(result)
     statuses: dict[str, int] = {}
     for result in results:
-        status = str(result.get("status") or "error")
+        status = str(result.get("status") or EvalStatus.ERROR)
         statuses[status] = statuses.get(status, 0) + 1
     ok_count = sum(1 for result in results if result.get("ok"))
     return {
@@ -1550,7 +1584,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--data", default="data")
     parser.add_argument("--backend", default="vllm",
                         choices=["mlx", "lmstudio", "vllm", "gemini", "openai", "openrouter"])
-    parser.add_argument("--genre", default="auto")
+    parser.add_argument("--genre", default=analyze.Genre.AUTO.value)
     parser.add_argument("--max-px", type=int, default=0)
     parser.add_argument("--start", type=int, default=0)
     parser.add_argument("--limit", type=int, default=0)
@@ -1561,7 +1595,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--target-score", type=int, default=None)
     parser.add_argument("--no-judge", action="store_true")
     parser.add_argument("--skip-readiness", action="store_true")
-    parser.add_argument("--mode", choices=ANALYSIS_MODES, default=None)
+    parser.add_argument("--mode", choices=[mode.value for mode in AnalysisMode], default=None)
     args = parser.parse_args(argv)
     video_ids = [item for item in args.video if item.strip()]
     if args.manifest:

@@ -11,6 +11,19 @@ from pathlib import Path
 from typing import Any
 
 from agent._paths import contained
+from agent.contracts import WidgetKind
+from agent.video_meta import (
+    ArtifactError,
+    Chapter,
+    Cue,
+    Frame,
+    VideoMeta,
+    load_chapters,
+    load_cues,
+    load_frames,
+    load_video_meta,
+    write_video_meta,
+)
 
 ROOT = Path(__file__).resolve().parent.parent
 DATA = ROOT / "data"
@@ -19,13 +32,13 @@ VIDEO_ID = re.compile(r"^[A-Za-z0-9_-]{11}$")
 DEFAULT_PUBLIC_URL = "https://8kedu.com"
 SITE_NAME = "8kEdu"
 
-WIDGET_NAMES = {
-    "softmax": "softmax",
-    "attention": "attention",
-    "matrix_mul": "matrix multiplication",
-    "function_plot": "function plots",
-    "notebook": "runnable code",
-    "spreadsheet": "spreadsheets",
+WIDGET_NAMES: dict[str, str] = {
+    WidgetKind.SOFTMAX: "softmax",
+    WidgetKind.ATTENTION: "attention",
+    WidgetKind.MATRIX_MUL: "matrix multiplication",
+    WidgetKind.FUNCTION_PLOT: "function plots",
+    WidgetKind.NOTEBOOK: "runnable code",
+    WidgetKind.SPREADSHEET: "spreadsheets",
 }
 
 
@@ -56,32 +69,57 @@ def _read_json(video_id: str, filename: str, data: Path | None, default: Any) ->
         return default
 
 
+def _video_dir(video_id: str, data: Path | None = None) -> Path:
+    base = data or DATA
+    return contained(base, base / video_id)
+
+
 def concepts(video_id: str, data: Path | None = None) -> list[dict[str, Any]]:
     found = _read_json(video_id, "concepts.json", data, [])
     return [c for c in found if isinstance(c, dict)] if isinstance(found, list) else []
 
 
-def transcript(video_id: str, data: Path | None = None) -> list[dict[str, Any]]:
-    found = _read_json(video_id, "transcript.json", data, [])
-    return found if isinstance(found, list) else []
+def transcript(video_id: str, data: Path | None = None) -> list[Cue]:
+    try:
+        return load_cues(_video_dir(video_id, data))
+    except (ArtifactError, ValueError):
+        return []
 
 
-def metadata(video_id: str, data: Path | None = None) -> dict[str, Any]:
-    found = _read_json(video_id, "metadata.json", data, {})
-    return found if isinstance(found, dict) else {}
+def metadata(video_id: str, data: Path | None = None) -> VideoMeta | None:
+    try:
+        path = _video_file(video_id, "metadata.json", data)
+        if not path.is_file():
+            return None
+        return load_video_meta(path.parent)
+    except (ArtifactError, ValueError, OSError):
+        return None
 
 
 def duration(video_id: str, data: Path | None = None) -> float | None:
     """metadata.json's ffprobe duration; older ingests lack it, so fall back to the furthest
     point any pipeline output reaches."""
     data = data or DATA
-    known = metadata(video_id, data).get("duration")
-    if isinstance(known, (int, float)) and known > 0:
-        return float(known)
-    ends = [c.get("end") for c in transcript(video_id, data)]
-    ends += [c.get("end") for c in _read_json(video_id, "chapters.json", data, []) if isinstance(c, dict)]
-    ends += [f.get("time") for f in _read_json(video_id, "frames.json", data, []) if isinstance(f, dict)]
-    ends = [e for e in ends if isinstance(e, (int, float))]
+    meta = metadata(video_id, data)
+    known = meta.duration if meta is not None else None
+    if known is not None and known > 0:
+        return known
+    try:
+        video_dir = _video_dir(video_id, data)
+    except ValueError:
+        return None
+    ends: list[float] = [cue["end"] for cue in transcript(video_id, data)]
+    try:
+        ends += [
+            chapter["end"] if chapter["end"] is not None else chapter["start"]
+            for chapter in load_chapters(video_dir)
+        ]
+    except ArtifactError:
+        pass
+    try:
+        ends += [frame["time"] for frame in load_frames(video_dir)]
+    except ArtifactError:
+        pass
     return float(max(ends)) if ends else None
 
 
@@ -90,9 +128,9 @@ def remember_title(video_id: str, title: str, data: Path | None = None) -> None:
     if not title:
         return
     path = _video_file(video_id, "metadata.json", data)
-    meta = metadata(video_id, data)
-    meta["title"] = title
-    path.write_text(json.dumps(meta, indent=1))
+    meta = metadata(video_id, data) or VideoMeta()
+    meta.title = title
+    write_video_meta(path.parent, meta)
 
 
 def widget_kinds(specs: list[dict[str, Any]]) -> list[str]:
@@ -108,7 +146,8 @@ def widget_kinds(specs: list[dict[str, Any]]) -> list[str]:
 def summary(video_id: str, data: Path | None = None) -> dict[str, Any]:
     specs = [c for c in concepts(video_id, data) if c.get("has_concept")]
     kinds = [WIDGET_NAMES.get(k, k.replace("_", " ")) for k in widget_kinds(specs)]
-    title = metadata(video_id, data).get("title") or ""
+    meta = metadata(video_id, data)
+    title = meta.title if meta is not None else ""
     return {"video_id": video_id, "title": title, "widgets": len(specs), "kinds": kinds,
             "specs": specs}
 

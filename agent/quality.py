@@ -23,7 +23,24 @@ from openai import OpenAI
 import analyze
 import transcripts
 from agent import db, paired, storage, video_page, widget_checks
+from agent.contracts import EvalStatus, WidgetKind
 from agent.redact import redact
+from agent.video_meta import (
+    ArtifactCorrupt,
+    ArtifactError,
+    ArtifactInvalid,
+    Chapter,
+    Cue,
+    Frame,
+    VideoMeta,
+    load_chapters,
+    load_cues,
+    load_frames,
+    load_video_meta,
+    normalize_chapters,
+    normalize_cues,
+    normalize_frames,
+)
 
 RUBRIC_VERSION = "edu-meter-v5"
 JUDGE_PROMPT_VERSION = "edu-meter-judge-v5"
@@ -76,12 +93,12 @@ PRESENTATION_PENALTY = {"correctness": 4, "usefulness": 3}
 PRESENTATION_CAP = {"correctness": 12, "usefulness": 9}
 
 INTERACTIVITY_SCORES: dict[str, int] = {
-    "notebook": 75,
-    "attention": 100,
-    "softmax": 100,
-    "matrix_mul": 75,
-    "function_plot": 25,
-    "spreadsheet": 50,
+    WidgetKind.NOTEBOOK: 75,
+    WidgetKind.ATTENTION: 100,
+    WidgetKind.SOFTMAX: 100,
+    WidgetKind.MATRIX_MUL: 75,
+    WidgetKind.FUNCTION_PLOT: 25,
+    WidgetKind.SPREADSHEET: 50,
     "summary": 0,
     "answer": 0,
     "text": 0,
@@ -143,10 +160,10 @@ KEY_MOMENT_JUDGE_SYSTEM = (
 class Artifacts:
     video_id: str
     specs: list[dict[str, Any]] = field(default_factory=list)
-    frames: list[dict[str, Any]] = field(default_factory=list)
+    frames: list[Frame] = field(default_factory=list)
     frame_bytes: dict[str, bytes] = field(default_factory=dict)
-    transcript: list[dict[str, Any]] = field(default_factory=list)
-    chapters: list[dict[str, Any]] = field(default_factory=list)
+    transcript: list[Cue] = field(default_factory=list)
+    chapters: list[Chapter] = field(default_factory=list)
     duration: float | None = None
     title: str = ""
     warnings: list[str] = field(default_factory=list)
@@ -208,7 +225,7 @@ class WidgetPrompt:
 @dataclass(frozen=True)
 class MomentsPrompt:
     transcript: str = ""
-    chapters: list[dict[str, Any]] = field(default_factory=list)
+    chapters: list[Chapter] = field(default_factory=list)
     frames: list[FrameSample] = field(default_factory=list)
     duration: float | None = None
     notes: tuple[str, ...] = ()
@@ -280,7 +297,7 @@ def interactivity_score(spec: Mapping[str, Any]) -> int:
     score = INTERACTIVITY_SCORES.get(widget, 0)
     params = spec.get("params")
     params_map: Mapping[str, Any] = params if isinstance(params, Mapping) else {}
-    if widget == "notebook":
+    if widget == WidgetKind.NOTEBOOK:
         style = widget_checks.notebook_interaction_style(spec)
         if style == "html":
             return 100
@@ -291,10 +308,10 @@ def interactivity_score(spec: Mapping[str, Any]) -> int:
         if style == "sliders":
             return 75 if count >= 2 else 65
         return 30
-    if widget == "function_plot":
+    if widget == WidgetKind.FUNCTION_PLOT:
         sliders = params_map.get("sliders")
         return 75 if isinstance(sliders, list) and len(sliders) > 0 else 25
-    if widget == "spreadsheet":
+    if widget == WidgetKind.SPREADSHEET:
         features = params_map.get("features")
         has_features = bool(features) if isinstance(features, (list, tuple)) else bool(features)
         return 75 if _has_formula(params_map.get("cells")) or has_features else 50
@@ -593,7 +610,7 @@ def check_untitled_cells(specs: Sequence[Mapping[str, Any]],
     entries: list[dict[str, Any]] = []
     for index in indices:
         spec = specs[index]
-        if spec.get("widget") != "notebook":
+        if spec.get("widget") != WidgetKind.NOTEBOOK:
             continue
         params = spec.get("params")
         if not isinstance(params, Mapping):
@@ -606,7 +623,7 @@ def check_untitled_cells(specs: Sequence[Mapping[str, Any]],
         titles = params.get("cell_titles")
         entries.append({
             "index": index,
-            "widget": "notebook",
+            "widget": WidgetKind.NOTEBOOK,
             "title": spec.get("title"),
             "time": _as_float(spec.get("time")),
             "cells": len(cells),
@@ -620,7 +637,7 @@ def check_control_monotony(specs: Sequence[Mapping[str, Any]],
     slider_notebooks: list[int] = []
     for index in indices:
         spec = specs[index]
-        if spec.get("widget") != "notebook":
+        if spec.get("widget") != WidgetKind.NOTEBOOK:
             continue
         if widget_checks.notebook_interaction_style(spec) in ("sliders", "html-sliders"):
             slider_notebooks.append(index)
@@ -629,7 +646,7 @@ def check_control_monotony(specs: Sequence[Mapping[str, Any]],
     return [
         {
             "index": index,
-            "widget": "notebook",
+            "widget": WidgetKind.NOTEBOOK,
             "title": specs[index].get("title"),
             "time": _as_float(specs[index].get("time")),
             "style": widget_checks.notebook_interaction_style(specs[index]),
@@ -1142,23 +1159,6 @@ def _read_json_path(path: Path, warnings: list[str]) -> Any:
         return None
 
 
-def _normalize_frames(raw: Sequence[Any]) -> list[dict[str, Any]]:
-    frames: list[dict[str, Any]] = []
-    for row in raw:
-        if not isinstance(row, Mapping):
-            continue
-        time_value = _as_float(row.get("time"))
-        file_value = row.get("file")
-        if time_value is None or not isinstance(file_value, str):
-            continue
-        name = file_value.rsplit("/", 1)[-1]
-        if not name:
-            continue
-        frames.append({"time": time_value, "file": name})
-    frames.sort(key=lambda item: (_as_float(item.get("time")) or 0.0, str(item.get("file"))))
-    return frames
-
-
 def load_artifacts(video_id: str, *, data_dir: Path | None = None,
                    fetch_transcripts: bool = False, allow_db: bool = True,
                    allow_remote: bool = True) -> Artifacts:
@@ -1215,14 +1215,22 @@ def load_artifacts(video_id: str, *, data_dir: Path | None = None,
         warnings.append("no widget specs in concepts")
 
     frames_path = video_dir / "frames.json"
-    frames: list[dict[str, Any]] = []
+    frames: list[Frame] = []
     if frames_path.exists():
-        raw_frames = _read_json_path(frames_path, warnings)
-        if isinstance(raw_frames, list):
-            frames = _normalize_frames(raw_frames)
+        try:
+            frames = sorted(load_frames(video_dir), key=lambda item: (item["time"], item["file"]))
             artifacts.frames_source = "local"
-        elif raw_frames is not None:
-            warnings.append("frames.json is not a list")
+        except ArtifactCorrupt as error:
+            warnings.append(f"{frames_path.name} unreadable: {_short_error(error)}")
+        except ArtifactInvalid as error:
+            if error.is_root:
+                warnings.append("frames.json is not a list")
+            else:
+                partial = error.partial if isinstance(error.partial, list) else []
+                frames = sorted(
+                    (cast(Frame, row) for row in partial if isinstance(row, dict)),
+                    key=lambda item: (item["time"], item["file"]))
+                artifacts.frames_source = "local"
     if not artifacts.frames_source and allow_db:
         try:
             rows = _db_rows(
@@ -1233,7 +1241,12 @@ def load_artifacts(video_id: str, *, data_dir: Path | None = None,
                     raw_rows.append({"time": row.get("t_s"), "file": row.get("storage_path")})
                 elif isinstance(row, (list, tuple)) and len(row) >= 2:
                     raw_rows.append({"time": row[0], "file": row[1]})
-            frames = _normalize_frames(raw_rows)
+            try:
+                frames = normalize_frames(raw_rows, basename=True, sort=True)
+            except ArtifactInvalid as error:
+                partial = error.partial if isinstance(error.partial, list) else []
+                frames = [cast(Frame, item) for item in partial if isinstance(item, dict)]
+                frames.sort(key=lambda item: (item["time"], item["file"]))
             artifacts.frames_source = "db"
         except Exception as error:
             warnings.append(f"frames manifest unavailable: {_short_error(error)}")
@@ -1247,12 +1260,10 @@ def load_artifacts(video_id: str, *, data_dir: Path | None = None,
                 if spec_time is not None:
                     nearest = min(
                         artifacts.frames,
-                        key=lambda row: abs((_as_float(row.get("time")) or 0.0) - spec_time))
+                        key=lambda row: abs(row["time"] - spec_time))
                     spec["frame"] = nearest["file"]
     for row in artifacts.frames:
-        name = row.get("file")
-        if not isinstance(name, str):
-            continue
+        name = row["file"]
         local = video_dir / "frames" / name
         data: bytes | None = None
         if local.is_file():
@@ -1275,14 +1286,20 @@ def load_artifacts(video_id: str, *, data_dir: Path | None = None,
         warnings.append("no frame images available; judge runs text-only")
 
     transcript_path = video_dir / "transcript.json"
-    cues: list[dict[str, Any]] = []
+    cues: list[Cue] = []
     if transcript_path.exists():
-        raw_transcript = _read_json_path(transcript_path, warnings)
-        if isinstance(raw_transcript, list):
-            cues = [cue for cue in raw_transcript if isinstance(cue, dict)]
+        try:
+            cues = load_cues(video_dir)
             artifacts.transcript_source = "local"
-        elif raw_transcript is not None:
-            warnings.append("transcript.json is not a list")
+        except ArtifactCorrupt as error:
+            warnings.append(f"{transcript_path.name} unreadable: {_short_error(error)}")
+        except ArtifactInvalid as error:
+            if error.is_root:
+                warnings.append("transcript.json is not a list")
+            else:
+                partial = error.partial if isinstance(error.partial, list) else []
+                cues = [cast(Cue, cue) for cue in partial if isinstance(cue, dict)]
+                artifacts.transcript_source = "local"
     if not artifacts.transcript_source and allow_db:
         try:
             rows = _db_rows("select cues from transcripts where video_id=%s", (video_id,))
@@ -1298,16 +1315,24 @@ def load_artifacts(video_id: str, *, data_dir: Path | None = None,
                 except ValueError:
                     raw_cues = None
             if isinstance(raw_cues, list):
-                cues = [cue for cue in raw_cues if isinstance(cue, dict)]
+                try:
+                    cues = normalize_cues(raw_cues)
+                except ArtifactInvalid as error:
+                    partial = error.partial if isinstance(error.partial, list) else []
+                    cues = [cast(Cue, cue) for cue in partial if isinstance(cue, dict)]
                 artifacts.transcript_source = "db"
         except Exception as error:
             warnings.append(f"transcript unavailable: {_short_error(error)}")
     if not artifacts.transcript_source and fetch_transcripts:
         try:
-            fetched: Any = transcripts.fetch(video_id)
+            fetched = transcripts.fetch(video_id)
             fetched_cues = fetched.get("cues") if isinstance(fetched, Mapping) else None
             if isinstance(fetched_cues, list):
-                cues = [cue for cue in fetched_cues if isinstance(cue, dict)]
+                try:
+                    cues = normalize_cues(fetched_cues)
+                except ArtifactInvalid as error:
+                    partial = error.partial if isinstance(error.partial, list) else []
+                    cues = [cast(Cue, cue) for cue in partial if isinstance(cue, dict)]
                 artifacts.transcript_source = "fetch"
             fetched_title = fetched.get("title") if isinstance(fetched, Mapping) else None
             if isinstance(fetched_title, str) and fetched_title:
@@ -1320,24 +1345,31 @@ def load_artifacts(video_id: str, *, data_dir: Path | None = None,
             warnings.append("transcript unavailable; judging without transcript")
 
     chapters_path = video_dir / "chapters.json"
-    chapters: list[dict[str, Any]] = []
+    chapters: list[Chapter] = []
     if chapters_path.exists():
-        raw_chapters = _read_json_path(chapters_path, warnings)
-        if isinstance(raw_chapters, list):
-            chapters = [chapter for chapter in raw_chapters if isinstance(chapter, dict)]
+        try:
+            chapters = load_chapters(video_dir)
             artifacts.chapters_source = "local"
-        elif raw_chapters is not None:
-            warnings.append("chapters.json is not a list")
+        except ArtifactCorrupt as error:
+            warnings.append(f"{chapters_path.name} unreadable: {_short_error(error)}")
+        except ArtifactInvalid as error:
+            if error.is_root:
+                warnings.append("chapters.json is not a list")
+            else:
+                partial = error.partial if isinstance(error.partial, list) else []
+                chapters = [cast(Chapter, item) for item in partial if isinstance(item, dict)]
+                artifacts.chapters_source = "local"
 
     metadata_path = video_dir / "metadata.json"
-    metadata: dict[str, Any] = {}
+    metadata = VideoMeta()
     if metadata_path.exists():
-        raw_metadata = _read_json_path(metadata_path, warnings)
-        if isinstance(raw_metadata, dict):
-            metadata = raw_metadata
-    meta_title = metadata.get("title")
-    if isinstance(meta_title, str):
-        artifacts.title = meta_title
+        try:
+            metadata = load_video_meta(video_dir)
+        except ArtifactError as error:
+            warnings.append(f"{metadata_path.name} unreadable: {_short_error(error)}")
+    metadata_io = metadata.to_io()
+    if "title" in metadata_io:
+        artifacts.title = metadata.title
 
     video_row_data: dict[str, Any] | None = None
     video_row_attempted = False
@@ -1375,32 +1407,26 @@ def load_artifacts(video_id: str, *, data_dir: Path | None = None,
             except ValueError:
                 raw_chapters = None
         if isinstance(raw_chapters, list):
-            chapters = [chapter for chapter in raw_chapters if isinstance(chapter, dict)]
+            try:
+                chapters = normalize_chapters(raw_chapters)
+            except ArtifactInvalid as error:
+                partial = error.partial if isinstance(error.partial, list) else []
+                chapters = [cast(Chapter, item) for item in partial if isinstance(item, dict)]
             artifacts.chapters_source = "db"
     artifacts.chapters = chapters
 
     duration: float | None = None
-    meta_duration = _as_float(metadata.get("duration"))
+    meta_duration = metadata.duration
     if meta_duration is not None and meta_duration > 0:
         duration = meta_duration
     if duration is None:
         ends: list[float] = []
-        for row in artifacts.frames:
-            value = _as_float(row.get("time"))
-            if value is not None:
-                ends.append(value)
+        for frame in artifacts.frames:
+            ends.append(frame["time"])
         for cue in artifacts.transcript:
-            value = _as_float(cue.get("end"))
-            if value is None:
-                value = _as_float(cue.get("start"))
-            if value is not None:
-                ends.append(value)
+            ends.append(cue["end"])
         for chapter in artifacts.chapters:
-            value = _as_float(chapter.get("end"))
-            if value is None:
-                value = _as_float(chapter.get("start"))
-            if value is not None:
-                ends.append(value)
+            ends.append(chapter["end"] if chapter["end"] is not None else chapter["start"])
         if ends:
             duration = max(ends)
     if duration is None or duration <= 0:
@@ -1464,7 +1490,7 @@ def _base_result(video_id: str, created_at: str, input_hash: str) -> dict[str, A
     return {
         "vid": video_id,
         "rubric_version": RUBRIC_VERSION,
-        "status": "ok",
+        "status": EvalStatus.OK,
         "score": None,
         "edu_meter": None,
         "subscores": {"correctness": 0, "interactivity": 0, "usefulness": 0, "coverage": 0},
@@ -1490,7 +1516,7 @@ def error_result(video_id: str, error: str, *, warnings: Sequence[str] = (),
                    sort_keys=True).encode()
     ).hexdigest()
     result = _base_result(video_id, created_at, input_hash)
-    result["status"] = "error"
+    result["status"] = EvalStatus.ERROR
     result["issues"] = [f"error: {error}"]
     result["evidence"] = {"error": error}
     result["warnings"] = list(warnings)
@@ -1543,7 +1569,7 @@ def _build_issues(hard_fail_reasons: Sequence[str], flags: Sequence[str],
 def _judge_unavailable(result: dict[str, Any], error: str, evidence: dict[str, Any],
                        usage: Mapping[str, Any], judge_calls: int,
                        models_used: Sequence[str], started: float) -> dict[str, Any]:
-    result["status"] = "judge_unavailable"
+    result["status"] = EvalStatus.JUDGE_UNAVAILABLE
     result["score"] = None
     result["edu_meter"] = None
     result["subscores"] = {"correctness": 0, "interactivity": 0, "usefulness": 0, "coverage": 0}
@@ -1629,7 +1655,7 @@ def evaluate_video(video_id: str, artifacts: Artifacts | None = None, *,
 
     if not specs:
         error = "missing concepts: no widget specs available"
-        result["status"] = "error"
+        result["status"] = EvalStatus.ERROR
         result["score"] = None
         result["edu_meter"] = None
         result["issues"] = [error]
@@ -1831,7 +1857,7 @@ def evaluate_video(video_id: str, artifacts: Artifacts | None = None, *,
     total = _weighted_total(subscores)
     hard_fail = bool(reasons)
     meter = meter_for(total, hard_fail=hard_fail)
-    result["status"] = "ok"
+    result["status"] = EvalStatus.OK
     result["score"] = total
     result["edu_meter"] = meter
     result["subscores"] = subscores
@@ -1949,7 +1975,7 @@ def is_fresh_eval(video_id: str, data_dir: Path | None = None,
     found = load_eval(video_id, data_dir)
     if found is None:
         return False
-    if str(found.get("status") or "") != "ok":
+    if str(found.get("status") or "") != EvalStatus.OK.value:
         return False
     if str(found.get("rubric_version") or "") != rubric_version:
         return False
@@ -1986,7 +2012,7 @@ def _log_eval_usage(result: Mapping[str, Any], video_id: str) -> None:
         judge_model = result.get("judge_model")
         status = result.get("status")
         error_text: Any = None
-        if status != "ok":
+        if status != EvalStatus.OK:
             evidence = result.get("evidence")
             if isinstance(evidence, Mapping):
                 error_text = evidence.get("error")
@@ -2094,7 +2120,7 @@ def _analysis_summary(video_id: str, data_dir: Path | None) -> dict[str, Any] | 
 def _eval_summary(found: Mapping[str, Any], fallback_vid: str,
                   data_dir: Path | None = None) -> dict[str, Any]:
     status = found.get("status")
-    ok = status == "ok"
+    ok = status == EvalStatus.OK
     subscores = found.get("subscores")
     moments = found.get("important_moments")
     video_id = str(found.get("vid") or fallback_vid)
@@ -2213,7 +2239,7 @@ def _existing_ok_result(path: Path, rubric_version: str) -> dict[str, Any] | Non
         data = json.loads(path.read_text())
     except (OSError, ValueError):
         return None
-    if (isinstance(data, dict) and data.get("status") == "ok"
+    if (isinstance(data, dict) and data.get("status") == EvalStatus.OK
             and data.get("rubric_version") == rubric_version):
         return data
     return None
@@ -2286,7 +2312,7 @@ def aggregate_results(results: Sequence[Mapping[str, Any]], elapsed_s: float,
     usage = _empty_usage()
     warning_count = 0
     for result in results:
-        status = str(result.get("status") or "error")
+        status = str(result.get("status") or EvalStatus.ERROR.value)
         status_counts[status] = status_counts.get(status, 0) + 1
         meter = result.get("edu_meter")
         if isinstance(meter, str) and meter in histogram:
@@ -2302,11 +2328,11 @@ def aggregate_results(results: Sequence[Mapping[str, Any]], elapsed_s: float,
             warning_count += len(warnings)
     ok_scores = [
         int(result["score"]) for result in results
-        if result.get("status") == "ok" and _number(result.get("score"))
+        if result.get("status") == EvalStatus.OK and _number(result.get("score"))
     ]
     summary = {
         "count": len(results),
-        "ok": status_counts.get("ok", 0),
+        "ok": status_counts.get(EvalStatus.OK.value, 0),
         "status_counts": status_counts,
         "avg_score": round(sum(ok_scores) / len(ok_scores), 1) if ok_scores else None,
         "judge_calls": total_calls,
@@ -2346,7 +2372,7 @@ def render_report(aggregate: Mapping[str, Any]) -> str:
     raw_results = aggregate.get("results")
     results: list[Mapping[str, Any]] = [item for item in raw_results if isinstance(item, Mapping)] if isinstance(raw_results, list) else []
     top = sorted(
-        [item for item in results if item.get("status") == "ok"],
+        [item for item in results if item.get("status") == EvalStatus.OK],
         key=lambda item: int(item.get("score") or 0), reverse=True)[:10]
     lines += ["", "## Top videos", "", "| Video | Meter | Score |", "|---|---|---|"]
     for item in top:
@@ -2454,7 +2480,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                              sample_limit=args.sample_limit,
                              fetch_transcripts=args.fetch_transcripts)
         print(json.dumps(result, indent=2, sort_keys=True, default=str))
-        return 0 if result.get("status") == "ok" else 1
+        return 0 if result.get("status") == EvalStatus.OK else 1
 
     started = time.perf_counter()
     if args.manifest is not None:

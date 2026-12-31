@@ -15,7 +15,6 @@ Outputs: <data>/concepts.json
 """
 
 import argparse
-import ast
 import base64
 import hashlib
 import json
@@ -26,12 +25,11 @@ import urllib.request
 
 import siwc
 from agent import bf16, free_models, widget_checks
+from agent.widgets import WIDGETS
 from agent.contracts import (
     SCHEMA_VERSION,
-    Diagnostic,
     check_analysis_inputs,
     error_diagnostics,
-    validate_params,
     validate_spec,
 )
 from agent.widget_checks import (
@@ -42,10 +40,11 @@ from agent.widget_checks import (
 )
 import threading
 import time
-from dataclasses import dataclass, replace
+from dataclasses import replace
+from enum import StrEnum
 from pathlib import Path
 from types import SimpleNamespace
-from typing import TYPE_CHECKING, Any, Callable, Sequence, cast, override
+from typing import TYPE_CHECKING, Any, Callable, Mapping, Sequence, cast, override
 
 if TYPE_CHECKING:
     from openai.types.chat import ChatCompletionMessageParam
@@ -117,175 +116,7 @@ def _valid_json_content(text: str) -> bool:
         return False
     return True
 
-@dataclass(frozen=True)
-class BuiltinWidget:
-    kind: str
-    prompt: str
-    params_schema: dict[str, Any]
-    validate: Callable[[dict[str, Any]], bool]
-
-
-def _is_number(x: object) -> bool:
-    return isinstance(x, (int, float))
-
-
-def _as_matrix(x: object) -> list[list[Any]] | None:
-    if not (
-        isinstance(x, list) and bool(x)
-        and all(
-            isinstance(row, list) and bool(row)
-            and all(_is_number(v) for v in row)
-            for row in x
-        )
-    ):
-        return None
-    return cast(list[list[Any]], x)
-
-
-def _params_valid(kind: str, params: dict[str, Any]) -> bool:
-    return not error_diagnostics(validate_params(kind, params))
-
-
-def _valid_notebook(params: dict[str, Any]) -> bool:
-    return _params_valid("notebook", params)
-
-
-def _valid_matrix_mul(params: dict[str, Any]) -> bool:
-    return _params_valid("matrix_mul", params)
-
-
-def _valid_attention(params: dict[str, Any]) -> bool:
-    return _params_valid("attention", params)
-
-
-def _valid_softmax(params: dict[str, Any]) -> bool:
-    return _params_valid("softmax", params)
-
-
-def _valid_function_plot(params: dict[str, Any]) -> bool:
-    return _params_valid("function_plot", params)
-
-
-def _valid_spreadsheet(params: dict[str, Any]) -> bool:
-    return _params_valid("spreadsheet", params)
-
-
-BUILTIN_WIDGETS: dict[str, BuiltinWidget] = {
-    widget.kind: widget for widget in (
-        BuiltinWidget(
-            kind="matrix_mul",
-            prompt="a matrix multiplication is shown/discussed → params {a, b} (2D number arrays)",
-            params_schema={
-                "required": ["a", "b"],
-                "properties": {
-                    "a": {"$ref": "#/$defs/matrix"},
-                    "b": {"$ref": "#/$defs/matrix"},
-                },
-            },
-            validate=_valid_matrix_mul,
-        ),
-        BuiltinWidget(
-            kind="attention",
-            prompt="queries/keys/attention weights → params {q, k} (2D arrays, same col count)",
-            params_schema={
-                "required": ["q", "k"],
-                "properties": {
-                    "q": {"$ref": "#/$defs/matrix"},
-                    "k": {"$ref": "#/$defs/matrix"},
-                },
-            },
-            validate=_valid_attention,
-        ),
-        BuiltinWidget(
-            kind="softmax",
-            prompt="logits→probabilities / sampling / temperature → params {logits} (numbers)",
-            params_schema={
-                "required": ["logits"],
-                "properties": {
-                    "logits": {"type": "array", "minItems": 2, "items": {"type": "number"}},
-                    "temperature": {"type": "number", "exclusiveMinimum": 0},
-                },
-            },
-            validate=_valid_softmax,
-        ),
-        BuiltinWidget(
-            kind="function_plot",
-            prompt=(
-                "a 2D single-variable curve y=f(x) ONLY → params {expr (JS, in x + slider names), sliders}.\n"
-                "  Do NOT use this for a surface, a 3D shape, or a two-variable function — it cannot render those."
-            ),
-            params_schema={
-                "required": ["expr"],
-                "properties": {
-                    "expr": {
-                        "type": "string", "pattern": "\\S",
-                        "description": "A JavaScript expression in x and the slider names.",
-                    },
-                    "sliders": {"$ref": "#/$defs/sliders"},
-                },
-            },
-            validate=_valid_function_plot,
-        ),
-        BuiltinWidget(
-            kind="notebook",
-            prompt=(
-                "The best explanation of this idea is a short interactive Jupyter notebook.\n"
-                "  Think: given the idea/statement from the video (plus the frame), how would you\n"
-                "  explain this to someone in a 1-2 cell Jupyter notebook that is genuinely interactive,\n"
-                "  adds no information without defining it, stays within the difficulty of the video,\n"
-                "  and is additive to what the teacher said?\n"
-                "  Design the interaction yourself to fit the idea — be creative, not templated; the\n"
-                "  learner's actions should change what they see in a way that makes the point click.\n"
-                "  Prefer 1 cell; at most 2-3 focused cells, and every cell must print, plot, or display\n"
-                "  something useful (never a static recap). Cell titles are required and should say what\n"
-                "  each cell lets the learner see or do.\n"
-                "  Python runs in-browser with numpy and matplotlib (call plt.show() to display figures;\n"
-                "  for 3D use projection='3d' with plot_surface/plot/scatter). The environment provides a\n"
-                "  boolean `dark_mode`; every matplotlib plot must be display-aware: light text (#e6edf3)\n"
-                "  on dark background (#161b22) when dark_mode is True, dark text (#1f2328) on white\n"
-                "  (#ffffff) when False — branch for figure/axes facecolors, titles, labels, ticks, legends,\n"
-                "  annotations and explicit colors.\n"
-                "  For a richer custom interaction you may call display_html(html) inside a cell with a\n"
-                "  self-contained HTML/JS snippet (rendered in a sandboxed iframe — no external scripts\n"
-                "  or network assets); use whichever approach teaches the idea best. Available Python is\n"
-                "  numpy, matplotlib and the standard library; IPython and ipywidgets are NOT installed.\n"
-                "  HTML/JS output must also be theme-aware: branch on dark_mode to set text, background\n"
-                "  and canvas colors for dark and light pages (never leave default black text on a dark\n"
-                "  page, and never hardcode a dark-only or light-only palette).\n"
-                "  params.cells is REQUIRED. params.cell_titles is REQUIRED, parallel to cells."
-            ),
-            params_schema={
-                "required": ["cells"],
-                "properties": {
-                    "cells": {"type": "array", "minItems": 1, "items": {"type": "string", "pattern": "\\S"}},
-                    "sliders": {"$ref": "#/$defs/sliders"},
-                },
-            },
-            validate=_valid_notebook,
-        ),
-        BuiltinWidget(
-            kind="spreadsheet",
-            prompt=(
-                "an Excel/spreadsheet screen (a grid of cells) is shown → params\n"
-                "  {cells: 2D array of the visible values (headers + a few real rows, at most 5 rows by 8 columns), features:\n"
-                "  which of wrap/merge_center/orientation/bold/currency/percent this moment teaches,\n"
-                "  highlight: {row,col} of the focal cell}. Use the ACTUAL text/numbers in the frame."
-            ),
-            params_schema={
-                "required": ["cells"],
-                "properties": {
-                    "cells": {
-                        "type": "array", "minItems": 1,
-                        "items": {"type": "array", "minItems": 1},
-                    },
-                },
-            },
-            validate=_valid_spreadsheet,
-        ),
-    )
-}
-
-ALLOWED = set(BUILTIN_WIDGETS)
+ALLOWED = {kind.value for kind in WIDGETS}
 
 CONCEPT_SCHEMA: dict[str, Any] = {
     "type": "object",
@@ -293,7 +124,7 @@ CONCEPT_SCHEMA: dict[str, Any] = {
         "has_concept": {"type": "boolean"},
         "widget": {
             "type": "string",
-            "enum": [*BUILTIN_WIDGETS, "none"],
+            "enum": [*(kind.value for kind in WIDGETS), "none"],
         },
         "title": {"type": "string"},
         "explanation": {"type": "string"},
@@ -337,8 +168,9 @@ CONCEPT_SCHEMA: dict[str, Any] = {
     "required": ["has_concept", "widget", "title", "explanation", "params"],
 }
 
-WIDGET_PROMPT = "\n".join(f"- {widget.kind}: {widget.prompt}" for widget in BUILTIN_WIDGETS.values())
-WIDGET_KINDS = "|".join([*BUILTIN_WIDGETS, "none"])
+WIDGET_PROMPT = "\n".join(
+    f"- {kind.value}: {definition.prompt}" for kind, definition in WIDGETS.items())
+WIDGET_KINDS = "|".join([*(kind.value for kind in WIDGETS), "none"])
 
 PROMPT_VERSION = "analysis-prompt-v7"
 
@@ -424,43 +256,55 @@ def prompt_hash(system: str | None = None) -> str:
 # S_g — genre-conditioned system prompts. The artifact equation:
 #   A_i = M(S_g, m_i ⊕ {f_i..f_n} ⊕ Tr_i), cached on (video, i, g) and reused for every learner.
 # Genre picks the lens the model reads the frame through (taxonomy grows toward 20-100 genres).
-GENRE_PROMPTS = {
-    "ai_stem": (
+class Genre(StrEnum):
+    AI_STEM = "ai_stem"
+    FINANCE = "finance"
+    REAL_ESTATE = "real_estate"
+    HOW_TO = "how_to"
+    COOKING = "cooking"
+    FITNESS = "fitness"
+    SPREADSHEET = "spreadsheet"
+    GENERAL = "general"
+    AUTO = "auto"
+
+
+GENRE_PROMPTS: dict[Genre, str] = {
+    Genre.AI_STEM: (
         "This is an AI/STEM lecture. Favor matrix_mul/attention/softmax for the linear-algebra "
         "moments, function_plot for curves, notebook whenever code is on screen. Reproduce the "
         "speaker's tensors and shapes exactly; translate torch to numpy faithfully."
     ),
-    "finance": (
+    Genre.FINANCE: (
         "This is a finance/markets video. The manipulable concept is the CALCULATION behind each "
         "claim — a short interactive notebook calculator that lets the viewer change the "
         "numbers they would care about (principal, rate, years, fees, allocation) and immediately "
         "see the outcome (compound growth, cash flow, drawdown). Ground defaults in the speaker's "
         "actual numbers."
     ),
-    "real_estate": (
+    Genre.REAL_ESTATE: (
         "This is a real-estate video. Every claim hides a calculator: mortgage payment, PMI, "
         "down-payment %, rent-vs-buy, appreciation vs opportunity cost, sell-vs-hold. A short interactive notebook calculator that lets the viewer change those inputs "
         "and see the result, with defaults from the speaker's numbers."
     ),
-    "how_to": (
+    Genre.HOW_TO: (
         "This is a how-to / tutorial video. The manipulable concept is the PROCEDURE and the "
         "numbers behind it — quantities, ratios, times, settings, costs. Use a short interactive notebook that lets the viewer plug in THEIR situation: "
         "a scaling calculator (scale a recipe / materials to a different batch size or budget), "
         "a step-by-step interactive guide, or a plan that recomputes times and amounts as the "
         "viewer changes things. Use the exact quantities the presenter states as defaults."
     ),
-    "cooking": (
+    Genre.COOKING: (
         "This is a cooking video. An interactive recipe scaler: the viewer changes servings or key ingredients and "
         "sees every amount, time and cost recompute, with defaults from the recipe as stated. "
         "Convert units faithfully (cups↔grams where shown)."
     ),
-    "fitness": (
+    Genre.FITNESS: (
         "This is a fitness / health video. An interactive notebook calculator for the numbers stated — sets×reps×"
         "load volume, calorie/macro targets, pace or progression over weeks — where the viewer "
         "changes their own inputs (bodyweight, goal, schedule); defaults from the presenter's "
         "programming."
     ),
-    "spreadsheet": (
+    Genre.SPREADSHEET: (
         "This is a spreadsheet/Excel tutorial. Emit a `spreadsheet` widget: cells = a SMALL "
         "focused excerpt of the grid on screen — at most 8 columns by 5 rows (a header row plus "
         "a few real rows), exact values from the frame, pick the columns most relevant to the "
@@ -469,54 +313,64 @@ GENRE_PROMPTS = {
         "editable grid to try it."
     ),
 }
-GENRE_KEYWORDS = {
-    "ai_stem": ["matrix", "neural", "gradient", "attention", "token", "tensor", "model", "training"],
-    "finance": ["invest", "stock", "market", "portfolio", "dollar", "inflation", "interest rate", "economy"],
-    "real_estate": ["house", "mortgage", "down payment", "rent", "property", "real estate", "closing"],
-    "how_to": ["how to", "step", "tutorial", "guide", "first", "then", "next", "make sure", "you'll need"],
-    "cooking": ["recipe", "cup", "tablespoon", "oven", "bake", "ingredient", "dough", "minutes", "heat"],
-    "fitness": ["workout", "reps", "sets", "muscle", "protein", "calorie", "exercise", "training"],
-    "spreadsheet": ["excel", "spreadsheet", "cell", "column", "row", "formula", "workbook", "sheet", "worksheet", "ribbon"],
+GENRE_KEYWORDS: dict[Genre, list[str]] = {
+    Genre.AI_STEM: ["matrix", "neural", "gradient", "attention", "token", "tensor", "model", "training"],
+    Genre.FINANCE: ["invest", "stock", "market", "portfolio", "dollar", "inflation", "interest rate", "economy"],
+    Genre.REAL_ESTATE: ["house", "mortgage", "down payment", "rent", "property", "real estate", "closing"],
+    Genre.HOW_TO: ["how to", "step", "tutorial", "guide", "first", "then", "next", "make sure", "you'll need"],
+    Genre.COOKING: ["recipe", "cup", "tablespoon", "oven", "bake", "ingredient", "dough", "minutes", "heat"],
+    Genre.FITNESS: ["workout", "reps", "sets", "muscle", "protein", "calorie", "exercise", "training"],
+    Genre.SPREADSHEET: ["excel", "spreadsheet", "cell", "column", "row", "formula", "workbook", "sheet", "worksheet", "ribbon"],
 }
 
 
-def detect_genre(cues: list[dict[str, Any]]) -> str:
+def detect_genre(cues: Sequence[Mapping[str, Any]]) -> Genre:
     """Cheap g = G(Tr) — keyword vote over the first ~10 minutes of transcript."""
     text = " ".join(c["text"] for c in cues[:600]).lower()
     scores = {g: sum(text.count(k) for k in kws) for g, kws in GENRE_KEYWORDS.items()}
     best = max(scores, key=lambda g: scores[g])
-    return best if scores[best] >= 3 else "general"
+    return best if scores[best] >= 3 else Genre.GENERAL
 
 
-def compose_system(genre: str) -> str:
+def compose_system(genre: Genre | str) -> str:
     """base ⊕ S_g, pure — the per-request form used by the server (no global mutation).
     'general'/unknown keeps the base prompt as-is."""
-    block = GENRE_PROMPTS.get(genre)
+    try:
+        member = Genre(genre)
+    except ValueError:
+        return SYSTEM
+    block = GENRE_PROMPTS.get(member)
     if block is None or block == "":
         return SYSTEM
     return SYSTEM.replace(
         "Reply with ONLY a JSON object:",
-        f"GENRE LENS ({genre}): {block}\n\nReply with ONLY a JSON object:")
+        f"GENRE LENS ({member.value}): {block}\n\nReply with ONLY a JSON object:")
 
 
-def apply_genre(genre: str) -> str:
+def apply_genre(genre: Genre | str) -> Genre | str:
     """Compose SYSTEM = base ⊕ S_g in place for the offline CLI run (called once)."""
     global SYSTEM
     SYSTEM = compose_system(genre)
     return genre
 
 
-DIFFICULTY_GUIDES: dict[str, str] = {
-    "intro": (
+class Difficulty(StrEnum):
+    INTRO = "intro"
+    INTERMEDIATE = "intermediate"
+    ADVANCED = "advanced"
+
+
+DIFFICULTY_GUIDES: dict[Difficulty, str] = {
+    Difficulty.INTRO: (
         "Introductory section: use only ideas and vocabulary the speaker has said out loud, "
         "at a beginner's level. Prefer everyday words and simple numbers; avoid advanced "
         "symbols, Greek letters, and specialist jargon. Define any symbol you must show."
     ),
-    "intermediate": (
+    Difficulty.INTERMEDIATE: (
         "Intermediate section: stay at the speaker's level and terms. Any symbol or technical "
         "phrase must come from the video or be defined plainly in the widget text."
     ),
-    "advanced": (
+    Difficulty.ADVANCED: (
         "Advanced section: technical vocabulary from the video is welcome, but do not add "
         "new jargon or symbols the speaker has not used or defined in the widget text."
     ),
@@ -536,8 +390,8 @@ _DIFFICULTY_TECH_TERMS = frozenset({
 
 
 def section_difficulty(
-    cues: list[dict[str, Any]], t: float, duration: float | None = None,
-) -> tuple[str, str]:
+    cues: Sequence[Mapping[str, Any]], t: float, duration: float | None = None,
+) -> tuple[Difficulty, str]:
     """Deterministic hint for the transcript section ending at t."""
     past = [cue for cue in cues
             if isinstance(cue.get("start"), (int, float))
@@ -551,21 +405,21 @@ def section_difficulty(
     early = (float(t) <= 180.0
              or (duration is not None and duration > 0 and float(t) / duration <= 0.22))
     if early and density < 0.08 and not formulaish:
-        label = "intro"
+        label = Difficulty.INTRO
     elif density >= 0.10 or (density >= 0.04 and formulaish):
-        label = "advanced"
+        label = Difficulty.ADVANCED
     else:
-        label = "intermediate"
+        label = Difficulty.INTERMEDIATE
     return label, DIFFICULTY_GUIDES[label]
 
 
-def difficulty_note(cues: list[dict[str, Any]], t: float,
+def difficulty_note(cues: Sequence[Mapping[str, Any]], t: float,
                     duration: float | None = None) -> str:
     label, guide = section_difficulty(cues, t, duration)
-    return f"SECTION DIFFICULTY: {label} — {guide}"
+    return f"SECTION DIFFICULTY: {label.value} — {guide}"
 
 
-def transcript_window(cues: list[dict[str, Any]], t: float, radius: float = 30.0) -> str:
+def transcript_window(cues: Sequence[Mapping[str, Any]], t: float, radius: float = 30.0) -> str:
     return " ".join(
         str(c["text"]) for c in cues if t - radius <= c["start"] <= t)[:1500]
 
@@ -1540,6 +1394,8 @@ BACKEND_CHOICES = ["mlx", "lmstudio", "vllm", "gemini", "openai", "openrouter"]
 
 
 def main() -> None:
+    from agent import analysis_pipeline, video_page
+
     ap = argparse.ArgumentParser()
     ap.add_argument("--backend", choices=BACKEND_CHOICES, default="mlx")
     ap.add_argument("--data", default="data")
@@ -1548,8 +1404,8 @@ def main() -> None:
     ap.add_argument("--start", type=int, default=0, help="skip first N frames")
     ap.add_argument("--out-name", default="concepts.json",
                     help="output filename (use e.g. concepts.mlx.json for eval runs)")
-    ap.add_argument("--genre", default="auto",
-                    help=f"system-prompt lens: auto|general|{'|'.join(GENRE_PROMPTS)}")
+    ap.add_argument("--genre", default=Genre.AUTO.value,
+                    help=f"system-prompt lens: auto|general|{'|'.join(g.value for g in GENRE_PROMPTS)}")
     ap.add_argument("--recursive-topic", default="",
                     help="persistent concept-graph topic, e.g. ai_stem")
     ap.add_argument("--recursive-mode", choices=["off", "cold", "warm"], default="off")
@@ -1559,10 +1415,8 @@ def main() -> None:
                     help="do not add warm target specs to recursive memory")
     ap.add_argument("--exploration-rate", type=float, default=0.125)
     ap.add_argument("--max-px", type=int, default=0)
-    ap.add_argument("--mode", choices=["auto", "staged", "one_shot"], default=None)
+    ap.add_argument("--mode", choices=[mode.value for mode in analysis_pipeline.AnalysisMode], default=None)
     args = ap.parse_args()
-
-    from agent import analysis_pipeline, video_page
 
     if args.video:
         video_id = args.video
@@ -1580,7 +1434,7 @@ def main() -> None:
     # the sweep owns kg.plan_frames/ingest_specs/log_processing_run, so --recursive-* stays one_shot
     mode = analysis_pipeline.resolve_analysis_mode(
         config, recursive=bool(args.recursive_topic) or args.recursive_mode != "off")
-    if mode == "staged":
+    if mode == analysis_pipeline.AnalysisMode.STAGED:
         from agent import staged_pipeline
         score_enabled = (
             args.out_name == "concepts.json" and bool(args.video)
@@ -1611,12 +1465,12 @@ def main() -> None:
 
     cues = context.cues
     all_frames = [frame for frame in context.frames
-                  if float(frame.get("time", 0.0)) >= widget_checks.MIN_WIDGET_TIME_S]
+                  if frame["time"] >= widget_checks.MIN_WIDGET_TIME_S]
     frames = all_frames[args.start:]
     if args.limit:
         frames = frames[: args.limit]
 
-    genre = apply_genre(detect_genre(cues) if args.genre == "auto" else args.genre)
+    genre = apply_genre(detect_genre(cues) if args.genre == Genre.AUTO else args.genre)
     prompt_digest = prompt_hash(SYSTEM)
     print(f"genre lens: {genre}")
     backend = make_backend(args.backend)

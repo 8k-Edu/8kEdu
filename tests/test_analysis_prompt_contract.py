@@ -1,4 +1,6 @@
 import analyze
+from agent import widgets
+from agent.contracts import WidgetKind
 
 
 def test_notebook_schema_includes_cell_titles():
@@ -66,7 +68,7 @@ def test_prompt_tunes_difficulty_terminology_and_notebook_cells() -> None:
 
 
 def test_notebook_prompt_is_generic_not_a_control_menu() -> None:
-    prompt = analyze.BUILTIN_WIDGETS["notebook"].prompt
+    prompt = widgets.WIDGETS[WidgetKind.NOTEBOOK].prompt
     assert "slider" not in prompt.lower()
     assert "display_html" in prompt
     assert "Design the interaction yourself" in prompt

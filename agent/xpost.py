@@ -23,7 +23,8 @@ from urllib.request import Request, urlopen
 # allow both `python -m agent.xpost` and `uv run agent/xpost.py`
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from agent import trypostclient, video_page, xclient  # noqa: E402
-from agent.redact import redact
+from agent.contracts import WidgetKind  # noqa: E402
+from agent.redact import redact  # noqa: E402
 
 DATA = video_page.DATA
 # Runtime state under data/, so it is gitignored and kept out of the frontend build
@@ -167,7 +168,7 @@ COPY_SYSTEM = (
 
 URL = re.compile(r"https?://\S+")
 HASHTAG = re.compile(r"[^\w]", re.UNICODE)
-ML_KINDS = {"softmax", "attention", "matrix_mul"}
+ML_KINDS = {WidgetKind.SOFTMAX, WidgetKind.ATTENTION, WidgetKind.MATRIX_MUL}
 
 
 def x_length(text: str) -> int:

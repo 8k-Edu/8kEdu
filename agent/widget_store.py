@@ -20,6 +20,7 @@ from typing import Any
 
 from agent import flags
 from agent._paths import contained
+from agent.contracts import WidgetKind
 
 DATA = Path("data")
 FILENAME = "user_concepts.json"
@@ -120,7 +121,7 @@ def save(video: str, spec: dict[str, Any], owner: str, replaces: str = "",
     # Off by default: a notebook's cells are executed on render (see Notebook in widgets.tsx),
     # so a persisted one runs for every later visitor. Opt in only once those cells are
     # confined to a worker with no DOM, storage or network reach.
-    if widget == "notebook" and not _switch("KEDU_SAVE_NOTEBOOKS", "0"):
+    if widget == WidgetKind.NOTEBOOK and not _switch("KEDU_SAVE_NOTEBOOKS", "0"):
         raise SaveRejected("notebook widgets aren't shared — they execute on open")
 
     entry = {**spec, "id": spec_id(video, spec), "owner": owner,

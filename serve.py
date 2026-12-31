@@ -23,7 +23,7 @@ import threading
 import time
 from collections import OrderedDict, deque
 from pathlib import Path
-from typing import Any, NotRequired, Protocol, TypedDict, cast, override, runtime_checkable
+from typing import Any, Mapping, NotRequired, Protocol, TypedDict, cast, override, runtime_checkable
 from urllib.parse import urlparse
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
@@ -50,23 +50,30 @@ import anki
 import siwc
 import transcripts
 from agent import bf16, flags, free_models, health, video_page, widget_store
+from agent.contracts import WidgetKind
 from agent.redact import redact
+from agent.video_meta import (
+    ArtifactError,
+    ArtifactInvalid,
+    Cue,
+    Frame,
+    VideoMeta,
+    load_cues,
+    load_frames,
+    load_video_meta,
+    normalize_cues,
+    write_cues,
+)
 from agent.usage import auth_method_from_user, country_from_headers, sanitize_country
 from catalog import api as catalog_api
 
-from analyze import (BACKEND_CHOICES, CLOUD_BACKENDS, AnthropicBackend, OpenAIBackend, ResponsesBackend,
-                     compose_system, detect_genre, extract_json, make_backend, opencode_configured,
-                     opencode_model_chain, openrouter_backend, platform_backend, resolve_frame, valid)
+from analyze import (BACKEND_CHOICES, CLOUD_BACKENDS, AnthropicBackend, Genre, OpenAIBackend,
+                     ResponsesBackend, compose_system, detect_genre, extract_json, make_backend,
+                     opencode_configured, opencode_model_chain, openrouter_backend, platform_backend,
+                     resolve_frame, valid)
 
-class _Frame(TypedDict):
-    time: float
-    file: str
-
-
-class _Cue(TypedDict, total=False):
-    start: float
-    end: float
-    text: str
+_Frame = Frame
+_Cue = Cue
 
 
 class _ModelRow(TypedDict):
@@ -262,7 +269,7 @@ def urlopen(request: Request, timeout: float | None = None) -> Any:
 
 PROMPT_VERSION = "v3"  # bump when SYSTEM/prompt changes → new cache keys, no stale serves
 WIDGET_MAX_PX = int(os.environ.get("KEDU_MAX_PX", "768"))
-_frames_cache: dict[str, list[_Frame]] = {}
+_frames_cache: dict[str, list[Frame]] = {}
 backend: _VisionBackend | None = None  # set in main()
 info: _ServerInfo = {"backend": "?", "model": "?", "mode": "?"}
 # handle -> {provider: key}. Never logged or returned by any endpoint — only which providers
@@ -1211,7 +1218,7 @@ def _ms(t0: float) -> int:
 # (genre omitted) reproduces the pre-genre key byte-for-byte — existing cached widgets still hit.
 def _prompt_hash(video: str, frame: str, context: str, genre: str | None = None,
                  model: str | None = None) -> str:
-    g = f"|g={genre}" if genre not in (None, "", "general") else ""
+    g = f"|g={genre}" if genre not in (None, "", Genre.GENERAL) else ""
     key = f"{PROMPT_VERSION}|{model or info.get('model','?')}|{video}|{frame}|{context}{g}"
     return hashlib.sha256(key.encode()).hexdigest()
 
@@ -1219,7 +1226,7 @@ def _prompt_hash(video: str, frame: str, context: str, genre: str | None = None,
 def _region_hash(video: str, frame: str, x: float, y: float, w: float, h: float,
                  genre: str | None = None, model: str | None = None) -> str:
     box = f"{x:.2f},{y:.2f},{w:.2f},{h:.2f}"  # what's in the box drives the result, not the words
-    g = f"|g={genre}" if genre not in (None, "", "general") else ""
+    g = f"|g={genre}" if genre not in (None, "", Genre.GENERAL) else ""
     key = f"{PROMPT_VERSION}|region|{model or info.get('model','?')}|{video}|{frame}|{box}{g}"
     return hashlib.sha256(key.encode()).hexdigest()
 
@@ -1271,10 +1278,10 @@ def _cache_get_first(hashes: list[str]) -> dict[str, object] | None:
     return None
 
 
-_genre_cache: dict[str, str] = {}
+_genre_cache: dict[str, Genre | str] = {}
 
 
-def _genre_for(video: str, text: str) -> str:
+def _genre_for(video: str, text: str) -> Genre | str:
     """Genre lens for this video: curator-assigned (db) if known, else detected from the passage,
     else 'general' (base prompt → legacy cache key). Resolved once per video, then in-process."""
     g = _genre_cache.get(video)
@@ -1307,27 +1314,37 @@ class Ask(BaseModel):
     answer: bool = False     # a question wants prose; a selected passage wants a widget
 
 
-def frames_for(video: str) -> list[_Frame]:
+def _db_frames(video: str) -> list[Frame]:
+    try:
+        rows = _db.frames_manifest(video) if _db else []
+        return [Frame(time=float(row["time"]), file=str(row["file"])) for row in rows]
+    except Exception:
+        return []
+
+
+def frames_for(video: str) -> list[Frame]:
     """frames.json when it's local, else the frames table — the manifest is only git-tracked
     for some videos, and a bare read_text() here 500s before any frame handling runs."""
     if video in _frames_cache:
         return _frames_cache[video]
-    manifest: list[_Frame]
     try:
-        manifest = cast(list[_Frame], json.loads(_safe_data_path(video, "frames.json").read_text()))
-    except (OSError, ValueError):
-        manifest = []
+        path = _safe_data_path(video, "frames.json")
+    except ValueError:
+        path = None
+    manifest: list[Frame]
+    if path is not None and path.exists():
         try:
-            rows = _db.frames_manifest(video) if _db else []
-            manifest = [_Frame(time=float(row["time"]), file=str(row["file"])) for row in rows]
-        except Exception:
-            pass
+            manifest = load_frames(path.parent)
+        except (ArtifactError, OSError):
+            manifest = _db_frames(video)
+    else:
+        manifest = _db_frames(video)
     if manifest:  # an empty result may just be a DB blip — don't pin it for the process
         _frames_cache[video] = manifest
     return manifest
 
 
-def nearest_frame(video: str, t: float) -> _Frame | None:
+def nearest_frame(video: str, t: float) -> Frame | None:
     """None when the video has no manifest anywhere — callers turn that into the same
     keyframes-missing answer a frameless video already gets, not a 500 out of min()."""
     frames = frames_for(video)
@@ -1344,7 +1361,7 @@ def _clock(t: float) -> str:
 TRANSCRIPT_BUDGET = 24000
 
 
-def _transcript_lines(cues: list[_Cue], at: float) -> str:
+def _transcript_lines(cues: list[Cue], at: float) -> str:
     """The lecture as timestamped lines, with the student's position marked.
 
     This used to send only the cues within 35s of the playhead, which made "summarize this
@@ -1352,11 +1369,11 @@ def _transcript_lines(cues: list[_Cue], at: float) -> str:
     never read. Questions are rarely about the current sentence, so the whole transcript goes
     unless it cannot fit.
     """
-    stamped = [f"[{_clock(c.get('start', 0))}] {c.get('text', '')}" for c in cues]
+    stamped = [f"[{_clock(c['start'])}] {c['text']}" for c in cues]
     # The marker is what keeps "what is he saying now" answerable once the window is gone.
     # Strictly after: a cue that starts exactly at the playhead is the one being spoken, so the
     # marker belongs below it, not above.
-    here = next((i for i, c in enumerate(cues) if float(c.get("start", 0)) > at), len(cues))
+    here = next((i for i, c in enumerate(cues) if float(c["start"]) > at), len(cues))
     stamped.insert(here, f">>> the student is here, at {_clock(at)} <<<")
 
     whole = "\n".join(stamped)
@@ -1457,7 +1474,7 @@ def _publish_recovered(video: str, t_s: float, path: Path) -> None:
         db.upsert_frames(video, [(t_s, storage.upload_frame(video, path))])
 
 
-def _recover_frame(video: str, fr: _Frame, src: Path) -> tuple[Path, str, int]:
+def _recover_frame(video: str, fr: Frame, src: Path) -> tuple[Path, str, int]:
     """Last resort for a frame on no disk and in no bucket: pull that one moment from YouTube.
     Never raises — on failure it returns `src` untouched, so the caller's not-on-disk handling
     fires. Single-flighted per (video, frame): scrubbing must not spawn a yt-dlp per click."""
@@ -1482,7 +1499,7 @@ def _recover_frame(video: str, fr: _Frame, src: Path) -> tuple[Path, str, int]:
         return got, "recovered", _ms(t0)
 
 
-def _frame_path(ev: dict[str, object], video: str, fr: _Frame) -> Path:
+def _frame_path(ev: dict[str, object], video: str, fr: Frame) -> Path:
     """Local jpg, else Supabase Storage, else that one frame pulled from YouTube. Only reached
     on a cache miss, so a cached widget never triggers a download. A miss at every tier returns
     the absent path so the caller's own not-on-disk handling fires unchanged."""
@@ -1501,7 +1518,7 @@ SS_MAX_ROWS, SS_MAX_COLS = 5, 8
 def _clamp_spreadsheet(spec: dict[str, object]) -> dict[str, object]:
     """Small local models ignore the prompt's 'at most 8x5' hint, so enforce it here:
     trim the grid to SS_MAX_ROWS x SS_MAX_COLS and drop an out-of-range highlight."""
-    if spec.get("widget") != "spreadsheet":
+    if spec.get("widget") != WidgetKind.SPREADSHEET:
         return spec
     p = spec.get("params")
     if not isinstance(p, dict):
@@ -1539,12 +1556,12 @@ def _bounded_refinement_source(source: dict[str, object]) -> tuple[dict[str, obj
     widget = spec.get("widget")
     cells = params.get("cells")
     editable_cells: list[object] = []
-    if widget in {"notebook", "spreadsheet"}:
+    if widget in {WidgetKind.NOTEBOOK, WidgetKind.SPREADSHEET}:
         if not isinstance(cells, list):
             return None, "the current widget has invalid editable parameters"
         editable_cells = cast(list[object], cells)
     for cell in editable_cells:
-        if widget == "notebook" and not isinstance(cell, str):
+        if widget == WidgetKind.NOTEBOOK and not isinstance(cell, str):
             return None, "the current notebook has an invalid cell"
         if widget == "spreadsheet" and not isinstance(cell, list):
             return None, "the current spreadsheet has an invalid row"
@@ -2201,7 +2218,7 @@ def make_widget(req: Ask, authorization: str | None = Header(default=None),
     genre = _genre_for(req.video, req.text)
     t0 = time.perf_counter()
     h = _prompt_hash(req.video, fr["file"], context, genre, model_name)
-    cands = [h] if genre == "general" else [h, _prompt_hash(req.video, fr["file"], context, None, model_name)]
+    cands = [h] if genre == Genre.GENERAL else [h, _prompt_hash(req.video, fr["file"], context, None, model_name)]
     cached = _cache_get_first(cands)
     ev["t_cache_lookup_ms"] = _ms(t0)
 
@@ -2357,7 +2374,7 @@ def make_region_widget(req: RegionAsk, authorization: str | None = Header(defaul
     genre = _genre_for(req.video, req.text)
     t0 = time.perf_counter()
     h = _region_hash(req.video, fr["file"], req.x, req.y, req.w, req.h, genre, model_name)
-    cands = [h] if genre == "general" else [
+    cands = [h] if genre == Genre.GENERAL else [
         h, _region_hash(req.video, fr["file"], req.x, req.y, req.w, req.h, None, model_name)]
     cached = _cache_get_first(cands)
     ev["t_cache_lookup_ms"] = _ms(t0)
@@ -2904,8 +2921,8 @@ def export_anki(video: str = DEFAULT_VIDEO, t: list[float] = Query(default=[])):
     if not moments:
         return JSONResponse(status_code=404, content={"error": "no moments to export"})
     try:
-        title = json.loads(_safe_data_path(video, "metadata.json").read_text()).get("title") or video
-    except (OSError, ValueError, AttributeError):
+        title = load_video_meta(_safe_data_path(video, "metadata.json").parent).title or video
+    except (ArtifactError, OSError, ValueError):
         title = video
     deck = anki.build_deck(video, title, moments,
                            quote_for=lambda at: _window_around(video, at, span=15.0),
@@ -2928,28 +2945,38 @@ def _transcript_path(video: str) -> Path:
     return _safe_data_path(video, "transcript.json")
 
 
-def _store_transcript(video: str, found: dict[str, object]) -> None:
+def _store_transcript(video: str, found: Mapping[str, object]) -> None:
     """Disk first — every existing reader goes through the file — then Postgres, so another
     machine never has to spend the service's bandwidth on this video again."""
     try:
         path = _transcript_path(video)
     except ValueError:
         return
+    try:
+        cues = normalize_cues(found.get("cues"))
+    except ArtifactInvalid as error:
+        partial = error.partial if isinstance(error.partial, list) else []
+        cues = [cast(Cue, cue) for cue in partial if isinstance(cue, dict)]
     if not path.exists():
         try:
-            path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_text(json.dumps(found["cues"], indent=1))
-        except OSError as error:
+            write_cues(path.parent, cues)
+        except (OSError, ValueError) as error:
             print(f"! could not write {path}: {redact(error, 200)}")
     if not _db:
         return
     try:
-        _db.put_transcript(video, found["cues"], provenance="grabber",
-                           language=found.get("language", ""), title=found.get("title", ""),
-                           channel=found.get("channel", ""),
-                           grabber_source=found.get("source", ""))
+        _db.put_transcript(video, cues, provenance="grabber",
+                           language=_found_str(found, "language"),
+                           title=_found_str(found, "title"),
+                           channel=_found_str(found, "channel"),
+                           grabber_source=_found_str(found, "source"))
     except Exception as error:  # noqa: BLE001 - collection must not depend on the database
         print(f"! transcript not stored for {video}: {redact(error, 120)}")
+
+
+def _found_str(found: Mapping[str, object], key: str) -> str:
+    value = found.get(key)
+    return value if isinstance(value, str) else ""
 
 
 def _window_around(video: str, time_s: float, span: float = 35.0) -> str:
@@ -2957,15 +2984,14 @@ def _window_around(video: str, time_s: float, span: float = 35.0) -> str:
     lecture nobody has processed it loads an empty transcript and sends nothing — so the first
     question on a fresh video would otherwise reach the model with no context at all."""
     try:
-        cues = cast(list[_Cue], json.loads(_transcript_path(video).read_text()))
-    except (OSError, ValueError):
+        cues = load_cues(_transcript_path(video).parent)
+    except (ArtifactError, OSError, ValueError):
         return ""
-    near = [c.get("text", "") for c in cues
-            if abs(float(c.get("start", 0)) - time_s) < span]
+    near = [c["text"] for c in cues if abs(c["start"] - time_s) < span]
     return " ".join(t for t in near if t)[:1000]
 
 
-def _ensure_transcript(video: str) -> list[_Cue]:
+def _ensure_transcript(video: str) -> list[Cue]:
     """Cues for a video: disk, then the database, then the grabber service.
 
     Returns [] rather than raising — a missing transcript degrades the answer, it does not
@@ -2974,26 +3000,42 @@ def _ensure_transcript(video: str) -> list[_Cue]:
     if not re.fullmatch(r"[A-Za-z0-9_-]{11}", video or ""):
         return []
     try:
-        return cast(list[_Cue], json.loads(_transcript_path(video).read_text()))
-    except (OSError, ValueError):
-        pass
+        path = _transcript_path(video)
+        if path.exists():
+            try:
+                return load_cues(path.parent)
+            except (ArtifactError, OSError, ValueError):
+                pass
+    except ValueError:
+        return []
     if _db:
         try:
-            held = cast(list[_Cue], _db.get_transcript(video))
+            held_raw = _db.get_transcript(video)
         except Exception:  # noqa: BLE001 - an unreachable database is not an error here
-            held = None
-        if held is not None and held:
+            held_raw = None
+        held: list[Cue] = []
+        if isinstance(held_raw, list) and held_raw:
+            try:
+                held = normalize_cues(held_raw)
+            except ArtifactInvalid as error:
+                partial = error.partial if isinstance(error.partial, list) else []
+                held = [cast(Cue, cue) for cue in partial if isinstance(cue, dict)]
+        if held:
             _store_transcript(video, {"cues": held})
             return held
     collected = catalog_api.transcript(video)
     if collected is not None and collected:
-        return [cast(_Cue, cue) for cue in collected]
+        try:
+            return normalize_cues(collected)
+        except ArtifactInvalid as error:
+            partial = error.partial if isinstance(error.partial, list) else []
+            return [cast(Cue, cue) for cue in partial if isinstance(cue, dict)]
     if not transcripts.claim(video):
         _transcript_miss[video] = ("YouTube has no captions for it" if transcripts._recently_absent(video)
                                    else "it is still being fetched — try again in a moment")
         return []
     try:
-        found = cast(dict[str, object], transcripts.fetch(video))
+        found = transcripts.fetch(video)
     except transcripts.Unavailable as error:
         print(f"! no transcript for {video}: {redact(error, 160)}")
         if error.status in (401, 403):
@@ -3007,7 +3049,7 @@ def _ensure_transcript(video: str) -> list[_Cue]:
         transcripts.release(video)
     _transcript_miss.pop(video, None)
     _store_transcript(video, found)
-    return cast(list[_Cue], found["cues"])
+    return list(found["cues"])
 
 
 # Why the last fetch for a video came back empty. Without it every failure — a refused key, a
@@ -3043,9 +3085,11 @@ def have_transcript(video: str):
     if not re.fullmatch(r"[A-Za-z0-9_-]{11}", video or ""):
         return {"video": video, "have": False, "cues": 0}
     try:
-        cues = json.loads(_transcript_path(video).read_text())
-        return {"video": video, "have": bool(cues), "cues": len(cues), "where": "disk"}
-    except (OSError, ValueError):
+        path = _transcript_path(video)
+        if path.exists():
+            cues = load_cues(path.parent)
+            return {"video": video, "have": bool(cues), "cues": len(cues), "where": "disk"}
+    except (ArtifactError, OSError, ValueError):
         pass
     if _db:
         try:
@@ -3084,7 +3128,7 @@ def put_transcript(req: TranscriptPost):
     dest = _safe_data_path(req.video, "transcript.json")
     if dest.exists():
         return {"video": req.video, "stored": False, "reason": "already have one"}
-    cues: list[_Cue] = []
+    cues: list[Cue] = []
     for cue in req.cues[:MAX_CUES]:
         try:
             text = str(cue["text"]).strip()[:MAX_CUE_CHARS]
@@ -3092,15 +3136,18 @@ def put_transcript(req: TranscriptPost):
         except (KeyError, TypeError, ValueError):
             continue
         if text:
-            cues.append({"start": round(start, 2),
-                         "end": round(float(cast(float | int | str, cue.get("end", start))), 2),
-                         "text": text})
+            try:
+                end_value = cue.get("end", start)
+                end = start if end_value is None else float(
+                    cast(float | int | str, end_value))
+            except (TypeError, ValueError):
+                end = start
+            cues.append({"start": round(start, 2), "end": round(end, 2), "text": text})
     if not cues:
         return JSONResponse(status_code=400, content={"error": "no usable cues"})
     try:
-        dest.parent.mkdir(parents=True, exist_ok=True)
-        dest.write_text(json.dumps(cues, indent=1))
-    except OSError as e:
+        write_cues(dest.parent, cues)
+    except (OSError, ValueError) as e:
         print(f"! could not store transcript for {req.video}: {redact(e, 200)}")
         return JSONResponse(status_code=503, content={"error": "could not store the transcript"})
     return {"video": req.video, "stored": True, "cues": len(cues)}
@@ -3201,9 +3248,9 @@ def _backend_inference(backend: str) -> tuple[str, str]:
 
 def _frames_count(vid: str, fallback: int) -> int:
     try:
-        manifest = json.loads((ROOT / "data" / vid / "frames.json").read_text())
-        if isinstance(manifest, list):
-            return len(manifest)
+        path = ROOT / "data" / vid / "frames.json"
+        if path.exists():
+            return len(load_frames(path.parent))
     except Exception:  # noqa: BLE001 - a missing manifest is not a telemetry failure
         pass
     return fallback
