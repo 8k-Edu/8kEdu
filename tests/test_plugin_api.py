@@ -8,6 +8,7 @@ import pytest
 from jsonschema import Draft202012Validator
 
 import analyze
+from agent import widgets
 
 ROOT = Path(__file__).resolve().parent.parent
 API = ROOT / "docs" / "plugin-api"
@@ -32,7 +33,7 @@ def test_builtin_kinds_match_what_analyze_accepts():
     schema = CONCEPT.schema
     assert isinstance(schema, dict)
     enum = schema["$defs"]["builtinKind"]["enum"]
-    assert list(analyze.BUILTIN_WIDGETS) == enum
+    assert [kind.value for kind in widgets.WIDGETS] == enum
     assert set(enum) == analyze.ALLOWED
 
 
@@ -43,18 +44,18 @@ def test_every_builtin_widget_has_a_matching_schema_rule():
         rule["if"]["properties"]["widget"]["const"]: rule["then"]["properties"]["params"]
         for rule in schema["allOf"]
     }
-    assert set(rules) == set(analyze.BUILTIN_WIDGETS)
-    for kind, widget in analyze.BUILTIN_WIDGETS.items():
+    assert set(rules) == {kind.value for kind in widgets.WIDGETS}
+    for kind, widget in widgets.WIDGETS.items():
         assert widget.kind == kind
-        assert rules[kind] == widget.params_schema
+        assert rules[kind.value] == widget.schema
 
 
 def test_registry_drives_the_prompt_and_response_schema():
-    kinds = [*analyze.BUILTIN_WIDGETS, "none"]
+    kinds = [*(kind.value for kind in widgets.WIDGETS), "none"]
     assert analyze.CONCEPT_SCHEMA["properties"]["widget"]["enum"] == kinds
     assert f'"widget": "{"|".join(kinds)}",' in analyze.SYSTEM
-    for widget in analyze.BUILTIN_WIDGETS.values():
-        assert f"- {widget.kind}: {widget.prompt}" in analyze.SYSTEM
+    for kind, widget in widgets.WIDGETS.items():
+        assert f"- {kind}: {widget.prompt}" in analyze.SYSTEM
 
 
 BAD = [

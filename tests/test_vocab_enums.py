@@ -2,6 +2,7 @@ import json
 
 import analyze
 from agent import analysis_pipeline as pipeline
+from agent import widgets
 from agent import contracts
 from agent.contracts import DurationSource, EvalStatus, WidgetKind
 
@@ -45,7 +46,7 @@ def test_widget_kind_members_match_registry_and_prompt():
         "matrix_mul", "attention", "softmax", "function_plot", "notebook", "spreadsheet",
     }
     assert contracts.WIDGET_KINDS == tuple(WidgetKind)
-    assert list(analyze.BUILTIN_WIDGETS) == [k.value for k in WidgetKind]
+    assert list(widgets.WIDGETS) == [k for k in WidgetKind]
     assert set(analyze.ALLOWED) == set(contracts.WIDGET_KINDS)
     assert analyze.WIDGET_KINDS == "|".join(
         [*(k.value for k in WidgetKind), "none"])

@@ -15,7 +15,6 @@ Outputs: <data>/concepts.json
 """
 
 import argparse
-import ast
 import base64
 import hashlib
 import json
@@ -26,13 +25,11 @@ import urllib.request
 
 import siwc
 from agent import bf16, free_models, widget_checks
+from agent.widgets import WIDGETS
 from agent.contracts import (
     SCHEMA_VERSION,
-    Diagnostic,
-    WidgetKind,
     check_analysis_inputs,
     error_diagnostics,
-    validate_params,
     validate_spec,
 )
 from agent.widget_checks import (
@@ -43,7 +40,7 @@ from agent.widget_checks import (
 )
 import threading
 import time
-from dataclasses import dataclass, replace
+from dataclasses import replace
 from enum import StrEnum
 from pathlib import Path
 from types import SimpleNamespace
@@ -119,175 +116,7 @@ def _valid_json_content(text: str) -> bool:
         return False
     return True
 
-@dataclass(frozen=True)
-class BuiltinWidget:
-    kind: WidgetKind
-    prompt: str
-    params_schema: dict[str, Any]
-    validate: Callable[[dict[str, Any]], bool]
-
-
-def _is_number(x: object) -> bool:
-    return isinstance(x, (int, float))
-
-
-def _as_matrix(x: object) -> list[list[Any]] | None:
-    if not (
-        isinstance(x, list) and bool(x)
-        and all(
-            isinstance(row, list) and bool(row)
-            and all(_is_number(v) for v in row)
-            for row in x
-        )
-    ):
-        return None
-    return cast(list[list[Any]], x)
-
-
-def _params_valid(kind: str, params: dict[str, Any]) -> bool:
-    return not error_diagnostics(validate_params(kind, params))
-
-
-def _valid_notebook(params: dict[str, Any]) -> bool:
-    return _params_valid(WidgetKind.NOTEBOOK, params)
-
-
-def _valid_matrix_mul(params: dict[str, Any]) -> bool:
-    return _params_valid(WidgetKind.MATRIX_MUL, params)
-
-
-def _valid_attention(params: dict[str, Any]) -> bool:
-    return _params_valid(WidgetKind.ATTENTION, params)
-
-
-def _valid_softmax(params: dict[str, Any]) -> bool:
-    return _params_valid(WidgetKind.SOFTMAX, params)
-
-
-def _valid_function_plot(params: dict[str, Any]) -> bool:
-    return _params_valid(WidgetKind.FUNCTION_PLOT, params)
-
-
-def _valid_spreadsheet(params: dict[str, Any]) -> bool:
-    return _params_valid(WidgetKind.SPREADSHEET, params)
-
-
-BUILTIN_WIDGETS: dict[str, BuiltinWidget] = {
-    widget.kind.value: widget for widget in (
-        BuiltinWidget(
-            kind=WidgetKind.MATRIX_MUL,
-            prompt="a matrix multiplication is shown/discussed → params {a, b} (2D number arrays)",
-            params_schema={
-                "required": ["a", "b"],
-                "properties": {
-                    "a": {"$ref": "#/$defs/matrix"},
-                    "b": {"$ref": "#/$defs/matrix"},
-                },
-            },
-            validate=_valid_matrix_mul,
-        ),
-        BuiltinWidget(
-            kind=WidgetKind.ATTENTION,
-            prompt="queries/keys/attention weights → params {q, k} (2D arrays, same col count)",
-            params_schema={
-                "required": ["q", "k"],
-                "properties": {
-                    "q": {"$ref": "#/$defs/matrix"},
-                    "k": {"$ref": "#/$defs/matrix"},
-                },
-            },
-            validate=_valid_attention,
-        ),
-        BuiltinWidget(
-            kind=WidgetKind.SOFTMAX,
-            prompt="logits→probabilities / sampling / temperature → params {logits} (numbers)",
-            params_schema={
-                "required": ["logits"],
-                "properties": {
-                    "logits": {"type": "array", "minItems": 2, "items": {"type": "number"}},
-                    "temperature": {"type": "number", "exclusiveMinimum": 0},
-                },
-            },
-            validate=_valid_softmax,
-        ),
-        BuiltinWidget(
-            kind=WidgetKind.FUNCTION_PLOT,
-            prompt=(
-                "a 2D single-variable curve y=f(x) ONLY → params {expr (JS, in x + slider names), sliders}.\n"
-                "  Do NOT use this for a surface, a 3D shape, or a two-variable function — it cannot render those."
-            ),
-            params_schema={
-                "required": ["expr"],
-                "properties": {
-                    "expr": {
-                        "type": "string", "pattern": "\\S",
-                        "description": "A JavaScript expression in x and the slider names.",
-                    },
-                    "sliders": {"$ref": "#/$defs/sliders"},
-                },
-            },
-            validate=_valid_function_plot,
-        ),
-        BuiltinWidget(
-            kind=WidgetKind.NOTEBOOK,
-            prompt=(
-                "The best explanation of this idea is a short interactive Jupyter notebook.\n"
-                "  Think: given the idea/statement from the video (plus the frame), how would you\n"
-                "  explain this to someone in a 1-2 cell Jupyter notebook that is genuinely interactive,\n"
-                "  adds no information without defining it, stays within the difficulty of the video,\n"
-                "  and is additive to what the teacher said?\n"
-                "  Design the interaction yourself to fit the idea — be creative, not templated; the\n"
-                "  learner's actions should change what they see in a way that makes the point click.\n"
-                "  Prefer 1 cell; at most 2-3 focused cells, and every cell must print, plot, or display\n"
-                "  something useful (never a static recap). Cell titles are required and should say what\n"
-                "  each cell lets the learner see or do.\n"
-                "  Python runs in-browser with numpy and matplotlib (call plt.show() to display figures;\n"
-                "  for 3D use projection='3d' with plot_surface/plot/scatter). The environment provides a\n"
-                "  boolean `dark_mode`; every matplotlib plot must be display-aware: light text (#e6edf3)\n"
-                "  on dark background (#161b22) when dark_mode is True, dark text (#1f2328) on white\n"
-                "  (#ffffff) when False — branch for figure/axes facecolors, titles, labels, ticks, legends,\n"
-                "  annotations and explicit colors.\n"
-                "  For a richer custom interaction you may call display_html(html) inside a cell with a\n"
-                "  self-contained HTML/JS snippet (rendered in a sandboxed iframe — no external scripts\n"
-                "  or network assets); use whichever approach teaches the idea best. Available Python is\n"
-                "  numpy, matplotlib and the standard library; IPython and ipywidgets are NOT installed.\n"
-                "  HTML/JS output must also be theme-aware: branch on dark_mode to set text, background\n"
-                "  and canvas colors for dark and light pages (never leave default black text on a dark\n"
-                "  page, and never hardcode a dark-only or light-only palette).\n"
-                "  params.cells is REQUIRED. params.cell_titles is REQUIRED, parallel to cells."
-            ),
-            params_schema={
-                "required": ["cells"],
-                "properties": {
-                    "cells": {"type": "array", "minItems": 1, "items": {"type": "string", "pattern": "\\S"}},
-                    "sliders": {"$ref": "#/$defs/sliders"},
-                },
-            },
-            validate=_valid_notebook,
-        ),
-        BuiltinWidget(
-            kind=WidgetKind.SPREADSHEET,
-            prompt=(
-                "an Excel/spreadsheet screen (a grid of cells) is shown → params\n"
-                "  {cells: 2D array of the visible values (headers + a few real rows, at most 5 rows by 8 columns), features:\n"
-                "  which of wrap/merge_center/orientation/bold/currency/percent this moment teaches,\n"
-                "  highlight: {row,col} of the focal cell}. Use the ACTUAL text/numbers in the frame."
-            ),
-            params_schema={
-                "required": ["cells"],
-                "properties": {
-                    "cells": {
-                        "type": "array", "minItems": 1,
-                        "items": {"type": "array", "minItems": 1},
-                    },
-                },
-            },
-            validate=_valid_spreadsheet,
-        ),
-    )
-}
-
-ALLOWED = set(BUILTIN_WIDGETS)
+ALLOWED = {kind.value for kind in WIDGETS}
 
 CONCEPT_SCHEMA: dict[str, Any] = {
     "type": "object",
@@ -295,7 +124,7 @@ CONCEPT_SCHEMA: dict[str, Any] = {
         "has_concept": {"type": "boolean"},
         "widget": {
             "type": "string",
-            "enum": [*BUILTIN_WIDGETS, "none"],
+            "enum": [*(kind.value for kind in WIDGETS), "none"],
         },
         "title": {"type": "string"},
         "explanation": {"type": "string"},
@@ -340,8 +169,8 @@ CONCEPT_SCHEMA: dict[str, Any] = {
 }
 
 WIDGET_PROMPT = "\n".join(
-    f"- {widget.kind.value}: {widget.prompt}" for widget in BUILTIN_WIDGETS.values())
-WIDGET_KINDS = "|".join([*BUILTIN_WIDGETS, "none"])
+    f"- {kind.value}: {definition.prompt}" for kind, definition in WIDGETS.items())
+WIDGET_KINDS = "|".join([*(kind.value for kind in WIDGETS), "none"])
 
 PROMPT_VERSION = "analysis-prompt-v7"
 
