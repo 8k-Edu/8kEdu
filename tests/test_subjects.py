@@ -6,7 +6,13 @@ import pytest
 from pydantic import ValidationError
 
 from agent import subjects
-from agent.subjects import General, SUBJECTS, resolve
+from agent.subjects import (
+    General,
+    LanguageImmersion,
+    LanguageLesson,
+    SUBJECTS,
+    resolve,
+)
 from agent.subjects.general import GeneralSubject
 from agent.subjects.language.cards import (
     ClozeCard,
@@ -21,8 +27,13 @@ from agent.video_meta import VideoMeta
 def test_package_surface_and_default_resolution() -> None:
     assert resolve(VideoMeta()) is General
     assert resolve(VideoMeta(subject="   ")) is General
-    assert resolve(VideoMeta(subject="language_lesson")) is General
-    assert SUBJECTS == {"general": General}
+    assert resolve(VideoMeta(subject="language_lesson")) is LanguageLesson
+    assert resolve(VideoMeta(subject="language_immersion")) is LanguageImmersion
+    assert SUBJECTS == {
+        "general": General,
+        "language_lesson": LanguageLesson,
+        "language_immersion": LanguageImmersion,
+    }
 
 
 def test_unregistered_subject_slots_in_through_registry(monkeypatch: pytest.MonkeyPatch) -> None:

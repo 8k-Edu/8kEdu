@@ -7,6 +7,12 @@ from agent.subjects.language.cards import (
     SentenceMiningCard,
     VocabularyCard,
 )
+from agent.subjects.language.subject import (
+    LanguageImmersion,
+    LanguageImmersionSubject,
+    LanguageLesson,
+    LanguageLessonSubject,
+)
 from agent.subjects.language.types import (
     Card,
     CardGenerator,
@@ -23,6 +29,10 @@ __all__ = [
     "ClozeCard",
     "ConjugationRule",
     "Form",
+    "LanguageImmersion",
+    "LanguageImmersionSubject",
+    "LanguageLesson",
+    "LanguageLessonSubject",
     "PatternCard",
     "SentenceMiningCard",
     "VocabBudget",

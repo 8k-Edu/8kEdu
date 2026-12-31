@@ -4,6 +4,7 @@ from __future__ import annotations
 import argparse
 import copy
 import json
+import logging
 import os
 import re
 import sys
@@ -16,6 +17,7 @@ from typing import Any, Callable, Sequence, cast
 
 import analyze
 from agent import catalog_meta, contracts, widget_checks
+from agent.subjects.language.detect import detect_subject
 from agent.video_meta import (
     ArtifactError,
     ArtifactInvalid,
@@ -27,6 +29,7 @@ from agent.video_meta import (
     load_cues,
     load_frames,
     load_video_meta,
+    write_video_meta,
 )
 from agent.contracts import (
     Diagnostic,
@@ -42,6 +45,8 @@ from agent.contracts import (
 
 
 DEFAULT_RUBRIC_VERSION = "edu-meter-v1"
+
+logger = logging.getLogger(__name__)
 
 
 class AnalysisMode(StrEnum):
@@ -225,6 +230,23 @@ def _derive_duration(
     return best_value, best_source
 
 
+def _detect_and_persist_subject(metadata: VideoMeta, video_dir: Path) -> VideoMeta:
+    if metadata.subject.strip() or not video_dir.is_dir():
+        return metadata
+    try:
+        detected = detect_subject(metadata)
+    except Exception as error:
+        logger.debug("subject detection failed for %s: %s", video_dir.name, error, exc_info=True)
+        return metadata
+    if not detected.subject:
+        return metadata
+    try:
+        write_video_meta(video_dir, detected)
+    except OSError as error:
+        logger.debug("subject metadata write failed for %s: %s", video_dir.name, error)
+    return detected
+
+
 def load_video_context(video_id: str, data_dir: Path | str = "data") -> VideoContext:
     base = Path(data_dir)
     _root, video_dir = _paths(video_id, base)
@@ -232,6 +254,7 @@ def load_video_context(video_id: str, data_dir: Path | str = "data") -> VideoCon
         metadata = load_video_meta(video_dir)
     except ArtifactError:
         metadata = VideoMeta()
+    metadata = _detect_and_persist_subject(metadata, video_dir)
     try:
         cues = load_cues(video_dir)
     except ArtifactInvalid as error:
@@ -1020,6 +1043,9 @@ def finalize_analysis(
         "created_at": _now(),
         "input_readiness": context.readiness,
         "duration": context.duration,
+        "subject": context.metadata.subject,
+        "target_language": context.metadata.target_language,
+        "lesson_type": context.metadata.lesson_type,
         "transcript_cues": len(context.cues),
         "frames": len(context.frames),
         "repair_attempts": [],
