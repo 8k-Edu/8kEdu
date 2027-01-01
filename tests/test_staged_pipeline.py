@@ -1,5 +1,5 @@
 import json
-import time
+import threading
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 from types import SimpleNamespace
@@ -710,11 +710,11 @@ def test_decision_model_usage_is_counted(tmp_path):
 
 
 class SlowAuthorBackend(AuthorBackend):
-    """Answers the first author call after a delay that overruns a small widget budget."""
+    """Blocks the first author call until the test releases it, then answers instantly."""
 
-    def __init__(self, specs: list[dict[str, Any]], delay_s: float = 5.0) -> None:
+    def __init__(self, specs: list[dict[str, Any]], release: threading.Event) -> None:
         super().__init__(specs)
-        self.delay_s = delay_s
+        self.release = release
         self.author_calls = 0
 
     @override
@@ -724,19 +724,34 @@ class SlowAuthorBackend(AuthorBackend):
         index = self.author_calls
         self.author_calls += 1
         if index == 0:
-            time.sleep(self.delay_s)
+            self.release.wait(10.0)
         return json.dumps(self.specs[index])
+
+
+def _softmax_spec(title: str) -> dict[str, Any]:
+    return {
+        "has_concept": True,
+        "widget": "softmax",
+        "title": title,
+        "explanation": "The rate doubles the growth.",
+        "params": {"logits": [1.0, 2.0], "temperature": 1.0},
+    }
 
 
 def test_widget_deadline_skips_a_slow_stage_and_moves_on(tmp_path):
     context = _context(tmp_path)
+    release = threading.Event()
     backends = _backends(
         _many_moment_plan(2), [_brief(), _brief()], [_proposal(), _proposal()],
-        [_spec("Slow"), _spec("Fast")], None)
-    backends.author = SlowAuthorBackend([_spec("Slow"), _spec("Fast")])
+        [_softmax_spec("Slow"), _softmax_spec("Fast")], None)
+    backends.author = SlowAuthorBackend(
+        [_softmax_spec("Slow"), _softmax_spec("Fast")], release)
     config = _config(min_widgets=1, candidate_moments=2, widget_deadline_s=1.0)
 
-    result = staged_pipeline.generate_staged_candidates(context, backends, config)
+    try:
+        result = staged_pipeline.generate_staged_candidates(context, backends, config)
+    finally:
+        release.set()
 
     first, second = result.metadata["stage_log"]
     assert first["skip"] == staged_pipeline.WIDGET_TIMEOUT
