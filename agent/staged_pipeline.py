@@ -159,7 +159,6 @@ def _within_deadline[T](
 def _within_deadline_parallel(
     deadline: WidgetDeadline | None, calls: Mapping[str, Callable[[], Any]],
 ) -> dict[str, Any]:
-    """Run independent stages concurrently, all bounded by the same deadline."""
     box: dict[str, Any] = {}
     errors: dict[str, BaseException] = {}
     done = {label: threading.Event() for label in calls}
