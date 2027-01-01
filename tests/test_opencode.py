@@ -64,6 +64,7 @@ def test_opencode_env_and_model_chain_defaults(monkeypatch):
 
 
 def test_platform_backend_prefers_opencode_and_byok_openrouter_stays_free(monkeypatch):
+    monkeypatch.setattr(analyze, "load_dotenv", lambda: None)  # a local .env re-injects the Go key
     monkeypatch.setenv("KEDU_ALLOW_CLOUD", "1")
     monkeypatch.setenv("OPENROUTER_API_KEY", "sk-or-test")
     monkeypatch.setenv("OPENCODE_API_KEY_SHARED", "oc_sk_shared")
