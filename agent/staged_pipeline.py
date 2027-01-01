@@ -1341,7 +1341,6 @@ def generate_staged_candidates(
                     candidate = reviewed
                     entry["review"] = review_info
                     if candidate is not original:
-                        # review rewrote the spec, so verification must audit the new one
                         verify_started = time.perf_counter()
                         candidate, verification_info = _within_deadline(
                             deadline, "verification",
