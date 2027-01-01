@@ -33,6 +33,8 @@ class WidgetKind(StrEnum):
     FUNCTION_PLOT = "function_plot"
     NOTEBOOK = "notebook"
     SPREADSHEET = "spreadsheet"
+    FLASHCARD = "flashcard"
+    CONJUGATION = "conjugation"
 
 
 WIDGET_KINDS: tuple[WidgetKind, ...] = tuple(WidgetKind)

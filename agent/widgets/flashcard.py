@@ -1,10 +1,11 @@
-"""Flashcard widget scaffold. Activate by adding FLASHCARD to WidgetKind and WIDGETS."""
+"""Flashcard widget."""
 from __future__ import annotations
 
 from typing import Annotated, Any
 
 from pydantic import Field, FiniteFloat, ValidationError
 
+from agent.contracts import WidgetKind
 from agent.widgets.types import (
     BaseWidgetParams,
     Diagnostic,
@@ -16,7 +17,7 @@ from agent.widgets.types import (
     unknown_field_diagnostics,
 )
 
-KIND: str = "flashcard"
+KIND: WidgetKind = WidgetKind.FLASHCARD
 
 
 class Media(BaseWidgetParams):
@@ -41,6 +42,7 @@ SCHEMA: dict[str, Any] = {
         "cloze": {"type": "string", "pattern": "\\S"},
         "media": {
             "type": "object",
+            "x-start-lte-end": True,
             "properties": {
                 "image": {"type": "string", "pattern": "\\S"},
                 "audio": {"type": "string", "pattern": "\\S"},

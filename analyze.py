@@ -28,6 +28,7 @@ from agent import bf16, free_models, widget_checks
 from agent.widgets import WIDGETS
 from agent.contracts import (
     SCHEMA_VERSION,
+    WidgetKind,
     check_analysis_inputs,
     error_diagnostics,
     validate_spec,
@@ -118,6 +119,14 @@ def _valid_json_content(text: str) -> bool:
 
 ALLOWED = {kind.value for kind in WIDGETS}
 
+
+def _params_properties_for(*kinds: WidgetKind) -> dict[str, Any]:
+    properties: dict[str, Any] = {}
+    for kind in kinds:
+        properties.update(WIDGETS[kind].schema.get("properties", {}))
+    return properties
+
+
 CONCEPT_SCHEMA: dict[str, Any] = {
     "type": "object",
     "properties": {
@@ -162,6 +171,7 @@ CONCEPT_SCHEMA: dict[str, Any] = {
                         "required": ["name", "min", "max", "value"],
                     },
                 },
+                **_params_properties_for(WidgetKind.FLASHCARD, WidgetKind.CONJUGATION),
             },
         },
     },

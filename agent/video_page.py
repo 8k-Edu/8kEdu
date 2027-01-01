@@ -39,6 +39,8 @@ WIDGET_NAMES: dict[str, str] = {
     WidgetKind.FUNCTION_PLOT: "function plots",
     WidgetKind.NOTEBOOK: "runnable code",
     WidgetKind.SPREADSHEET: "spreadsheets",
+    WidgetKind.FLASHCARD: "flashcards",
+    WidgetKind.CONJUGATION: "conjugation tables",
 }
 
 

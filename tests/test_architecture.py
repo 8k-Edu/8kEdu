@@ -87,42 +87,34 @@ def test_widget_catalog_has_a_single_source_of_truth() -> None:
     assert analyze.WIDGET_KINDS.endswith("|none")
 
 
-def test_scaffold_widgets_are_inactive_but_ready() -> None:
+def test_every_widget_kind_is_active_and_dispatchable() -> None:
     modules = _widget_modules()
     scaffolds = sorted(
         name for name, module in modules.items()
         if not isinstance(module.KIND, WidgetKind)
     )
-    assert scaffolds == ["conjugation", "flashcard"]
-    for name in scaffolds:
-        module = modules[name]
-        assert module.KIND == name
+    assert scaffolds == []
+    assert {"flashcard", "conjugation"} <= set(WidgetKind)
+    for kind in WidgetKind:
+        assert kind.value in modules
+        module = modules[kind.value]
+        assert module.KIND is kind
         for attr in WIDGET_SURFACE:
-            assert hasattr(module, attr), f"agent.widgets.{name} is missing {attr}"
-        assert name not in {kind.value for kind in WidgetKind}
-        assert name not in {kind.value for kind in widgets.WIDGETS}
-        assert widgets.get_widget(name) is None
-        assert name not in analyze.ALLOWED
-        diagnostics = contracts.validate_params(name, module.EXAMPLE, index=0)
-        assert any(item.get("code") == "unknown_widget" for item in diagnostics)
+            assert hasattr(module, attr), f"agent.widgets.{kind.value} is missing {attr}"
+        definition = widgets.get_widget(kind.value)
+        assert definition is not None, f"{kind.value} is in WidgetKind but missing from WIDGETS"
+        assert definition.kind is kind
+        assert kind.value in analyze.ALLOWED
+        assert contracts.error_diagnostics(
+            contracts.validate_params(kind.value, module.EXAMPLE, index=0)) == []
         spec = {
             "has_concept": True,
-            "widget": name,
-            "title": "Scaffold",
-            "explanation": "Not active yet",
+            "widget": kind.value,
+            "title": "Active widget",
+            "explanation": "Activated widget kind",
             "params": module.EXAMPLE,
         }
-        assert analyze.valid(spec) is False
-
-    live_kind = WidgetKind.MATRIX_MUL
-    live_spec = {
-        "has_concept": True,
-        "widget": live_kind.value,
-        "title": "Live",
-        "explanation": "Active widget",
-        "params": widgets.WIDGETS[live_kind].example,
-    }
-    assert analyze.valid(live_spec) is True
+        assert analyze.valid(spec) is True
 
 
 def test_subject_registry_defaults_and_register_round_trip(

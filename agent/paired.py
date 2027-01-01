@@ -252,6 +252,8 @@ def widget_correct(spec: dict[str, Any]) -> bool:
         return _sliders_ok(p.get("sliders"))
     if w == WidgetKind.SPREADSHEET:
         return True
+    if w == WidgetKind.FLASHCARD or w == WidgetKind.CONJUGATION:
+        return True
     return False
 
 

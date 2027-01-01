@@ -44,6 +44,7 @@ def test_difficulty_members_and_note_format():
 def test_widget_kind_members_match_registry_and_prompt():
     assert {k.value for k in WidgetKind} == {
         "matrix_mul", "attention", "softmax", "function_plot", "notebook", "spreadsheet",
+        "flashcard", "conjugation",
     }
     assert contracts.WIDGET_KINDS == tuple(WidgetKind)
     assert list(widgets.WIDGETS) == [k for k in WidgetKind]
