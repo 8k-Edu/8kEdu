@@ -230,3 +230,12 @@ export function ankiUrl(base, videoId, times = []) {
   for (const t of times) if (Number.isFinite(t)) q.append('t', String(t))
   return `${base}/api/anki?${q}`
 }
+
+/**
+ * @param {{ subject?: string } | null | undefined} metadata
+ * @returns {boolean}
+ */
+export function isLanguageVideo(metadata) {
+  const subject = metadata?.subject
+  return subject === 'language_lesson' || subject === 'language_immersion'
+}

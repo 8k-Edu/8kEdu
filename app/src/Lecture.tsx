@@ -3,7 +3,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import QRCode from 'qrcode'
 import { Modal } from './Modal'
 import { useWidget } from './PluginWidget'
-import { ankiUrl, buildDeckHtml, buildMarkdown, buildNotebook, download } from './exporters.js'
+import { ankiUrl, buildDeckHtml, buildMarkdown, buildNotebook, download, isLanguageVideo } from './exporters.js'
 import { restore, signInGuest, signOut } from './supa.js'
 import {
   FALLBACK_PLAYBACK_RATES, availableQualityLevels, captionTrackLabel, findActiveCaptionTrack,
@@ -75,7 +75,7 @@ interface Billing {
 
 interface FeatureFlags { guest_saves?: boolean }
 interface Prefs { source?: string; engine?: string; model?: string }
-interface VideoMetadata { duration?: number; filename?: string; title?: string; channel?: string }
+interface VideoMetadata { duration?: number; filename?: string; title?: string; channel?: string; subject?: string; target_language?: string }
 interface EngineInfo { mode?: string }
 
 interface IngestProc {
@@ -2388,9 +2388,11 @@ export function Lecture({ videoId, role }: LectureProps) {
       const html = buildDeckHtml(asExported(concepts.filter(c => checked.has(c.time))), videoId, 'Interactive lecture notes')
       window.open(URL.createObjectURL(new Blob([html], { type: 'text/html' })), '_blank')
     }],
-    ['🃏 anki', () => Object.assign(document.createElement('a'),
-      { href: ankiUrl(P, videoId, [...checked]), download: '' }).click()],
   ]
+  if (isLanguageVideo(metadata)) {
+    exportActions.push(['🃏 anki', () => Object.assign(document.createElement('a'),
+      { href: ankiUrl(P, videoId, [...checked]), download: '' }).click()])
+  }
 
   const controls = (
     <span style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap', justifyContent: 'flex-end', minWidth: 0 }}>
@@ -2624,7 +2626,7 @@ export function Lecture({ videoId, role }: LectureProps) {
                   background: T.acc, color: T.accText, border: 'none', borderRadius: 8,
                   padding: '8px 14px', fontSize: 13, fontWeight: 600, whiteSpace: 'nowrap',
                 }}>share remix</button>
-                {Number.isFinite(active.time) && (
+                {isLanguageVideo(metadata) && Number.isFinite(active.time) && (
                   <a href={ankiUrl(P, videoId, [active.time])} download title="an Anki card: the quote, the explanation, the frame and a link back to this second"
                     style={{ border: `1px solid ${T.line}`, color: T.text, borderRadius: 8, padding: '6px 12px',
                       fontSize: 12.5, fontWeight: 600, whiteSpace: 'nowrap', textDecoration: 'none', textAlign: 'center' }}>
