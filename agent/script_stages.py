@@ -81,6 +81,42 @@ def _clean_items(items: list[str], limit: int = MAX_LIST_ITEMS) -> list[str]:
     return cleaned[:limit]
 
 
+def _text_value(value: object) -> str:
+    """Normalize the scalar/list/null variants models emit for one text field."""
+    if value is None:
+        return ""
+    if isinstance(value, str):
+        return value
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    if isinstance(value, (int, float)):
+        return str(value)
+    if isinstance(value, Mapping):
+        return "; ".join(
+            f"{key}: {text}" for key, item in value.items()
+            if (text := _text_value(item)))
+    if isinstance(value, Sequence):
+        return "; ".join(part for part in (_text_value(item) for item in value) if part)
+    return str(value)
+
+
+def _text_list(value: object) -> list[str]:
+    """Normalize a scalar, list, or null into the list of strings a contract expects."""
+    if value is None:
+        return []
+    if isinstance(value, (str, int, float, bool)):
+        return [_text_value(value)]
+    if isinstance(value, Mapping):
+        return [_text_value(value)]
+    if isinstance(value, Sequence):
+        items: list[str] = []
+        for item in value:
+            nested = _text_list(item)
+            items.extend(part for part in nested if part)
+        return items
+    return [str(value)]
+
+
 class ScriptMoment(BaseModel):
     """One concept chapter, with the instant a widget should appear."""
 
@@ -154,6 +190,11 @@ class FrameObservation(BaseModel):
     description: str = ""
     relevant: bool = True
 
+    @field_validator("description", mode="before")
+    @classmethod
+    def _coerce_description(cls, value: object) -> str:
+        return _text_value(value)
+
 
 class VisualBrief(BaseModel):
     """What the vision stage saw on screen for one moment."""
@@ -171,6 +212,18 @@ class VisualBrief(BaseModel):
     what_not_to_invent: list[str] = Field(default_factory=list)
     best_interaction: str = ""
     manipulable: bool = True
+
+    @field_validator("claim", "primary_frame", "frame_visual", "on_screen_text",
+                     "best_interaction", mode="before")
+    @classmethod
+    def _coerce_text(cls, value: object) -> str:
+        return _text_value(value)
+
+    @field_validator("numbers", "bounds", "terms_introduced", "what_not_to_invent",
+                     mode="before")
+    @classmethod
+    def _coerce_lists(cls, value: object) -> list[str]:
+        return _text_list(value)
 
     @field_validator("numbers", "bounds", "terms_introduced", "what_not_to_invent",
                      mode="after")

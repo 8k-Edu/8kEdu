@@ -1,11 +1,13 @@
 import json
+import threading
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, override
 
 import pytest
 
+import analyze
 from agent import analysis_pipeline, decisions, staged_pipeline
 
 VID = "vidSTAGE123"
@@ -16,14 +18,16 @@ STAGED_ENV = (
     "KEDU_STAGED_DESIGNER_MODEL",
     "KEDU_STAGED_AUTHOR_MODEL",
     "KEDU_STAGED_AUTHOR_FALLBACKS",
+    "KEDU_STAGED_VERIFIER_MODEL",
     "KEDU_STAGED_REASONING_EFFORT",
     "KEDU_STAGED_MAX_PX",
     "KEDU_STAGED_CANDIDATE_MOMENTS",
-    "KEDU_STAGED_MAX_MOMENTS",
+    "KEDU_STAGED_TOKEN_BUDGET",
     "KEDU_STAGED_FRAMES_PER_MOMENT",
     "KEDU_STAGED_PROPOSAL_ATTEMPTS",
     "KEDU_STAGED_VERIFICATION_REPAIRS",
-    "KEDU_STAGED_DEADLINE_S",
+    "KEDU_STAGED_WIDGET_DEADLINE_S",
+    "KEDU_STAGED_TIME_BUDGET_S",
 )
 
 VERIFIER_SYSTEM_MARK = "You verify an interactive learning widget"
@@ -118,10 +122,12 @@ class AuthorBackend:
         self.specs = list(specs)
         self.audits = list(audits or [])
         self.prompts: list[str] = []
+        self.systems: list[str | None] = []
         self.log = log
 
     def complete_json(self, prompt: str, system: str | None = None, **kwargs: Any) -> str:
         self.prompts.append(prompt)
+        self.systems.append(system)
         if system is not None and VERIFIER_SYSTEM_MARK in system:
             if self.log is not None:
                 self.log.append("verify")
@@ -166,6 +172,20 @@ def _spec(title: str = "Growth rate", cells: str = "print(rate * 2)") -> dict[st
     }
 
 
+def _distinct_spec() -> dict[str, Any]:
+    return {
+        "has_concept": True,
+        "widget": "notebook",
+        "title": "Growth rate squared",
+        "explanation": "Squaring the rate changes how quickly growth compounds.",
+        "params": {
+            "cells": ["rate_squared = rate ** 2\nprint(rate_squared)"],
+            "cell_titles": ["Show compounding"],
+            "sliders": [{"name": "rate", "min": 1.0, "max": 5.0, "value": 2.0}],
+        },
+    }
+
+
 def _plan_payload() -> dict[str, Any]:
     return {"moments": [
         {"start": 20.0, "end": 40.0, "title": "growth",
@@ -183,6 +203,16 @@ def _single_moment_plan() -> dict[str, Any]:
         "start": 20.0, "end": 40.0, "title": "growth",
         "key_idea": "The rate doubles growth.", "importance": 2, "teaching_time": 34.0,
         "key_terms": ["rate"], "suggested_pattern": "parameter_sweep"}]}
+
+
+def _many_moment_plan(count: int) -> dict[str, Any]:
+    times = [34.0, 60.0, 105.0, 150.0, 200.0, 250.0][:count]
+    return {"moments": [
+        {"start": time_value - 10.0, "end": time_value + 10.0,
+         "title": f"moment {index}", "key_idea": f"Claim {index}.",
+         "importance": 3, "teaching_time": time_value, "key_terms": ["rate"],
+         "suggested_pattern": "parameter_sweep"}
+        for index, time_value in enumerate(times)]}
 
 
 def _brief(primary: str = "f_000045.jpg", claim: str = "The rate doubles growth.") -> dict[str, Any]:
@@ -244,6 +274,9 @@ def _config(**overrides: Any) -> staged_pipeline.StagedConfig:
         "use_decision_review": False,
         "max_repairs": 0,
         "proposal_attempts": 1,
+        "widget_deadline_s": 0.0,
+        "time_budget_s": 0.0,
+        "token_budget": 0,
     }
     base.update(overrides)
     return staged_pipeline.StagedConfig(**base)
@@ -441,28 +474,39 @@ def test_staged_config_from_env_keeps_defaults_and_applies_overrides(monkeypatch
     assert default.frames_per_moment == 3
     assert default.proposal_attempts == 3
     assert default.verification_repairs == 1
+    assert default.vision_model == "kimi-k3.2-flash"
+    assert default.designer_model == "kimi-k3.2-flash"
+    assert default.author_model == "glm-5.3"
+    assert default.widget_deadline_s == 30.0
+    assert default.time_budget_s == 0.0
+    assert default.token_budget == 0
+    assert default.verifier_model == ""
 
     monkeypatch.setenv("KEDU_STAGED_PLANNER_MODEL", "planner-x")
     monkeypatch.setenv("KEDU_STAGED_AUTHOR_MODEL", "author-x")
     monkeypatch.setenv("KEDU_STAGED_AUTHOR_FALLBACKS", "a-model, b-model ,")
+    monkeypatch.setenv("KEDU_STAGED_VERIFIER_MODEL", "verifier-x")
     monkeypatch.setenv("KEDU_STAGED_MAX_PX", "0")
     monkeypatch.setenv("KEDU_STAGED_CANDIDATE_MOMENTS", "4")
-    monkeypatch.setenv("KEDU_STAGED_MAX_MOMENTS", "6")
+    monkeypatch.setenv("KEDU_STAGED_TOKEN_BUDGET", "250000")
     monkeypatch.setenv("KEDU_STAGED_FRAMES_PER_MOMENT", "9")
     monkeypatch.setenv("KEDU_STAGED_PROPOSAL_ATTEMPTS", "0")
     monkeypatch.setenv("KEDU_STAGED_VERIFICATION_REPAIRS", "7")
-    monkeypatch.setenv("KEDU_STAGED_DEADLINE_S", "120")
+    monkeypatch.setenv("KEDU_STAGED_WIDGET_DEADLINE_S", "45")
+    monkeypatch.setenv("KEDU_STAGED_TIME_BUDGET_S", "120")
     config = staged_pipeline.StagedConfig.from_env()
     assert config.planner_model == "planner-x"
     assert config.author_model == "author-x"
     assert config.author_fallbacks == ("a-model", "b-model")
+    assert config.verifier_model == "verifier-x"
     assert config.max_px is None
     assert config.candidate_moments == 4
-    assert config.moment_limit == 6
+    assert config.token_budget == 250000
     assert config.frames_per_moment == staged_pipeline.MAX_FRAMES_PER_MOMENT
     assert config.proposal_attempts == 1
     assert config.verification_repairs == staged_pipeline.MAX_VERIFICATION_REPAIRS
-    assert config.deadline_s == 120.0
+    assert config.widget_deadline_s == 45.0
+    assert config.time_budget_s == 120.0
     assert config.vision_model == default.vision_model
     assert config.max_repairs == default.max_repairs
 
@@ -476,20 +520,43 @@ def test_staged_config_clamps_direct_construction():
     assert staged_pipeline.StagedConfig(frames_per_moment=0).frames_per_moment == 1
 
 
-def test_resolve_staged_config_bounds_moments_by_pipeline_limit(monkeypatch):
+def test_stage_backends_lead_with_the_benchmarked_fast_models(monkeypatch):
+    monkeypatch.setenv("OPENCODE_API_KEY_SHARED", "oc_sk_test")
+    monkeypatch.delenv("OPENCODE_API_KEY", raising=False)
+    monkeypatch.delenv("OPENCODE_MODEL", raising=False)
+    monkeypatch.delenv("OPENCODE_FALLBACK_MODELS", raising=False)
+
+    backends = staged_pipeline.make_stage_backends(staged_pipeline.StagedConfig())
+
+    vision = backends.vision
+    assert isinstance(vision, analyze.OpenCodeBackend)
+    assert vision.models[:3] == [
+        "kimi-k3.2-flash", "deepseek-v4.1-flash-fast", "glm-5.3-flash"]
+    designer = backends.designer
+    assert isinstance(designer, analyze.OpenCodeBackend)
+    assert designer.models[0] == "kimi-k3.2-flash"
+    assert "glm-5.3" in designer.models
+    author = backends.author
+    assert isinstance(author, analyze.OpenCodeBackend)
+    assert author.models[0] == "glm-5.3"
+    assert backends.verifier is None
+
+
+def test_resolve_staged_config_keeps_every_planned_moment(monkeypatch):
     _clear_staged_env(monkeypatch)
     limited = staged_pipeline.resolve_staged_config(
         analysis_pipeline.PipelineConfig(video_id=VID, data_dir=Path("data"), limit=4))
-    assert limited.candidate_moments == 4
-    assert limited.moment_limit == 4
-    unlimited = staged_pipeline.resolve_staged_config(
-        analysis_pipeline.PipelineConfig(video_id=VID, data_dir=Path("data"),
-                                         min_widgets=3))
-    assert unlimited.candidate_moments == 12
-    assert unlimited.moment_limit == 6
+    assert limited.candidate_moments == 12
+    assert limited.time_budget_s == 0.0
+    assert limited.token_budget == 0
+    explicit = staged_pipeline.resolve_staged_config(
+        analysis_pipeline.PipelineConfig(video_id=VID, data_dir=Path("data"), limit=4),
+        staged_pipeline.StagedConfig(min_widgets=3, token_budget=90000))
+    assert explicit.token_budget == 90000
+    assert explicit.min_widgets == 3
 
 
-def test_deadline_stops_moment_loop_and_records_why(monkeypatch, tmp_path):
+def test_time_budget_stops_the_moment_loop_and_records_why(monkeypatch, tmp_path):
     monkeypatch.setattr(
         staged_pipeline, "time",
         SimpleNamespace(perf_counter=FakeClock(step=30.0).perf_counter))
@@ -501,13 +568,13 @@ def test_deadline_stops_moment_loop_and_records_why(monkeypatch, tmp_path):
         [_spec()],
         None,
     )
-    config = _config(min_widgets=2, deadline_s=10.0)
+    config = _config(min_widgets=2, time_budget_s=10.0)
     result = staged_pipeline.generate_staged_candidates(context, backends, config)
 
     assert len(result.candidates) == 1
     assert result.metadata["counts"]["processed"] == 1
-    assert result.metadata["counts"]["stop_reason"] == "deadline"
-    assert any("deadline" in warning for warning in result.metadata["warnings"])
+    assert result.metadata["counts"]["stop_reason"] == "time_budget"
+    assert any("time budget" in warning for warning in result.metadata["warnings"])
 
 
 def test_primary_frame_and_chapter_drive_placement_and_review(tmp_path):
@@ -547,3 +614,200 @@ def test_missing_sampled_frames_skip_the_moment_without_crashing(tmp_path):
     vision = backends.vision
     assert isinstance(vision, VisionBackend)
     assert vision.calls == []
+
+
+def _reject() -> dict[str, dict[str, Any]]:
+    return {"verdict": {
+        "type": "choice", "choice": "reject", "probabilities": {"reject": 0.95}}}
+
+
+def test_keeps_trying_planned_moments_until_min_widgets(tmp_path):
+    context = _context(tmp_path)
+    decision = FakeDecision([_reject(), _reject(), _reject(), {}, {}])
+    backends = _backends(
+        _many_moment_plan(6), [_brief() for _ in range(5)],
+        [_proposal() for _ in range(5)],
+        [_spec("First"), _distinct_spec()], decision)
+    config = _config(min_widgets=2, candidate_moments=6)
+
+    result = staged_pipeline.generate_staged_candidates(context, backends, config)
+
+    assert [candidate.spec["title"] for candidate in result.candidates] == [
+        "First", "Growth rate squared"]
+    assert result.metadata["counts"]["processed"] == 5
+    assert result.metadata["counts"]["planned"] == 6
+    assert result.metadata["counts"]["stop_reason"] == "min_widgets"
+    assert result.metadata["usage"]["tokens"] == 0
+    assert result.metadata["budget"]["token_budget"] == 0
+    assert result.metadata["budget"]["time_budget_s"] == 0.0
+
+
+class UsageReportingBackend:
+    """A text backend that reports token usage the way the real backends do."""
+
+    def __init__(self, payloads: list[dict[str, Any]], usage: dict[str, Any]) -> None:
+        self.payloads = list(payloads)
+        self.reported = dict(usage)
+        self.last_usage: dict[str, Any] = {}
+        self.last_cost_usd: float | None = None
+
+    def complete_json(self, prompt: str, system: str | None = None, **kwargs: Any) -> str:
+        self.last_usage = dict(self.reported)
+        cost = self.reported.get("cost")
+        self.last_cost_usd = float(cost) if isinstance(cost, (int, float)) else None
+        return json.dumps(self.payloads.pop(0))
+
+
+def _usage_backends() -> staged_pipeline.StageBackends:
+    usage = {"prompt_tokens": 100, "completion_tokens": 40, "total_tokens": 140,
+             "cost": 0.01}
+    return staged_pipeline.StageBackends(
+        planner=PlannerBackend(_many_moment_plan(3)),
+        vision=VisionBackend([_brief(), _brief(), _brief()]),
+        designer=UsageReportingBackend([_proposal() for _ in range(3)], usage),
+        author=UsageReportingBackend([_spec() for _ in range(3)], usage),
+        decision=None,
+        verifier=AuthorBackend([], audits=[{"issues": []} for _ in range(3)]),
+    )
+
+
+def test_usage_is_accumulated_per_widget_and_per_video(tmp_path):
+    context = _context(tmp_path)
+    backends = _usage_backends()
+    config = _config(min_widgets=1, candidate_moments=3)
+
+    result = staged_pipeline.generate_staged_candidates(context, backends, config)
+
+    assert len(result.candidates) == 1
+    entry = result.metadata["stage_log"][0]
+    assert entry["usage"] | {"elapsed_ms": 0} == {
+        "tokens_in": 200, "tokens_out": 80, "tokens": 280, "cost_usd": 0.02,
+        "elapsed_ms": 0}
+    assert entry["usage"]["elapsed_ms"] >= 0
+    usage = result.metadata["usage"]
+    assert usage["tokens_in"] == 200
+    assert usage["tokens_out"] == 80
+    assert usage["tokens"] == 280
+    assert usage["cost_usd"] == 0.02
+    assert usage["stages"]["proposal"]["tokens"] == 140
+    assert usage["stages"]["author"]["tokens"] == 140
+    assert usage["elapsed_s"] >= 0
+
+
+def test_token_budget_stops_before_the_next_moment(tmp_path):
+    context = _context(tmp_path)
+    backends = _usage_backends()
+    config = _config(min_widgets=3, candidate_moments=3, token_budget=150)
+
+    result = staged_pipeline.generate_staged_candidates(context, backends, config)
+
+    assert len(result.candidates) == 1
+    assert result.metadata["counts"]["processed"] == 1
+    assert result.metadata["counts"]["stop_reason"] == "token_budget"
+    assert any("token budget 150" in warning for warning in result.metadata["warnings"])
+
+
+class UsageDecision(FakeDecision):
+    def __init__(self) -> None:
+        super().__init__()
+        self.usage: list[dict[str, Any]] = []
+
+    @override
+    def ask(self, state, questions, **kwargs: Any):
+        answers = super().ask(state, questions, **kwargs)
+        self.usage.append({"input_tokens": 50, "output_tokens": 10, "cost": 0.002})
+        return answers
+
+
+def test_decision_model_usage_is_counted(tmp_path):
+    context = _context(tmp_path)
+    decision = UsageDecision()
+    backends = _backends(
+        _single_moment_plan(), [_brief()], [_proposal()], [_spec()], decision)
+    config = _config(min_widgets=1)
+
+    result = staged_pipeline.generate_staged_candidates(context, backends, config)
+
+    assert len(result.candidates) == 1
+    stages = result.metadata["usage"]["stages"]
+    assert stages["decision"] == {
+        "tokens_in": 50, "tokens_out": 10, "tokens": 60, "cost_usd": 0.002}
+
+
+class SlowAuthorBackend(AuthorBackend):
+    """Blocks the first author call until the test releases it, then answers instantly."""
+
+    def __init__(self, specs: list[dict[str, Any]], release: threading.Event) -> None:
+        super().__init__(specs)
+        self.release = release
+        self.author_calls = 0
+
+    @override
+    def complete_json(self, prompt: str, system: str | None = None, **kwargs: Any) -> str:
+        if system is not None and VERIFIER_SYSTEM_MARK in system:
+            return super().complete_json(prompt, system, **kwargs)
+        index = self.author_calls
+        self.author_calls += 1
+        if index == 0:
+            self.release.wait(10.0)
+        return json.dumps(self.specs[index])
+
+
+def _softmax_spec(title: str) -> dict[str, Any]:
+    return {
+        "has_concept": True,
+        "widget": "softmax",
+        "title": title,
+        "explanation": "The rate doubles the growth.",
+        "params": {"logits": [1.0, 2.0], "temperature": 1.0},
+    }
+
+
+def test_widget_deadline_skips_a_slow_stage_and_moves_on(tmp_path):
+    context = _context(tmp_path)
+    release = threading.Event()
+    backends = _backends(
+        _many_moment_plan(2), [_brief(), _brief()], [_proposal(), _proposal()],
+        [_softmax_spec("Slow"), _softmax_spec("Fast")], None)
+    backends.author = SlowAuthorBackend(
+        [_softmax_spec("Slow"), _softmax_spec("Fast")], release)
+    config = _config(min_widgets=1, candidate_moments=2, widget_deadline_s=1.0)
+
+    try:
+        result = staged_pipeline.generate_staged_candidates(context, backends, config)
+    finally:
+        release.set()
+
+    first, second = result.metadata["stage_log"]
+    assert first["skip"] == staged_pipeline.WIDGET_TIMEOUT
+    assert first["stage"] == "author"
+    assert first["timing_ms"]["total"] >= 1000
+    assert second["accepted"] is True
+    assert [candidate.spec["title"] for candidate in result.candidates] == ["Fast"]
+    assert result.metadata["counts"]["widget_timeouts"] == 1
+    assert result.metadata["budget"]["widget_deadline_s"] == 1.0
+    assert any(staged_pipeline.WIDGET_TIMEOUT in warning
+               for warning in result.metadata["warnings"])
+
+
+def test_configured_verifier_backend_audits_instead_of_the_author(tmp_path):
+    context = _context(tmp_path)
+    verifier = AuthorBackend([], audits=[{"issues": []}])
+    backends = staged_pipeline.StageBackends(
+        planner=PlannerBackend(_single_moment_plan()),
+        vision=VisionBackend([_brief()]),
+        designer=ProposalBackend([_proposal()]),
+        author=AuthorBackend([_spec()]),
+        decision=None,
+        verifier=verifier,
+    )
+
+    result = staged_pipeline.generate_staged_candidates(context, backends, _config())
+
+    assert len(result.candidates) == 1
+    assert any(system is not None and VERIFIER_SYSTEM_MARK in system
+               for system in verifier.systems)
+    author = backends.author
+    assert isinstance(author, AuthorBackend)
+    assert not any(system is not None and VERIFIER_SYSTEM_MARK in system
+                   for system in author.systems)
