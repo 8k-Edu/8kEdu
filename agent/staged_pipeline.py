@@ -13,10 +13,13 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import threading
 import time
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
+from functools import partial
 from pathlib import Path
-from typing import Any, Mapping, Protocol, Sequence, cast
+from typing import Any, Protocol, cast
 
 import analyze
 from agent import (
@@ -37,6 +40,7 @@ MIN_FRAMES_PER_MOMENT = 1
 MAX_FRAMES_PER_MOMENT = 5
 MAX_PROPOSAL_ATTEMPTS = 5
 MAX_VERIFICATION_REPAIRS = 3
+WIDGET_TIMEOUT = "widget_timeout"
 
 AUTHOR_SYSTEM = (
     "You turn a lecture chapter, a grounded visual brief, and an accepted widget proposal into "
@@ -112,15 +116,224 @@ def _clamp(value: int, low: int, high: int) -> int:
     return max(low, min(high, value))
 
 
+class WidgetTimeout(TimeoutError):
+    """One moment's stages overran its per-widget time cap."""
+
+
+@dataclass(frozen=True)
+class WidgetDeadline:
+    """Wall-clock cap on one moment's stages, measured on `time.perf_counter`."""
+
+    seconds: float
+    started: float
+
+    @classmethod
+    def start(cls, seconds: float) -> WidgetDeadline | None:
+        return cls(seconds, time.perf_counter()) if seconds > 0 else None
+
+    def remaining(self) -> float:
+        return self.seconds - (time.perf_counter() - self.started)
+
+    def expired(self) -> bool:
+        return self.remaining() <= 0.0
+
+
+def _within_deadline[T](
+    deadline: WidgetDeadline | None, label: str, call: Callable[[], T],
+) -> T:
+    if deadline is None:
+        return call()
+    remaining = deadline.remaining()
+    if remaining <= 0.0:
+        raise WidgetTimeout(f"{label}: {deadline.seconds:.0f}s widget budget spent")
+    try:
+        return cast(T, analyze.run_with_timeout(call, remaining, label))
+    except TimeoutError as error:
+        raise WidgetTimeout(str(error)) from error
+
+
+def _count(value: object) -> int:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return 0
+    return max(0, int(value))
+
+
+@dataclass
+class StageUsage:
+    """What one stage, moment, or run spent: tokens in, tokens out, and dollars."""
+
+    tokens_in: int = 0
+    tokens_out: int = 0
+    cost_usd: float = 0.0
+
+    @property
+    def tokens(self) -> int:
+        return self.tokens_in + self.tokens_out
+
+    def add(self, other: StageUsage) -> None:
+        self.tokens_in += other.tokens_in
+        self.tokens_out += other.tokens_out
+        self.cost_usd += other.cost_usd
+
+    def difference(self, earlier: StageUsage) -> StageUsage:
+        return StageUsage(
+            tokens_in=max(0, self.tokens_in - earlier.tokens_in),
+            tokens_out=max(0, self.tokens_out - earlier.tokens_out),
+            cost_usd=max(0.0, self.cost_usd - earlier.cost_usd))
+
+    def as_dict(self) -> dict[str, Any]:
+        return {
+            "tokens_in": self.tokens_in,
+            "tokens_out": self.tokens_out,
+            "tokens": self.tokens,
+            "cost_usd": round(self.cost_usd, 6),
+        }
+
+
+def _usage_from_mapping(raw: Mapping[str, Any]) -> StageUsage:
+    tokens_in = _count(raw.get("prompt_tokens", raw.get("input_tokens")))
+    tokens_out = _count(raw.get("completion_tokens", raw.get("output_tokens")))
+    total = _count(raw.get("total_tokens"))
+    if total > tokens_in + tokens_out:
+        tokens_in += total - tokens_in - tokens_out
+    cost = raw.get("cost")
+    return StageUsage(
+        tokens_in=tokens_in, tokens_out=tokens_out,
+        cost_usd=float(cost) if isinstance(cost, (int, float)) and not isinstance(cost, bool)
+        else 0.0)
+
+
+def _usage_from_backend(backend: object) -> StageUsage:
+    raw = getattr(backend, "last_usage", None)
+    usage = _usage_from_mapping(raw) if isinstance(raw, Mapping) else StageUsage()
+    cost = getattr(backend, "last_cost_usd", None)
+    if usage.cost_usd == 0.0 and isinstance(cost, (int, float)) \
+            and not isinstance(cost, bool):
+        usage.cost_usd = float(cost)
+    return usage
+
+
+class UsageLedger:
+    """Accumulates the spend every stage call reports, across worker threads."""
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._stages: dict[str, StageUsage] = {}
+
+    def record(self, stage: str, backend: object) -> None:
+        usage = _usage_from_backend(backend)
+        with self._lock:
+            self._stages.setdefault(stage, StageUsage()).add(usage)
+
+    def record_decision(self, client: object) -> None:
+        raw = getattr(client, "usage", None)
+        if not isinstance(raw, list):
+            return
+        total = StageUsage()
+        for entry in raw:
+            if isinstance(entry, Mapping):
+                total.add(_usage_from_mapping(entry))
+        with self._lock:
+            self._stages["decision"] = total
+
+    @property
+    def totals(self) -> StageUsage:
+        total = StageUsage()
+        with self._lock:
+            for usage in self._stages.values():
+                total.add(usage)
+        return total
+
+    def per_stage(self) -> dict[str, dict[str, Any]]:
+        with self._lock:
+            return {
+                stage: usage.as_dict()
+                for stage, usage in sorted(self._stages.items())}
+
+    def report(self, elapsed_s: float) -> dict[str, Any]:
+        return {
+            **self.totals.as_dict(),
+            "elapsed_s": round(elapsed_s, 3),
+            "stages": self.per_stage(),
+        }
+
+
+class MeteredTextBackend:
+    """Records what each call spends in the thread that made it."""
+
+    def __init__(self, backend: script_stages.TextBackend | widget_proposals.TextBackend,
+                 stage: str, ledger: UsageLedger) -> None:
+        self._backend = backend
+        self._stage = stage
+        self._ledger = ledger
+
+    def complete_json(self, prompt: str, system: str | None = None,
+                      **kwargs: Any) -> str:
+        try:
+            return self._backend.complete_json(prompt, system, **kwargs)
+        finally:
+            self._ledger.record(self._stage, self._backend)
+
+
+class MeteredVisionBackend:
+    def __init__(self, backend: script_stages.VisionBackend, stage: str,
+                 ledger: UsageLedger) -> None:
+        self._backend = backend
+        self._stage = stage
+        self._ledger = ledger
+
+    def ask_images_json(self, frames: Sequence[Path], prompt: str,
+                        system: str | None = None, max_px: int | None = None,
+                        **kwargs: Any) -> str:
+        try:
+            return self._backend.ask_images_json(frames, prompt, system, max_px, **kwargs)
+        finally:
+            self._ledger.record(self._stage, self._backend)
+
+
+class MeteredDecisionBackend:
+    def __init__(self, client: DecisionBackend, ledger: UsageLedger) -> None:
+        self._client = client
+        self._ledger = ledger
+        self.model = client.model
+
+    @property
+    def available(self) -> bool:
+        return self._client.available
+
+    def ask(
+        self, state: str | Sequence[Mapping[str, Any]],
+        questions: Mapping[str, decisions.Question], *,
+        assets: Mapping[str, Any] | None = None,
+    ) -> decisions.DecisionAnswers:
+        try:
+            return self._client.ask(state, questions, assets=assets)
+        finally:
+            self._ledger.record_decision(self._client)
+
+
+def _metered_backends(backends: StageBackends, ledger: UsageLedger) -> StageBackends:
+    return StageBackends(
+        planner=MeteredTextBackend(backends.planner, "planner", ledger),
+        vision=MeteredVisionBackend(backends.vision, "vision", ledger),
+        designer=MeteredTextBackend(backends.designer, "proposal", ledger),
+        author=MeteredTextBackend(backends.author, "author", ledger),
+        decision=(MeteredDecisionBackend(backends.decision, ledger)
+                  if backends.decision is not None else None),
+        verifier=None,
+    )
+
+
 @dataclass(frozen=True)
 class StagedConfig:
     min_widgets: int = 5
     candidate_moments: int = 12
     planner_model: str = "glm-5.3"
-    vision_model: str = "glm-5.3-flash"
+    vision_model: str = "deepseek-v4.1-flash-fast"
     designer_model: str = "glm-5.3"
     author_model: str = analyze.OPENCODE_COMPLEX_MODEL
     author_fallbacks: tuple[str, ...] = ("deepseek-v4.1-flash-fast",)
+    verifier_model: str = ""
     reasoning_effort: str = "low"
     max_px: int | None = 768
     frames_per_moment: int = 3
@@ -130,8 +343,9 @@ class StagedConfig:
     use_decision_review: bool = True
     max_repairs: int = 2
     max_review_repairs: int = 1
-    max_moments: int = 0
-    deadline_s: float = 0.0
+    widget_deadline_s: float = 30.0
+    time_budget_s: float = 0.0
+    token_budget: int = 0
 
     def __post_init__(self) -> None:
         object.__setattr__(
@@ -143,10 +357,10 @@ class StagedConfig:
         object.__setattr__(
             self, "verification_repairs",
             _clamp(self.verification_repairs, 0, MAX_VERIFICATION_REPAIRS))
-
-    @property
-    def moment_limit(self) -> int:
-        return self.max_moments if self.max_moments > 0 else self.min_widgets + 3
+        object.__setattr__(
+            self, "widget_deadline_s", max(0.0, float(self.widget_deadline_s)))
+        object.__setattr__(self, "time_budget_s", max(0.0, float(self.time_budget_s)))
+        object.__setattr__(self, "token_budget", max(0, int(self.token_budget)))
 
     @classmethod
     def from_env(cls, base: StagedConfig | None = None) -> StagedConfig:
@@ -159,21 +373,25 @@ class StagedConfig:
             author_model=_env_str("KEDU_STAGED_AUTHOR_MODEL", current.author_model),
             author_fallbacks=_env_models(
                 "KEDU_STAGED_AUTHOR_FALLBACKS", current.author_fallbacks),
+            verifier_model=_env_str("KEDU_STAGED_VERIFIER_MODEL", current.verifier_model),
             reasoning_effort=_env_str(
                 "KEDU_STAGED_REASONING_EFFORT", current.reasoning_effort),
             max_px=analysis_pipeline._env_int(
                 "KEDU_STAGED_MAX_PX", current.max_px or 0) or None,
             candidate_moments=analysis_pipeline._env_int(
                 "KEDU_STAGED_CANDIDATE_MOMENTS", current.candidate_moments, minimum=1),
-            max_moments=analysis_pipeline._env_int(
-                "KEDU_STAGED_MAX_MOMENTS", current.max_moments),
             frames_per_moment=analysis_pipeline._env_int(
                 "KEDU_STAGED_FRAMES_PER_MOMENT", current.frames_per_moment, minimum=1),
             proposal_attempts=analysis_pipeline._env_int(
                 "KEDU_STAGED_PROPOSAL_ATTEMPTS", current.proposal_attempts, minimum=1),
             verification_repairs=analysis_pipeline._env_int(
                 "KEDU_STAGED_VERIFICATION_REPAIRS", current.verification_repairs),
-            deadline_s=_env_float("KEDU_STAGED_DEADLINE_S", current.deadline_s),
+            widget_deadline_s=_env_float(
+                "KEDU_STAGED_WIDGET_DEADLINE_S", current.widget_deadline_s),
+            time_budget_s=_env_float(
+                "KEDU_STAGED_TIME_BUDGET_S", current.time_budget_s),
+            token_budget=analysis_pipeline._env_int(
+                "KEDU_STAGED_TOKEN_BUDGET", current.token_budget),
         )
 
 
@@ -204,6 +422,7 @@ class StageBackends:
     designer: widget_proposals.TextBackend
     author: widget_proposals.TextBackend
     decision: DecisionBackend | None = None
+    verifier: widget_proposals.TextBackend | None = None
 
 
 @dataclass
@@ -232,7 +451,7 @@ def make_stage_backends(
         key, chain(config.planner_model, "glm-5.3", "deepseek-v4.1-flash-fast"),
         reasoning_effort=effort, call_timeout=25.0)
     vision = analyze.OpenCodeBackend(
-        key, chain(config.vision_model, "qwen3.8-flash", "glm-5.3-flash"),
+        key, chain(config.vision_model, "glm-5.3-flash", "deepseek-v4.1-flash"),
         reasoning_effort=effort, max_tokens=max(analyze.KEDU_MAX_TOKENS, 3000),
         call_timeout=25.0)
     designer = analyze.OpenCodeBackend(
@@ -242,11 +461,17 @@ def make_stage_backends(
         key, chain(config.author_model, *config.author_fallbacks),
         reasoning_effort=effort, max_tokens=max(analyze.KEDU_MAX_TOKENS, 8000),
         call_timeout=55.0)
+    verifier = (
+        analyze.OpenCodeBackend(
+            key, chain(config.verifier_model, *config.author_fallbacks),
+            reasoning_effort=effort, max_tokens=max(analyze.KEDU_MAX_TOKENS, 8000),
+            call_timeout=40.0)
+        if config.verifier_model else None)
     if decision is None:
         decision = decisions.default_client()
     return StageBackends(
         planner=planner, vision=vision, designer=designer, author=author,
-        decision=decision)
+        decision=decision, verifier=verifier)
 
 
 def _json_block(payload: object) -> str:
@@ -308,7 +533,7 @@ def _plan_moments(
     context: analysis_pipeline.VideoContext, planner: script_stages.ScriptFirstPlanner,
     backends: StageBackends, config: StagedConfig, warnings: list[str],
 ) -> script_stages.ScriptPlan:
-    count = max(config.candidate_moments, config.moment_limit)
+    count = config.candidate_moments
     try:
         plan = planner.plan_moments(context, backends.planner, count)
     except script_stages.ScriptStageError as error:
@@ -854,15 +1079,33 @@ def _verify_widget(
     return candidate, info
 
 
+def _finish_moment(
+    entry: dict[str, Any], ledger: UsageLedger, before: StageUsage,
+    metadata: dict[str, Any], started_at: float,
+) -> None:
+    elapsed_ms = int((time.perf_counter() - started_at) * 1000)
+    timings = entry.get("timing_ms")
+    if isinstance(timings, dict):
+        timings["total"] = elapsed_ms
+    entry["usage"] = {
+        **ledger.totals.difference(before).as_dict(), "elapsed_ms": elapsed_ms}
+    metadata["stage_log"].append(entry)
+
+
 def generate_staged_candidates(
     context: analysis_pipeline.VideoContext, backends: StageBackends,
     config: StagedConfig, *, author_system: str = AUTHOR_SYSTEM,
 ) -> StagedResult:
     warnings: list[str] = []
     started = time.perf_counter()
+    ledger = UsageLedger()
+    metered = _metered_backends(backends, ledger)
+    review_backend = MeteredTextBackend(backends.author, "review", ledger)
+    verifier_backend = MeteredTextBackend(
+        backends.verifier or backends.author, "verification", ledger)
     planner = script_stages.ScriptFirstPlanner()
-    plan = _plan_moments(context, planner, backends, config, warnings)
-    ranked = _rank_moments(context, plan.moments, backends, config, warnings)
+    plan = _plan_moments(context, planner, metered, config, warnings)
+    ranked = _rank_moments(context, plan.moments, metered, config, warnings)
     metadata: dict[str, Any] = {
         "prompt_version": PROMPT_VERSION,
         "models": {
@@ -870,7 +1113,7 @@ def generate_staged_candidates(
             "vision": config.vision_model,
             "proposal": config.designer_model,
             "author": config.author_model,
-            "verification": config.author_model,
+            "verification": config.verifier_model or config.author_model,
             "decision": (backends.decision.model if backends.decision is not None
                          else None),
         },
@@ -880,34 +1123,45 @@ def generate_staged_candidates(
         },
         "budget": {
             "candidate_moments": config.candidate_moments,
-            "max_moments": config.moment_limit,
             "frames_per_moment": config.frames_per_moment,
             "proposal_attempts": config.proposal_attempts,
             "verification_repairs": config.verification_repairs,
-            "deadline_s": config.deadline_s,
+            "widget_deadline_s": config.widget_deadline_s,
+            "time_budget_s": config.time_budget_s,
+            "token_budget": config.token_budget,
         },
         "warnings": warnings,
         "moments": [_moment_report(moment, rank) for moment, rank in ranked],
         "stage_log": [],
     }
     candidates: list[analysis_pipeline.Candidate] = []
-    counts = {"frames_missing": 0, "proposal_rejected": 0, "verification_rejected": 0}
+    counts = {"frames_missing": 0, "proposal_rejected": 0, "verification_rejected": 0,
+              "widget_timeouts": 0}
     processed = 0
     stop_reason = "moments_exhausted"
-    budget = ranked[:config.moment_limit]
-    for moment, rank in budget:
+    for moment, rank in ranked:
         if len(candidates) >= config.min_widgets:
             stop_reason = "min_widgets"
             break
-        if processed > 0 and config.deadline_s > 0 \
-                and time.perf_counter() - started >= config.deadline_s:
-            stop_reason = "deadline"
+        if processed > 0 and config.time_budget_s > 0 \
+                and time.perf_counter() - started >= config.time_budget_s:
+            stop_reason = "time_budget"
             warnings.append(
-                f"deadline {config.deadline_s:.0f}s reached after {processed} moments "
-                f"({len(candidates)}/{config.min_widgets} widgets)")
+                f"time budget {config.time_budget_s:.0f}s reached after {processed} "
+                f"moments ({len(candidates)}/{config.min_widgets} widgets)")
+            break
+        if processed > 0 and config.token_budget > 0 \
+                and ledger.totals.tokens >= config.token_budget:
+            stop_reason = "token_budget"
+            warnings.append(
+                f"token budget {config.token_budget} reached after {processed} moments "
+                f"({ledger.totals.tokens} tokens, "
+                f"{len(candidates)}/{config.min_widgets} widgets)")
             break
         processed += 1
+        usage_before = ledger.totals
         moment_started = time.perf_counter()
+        deadline = WidgetDeadline.start(config.widget_deadline_s)
         timings: dict[str, int] = {}
         entry: dict[str, Any] = {
             "start": moment.start,
@@ -922,121 +1176,142 @@ def generate_staged_candidates(
             "decision_rank": dict(rank.decision),
             "accepted": False,
         }
-        sample_started = time.perf_counter()
-        sampled = _sample_frames(context, moment, planner, config, warnings)
-        timings["sample"] = int((time.perf_counter() - sample_started) * 1000)
-        if not sampled:
-            counts["frames_missing"] += 1
-            entry.update({"stage": "sample", "skip": "no sampled frames",
-                          "timing_ms": timings})
-            metadata["stage_log"].append(entry)
-            continue
-        entry["frames"] = [frame.model_dump(mode="json") for frame in sampled]
-        brief_started = time.perf_counter()
+        stage = "sample"
         try:
-            visual = planner.build_visual_brief(
-                context, moment, sampled, backends.vision,
-                max_px=config.max_px or script_stages.DEFAULT_MAX_PX)
-        except script_stages.ScriptStageError as error:
-            warnings.append(
-                f"moment {moment.title!r}: visual brief failed: {str(error)[:160]}")
+            sample_started = time.perf_counter()
+            sampled = _sample_frames(context, moment, planner, config, warnings)
+            timings["sample"] = int((time.perf_counter() - sample_started) * 1000)
+            if not sampled:
+                counts["frames_missing"] += 1
+                entry.update({"stage": "sample", "skip": "no sampled frames",
+                              "timing_ms": timings})
+                _finish_moment(entry, ledger, usage_before, metadata, moment_started)
+                continue
+            entry["frames"] = [frame.model_dump(mode="json") for frame in sampled]
+            stage = "brief"
+            brief_started = time.perf_counter()
+            try:
+                visual = _within_deadline(
+                    deadline, "vision brief",
+                    partial(
+                        planner.build_visual_brief, context, moment, sampled,
+                        metered.vision,
+                        max_px=config.max_px or script_stages.DEFAULT_MAX_PX))
+            except script_stages.ScriptStageError as error:
+                warnings.append(
+                    f"moment {moment.title!r}: visual brief failed: {str(error)[:160]}")
+                timings["brief"] = int((time.perf_counter() - brief_started) * 1000)
+                entry.update({"stage": "brief", "skip": "visual brief failed",
+                              "error": str(error)[:200], "timing_ms": timings})
+                _finish_moment(entry, ledger, usage_before, metadata, moment_started)
+                continue
             timings["brief"] = int((time.perf_counter() - brief_started) * 1000)
-            entry.update({"stage": "brief", "skip": "visual brief failed",
-                          "error": str(error)[:200], "timing_ms": timings})
-            metadata["stage_log"].append(entry)
-            continue
-        timings["brief"] = int((time.perf_counter() - brief_started) * 1000)
-        entry["visual_brief"] = visual.model_dump(mode="json")
-        if not visual.manipulable:
-            entry.update({"stage": "brief", "skip": "not manipulable",
-                          "timing_ms": timings})
-            metadata["stage_log"].append(entry)
-            continue
-        chapter = script_stages.chapter_text(context, moment)
-        difficulty = analysis_pipeline._difficulty_note(context, moment.teaching_time)
-        existing = _existing_summaries(candidates)
-        propose_started = time.perf_counter()
-        proposal, proposal_info = _propose(
-            moment, chapter, visual, existing, backends, config, warnings)
-        timings["proposal"] = int((time.perf_counter() - propose_started) * 1000)
-        entry["proposal"] = proposal_info
-        if proposal is None:
-            counts["proposal_rejected"] += 1
-            entry.update({"stage": "proposal", "skip": "no accepted proposal",
-                          "timing_ms": timings})
-            metadata["stage_log"].append(entry)
-            continue
-        entry["pattern"] = proposal.pattern.value
-        entry["proposal_fields"] = proposal.model_dump(mode="json")
-        frame = _primary_frame(sampled, visual)
-        if frame is None:
-            entry.update({"stage": "brief", "skip": "primary frame not sampled",
-                          "timing_ms": timings})
-            metadata["stage_log"].append(entry)
-            continue
-        entry["primary_frame"] = frame["file"]
-        staged = StagedMoment(
-            moment=moment, chapter=chapter, difficulty=difficulty, visual=visual,
-            proposal=proposal, existing=tuple(existing))
-        author_started = time.perf_counter()
-        candidate, author_info = _author_spec(
-            context, staged, frame, backends.author, config, "staged",
-            author_system=author_system)
-        timings["author"] = int((time.perf_counter() - author_started) * 1000)
-        entry["author"] = author_info
-        stage = "author"
-        skip: str | None = None if candidate is not None else "author rejected the spec"
-        if candidate is not None:
-            stage = "review"
-            review_started = time.perf_counter()
-            client = backends.decision if config.use_decision_review else None
-            candidate, review_info = _maybe_review_repair(
-                context, staged, candidate, backends.author, client, config,
-                author_system=author_system)
-            timings["review"] = int((time.perf_counter() - review_started) * 1000)
-            entry["review"] = review_info
-            diagnostics = analysis_pipeline._verify_candidate(
-                candidate, len(candidates), context)
-            if contracts.has_errors(diagnostics):
-                author_info["final_codes"] = [
-                    str(item.get("code")) for item in diagnostics[:8]]
-                candidate = None
-                skip = "rejected after review"
-            else:
-                duplicate = analysis_pipeline._duplicate_diagnostic(
-                    candidates, candidate.spec)
-                if duplicate is not None:
-                    author_info["duplicate"] = True
+            entry["visual_brief"] = visual.model_dump(mode="json")
+            if not visual.manipulable:
+                entry.update({"stage": "brief", "skip": "not manipulable",
+                              "timing_ms": timings})
+                _finish_moment(entry, ledger, usage_before, metadata, moment_started)
+                continue
+            chapter = script_stages.chapter_text(context, moment)
+            difficulty = analysis_pipeline._difficulty_note(context, moment.teaching_time)
+            existing = _existing_summaries(candidates)
+            stage = "proposal"
+            propose_started = time.perf_counter()
+            proposal, proposal_info = _within_deadline(
+                deadline, "proposal",
+                partial(
+                    _propose, moment, chapter, visual, existing, metered, config,
+                    warnings))
+            timings["proposal"] = int((time.perf_counter() - propose_started) * 1000)
+            entry["proposal"] = proposal_info
+            if proposal is None:
+                counts["proposal_rejected"] += 1
+                entry.update({"stage": "proposal", "skip": "no accepted proposal",
+                              "timing_ms": timings})
+                _finish_moment(entry, ledger, usage_before, metadata, moment_started)
+                continue
+            entry["pattern"] = proposal.pattern.value
+            entry["proposal_fields"] = proposal.model_dump(mode="json")
+            frame = _primary_frame(sampled, visual)
+            if frame is None:
+                entry.update({"stage": "brief", "skip": "primary frame not sampled",
+                              "timing_ms": timings})
+                _finish_moment(entry, ledger, usage_before, metadata, moment_started)
+                continue
+            entry["primary_frame"] = frame["file"]
+            staged = StagedMoment(
+                moment=moment, chapter=chapter, difficulty=difficulty, visual=visual,
+                proposal=proposal, existing=tuple(existing))
+            stage = "author"
+            author_started = time.perf_counter()
+            candidate, author_info = _within_deadline(
+                deadline, "author",
+                partial(
+                    _author_spec, context, staged, frame, metered.author, config,
+                    "staged", author_system=author_system))
+            timings["author"] = int((time.perf_counter() - author_started) * 1000)
+            entry["author"] = author_info
+            skip: str | None = None if candidate is not None else "author rejected the spec"
+            if candidate is not None:
+                stage = "review"
+                review_started = time.perf_counter()
+                client = metered.decision if config.use_decision_review else None
+                candidate, review_info = _within_deadline(
+                    deadline, "review",
+                    partial(
+                        _maybe_review_repair, context, staged, candidate,
+                        review_backend, client, config,
+                        author_system=author_system))
+                timings["review"] = int((time.perf_counter() - review_started) * 1000)
+                entry["review"] = review_info
+                diagnostics = analysis_pipeline._verify_candidate(
+                    candidate, len(candidates), context)
+                if contracts.has_errors(diagnostics):
+                    author_info["final_codes"] = [
+                        str(item.get("code")) for item in diagnostics[:8]]
                     candidate = None
-                    skip = "duplicate widget"
-        if candidate is not None:
-            stage = "verify"
-            verify_started = time.perf_counter()
-            candidate, verification_info = _verify_widget(
-                context, staged, candidate, backends.author, config, warnings,
-                author_system=author_system)
-            timings["verify"] = int((time.perf_counter() - verify_started) * 1000)
-            entry["verification"] = verification_info
-            if candidate is None:
-                counts["verification_rejected"] += 1
-                skip = "rejected by verification"
+                    skip = "rejected after review"
+                else:
+                    duplicate = analysis_pipeline._duplicate_diagnostic(
+                        candidates, candidate.spec)
+                    if duplicate is not None:
+                        author_info["duplicate"] = True
+                        candidate = None
+                        skip = "duplicate widget"
+            if candidate is not None:
+                stage = "verify"
+                verify_started = time.perf_counter()
+                candidate, verification_info = _within_deadline(
+                    deadline, "verification",
+                    partial(
+                        _verify_widget, context, staged, candidate, verifier_backend,
+                        config, warnings, author_system=author_system))
+                timings["verify"] = int((time.perf_counter() - verify_started) * 1000)
+                entry["verification"] = verification_info
+                if candidate is None:
+                    counts["verification_rejected"] += 1
+                    skip = "rejected by verification"
+        except WidgetTimeout as error:
+            counts["widget_timeouts"] += 1
+            entry.update({"stage": stage, "skip": WIDGET_TIMEOUT,
+                          "error": str(error)[:200], "timing_ms": timings})
+            _finish_moment(entry, ledger, usage_before, metadata, moment_started)
+            warnings.append(
+                f"moment {moment.title!r}: {WIDGET_TIMEOUT} at {stage}: {str(error)[:160]}")
+            continue
         entry["stage"] = stage
         if skip is not None:
             entry["skip"] = skip
         entry["accepted"] = candidate is not None
         if candidate is not None:
             entry["frame"] = candidate.frame["file"]
-        timings["total"] = int((time.perf_counter() - moment_started) * 1000)
         entry["timing_ms"] = timings
-        metadata["stage_log"].append(entry)
+        _finish_moment(entry, ledger, usage_before, metadata, moment_started)
         if candidate is not None:
             candidates.append(candidate)
-    if stop_reason == "moments_exhausted" and len(candidates) < config.min_widgets \
-            and len(ranked) > config.moment_limit:
-        stop_reason = "moment_budget"
-        warnings.append(
-            f"moment budget {config.moment_limit} reached with "
-            f"{len(candidates)}/{config.min_widgets} widgets")
+    if stop_reason == "moments_exhausted" and not candidates and processed \
+            and counts["widget_timeouts"] == processed:
+        stop_reason = "widget_timeout"
     metadata["warnings"] = warnings
     metadata["counts"] = {
         "planned": len(plan.moments),
@@ -1046,19 +1321,10 @@ def generate_staged_candidates(
         **counts,
         "stop_reason": stop_reason,
     }
-    metadata["elapsed_ms"] = int((time.perf_counter() - started) * 1000)
+    elapsed_s = time.perf_counter() - started
+    metadata["elapsed_ms"] = int(elapsed_s * 1000)
+    metadata["usage"] = ledger.report(elapsed_s)
     return StagedResult(candidates=candidates, metadata=metadata)
-
-
-def _bounded_budget(config: StagedConfig, limit: int) -> StagedConfig:
-    """Map the one-shot frame `limit` onto the staged moment budget."""
-    if limit <= 0:
-        return config
-    return replace(
-        config,
-        candidate_moments=max(1, min(config.candidate_moments, limit)),
-        max_moments=max(1, min(config.moment_limit, limit)),
-    )
 
 
 def resolve_staged_config(
@@ -1069,7 +1335,7 @@ def resolve_staged_config(
         config = StagedConfig.from_env(StagedConfig(
             min_widgets=pipeline_config.min_widgets,
             max_px=pipeline_config.max_px or 768))
-    return _bounded_budget(config, pipeline_config.limit)
+    return config
 
 
 def run_staged_pipeline(
@@ -1131,7 +1397,9 @@ def _cli_overrides(args: argparse.Namespace) -> dict[str, Any]:
         ("frames_per_moment", args.frames_per_moment),
         ("proposal_attempts", args.proposal_attempts),
         ("verification_repairs", args.verification_repairs),
-        ("deadline_s", args.deadline_s),
+        ("widget_deadline_s", args.widget_deadline_s),
+        ("time_budget_s", args.time_budget_s),
+        ("token_budget", args.token_budget),
     )
     return {name: value for name, value in pairs if value is not None}
 
@@ -1151,7 +1419,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--frames-per-moment", type=int, default=None)
     parser.add_argument("--proposal-attempts", type=int, default=None)
     parser.add_argument("--verification-repairs", type=int, default=None)
-    parser.add_argument("--deadline-s", type=float, default=None)
+    parser.add_argument("--widget-deadline-s", type=float, default=None)
+    parser.add_argument("--time-budget-s", type=float, default=None)
+    parser.add_argument("--token-budget", type=int, default=None)
     parser.add_argument("--no-decision-rank", action="store_true")
     parser.add_argument("--no-decision-review", action="store_true")
     parser.add_argument("--judge-repair-rounds", type=int, default=None)

@@ -302,6 +302,42 @@ def test_build_visual_brief_accepts_a_prefixed_primary_frame(tmp_path: Path) -> 
     assert brief.primary_frame == "f_000080.jpg"
 
 
+def test_build_visual_brief_coerces_list_and_null_shape_variance(tmp_path: Path) -> None:
+    payload = json.loads(_brief_payload())
+    payload["on_screen_text"] = ["rate | growth", "growth = rate x time"]
+    payload["frame_visual"] = None
+    payload["best_interaction"] = 3
+    payload["numbers"] = "2x"
+    payload["bounds"] = None
+    payload["observations"][0]["description"] = ["a table of rates", "two columns"]
+    backend = FakeVisionBackend(json.dumps(payload))
+
+    brief = script_stages.ScriptFirstPlanner().build_visual_brief(
+        _context(tmp_path), _moment(), _sampled(tmp_path), backend)
+
+    assert brief.on_screen_text == "rate | growth; growth = rate x time"
+    assert brief.frame_visual == ""
+    assert brief.best_interaction == "3"
+    assert brief.numbers == ["2x"]
+    assert brief.bounds == []
+    assert brief.observations[0].description == "a table of rates; two columns"
+    assert brief.claim == "The rate doubles the growth."
+
+
+@pytest.mark.parametrize("field,value", [
+    ("claim", None), ("claim", []), ("primary_frame", None),
+])
+def test_build_visual_brief_still_rejects_missing_meaningful_content(
+        tmp_path: Path, field: str, value: object) -> None:
+    payload = json.loads(_brief_payload())
+    payload[field] = value
+
+    with pytest.raises(script_stages.ModelOutputError, match="vision brief invalid"):
+        script_stages.ScriptFirstPlanner().build_visual_brief(
+            _context(tmp_path), _moment(), _sampled(tmp_path),
+            FakeVisionBackend(json.dumps(payload)))
+
+
 def test_build_visual_brief_rejects_a_frame_that_was_not_sampled(tmp_path: Path) -> None:
     backend = FakeVisionBackend(_brief_payload("f_000120.jpg"))
 
