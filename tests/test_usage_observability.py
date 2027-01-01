@@ -225,6 +225,8 @@ class IngestEventTests(unittest.TestCase):
                 stack.enter_context(patch.object(serve, "ROOT", root))
                 stack.enter_context(patch.object(serve, "_track_video", lambda *a, **k: None))
                 stack.enter_context(patch.object(serve, "_ingest_and_analyze", return_value=True))
+                # deterministic free tier: a local .env would otherwise resolve opencode-go
+                stack.enter_context(patch.object(serve, "_platform_provider", return_value="openrouter"))
                 stack.enter_context(patch.object(
                     serve, "_ingest_meta",
                     {"aaaaaaaaaaa": {"handle": "auth-alice", "country_code": "de"}}))
