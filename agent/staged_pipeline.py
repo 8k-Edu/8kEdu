@@ -329,8 +329,8 @@ class StagedConfig:
     min_widgets: int = 5
     candidate_moments: int = 12
     planner_model: str = "glm-5.3"
-    vision_model: str = "deepseek-v4.1-flash-fast"
-    designer_model: str = "glm-5.3"
+    vision_model: str = "kimi-k3.2-flash"
+    designer_model: str = "kimi-k3.2-flash"
     author_model: str = analyze.OPENCODE_COMPLEX_MODEL
     author_fallbacks: tuple[str, ...] = ("deepseek-v4.1-flash-fast",)
     verifier_model: str = ""
@@ -451,7 +451,7 @@ def make_stage_backends(
         key, chain(config.planner_model, "glm-5.3", "deepseek-v4.1-flash-fast"),
         reasoning_effort=effort, call_timeout=25.0)
     vision = analyze.OpenCodeBackend(
-        key, chain(config.vision_model, "glm-5.3-flash", "deepseek-v4.1-flash"),
+        key, chain(config.vision_model, "deepseek-v4.1-flash-fast", "glm-5.3-flash"),
         reasoning_effort=effort, max_tokens=max(analyze.KEDU_MAX_TOKENS, 3000),
         call_timeout=25.0)
     designer = analyze.OpenCodeBackend(

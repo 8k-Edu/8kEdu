@@ -7,6 +7,7 @@ from typing import Any, override
 
 import pytest
 
+import analyze
 from agent import analysis_pipeline, decisions, staged_pipeline
 
 VID = "vidSTAGE123"
@@ -473,7 +474,9 @@ def test_staged_config_from_env_keeps_defaults_and_applies_overrides(monkeypatch
     assert default.frames_per_moment == 3
     assert default.proposal_attempts == 3
     assert default.verification_repairs == 1
-    assert default.vision_model == "deepseek-v4.1-flash-fast"
+    assert default.vision_model == "kimi-k3.2-flash"
+    assert default.designer_model == "kimi-k3.2-flash"
+    assert default.author_model == "glm-5.3"
     assert default.widget_deadline_s == 30.0
     assert default.time_budget_s == 0.0
     assert default.token_budget == 0
@@ -515,6 +518,28 @@ def test_staged_config_clamps_direct_construction():
     assert config.proposal_attempts == 1
     assert config.verification_repairs == 3
     assert staged_pipeline.StagedConfig(frames_per_moment=0).frames_per_moment == 1
+
+
+def test_stage_backends_lead_with_the_benchmarked_fast_models(monkeypatch):
+    monkeypatch.setenv("OPENCODE_API_KEY_SHARED", "oc_sk_test")
+    monkeypatch.delenv("OPENCODE_API_KEY", raising=False)
+    monkeypatch.delenv("OPENCODE_MODEL", raising=False)
+    monkeypatch.delenv("OPENCODE_FALLBACK_MODELS", raising=False)
+
+    backends = staged_pipeline.make_stage_backends(staged_pipeline.StagedConfig())
+
+    vision = backends.vision
+    assert isinstance(vision, analyze.OpenCodeBackend)
+    assert vision.models[:3] == [
+        "kimi-k3.2-flash", "deepseek-v4.1-flash-fast", "glm-5.3-flash"]
+    designer = backends.designer
+    assert isinstance(designer, analyze.OpenCodeBackend)
+    assert designer.models[0] == "kimi-k3.2-flash"
+    assert "glm-5.3" in designer.models
+    author = backends.author
+    assert isinstance(author, analyze.OpenCodeBackend)
+    assert author.models[0] == "glm-5.3"
+    assert backends.verifier is None
 
 
 def test_resolve_staged_config_keeps_every_planned_moment(monkeypatch):
