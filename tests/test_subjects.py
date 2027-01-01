@@ -76,8 +76,8 @@ def test_sentence_mining_card_builds() -> None:
         audio="clip.mp3", source="abc", time=4.0, tags=("animals",),
     ).build()
     assert card.kind == "sentence"
-    assert card.front == "El gato duerme."
-    assert card.back == "The cat sleeps."
+    assert card.front == "El {{c1::gato}} duerme."
+    assert card.back == "gato\nThe cat sleeps.\nEl gato duerme."
     assert card.word == "gato"
     assert card.sentence == "El gato duerme."
     assert card.audio == "clip.mp3"
@@ -101,7 +101,7 @@ def test_pattern_card_expands_conjugation_rule() -> None:
     )
     card = PatternCard(rule).build()
     assert card.kind == "pattern"
-    assert card.front == "hablar"
+    assert card.front == "Conjugate hablar (presente)"
     assert card.back == "yo: hablo\ntú: hablas"
     assert card.word == "hablar"
     assert "Spanish" in card.tags and "presente" in card.tags
@@ -113,7 +113,7 @@ def test_vocabulary_card_builds() -> None:
     ).build()
     assert card.kind == "vocab"
     assert card.front == "gato"
-    assert card.back == "cat"
+    assert card.back == "cat\nEl gato duerme."
     assert card.word == "gato"
     assert card.image == "f.jpg"
 
