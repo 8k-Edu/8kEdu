@@ -1758,6 +1758,10 @@ def _host_of(url: str) -> str:
     return host.split(".")[0] if host.count(".") > 1 else host
 
 
+def _platform_display_label() -> str:
+    return "OpenCode Go" if opencode_configured() else "OpenRouter"
+
+
 def _default_label() -> str:
     """`openai` is this codebase's name for 'any OpenAI-compatible endpoint', not the company —
     so a picker that showed it would tell the learner the opposite of the truth."""
@@ -1767,7 +1771,7 @@ def _default_label() -> str:
     if b == "openai":
         return f"server default · {_host_of(os.environ.get('KEDU_BASE_URL', ''))}"
     if b == "openrouter":
-        return "server default · OpenRouter"
+        return f"server default · {_platform_display_label()}"
     return f"server default · {b}"
 
 
@@ -1776,7 +1780,8 @@ def engine_catalogue() -> list[dict[str, object]]:
     caller never supplies a base_url, or it could aim the server at anything it likes."""
     out: list[dict[str, object]] = [
         {"id": "default", "label": _default_label(),
-         "model": info.get("model"), "models": [], "metered": False, "auth": False}]
+         "model": info.get("model"), "models": [],
+         "metered": _default_is_metered(), "auth": _default_is_metered()}]
     base_url = os.environ.get("KEDU_BASE_URL", "")
     if base_url:
         rows = _model_rows(base_url, os.environ.get("KEDU_API_KEY", ""))
@@ -1815,7 +1820,7 @@ def engine_catalogue() -> list[dict[str, object]]:
         out.append({"id": "siwc", "label": "ChatGPT plan · BYOS", "model": "", "models": [],
                     "metered": False, "auth": True, "available": False, "needs_sign_in": True})
     if os.environ.get("OPENROUTER_API_KEY", "") or opencode_configured() or bf16.configured():
-        label = "OpenCode Go · metered" if opencode_configured() else "OpenRouter · metered"
+        label = f"{_platform_display_label()} · metered"
         out.append({"id": "openrouter", "label": label,
                     "model": _platform_model(),
                     "models": _platform_models(), "metered": True, "auth": True})

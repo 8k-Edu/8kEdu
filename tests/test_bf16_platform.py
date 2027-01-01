@@ -179,6 +179,24 @@ def test_engine_catalogue_hides_bf16_provider(monkeypatch):
     assert not any(e["id"] == "bf16" for e in entries)
 
 
+def test_default_engine_label_and_metering_match_platform(monkeypatch):
+    monkeypatch.setenv("OPENROUTER_API_KEY", "sk-or-test")
+    monkeypatch.delenv("OPENCODE_API_KEY", raising=False)
+    monkeypatch.setitem(serve.info, "backend", "openrouter")
+
+    monkeypatch.setenv("OPENCODE_API_KEY_SHARED", "oc_sk_shared")
+    entries = {e["id"]: e for e in serve.engine_catalogue()}
+    assert entries["default"]["label"] == "server default · OpenCode Go"
+    assert entries["default"]["metered"] is True
+    assert entries["default"]["auth"] is True
+    assert entries["openrouter"]["label"] == "OpenCode Go · metered"
+
+    monkeypatch.delenv("OPENCODE_API_KEY_SHARED")
+    entries = {e["id"]: e for e in serve.engine_catalogue()}
+    assert entries["default"]["label"] == "server default · OpenRouter"
+    assert entries["openrouter"]["label"] == "OpenRouter · metered"
+
+
 def test_brain_uses_bf16_primary_and_falls_back_on_error(monkeypatch):
     monkeypatch.setenv("BF16_API_KEY", "sk-bf16-test")
     monkeypatch.setenv("BF16_MODEL", "bf16/brain")
