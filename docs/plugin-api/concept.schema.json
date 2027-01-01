@@ -74,11 +74,55 @@
           "cells": { "type": "array", "minItems": 1, "items": { "type": "array", "minItems": 1 } }
         }
       } } }
+    },
+    {
+      "if": { "properties": { "widget": { "const": "flashcard" } } },
+      "then": { "properties": { "params": {
+        "required": ["front", "back"],
+        "properties": {
+          "front": { "type": "string", "pattern": "\\S" },
+          "back": { "type": "string", "pattern": "\\S" },
+          "cloze": { "type": "string", "pattern": "\\S" },
+          "media": {
+            "type": "object",
+            "properties": {
+              "image": { "type": "string", "pattern": "\\S" },
+              "audio": { "type": "string", "pattern": "\\S" },
+              "start": { "type": "number", "minimum": 0 },
+              "end": { "type": "number", "minimum": 0 }
+            }
+          }
+        }
+      } } }
+    },
+    {
+      "if": { "properties": { "widget": { "const": "conjugation" } } },
+      "then": { "properties": { "params": {
+        "required": ["lemma", "language", "headword", "forms"],
+        "properties": {
+          "lemma": { "type": "string", "pattern": "\\S" },
+          "language": { "type": "string", "pattern": "\\S" },
+          "headword": { "type": "string", "pattern": "\\S" },
+          "forms": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "object",
+              "required": ["label", "form"],
+              "properties": {
+                "label": { "type": "string", "pattern": "\\S" },
+                "form": { "type": "string", "pattern": "\\S" }
+              }
+            }
+          },
+          "note": { "type": "string", "pattern": "\\S" }
+        }
+      } } }
     }
   ],
   "$defs": {
     "builtinKind": {
-      "enum": ["matrix_mul", "attention", "softmax", "function_plot", "notebook", "spreadsheet"],
+      "enum": ["matrix_mul", "attention", "softmax", "function_plot", "notebook", "spreadsheet", "flashcard", "conjugation"],
       "description": "Kept equal to agent.widgets.WIDGETS by tests/test_plugin_api.py."
     },
     "pluginKind": {

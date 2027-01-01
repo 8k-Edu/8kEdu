@@ -99,6 +99,8 @@ INTERACTIVITY_SCORES: dict[str, int] = {
     WidgetKind.MATRIX_MUL: 75,
     WidgetKind.FUNCTION_PLOT: 25,
     WidgetKind.SPREADSHEET: 50,
+    WidgetKind.FLASHCARD: 50,
+    WidgetKind.CONJUGATION: 25,
     "summary": 0,
     "answer": 0,
     "text": 0,

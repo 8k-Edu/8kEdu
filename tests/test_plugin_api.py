@@ -66,6 +66,9 @@ BAD = [
     {"has_concept": True, "widget": "function_plot", "params": {"expr": "   "}},
     {"has_concept": True, "widget": "notebook", "params": {"cells": []}},
     {"has_concept": True, "widget": "spreadsheet", "params": {"cells": [[]]}},
+    {"has_concept": True, "widget": "flashcard", "params": {"front": "Only a front"}},
+    {"has_concept": True, "widget": "conjugation", "params": {
+        "lemma": "hablar", "language": "Spanish", "headword": "hablar", "forms": []}},
     {"has_concept": False, "widget": "softmax", "params": {"logits": [1, 2]}},
 ]
 

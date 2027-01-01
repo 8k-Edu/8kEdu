@@ -28,6 +28,16 @@ def _valid_kind_spec(kind: str, **params: Any) -> dict[str, Any]:
             "features": ["bold", "currency"],
             "highlight": {"row": 1, "col": 1},
         },
+        "flashcard": {
+            "front": "What does an attention head compute?",
+            "back": "A weighted mix of value vectors using query-key similarity",
+        },
+        "conjugation": {
+            "lemma": "hablar",
+            "language": "Spanish",
+            "headword": "hablar (presente)",
+            "forms": [{"label": "yo", "form": "hablo"}],
+        },
     }
     widget_params = dict(defaults[kind])
     widget_params.update(params)
@@ -125,6 +135,11 @@ def test_validate_spec_reports_missing_invalid_and_unknown_fields() -> None:
     ("spreadsheet", {"cells": [["a"]], "features": ["not_a_feature"]}),
     ("spreadsheet", {"cells": [["a"]], "highlight": {"row": 3, "col": 0}}),
     ("spreadsheet", {"cells": [[{"nested": 1}]]}),
+    ("flashcard", {"back": "   "}),
+    ("flashcard", {"front": "Prompt", "back": "Answer", "media": {"start": 4, "end": 2}}),
+    ("conjugation", {
+        "lemma": "hablar", "language": "Spanish", "headword": "hablar", "forms": [],
+    }),
 ])
 def test_invalid_params_per_widget_kind_rejected(kind: str, params: dict[str, Any]) -> None:
     spec = _valid_kind_spec(kind, **params)

@@ -964,6 +964,160 @@ export function Spreadsheet({ params, onState }: { params: SpreadsheetParams, on
 const ssHead: CSSProperties = { border: '1px solid var(--kw-line)', background: 'var(--kw-surface)', color: 'var(--kw-muted)', fontSize: 11, padding: '2px 6px', textAlign: 'center' }
 const ssAddBtn: CSSProperties = { fontSize: 11, padding: '3px 9px', border: '1px solid var(--kw-line)', background: 'var(--kw-surface)', color: 'var(--kw-muted)', borderRadius: 5, cursor: 'pointer' }
 
+const textValue = (value: unknown): string => (typeof value === 'string' ? value : '')
+
+const parseFlashcardMedia = (value: unknown): { image?: string, audio?: string } => {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return {}
+  const record = value as Record<string, unknown>
+  const image = textValue(record.image)
+  const audio = textValue(record.audio)
+  return {
+    ...(image ? { image } : {}),
+    ...(audio ? { audio } : {}),
+  }
+}
+
+type FlashcardParams = WidgetParams & { front?: string, back?: string, cloze?: string }
+
+export function Flashcard({ params }: { params: FlashcardParams }) {
+  const front = textValue(params.front)
+  const back = textValue(params.back)
+  const cloze = textValue(params.cloze).trim()
+  const media = parseFlashcardMedia(params.media)
+  const [revealed, setRevealed] = useState(false)
+  const [entry, setEntry] = useState('')
+  const clozeIndex = cloze ? front.toLowerCase().indexOf(cloze.toLowerCase()) : -1
+  const blanked = clozeIndex >= 0
+  const before = blanked ? front.slice(0, clozeIndex) : front
+  const after = blanked ? front.slice(clozeIndex + cloze.length) : ''
+  const answer = cloze || back
+  const entryMatches = entry.trim() !== '' && entry.trim().toLowerCase() === answer.trim().toLowerCase()
+  const mediaView = media.image || media.audio ? (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+      {media.image && <img src={media.image} alt="" style={{ maxWidth: '100%', borderRadius: 8 }} />}
+      {media.audio && <audio controls src={media.audio} style={{ width: '100%' }} />}
+    </div>
+  ) : null
+  if (cloze) {
+    return (
+      <div style={{ ...card }}>
+        {mediaView}
+        <form onSubmit={e => { e.preventDefault(); setRevealed(true) }}
+          style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+          <div style={{ fontSize: 16, color: 'var(--kw-strong)', lineHeight: 1.6 }}>
+            {before}
+            <input aria-label="Fill in the blank" value={entry} disabled={revealed}
+              onChange={e => setEntry(e.target.value)}
+              style={{
+                width: `${Math.max(5, cloze.length + 1)}ch`, background: 'var(--kw-inset)',
+                color: 'var(--kw-strong)', border: '1px solid var(--kw-line)', borderRadius: 4,
+                padding: '1px 6px', fontSize: 14, fontFamily: 'inherit', margin: '0 2px',
+              }} />
+            {after}
+          </div>
+          {!revealed && (
+            <div>
+              <button type="submit" style={flashcardButton}>Show answer</button>
+            </div>
+          )}
+          {revealed && (
+            <div style={{ fontSize: 15, color: 'var(--kw-strong)', borderTop: '1px solid var(--kw-line)', paddingTop: 8 }}>
+              {back}
+              {entry.trim() && (
+                <div style={{ fontSize: 12, color: entryMatches ? 'var(--kw-ok)' : 'var(--kw-error)', marginTop: 4 }}>
+                  {entryMatches ? 'Correct' : `Answer: ${answer}`}
+                </div>
+              )}
+            </div>
+          )}
+        </form>
+      </div>
+    )
+  }
+  return (
+    <div style={{ ...card }}>
+      {mediaView}
+      <button type="button" aria-expanded={revealed} onClick={() => setRevealed(r => !r)}
+        style={{
+          display: 'flex', flexDirection: 'column', gap: 8, width: '100%', padding: 0,
+          border: 'none', background: 'transparent', color: 'inherit', textAlign: 'left',
+          cursor: 'pointer', font: 'inherit',
+        }}>
+        <span style={{ fontSize: 16, color: 'var(--kw-strong)' }}>{front}</span>
+        {revealed
+          ? <span style={{ fontSize: 15, color: 'var(--kw-text)', borderTop: '1px solid var(--kw-line)', paddingTop: 8 }}>{back}</span>
+          : <span style={{ fontSize: 11, color: 'var(--kw-muted)' }}>Click or tap to reveal</span>}
+      </button>
+    </div>
+  )
+}
+
+const flashcardButton: CSSProperties = {
+  fontSize: 12, padding: '4px 10px', border: '1px solid var(--kw-line)',
+  background: 'var(--kw-surface)', color: 'var(--kw-strong)', borderRadius: 6, cursor: 'pointer',
+}
+
+interface ConjugationForm { label: string, form: string }
+
+const parseConjugationForms = (value: unknown): ConjugationForm[] => {
+  if (!Array.isArray(value)) return []
+  const forms: ConjugationForm[] = []
+  for (const item of value as unknown[]) {
+    if (!item || typeof item !== 'object' || Array.isArray(item)) continue
+    const record = item as Record<string, unknown>
+    const label = textValue(record.label)
+    const form = textValue(record.form)
+    if (label && form) forms.push({ label, form })
+  }
+  return forms
+}
+
+type ConjugationParams = WidgetParams & {
+  lemma?: string, language?: string, headword?: string, note?: string
+}
+
+export function Conjugation({ params }: { params: ConjugationParams }) {
+  const lemma = textValue(params.lemma)
+  const language = textValue(params.language)
+  const headword = textValue(params.headword) || lemma
+  const note = textValue(params.note)
+  const forms = parseConjugationForms(params.forms)
+  const conjHead: CSSProperties = {
+    textAlign: 'left', fontSize: 11, textTransform: 'uppercase', letterSpacing: 0.6,
+    color: 'var(--kw-muted)', borderBottom: '1px solid var(--kw-line)', padding: '4px 8px 4px 0',
+  }
+  const conjCell: CSSProperties = {
+    borderBottom: '1px solid var(--kw-line)', padding: '6px 8px 6px 0',
+  }
+  return (
+    <div style={{ ...card }}>
+      <div style={{ display: 'flex', alignItems: 'baseline', gap: 8, flexWrap: 'wrap' }}>
+        <strong style={{ fontSize: 16, color: 'var(--kw-strong)' }}>{headword}</strong>
+        {lemma && lemma !== headword && <span style={{ fontSize: 12, color: 'var(--kw-muted)' }}>{lemma}</span>}
+        {language && <span style={{ fontSize: 11, color: 'var(--kw-muted)', marginLeft: 'auto' }}>{language}</span>}
+      </div>
+      <table aria-label={headword ? `Conjugation of ${headword}` : 'Conjugation table'}
+        style={{ borderCollapse: 'collapse', width: '100%', fontSize: 13 }}>
+        <thead>
+          <tr>
+            <th scope="col" style={conjHead}>Label</th>
+            <th scope="col" style={conjHead}>Form</th>
+          </tr>
+        </thead>
+        <tbody>
+          {forms.map((f, i) => (
+            <tr key={`${f.label}-${i}`}>
+              <td style={{ ...conjCell, color: 'var(--kw-muted)' }}>{f.label}</td>
+              <td style={{ ...conjCell, color: 'var(--kw-strong)', fontWeight: 600 }}>{f.form}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      {note && <div style={{ fontSize: 12, color: 'var(--kw-muted)' }}>{note}</div>}
+    </div>
+  )
+}
+
 export type PipelineWidgetKind =
   | 'matrix_mul'
   | 'attention'
@@ -971,6 +1125,8 @@ export type PipelineWidgetKind =
   | 'function_plot'
   | 'notebook'
   | 'spreadsheet'
+  | 'flashcard'
+  | 'conjugation'
 
 export type BuiltinWidgetKind = PipelineWidgetKind | 'composite'
 
@@ -1004,6 +1160,8 @@ export const WIDGETS: Record<BuiltinWidgetKind, WidgetDefinition> = {
   composite: defineWidget(Composite, { color: '#79c0ff', icon: '⧉', pipelineExposed: false }),
   notebook: defineWidget(Notebook, { color: '#b48eff', icon: '🐍', pipelineExposed: true }),
   spreadsheet: defineWidget(Spreadsheet, { color: '#ffd479', icon: '▦', pipelineExposed: true }),
+  flashcard: defineWidget(Flashcard, { color: '#a371f7', icon: '🃏', pipelineExposed: true }),
+  conjugation: defineWidget(Conjugation, { color: '#f0883e', icon: '🔤', pipelineExposed: true }),
 }
 
 export const widgetFor = (kind: string | null | undefined): WidgetDefinition | undefined => {

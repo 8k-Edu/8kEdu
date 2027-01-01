@@ -1,10 +1,11 @@
-"""Conjugation widget scaffold. Activate by adding CONJUGATION to WidgetKind and WIDGETS."""
+"""Conjugation widget."""
 from __future__ import annotations
 
 from typing import Annotated, Any
 
 from pydantic import Field, ValidationError
 
+from agent.contracts import WidgetKind
 from agent.widgets.types import (
     BaseWidgetParams,
     Diagnostic,
@@ -15,7 +16,7 @@ from agent.widgets.types import (
     unknown_field_diagnostics,
 )
 
-KIND: str = "conjugation"
+KIND: WidgetKind = WidgetKind.CONJUGATION
 
 
 class Form(BaseWidgetParams):
