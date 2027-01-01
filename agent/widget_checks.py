@@ -1356,6 +1356,46 @@ def _verify_spreadsheet(params: Mapping[str, Any], index: int) -> list[Diagnosti
     return diagnostics
 
 
+def _verify_flashcard(params: Mapping[str, Any], index: int) -> list[Diagnostic]:
+    diagnostics: list[Diagnostic] = []
+    cloze = params.get("cloze")
+    front = params.get("front")
+    if isinstance(cloze, str) and isinstance(front, str) and cloze.strip():
+        if cloze not in front:
+            diagnostics.append(_diag(
+                "cloze_not_in_front", "flashcard cloze must appear in its front text",
+                index, check="flashcard", field="cloze", evidence={"cloze": cloze}))
+    return diagnostics
+
+
+def _verify_conjugation(params: Mapping[str, Any], index: int) -> list[Diagnostic]:
+    diagnostics: list[Diagnostic] = []
+    forms = params.get("forms")
+    if not isinstance(forms, list):
+        return diagnostics
+    seen: set[str] = set()
+    duplicates: list[str] = []
+    for form in forms:
+        if not isinstance(form, Mapping):
+            continue
+        label = form.get("label")
+        if not isinstance(label, str) or not label.strip():
+            diagnostics.append(_diag(
+                "empty_form_label", "conjugation form labels must be non-empty",
+                index, check="conjugation", field="forms", evidence={"label": label}))
+            continue
+        normalized = label.strip().casefold()
+        if normalized in seen:
+            duplicates.append(label.strip())
+        seen.add(normalized)
+    if duplicates:
+        diagnostics.append(_diag(
+            "duplicate_form_label",
+            f"conjugation form labels must be unique: {', '.join(duplicates)}",
+            index, check="conjugation", field="forms", evidence={"labels": duplicates}))
+    return diagnostics
+
+
 def _jaccard(left: set[str], right: set[str]) -> float:
     if not left and not right:
         return 0.0
@@ -1570,6 +1610,10 @@ def verify_spec(
             diagnostics.extend(_verify_notebook(params, index or 0, run_code=run_code))
         elif widget == "spreadsheet":
             diagnostics.extend(_verify_spreadsheet(params, index or 0))
+        elif widget == "flashcard":
+            diagnostics.extend(_verify_flashcard(params, index or 0))
+        elif widget == "conjugation":
+            diagnostics.extend(_verify_conjugation(params, index or 0))
     diagnostics.extend(check_explanation_style(data, index=index))
     if require_placement:
         diagnostics.extend(check_placement(

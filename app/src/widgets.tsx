@@ -977,7 +977,16 @@ const parseFlashcardMedia = (value: unknown): { image?: string, audio?: string }
   }
 }
 
-type FlashcardParams = WidgetParams & { front?: string, back?: string, cloze?: string }
+interface FlashcardMedia {
+  image?: string
+  audio?: string
+  start?: number
+  end?: number
+}
+
+type FlashcardParams = WidgetParams & {
+  front?: string, back?: string, cloze?: string, media?: FlashcardMedia,
+}
 
 export function Flashcard({ params }: { params: FlashcardParams }) {
   const front = textValue(params.front)
@@ -998,7 +1007,7 @@ export function Flashcard({ params }: { params: FlashcardParams }) {
       {media.audio && <audio controls src={media.audio} style={{ width: '100%' }} />}
     </div>
   ) : null
-  if (cloze) {
+  if (cloze && blanked) {
     return (
       <div style={{ ...card }}>
         {mediaView}
@@ -1009,7 +1018,7 @@ export function Flashcard({ params }: { params: FlashcardParams }) {
             <input aria-label="Fill in the blank" value={entry} disabled={revealed}
               onChange={e => setEntry(e.target.value)}
               style={{
-                width: `${Math.max(5, cloze.length + 1)}ch`, background: 'var(--kw-inset)',
+                width: 120, background: 'var(--kw-inset)',
                 color: 'var(--kw-strong)', border: '1px solid var(--kw-line)', borderRadius: 4,
                 padding: '1px 6px', fontSize: 14, fontFamily: 'inherit', margin: '0 2px',
               }} />

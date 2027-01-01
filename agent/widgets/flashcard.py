@@ -42,6 +42,7 @@ SCHEMA: dict[str, Any] = {
         "cloze": {"type": "string", "pattern": "\\S"},
         "media": {
             "type": "object",
+            "x-start-lte-end": True,
             "properties": {
                 "image": {"type": "string", "pattern": "\\S"},
                 "audio": {"type": "string", "pattern": "\\S"},

@@ -85,6 +85,7 @@
           "cloze": { "type": "string", "pattern": "\\S" },
           "media": {
             "type": "object",
+            "x-start-lte-end": true,
             "properties": {
               "image": { "type": "string", "pattern": "\\S" },
               "audio": { "type": "string", "pattern": "\\S" },
