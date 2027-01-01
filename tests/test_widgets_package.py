@@ -11,8 +11,8 @@ from agent.contracts import WidgetKind
 from agent.widgets.types import BaseWidgetParams
 
 LIVE_KINDS = [kind.value for kind in WidgetKind]
-SCAFFOLD_KINDS = ["flashcard", "conjugation"]
-ALL_KINDS = [*LIVE_KINDS, *SCAFFOLD_KINDS]
+ACTIVATED_KINDS = ["flashcard", "conjugation"]
+ALL_KINDS = LIVE_KINDS
 
 EXPECTED_WIDGET_PROMPT = """\
 - matrix_mul: a matrix multiplication is shown/discussed → params {a, b} (2D number arrays)
@@ -47,10 +47,12 @@ EXPECTED_WIDGET_PROMPT = """\
 - spreadsheet: an Excel/spreadsheet screen (a grid of cells) is shown → params
   {cells: 2D array of the visible values (headers + a few real rows, at most 5 rows by 8 columns), features:
   which of wrap/merge_center/orientation/bold/currency/percent this moment teaches,
-  highlight: {row,col} of the focal cell}. Use the ACTUAL text/numbers in the frame."""
+  highlight: {row,col} of the focal cell}. Use the ACTUAL text/numbers in the frame.
+- flashcard: the lecture teaches a term, definition, or fact worth recalling later → params {front, back} (prompt and answer), optional cloze (the blanked word) and media {image, audio, start, end} when the frame or audio carries the idea.
+- conjugation: a verb paradigm or inflection table is shown/discussed → params {lemma, language, headword, forms: [{label, form}]} (the dictionary form, language, displayed headword, and labelled inflections), optional note on the pattern."""
 
-EXPECTED_ENUM = ['matrix_mul', 'attention', 'softmax', 'function_plot', 'notebook', 'spreadsheet', 'none']
-EXPECTED_PROMPT_HASH = '415a9a4d5e42'
+EXPECTED_ENUM = ['matrix_mul', 'attention', 'softmax', 'function_plot', 'notebook', 'spreadsheet', 'flashcard', 'conjugation', 'none']
+EXPECTED_PROMPT_HASH = '9bb3964821f4'
 
 
 def _module(name: str) -> Any:
@@ -60,7 +62,7 @@ def _module(name: str) -> Any:
 @pytest.mark.parametrize("name", ALL_KINDS)
 def test_every_kind_module_exposes_the_uniform_surface(name: str) -> None:
     module = _module(name)
-    assert module.KIND == (WidgetKind(name) if name in LIVE_KINDS else name)
+    assert module.KIND == WidgetKind(name)
     assert isinstance(module.Params, type) and issubclass(module.Params, BaseWidgetParams)
     assert isinstance(module.SCHEMA, dict)
     assert isinstance(module.PROMPT, str) and module.PROMPT.strip()
@@ -95,9 +97,8 @@ def test_every_example_validates(name: str) -> None:
     module = _module(name)
     assert contracts.error_diagnostics(module.validate(module.EXAMPLE, index=0)) == []
     assert json.loads(json.dumps(module.EXAMPLE)) == module.EXAMPLE
-    if name in LIVE_KINDS:
-        assert contracts.error_diagnostics(
-            contracts.validate_params(name, module.EXAMPLE, index=0)) == []
+    assert contracts.error_diagnostics(
+        contracts.validate_params(name, module.EXAMPLE, index=0)) == []
 
 
 @pytest.mark.parametrize("name,params", [
@@ -115,24 +116,21 @@ def test_every_example_validates(name: str) -> None:
 def test_malformed_params_are_rejected(name: str, params: dict[str, Any]) -> None:
     module = _module(name)
     assert contracts.has_errors(module.validate(params, index=0))
-    if name in LIVE_KINDS:
-        assert contracts.has_errors(contracts.validate_params(name, params, index=0))
+    assert contracts.has_errors(contracts.validate_params(name, params, index=0))
 
 
-def test_scaffold_kinds_are_not_activated() -> None:
-    for name in SCAFFOLD_KINDS:
-        assert widgets.get_widget(name) is None
-        assert name not in analyze.ALLOWED
-        assert name not in EXPECTED_ENUM
-        assert name not in {kind.value for kind in WidgetKind}
-    flashcard = _module("flashcard")
-    conjugation = _module("conjugation")
-    assert flashcard.KIND == "flashcard"
-    assert conjugation.KIND == "conjugation"
+def test_flashcard_and_conjugation_are_activated() -> None:
+    for name in ACTIVATED_KINDS:
+        assert widgets.get_widget(name) is not None
+        assert name in analyze.ALLOWED
+        assert name in EXPECTED_ENUM
+        assert name in {kind.value for kind in WidgetKind}
+    assert _module("flashcard").KIND is WidgetKind.FLASHCARD
+    assert _module("conjugation").KIND is WidgetKind.CONJUGATION
 
 
-def test_scaffold_params_models_validate_examples_directly() -> None:
-    for name in SCAFFOLD_KINDS:
+def test_activated_params_models_validate_examples_directly() -> None:
+    for name in ACTIVATED_KINDS:
         module = _module(name)
         parsed = module.Params.model_validate(module.EXAMPLE)
         assert isinstance(parsed, BaseModel)

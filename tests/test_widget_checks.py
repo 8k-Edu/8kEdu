@@ -27,6 +27,19 @@ def _spec(widget: str, **params: Any) -> dict[str, Any]:
             "features": ["bold", "currency"],
             "highlight": {"row": 1, "col": 1},
         },
+        "flashcard": {
+            "front": "The lecture explains the rate.",
+            "back": "Changing the rate scales the output.",
+        },
+        "conjugation": {
+            "lemma": "hablar",
+            "language": "Spanish",
+            "headword": "hablar (presente)",
+            "forms": [
+                {"label": "yo", "form": "hablo"},
+                {"label": "tú", "form": "hablas"},
+            ],
+        },
     }
     placement = {
         "title": params.pop("title", "Rate scales the result"),
@@ -177,6 +190,26 @@ def test_spreadsheet_checks_cells_features_and_formulas() -> None:
     bad_feature = _spec("spreadsheet", features=["teleport"])
     assert "invalid_feature" in _codes(widget_checks.verify_spec(
         bad_feature, index=0, transcript=_transcript()))
+
+
+def test_flashcard_and_conjugation_checks_semantics() -> None:
+    good_flashcard = _spec("flashcard", cloze="rate")
+    assert _codes(widget_checks.verify_spec(
+        good_flashcard, index=0, transcript=_transcript())) == set()
+    bad_flashcard = _spec("flashcard", cloze="missing")
+    assert "cloze_not_in_front" in _codes(widget_checks.verify_spec(
+        bad_flashcard, index=0, transcript=_transcript()))
+
+    good_conjugation = _spec("conjugation")
+    assert _codes(widget_checks.verify_spec(
+        good_conjugation, index=0, transcript=_transcript())) == set()
+    duplicate_form = _spec("conjugation", forms=[
+        {"label": "yo", "form": "hablo"}, {"label": "yo", "form": "hablo"}])
+    assert "duplicate_form_label" in _codes(widget_checks.verify_spec(
+        duplicate_form, index=0, transcript=_transcript()))
+    empty_label = _spec("conjugation", forms=[{"label": "  ", "form": "hablo"}])
+    assert "empty_form_label" in _codes(widget_checks.verify_spec(
+        empty_label, index=0, transcript=_transcript()))
 
 
 def test_placement_timing_frames_and_duration_diagnostics() -> None:

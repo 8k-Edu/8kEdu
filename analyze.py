@@ -28,6 +28,7 @@ from agent import bf16, free_models, widget_checks
 from agent.widgets import WIDGETS
 from agent.contracts import (
     SCHEMA_VERSION,
+    WidgetKind,
     check_analysis_inputs,
     error_diagnostics,
     validate_spec,
@@ -118,6 +119,14 @@ def _valid_json_content(text: str) -> bool:
 
 ALLOWED = {kind.value for kind in WIDGETS}
 
+
+def _params_properties_for(*kinds: WidgetKind) -> dict[str, Any]:
+    properties: dict[str, Any] = {}
+    for kind in kinds:
+        properties.update(WIDGETS[kind].schema.get("properties", {}))
+    return properties
+
+
 CONCEPT_SCHEMA: dict[str, Any] = {
     "type": "object",
     "properties": {
@@ -162,6 +171,7 @@ CONCEPT_SCHEMA: dict[str, Any] = {
                         "required": ["name", "min", "max", "value"],
                     },
                 },
+                **_params_properties_for(WidgetKind.FLASHCARD, WidgetKind.CONJUGATION),
             },
         },
     },
@@ -1005,15 +1015,25 @@ class OpenCodeBackend(OpenAIBackend):
                         max_tokens: int | None = None,
                         temperature: float = 0.1,
                         reasoning_effort: str | None = None) -> str:
+        return self.ask_images_json(
+            [frame], prompt, system, max_px, schema=schema, max_tokens=max_tokens,
+            temperature=temperature, reasoning_effort=reasoning_effort)
+
+    def ask_images_json(self, frames: Sequence[Path], prompt: str,
+                        system: str | None = None, max_px: int | None = None, *,
+                        schema: dict[str, Any] | None = None,
+                        max_tokens: int | None = None,
+                        temperature: float = 0.1,
+                        reasoning_effort: str | None = None) -> str:
+        if not frames:
+            raise ValueError("ask_images_json needs at least one frame")
         self._set_attempts([], "")
         self._set_telemetry(provider=self.provider)
-        img = base64.standard_b64encode(_jpeg_bytes(frame, max_px)).decode()
+        content: list[Any] = [image_block(frame, max_px) for frame in frames]
+        content.append({"type": "text", "text": prompt})
         messages: list[ChatCompletionMessageParam] = [
             {"role": "system", "content": system or ""},
-            {"role": "user", "content": [
-                {"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{img}"}},
-                {"type": "text", "text": prompt},
-            ]},
+            {"role": "user", "content": content},
         ]
         return self._run_chain(
             messages, formats=[{"type": "json_object"}, None],

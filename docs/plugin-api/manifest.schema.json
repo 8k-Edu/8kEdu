@@ -21,7 +21,7 @@
           "kind": {
             "type": "string",
             "pattern": "^[a-z][a-z0-9_]{1,39}$",
-            "not": { "enum": ["matrix_mul", "attention", "softmax", "function_plot", "notebook", "spreadsheet", "composite"] },
+            "not": { "enum": ["matrix_mul", "attention", "softmax", "function_plot", "notebook", "spreadsheet", "flashcard", "conjugation", "composite"] },
             "description": "The concept spec's `widget` value. Must not shadow a built-in kind."
           },
           "entry": {

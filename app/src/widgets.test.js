@@ -72,6 +72,40 @@ describe('every widget spec renders', () => {
     assert.doesNotMatch(markup, /<textarea/)
   })
 
+  test('flashcard starts hidden and conjugation renders its table', () => {
+    const flash = renderToStaticMarkup(React.createElement(WIDGETS.flashcard.component, {
+      params: { front: 'What is attention?', back: 'A weighted mix of values' }, onState: () => {},
+    }))
+    assert.match(flash, /aria-expanded="false"/)
+    assert.match(flash, /What is attention\?/)
+    assert.doesNotMatch(flash, /weighted mix/)
+    const cloze = renderToStaticMarkup(React.createElement(WIDGETS.flashcard.component, {
+      params: {
+        front: 'Attention is a weighted mix', back: 'weighted mix', cloze: 'weighted mix',
+      },
+      onState: () => {},
+    }))
+    assert.match(cloze, /aria-label="Fill in the blank"/)
+    assert.doesNotMatch(cloze, /weighted mix/)
+    assert.doesNotMatch(cloze, /\d+ch/)
+    const fallback = renderToStaticMarkup(React.createElement(WIDGETS.flashcard.component, {
+      params: { front: 'Front text', back: 'Back text', cloze: 'absent' }, onState: () => {},
+    }))
+    assert.match(fallback, /aria-expanded="false"/)
+    assert.match(fallback, /Front text/)
+    assert.doesNotMatch(fallback, /Fill in the blank/)
+    const conjugation = renderToStaticMarkup(React.createElement(WIDGETS.conjugation.component, {
+      params: {
+        lemma: 'hablar', language: 'Spanish', headword: 'hablar (presente)',
+        forms: [{ label: 'yo', form: 'hablo' }],
+      },
+      onState: () => {},
+    }))
+    assert.match(conjugation, /hablar \(presente\)/)
+    assert.match(conjugation, /hablo/)
+    assert.match(conjugation, /<table/)
+  })
+
   test('pipeline widgets match the built-in kinds in the concept schema', async () => {
     const schema = JSON.parse(await readFile(
       new URL('../../docs/plugin-api/concept.schema.json', import.meta.url), 'utf8'))

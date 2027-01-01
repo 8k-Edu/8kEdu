@@ -6,6 +6,8 @@ from typing import Any
 from agent.contracts import Diagnostic, WidgetKind, make_diagnostic
 from agent.widgets import (
     attention,
+    conjugation,
+    flashcard,
     function_plot,
     matrix_mul,
     notebook,
@@ -35,6 +37,8 @@ _MODULES: tuple[ParamsProtocol, ...] = (
     function_plot,
     notebook,
     spreadsheet,
+    flashcard,
+    conjugation,
 )
 
 WIDGETS: dict[WidgetKind, WidgetDef] = {
