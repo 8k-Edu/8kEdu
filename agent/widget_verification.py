@@ -53,7 +53,7 @@ AUDIT_CHECKLIST = (
     "-0 are wrong only when the claim or the math says they must not appear"
 )
 
-_SCRIPT_RE = re.compile(r"<script\b[^>]*>(.*?)</script\s*>", re.IGNORECASE | re.DOTALL)
+_SCRIPT_RE = re.compile(r"<script\b[^>]*>(.*?)</script\b[^>]*>", re.IGNORECASE | re.DOTALL)
 _MODULE_JS_RE = re.compile(r"(?m)^\s*(?:import|export)\b")
 _JS_PARAM_KEYS = ("js", "javascript", "code", "html", "template")
 

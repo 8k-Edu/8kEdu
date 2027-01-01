@@ -7,6 +7,7 @@ from agent.widget_verification import (
     Severity,
     VerificationResult,
     WidgetVerifier,
+    _script_blocks,
 )
 
 CHAPTER = "Teacher: the output is exactly twice the rate you choose."
@@ -192,6 +193,13 @@ def test_scenario_matrix_covers_control_extremes_and_combinations() -> None:
     degenerate = widget_checks.normalize_sliders({"sliders": [
         {"name": "c", "min": 2.0, "max": 2.0, "value": 2.0}]})
     assert WidgetVerifier().scenario_matrix(degenerate) == {"baseline": {}}
+
+
+def test_script_blocks_handles_whitespace_in_closing_tag() -> None:
+    assert _script_blocks('<script>alert(1)</script>') == ["alert(1)"]
+    assert _script_blocks('<script>alert(1)</script >') == ["alert(1)"]
+    assert _script_blocks('<script>alert(1)</script\t data-x>') == ["alert(1)"]
+    assert _script_blocks('<script type="module">const a = 1</script>') == ["const a = 1"]
 
 
 def test_html_notebook_audit_prompt_includes_code_output_and_context(monkeypatch) -> None:
