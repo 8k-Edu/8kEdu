@@ -2984,7 +2984,7 @@ def export_language_anki(video: str = DEFAULT_VIDEO):
         meta = load_video_meta(video_dir)
     except (ArtifactError, OSError, ValueError):
         meta = VideoMeta()
-    detected = detect_subject(meta)
+    detected = meta if meta.subject.strip() else detect_subject(meta, heuristic_only=True)
     if detected.subject not in (SUBJECT_LESSON, SUBJECT_IMMERSION):
         return JSONResponse(status_code=404, content={"error": "not a language video"})
     try:

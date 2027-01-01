@@ -394,7 +394,10 @@ def _apply(meta: VideoMeta, result: _Classification, source: str) -> VideoMeta:
 
 
 def detect_subject(
-    meta: VideoMeta, *, client: decisions.DecisionClient | None = None,
+    meta: VideoMeta,
+    *,
+    client: decisions.DecisionClient | None = None,
+    heuristic_only: bool = False,
 ) -> VideoMeta:
     if not isinstance(meta, VideoMeta):
         return VideoMeta()
@@ -405,6 +408,8 @@ def detect_subject(
         return meta
     if heuristic is None:
         return meta
+    if heuristic_only:
+        return _apply(meta, heuristic, "heuristic")
     decision_client = client if client is not None else decisions.default_client()
     if decision_client is None or not decision_client.available:
         return _apply(meta, heuristic, "heuristic")

@@ -274,8 +274,31 @@ def client(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> TestClient:
         lambda path, _vid: (path, "local" if path.exists() else "off", 0),
     )
     monkeypatch.setattr(serve, "clip_audio", _fake_clip)
-    monkeypatch.setattr(decisions, "default_client", lambda: None)
+
+    def no_decision_client() -> None:
+        raise AssertionError("request path must not construct the decision client")
+
+    monkeypatch.setattr(decisions, "default_client", no_decision_client)
     return TestClient(serve.app)
+
+
+def test_detect_subject_heuristic_only_never_touches_default_client(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from agent.subjects.language.detect import detect_subject
+    from agent.video_meta import VideoMeta
+
+    def no_decision_client() -> None:
+        raise AssertionError("heuristic_only must not construct the decision client")
+
+    monkeypatch.setattr(decisions, "default_client", no_decision_client)
+    result = detect_subject(
+        VideoMeta(title="Learn French: past tense conjugation"), heuristic_only=True,
+    )
+    assert result.subject == "language_lesson"
+    assert result.target_language == "fr"
+    assert result.detection is not None
+    assert result.detection.model_dump()["source"] == "heuristic"
 
 
 def test_language_endpoint_returns_an_apkg_with_cards_and_media(client: TestClient) -> None:
