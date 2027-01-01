@@ -28,6 +28,7 @@ from agent import (
     widget_proposals,
     widget_verification,
 )
+from agent.subjects import resolve
 from agent.video_meta import Frame
 
 PROMPT_VERSION = "staged-pipeline-v3"
@@ -519,10 +520,12 @@ def _place_candidate(
 def _author_spec(
     context: analysis_pipeline.VideoContext, staged: StagedMoment, frame: Frame,
     backend: widget_proposals.TextBackend, config: StagedConfig, source: str,
+    author_system: str = AUTHOR_SYSTEM,
 ) -> tuple[analysis_pipeline.Candidate | None, dict[str, Any]]:
     try:
         raw_spec = _complete_json(
-            backend, _author_prompt(staged), AUTHOR_SYSTEM, schema=analyze.CONCEPT_SCHEMA,
+            backend, _author_prompt(staged), author_system,
+            schema=analyze.CONCEPT_SCHEMA,
             max_tokens=max(analyze.KEDU_MAX_TOKENS, 8000))
     except Exception as error:
         return None, {"stage": "author", "accepted": False, "error": str(error)[:200]}
@@ -550,7 +553,7 @@ def _author_spec(
         ])
         try:
             fixed = _complete_json(
-                backend, repair_prompt, AUTHOR_SYSTEM, schema=analyze.CONCEPT_SCHEMA,
+                backend, repair_prompt, author_system, schema=analyze.CONCEPT_SCHEMA,
                 max_tokens=max(analyze.KEDU_MAX_TOKENS, 8000))
         except Exception as error:
             attempts.append({"stage": "staged_repair", "round": round_number,
@@ -697,6 +700,7 @@ def _maybe_review_repair(
     context: analysis_pipeline.VideoContext, staged: StagedMoment,
     candidate: analysis_pipeline.Candidate, backend: widget_proposals.TextBackend,
     client: DecisionBackend | None, config: StagedConfig,
+    author_system: str = AUTHOR_SYSTEM,
 ) -> tuple[analysis_pipeline.Candidate, dict[str, Any]]:
     if client is None or not client.available:
         return candidate, {}
@@ -725,7 +729,7 @@ def _maybe_review_repair(
         ])
         try:
             raw = _complete_json(
-                backend, prompt, AUTHOR_SYSTEM, schema=analyze.CONCEPT_SCHEMA,
+                backend, prompt, author_system, schema=analyze.CONCEPT_SCHEMA,
                 max_tokens=max(analyze.KEDU_MAX_TOKENS, 8000))
         except Exception as error:
             info.setdefault("repair_errors", []).append(str(error)[:160])
@@ -783,6 +787,7 @@ def _verify_widget(
     context: analysis_pipeline.VideoContext, staged: StagedMoment,
     candidate: analysis_pipeline.Candidate, backend: widget_proposals.TextBackend,
     config: StagedConfig, warnings: list[str],
+    author_system: str = AUTHOR_SYSTEM,
 ) -> tuple[analysis_pipeline.Candidate | None, dict[str, Any]]:
     verifier = widget_verification.WidgetVerifier()
     summary = staged.proposal.summary()
@@ -808,7 +813,7 @@ def _verify_widget(
         ])
         try:
             raw = _complete_json(
-                backend, prompt, AUTHOR_SYSTEM, schema=analyze.CONCEPT_SCHEMA,
+                backend, prompt, author_system, schema=analyze.CONCEPT_SCHEMA,
                 max_tokens=max(analyze.KEDU_MAX_TOKENS, 8000))
         except Exception as error:
             repairs.append({"round": attempt, "accepted": False,
@@ -851,7 +856,7 @@ def _verify_widget(
 
 def generate_staged_candidates(
     context: analysis_pipeline.VideoContext, backends: StageBackends,
-    config: StagedConfig,
+    config: StagedConfig, *, author_system: str = AUTHOR_SYSTEM,
 ) -> StagedResult:
     warnings: list[str] = []
     started = time.perf_counter()
@@ -975,7 +980,8 @@ def generate_staged_candidates(
             proposal=proposal, existing=tuple(existing))
         author_started = time.perf_counter()
         candidate, author_info = _author_spec(
-            context, staged, frame, backends.author, config, "staged")
+            context, staged, frame, backends.author, config, "staged",
+            author_system=author_system)
         timings["author"] = int((time.perf_counter() - author_started) * 1000)
         entry["author"] = author_info
         stage = "author"
@@ -985,7 +991,8 @@ def generate_staged_candidates(
             review_started = time.perf_counter()
             client = backends.decision if config.use_decision_review else None
             candidate, review_info = _maybe_review_repair(
-                context, staged, candidate, backends.author, client, config)
+                context, staged, candidate, backends.author, client, config,
+                author_system=author_system)
             timings["review"] = int((time.perf_counter() - review_started) * 1000)
             entry["review"] = review_info
             diagnostics = analysis_pipeline._verify_candidate(
@@ -1006,7 +1013,8 @@ def generate_staged_candidates(
             stage = "verify"
             verify_started = time.perf_counter()
             candidate, verification_info = _verify_widget(
-                context, staged, candidate, backends.author, config, warnings)
+                context, staged, candidate, backends.author, config, warnings,
+                author_system=author_system)
             timings["verify"] = int((time.perf_counter() - verify_started) * 1000)
             entry["verification"] = verification_info
             if candidate is None:
@@ -1096,9 +1104,11 @@ def run_staged_pipeline(
     if chosen_genre == analyze.Genre.AUTO:
         chosen_genre = analyze.detect_genre(context.cues)
     system = analyze.compose_system(chosen_genre)
+    author_system = resolve(context.metadata).system_prompt(AUTHOR_SYSTEM)
     if backends is None:
         backends = make_stage_backends(cfg)
-    staged = generate_staged_candidates(context, backends, cfg)
+    staged = generate_staged_candidates(
+        context, backends, cfg, author_system=author_system)
     outcome = analysis_pipeline.finalize_analysis(
         video_id, data_dir=base, candidates=staged.candidates,
         backend=backends.vision, config=pipeline_config, context=context, system=system,
