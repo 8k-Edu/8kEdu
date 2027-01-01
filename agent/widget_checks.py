@@ -12,7 +12,7 @@ import sys
 import tokenize
 from collections.abc import Mapping, Sequence
 from difflib import SequenceMatcher
-from typing import Any, cast
+from typing import Any, TypedDict, cast
 
 from agent.contracts import (
     Diagnostic,
@@ -79,10 +79,13 @@ _EXTERNAL_ASSET_RE = re.compile(r"<(?:script|link)[^>]*(?:src|href)\s*=\s*[\"']h
                                 re.IGNORECASE)
 
 NOTEBOOK_RUNNER = "\n".join([
-    "import contextlib, hashlib, io, json, sys",
+    "import contextlib, hashlib, io, json, signal, sys",
     "payload = json.load(sys.stdin)",
     "cells = payload['cells']",
     "sliders = payload['sliders']",
+    "scenarios = payload['scenarios']",
+    "assertions = payload.get('assertions') or []",
+    "injected = {'__name__', 'dark_mode', 'display_html'} | {s['name'] for s in sliders}",
     "def figure_hashes(plt):",
     "    hashes = []",
     "    if plt is None:",
@@ -93,6 +96,33 @@ NOTEBOOK_RUNNER = "\n".join([
     "        figure.savefig(buffer, format='png', bbox_inches='tight')",
     "        hashes.append(hashlib.sha256(buffer.getvalue()).hexdigest()[:16])",
     "    return hashes",
+    "def namespace_summary(namespace):",
+    "    summary = {}",
+    "    for name in sorted(namespace)[:60]:",
+    "        if name in injected or name.startswith('__'):",
+    "            continue",
+    "        try:",
+    "            summary[name] = repr(namespace[name])[:200]",
+    "        except Exception as exc:",
+    "            summary[name] = '<unrepresentable ' + type(exc).__name__ + '>'",
+    "    return summary",
+    "def assertion_timeout(signum, frame):",
+    "    raise TimeoutError('assertion timed out')",
+    "def assertion_outcomes(namespace):",
+    "    outcomes = []",
+    "    for code in assertions:",
+    "        try:",
+    "            signal.signal(signal.SIGALRM, assertion_timeout)",
+    "            signal.setitimer(signal.ITIMER_REAL, 1.0)",
+    "            value = eval(compile(code, '<assertion>', 'eval'), namespace, namespace)",
+    "        except BaseException as exc:",
+    "            outcomes.append({'code': code, 'ok': False,",
+    "                             'error': f'{type(exc).__name__}: {str(exc)[:200]}'})",
+    "            continue",
+    "        finally:",
+    "            signal.setitimer(signal.ITIMER_REAL, 0)",
+    "        outcomes.append({'code': code, 'ok': bool(value), 'error': None})",
+    "    return outcomes",
     "def run(overrides, dark=True):",
     "    htmls = []",
     "    namespace = {'__name__': '__main__', 'dark_mode': dark,",
@@ -137,16 +167,11 @@ NOTEBOOK_RUNNER = "\n".join([
     "            if error is None:",
     "                error = f'figure: {type(exc).__name__}: {str(exc)[:200]}'",
     "    stdout = ''.join(item['stdout'] for item in cell_outputs)[-4000:]",
-    "    return {'stdout': stdout, 'figures': figures, 'htmls': htmls,",
-    "            'cells': cell_outputs, 'error': error}",
-    "scenarios = {'__baseline__': {}}",
-    "for slider in sliders:",
-    "    low, high, value = slider['min'], slider['max'], slider['value']",
-    "    alternate = high if value != high else low",
-    "    if alternate == value and low != high:",
-    "        alternate = low",
-    "    if alternate != value:",
-    "        scenarios[slider['name']] = {slider['name']: alternate}",
+    "    result = {'stdout': stdout, 'figures': figures, 'htmls': htmls,",
+    "              'cells': cell_outputs, 'error': error}",
+    "    result['namespace'] = namespace_summary(namespace)",
+    "    result['assertions'] = assertion_outcomes(namespace) if error is None else []",
+    "    return result",
     "results = {name: run(overrides) for name, overrides in scenarios.items()}",
     "results['__light__'] = run({}, dark=False)",
     "print('__KEDU_RESULT__' + json.dumps(results))",
@@ -647,11 +672,18 @@ def _softmax(logits: Sequence[float], temperature: float = 1.0) -> list[float]:
     return [value / total for value in exps] if total > 0 else [math.nan] * len(exps)
 
 
-def _normalize_sliders(params: Mapping[str, Any]) -> list[dict[str, Any]]:
+class SliderBinding(TypedDict):
+    name: str
+    min: float
+    max: float
+    value: float
+
+
+def normalize_sliders(params: Mapping[str, Any]) -> list[SliderBinding]:
     raw = params.get("sliders")
     if not isinstance(raw, list):
         return []
-    out: list[dict[str, Any]] = []
+    out: list[SliderBinding] = []
     for item in raw:
         if isinstance(item, str):
             out.append({"name": item, "min": -5.0, "max": 5.0, "value": 1.0})
@@ -856,7 +888,7 @@ def _verify_function_plot(
     expr = params.get("expr")
     if not isinstance(expr, str) or not expr.strip():
         return diagnostics
-    sliders = _normalize_sliders(params)
+    sliders = normalize_sliders(params)
     slider_names = {slider["name"] for slider in sliders}
     identifiers, invalid_identifiers = _expression_identifiers(expr)
     if invalid_identifiers:
@@ -1121,7 +1153,7 @@ def _verify_notebook_static(
                     f"notebook cell {cell_index} prints or plots nothing; merge setup into a "
                     "cell that shows an interactive result",
                     index, check="notebook", evidence={"cell_index": cell_index}))
-    sliders = _normalize_sliders(params)
+    sliders = normalize_sliders(params)
     slider_names = {slider["name"] for slider in sliders}
     for slider in sliders:
         name = slider["name"]
@@ -1160,10 +1192,32 @@ def _notebook_timeout_s() -> float:
     return DEFAULT_NOTEBOOK_TIMEOUT_S
 
 
-def _run_notebook(
-    cells: list[str], sliders: list[dict[str, Any]],
+def notebook_scenarios(
+    sliders: Sequence[SliderBinding],
+) -> dict[str, dict[str, float]]:
+    scenarios: dict[str, dict[str, float]] = {"__baseline__": {}}
+    for slider in sliders:
+        low, high, value = slider["min"], slider["max"], slider["value"]
+        alternate = high if value != high else low
+        if alternate == value and low != high:
+            alternate = low
+        if alternate != value:
+            scenarios[slider["name"]] = {slider["name"]: alternate}
+    return scenarios
+
+
+def run_notebook(
+    cells: Sequence[str], sliders: Sequence[SliderBinding], *,
+    scenarios: Mapping[str, Mapping[str, float]] | None = None,
+    assertions: Sequence[str] = (),
 ) -> tuple[dict[str, Any] | None, str | None]:
-    payload = {"cells": cells, "sliders": sliders}
+    chosen = scenarios if scenarios is not None else notebook_scenarios(sliders)
+    payload: dict[str, Any] = {
+        "cells": list(cells),
+        "sliders": [dict(slider) for slider in sliders],
+        "scenarios": {name: dict(overrides) for name, overrides in chosen.items()},
+        "assertions": list(assertions),
+    }
     try:
         completed = subprocess.run(
             [sys.executable, "-I", "-c", NOTEBOOK_RUNNER],
@@ -1214,8 +1268,8 @@ def _verify_notebook(
     if not isinstance(cells, list) or not all(isinstance(cell, str) for cell in cells):
         return diagnostics
     typed_cells: list[str] = [cell for cell in cells if isinstance(cell, str)]
-    sliders = _normalize_sliders(params)
-    results, error = _run_notebook(typed_cells, sliders)
+    sliders = normalize_sliders(params)
+    results, error = run_notebook(typed_cells, sliders)
     if error is not None or results is None:
         diagnostics.append(_diag(
             "non_functional", f"notebook failed to execute: {error or 'no result'}",
