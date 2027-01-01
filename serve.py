@@ -19,6 +19,7 @@ import shutil
 import socket
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 from collections import OrderedDict, deque
@@ -52,6 +53,13 @@ import transcripts
 from agent import bf16, flags, free_models, health, video_page, widget_store
 from agent.contracts import WidgetKind
 from agent.redact import redact
+from agent.subjects.language.detect import (
+    SUBJECT_IMMERSION,
+    SUBJECT_LESSON,
+    detect_subject,
+)
+from agent.subjects.language.generate import generate_cards
+from agent.subjects.language.media import clip_audio, nearest_frame as nearest_manifest_frame
 from agent.video_meta import (
     ArtifactError,
     ArtifactInvalid,
@@ -2930,6 +2938,85 @@ def export_anki(video: str = DEFAULT_VIDEO, t: list[float] = Query(default=[])):
     suffix = f"-{int(t[0])}s" if len(t) == 1 else ""
     return Response(deck, media_type="application/apkg", headers={
         "Content-Disposition": f'attachment; filename="8kedu-{video}{suffix}.apkg"'})
+
+
+def _language_video(video: str) -> Path | None:
+    for name in ("video.mp4", "video.mkv", "video.webm"):
+        try:
+            path = _safe_data_path(video, name)
+        except ValueError:
+            return None
+        if path.is_file():
+            return path
+    return None
+
+
+def _manifest_frame_path(video: str, frame: Frame | None) -> Path | None:
+    if frame is None:
+        return None
+    name = frame["file"]
+    if not re.fullmatch(r"[\w.-]+\.jpg", name):
+        return None
+    try:
+        path, source, _ = resolve_frame(_safe_data_path(video, "frames", name), video)
+    except (ValueError, OSError):
+        return None
+    return path if source in ("local", "remote") else None
+
+
+def _cue_end(cues: list[Cue], t: float) -> float:
+    for cue in cues:
+        if cue["start"] - 0.01 <= t <= cue["end"] + 0.01 and cue["end"] > t:
+            return min(cue["end"], t + 12.0)
+    return t + 4.0
+
+
+@app.get("/api/anki/deck")
+def export_language_anki(video: str = DEFAULT_VIDEO):
+    """An Anki .apkg of language cards built from this video's transcript and keyframes."""
+    if not re.fullmatch(r"[A-Za-z0-9_-]{11}", video or ""):
+        return JSONResponse(status_code=400, content={"error": f"unusable video id: {video!r}"})
+    try:
+        video_dir = _safe_data_path(video, "metadata.json").parent
+    except ValueError:
+        return JSONResponse(status_code=400, content={"error": f"unusable video id: {video!r}"})
+    try:
+        meta = load_video_meta(video_dir)
+    except (ArtifactError, OSError, ValueError):
+        meta = VideoMeta()
+    detected = meta if meta.subject.strip() else detect_subject(meta, heuristic_only=True)
+    if detected.subject not in (SUBJECT_LESSON, SUBJECT_IMMERSION):
+        return JSONResponse(status_code=404, content={"error": "not a language video"})
+    try:
+        cues = load_cues(video_dir)
+    except (ArtifactError, OSError, ValueError):
+        cues = []
+    frames = frames_for(video)
+    cards = generate_cards(
+        cues, frames, source=video, target_language=detected.target_language,
+    )
+    title = detected.title or video
+    video_path = _language_video(video)
+    clips: dict[float, Path | None] = {}
+    with tempfile.TemporaryDirectory() as tmp:
+        edges: dict[int, tuple[Path | None, Path | None]] = {}
+        for card in cards:
+            image = _manifest_frame_path(video, nearest_manifest_frame(frames, card.time))
+            if card.time not in clips:
+                if video_path is None:
+                    clips[card.time] = None
+                else:
+                    dest = Path(tmp) / f"clip_{int(card.time * 10):07d}.mp3"
+                    clips[card.time] = clip_audio(
+                        video_path, card.time, _cue_end(cues, card.time), dest=dest,
+                    )
+            edges[id(card)] = (clips[card.time], image)
+        empty: tuple[Path | None, Path | None] = (None, None)
+        deck = anki.build_language_deck(
+            cards, title, media_for=lambda card: edges.get(id(card), empty),
+        )
+    return Response(deck, media_type="application/apkg", headers={
+        "Content-Disposition": f'attachment; filename="8kedu-{video}-language.apkg"'})
 
 
 MAX_CUES = 20000

@@ -44,6 +44,14 @@ def word_salience(cues: Sequence[Cue], word: str) -> float:
     return _salience_from_texts([cue["text"] for cue in cues], word)
 
 
+def rank_words(cues: Sequence[Cue], limit: int = 24) -> list[str]:
+    if limit <= 0:
+        return []
+    counts = Counter(token for cue in cues for token in _tokens(cue["text"]))
+    words = [word for word in counts if len(word) > 1 and word not in _STOPWORDS]
+    return sorted(words, key=lambda word: (-counts[word], word))[:limit]
+
+
 def allocate(
     cards: Sequence[Card],
     budget: VocabBudget,
