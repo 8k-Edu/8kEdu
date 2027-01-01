@@ -28,6 +28,7 @@ STAGED_ENV = (
     "KEDU_STAGED_VERIFICATION_REPAIRS",
     "KEDU_STAGED_WIDGET_DEADLINE_S",
     "KEDU_STAGED_TIME_BUDGET_S",
+    "KEDU_STAGED_PARALLEL_REVIEW_VERIFY",
 )
 
 VERIFIER_SYSTEM_MARK = "You verify an interactive learning widget"
@@ -789,6 +790,80 @@ def test_widget_deadline_skips_a_slow_stage_and_moves_on(tmp_path):
     assert result.metadata["budget"]["widget_deadline_s"] == 1.0
     assert any(staged_pipeline.WIDGET_TIMEOUT in warning
                for warning in result.metadata["warnings"])
+
+
+class _BarrierDecision(FakeDecision):
+    def __init__(self, barrier: threading.Barrier) -> None:
+        super().__init__()
+        self.barrier = barrier
+
+    @override
+    def ask(
+        self, state: str | Sequence[Mapping[str, Any]],
+        questions: Mapping[str, decisions.Question], **kwargs: Any,
+    ):
+        if "correct" in questions:
+            self.barrier.wait(3.0)
+        return super().ask(state, questions, **kwargs)
+
+
+class _BarrierVerifier(AuthorBackend):
+    def __init__(self, barrier: threading.Barrier) -> None:
+        super().__init__([], audits=[{"issues": []}])
+        self.barrier = barrier
+
+    @override
+    def complete_json(self, prompt: str, system: str | None = None,
+                      **kwargs: Any) -> str:
+        if system is not None and VERIFIER_SYSTEM_MARK in system:
+            self.barrier.wait(3.0)
+        return super().complete_json(prompt, system, **kwargs)
+
+
+def test_review_and_verification_run_in_parallel(tmp_path):
+    context = _context(tmp_path)
+    barrier = threading.Barrier(2)
+    backends = staged_pipeline.StageBackends(
+        planner=PlannerBackend(_single_moment_plan()),
+        vision=VisionBackend([_brief()]),
+        designer=ProposalBackend([_proposal()]),
+        author=AuthorBackend([_spec()]),
+        decision=_BarrierDecision(barrier),
+        verifier=_BarrierVerifier(barrier),
+    )
+
+    result = staged_pipeline.generate_staged_candidates(
+        context, backends, _config(use_decision_review=True))
+
+    assert len(result.candidates) == 1
+    entry = result.metadata["stage_log"][0]
+    assert entry["accepted"] is True
+    assert entry["review"]["passes"] is True
+    assert entry["verification"]["passed"] is True
+
+
+def test_parallel_verification_repair_replaces_the_reviewed_candidate(tmp_path):
+    context = _context(tmp_path)
+    repaired = _spec("Growth rate", "print(rate * 3)")
+    backends = staged_pipeline.StageBackends(
+        planner=PlannerBackend(_single_moment_plan()),
+        vision=VisionBackend([_brief()]),
+        designer=ProposalBackend([_proposal()]),
+        author=AuthorBackend([_spec()]),
+        decision=FakeDecision(),
+        verifier=AuthorBackend(
+            [repaired], audits=[_audit_error(), {"issues": []}]),
+    )
+
+    result = staged_pipeline.generate_staged_candidates(
+        context, backends, _config(use_decision_review=True, verification_repairs=1))
+
+    assert len(result.candidates) == 1
+    assert result.candidates[0].spec["params"]["cells"] == ["print(rate * 3)"]
+    entry = result.metadata["stage_log"][0]
+    assert entry["accepted"] is True
+    assert entry["verification"]["passed"] is True
+    assert len(entry["verification"]["rounds"]) == 2
 
 
 def test_configured_verifier_backend_audits_instead_of_the_author(tmp_path):

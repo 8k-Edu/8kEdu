@@ -119,6 +119,10 @@ def _clamp(value: int, low: int, high: int) -> int:
 class WidgetTimeout(TimeoutError):
     """One moment's stages overran its per-widget time cap."""
 
+    def __init__(self, message: str, *, stage: str = "") -> None:
+        super().__init__(message)
+        self.stage = stage
+
 
 @dataclass(frozen=True)
 class WidgetDeadline:
@@ -149,7 +153,44 @@ def _within_deadline[T](
     try:
         return cast(T, analyze.run_with_timeout(call, remaining, label))
     except TimeoutError as error:
-        raise WidgetTimeout(str(error)) from error
+        raise WidgetTimeout(str(error), stage=label) from error
+
+
+def _within_deadline_parallel(
+    deadline: WidgetDeadline | None, calls: Mapping[str, Callable[[], Any]],
+) -> dict[str, Any]:
+    box: dict[str, Any] = {}
+    errors: dict[str, BaseException] = {}
+    done = {label: threading.Event() for label in calls}
+
+    def target(label: str, call: Callable[[], Any]) -> None:
+        try:
+            box[label] = call()
+        except BaseException as error:
+            errors[label] = error
+        finally:
+            done[label].set()
+
+    for label, call in calls.items():
+        threading.Thread(target=target, args=(label, call), daemon=True).start()
+    pending = set(calls)
+    while pending:
+        for label in sorted(pending):
+            if done[label].is_set():
+                pending.remove(label)
+                if label in errors:
+                    raise errors[label]
+        if not pending:
+            break
+        remaining = deadline.remaining() if deadline is not None else None
+        if deadline is not None and remaining is not None and remaining <= 0.0:
+            names = ", ".join(sorted(pending))
+            raise WidgetTimeout(
+                f"{names}: {deadline.seconds:.0f}s widget budget spent",
+                stage=sorted(pending)[0])
+        probe = next(iter(pending))
+        done[probe].wait(remaining)
+    return {label: box.get(label) for label in calls}
 
 
 def _count(value: object) -> int:
@@ -341,6 +382,7 @@ class StagedConfig:
     verification_repairs: int = 1
     use_decision_ranking: bool = True
     use_decision_review: bool = True
+    parallel_review_verify: bool = True
     max_repairs: int = 2
     max_review_repairs: int = 1
     widget_deadline_s: float = 30.0
@@ -392,6 +434,8 @@ class StagedConfig:
                 "KEDU_STAGED_TIME_BUDGET_S", current.time_budget_s),
             token_budget=analysis_pipeline._env_int(
                 "KEDU_STAGED_TOKEN_BUDGET", current.token_budget),
+            parallel_review_verify=analysis_pipeline._env_bool(
+                "KEDU_STAGED_PARALLEL_REVIEW_VERIFY", current.parallel_review_verify),
         )
 
 
@@ -1120,6 +1164,7 @@ def generate_staged_candidates(
         "flags": {
             "decision_ranking": bool(config.use_decision_ranking),
             "decision_review": bool(config.use_decision_review),
+            "parallel_review_verify": bool(config.parallel_review_verify),
         },
         "budget": {
             "candidate_moments": config.candidate_moments,
@@ -1252,33 +1297,90 @@ def generate_staged_candidates(
             timings["author"] = int((time.perf_counter() - author_started) * 1000)
             entry["author"] = author_info
             skip: str | None = None if candidate is not None else "author rejected the spec"
+            verification_info: dict[str, Any] | None = None
             if candidate is not None:
                 stage = "review"
                 review_started = time.perf_counter()
                 client = metered.decision if config.use_decision_review else None
-                candidate, review_info = _within_deadline(
-                    deadline, "review",
-                    partial(
-                        _maybe_review_repair, context, staged, candidate,
-                        review_backend, client, config,
-                        author_system=author_system))
-                timings["review"] = int((time.perf_counter() - review_started) * 1000)
-                entry["review"] = review_info
-                diagnostics = analysis_pipeline._verify_candidate(
-                    candidate, len(candidates), context)
-                if contracts.has_errors(diagnostics):
-                    author_info["final_codes"] = [
-                        str(item.get("code")) for item in diagnostics[:8]]
-                    candidate = None
-                    skip = "rejected after review"
+                parallel = (
+                    config.parallel_review_verify and client is not None
+                    and client.available)
+                if parallel:
+                    original = candidate
+                    review_timing: dict[str, int] = {}
+                    verify_timing: dict[str, int] = {}
+
+                    def run_review() -> tuple[analysis_pipeline.Candidate, dict[str, Any]]:
+                        started = time.perf_counter()
+                        try:
+                            return _maybe_review_repair(
+                                context, staged, original, review_backend, client,
+                                config, author_system=author_system)
+                        finally:
+                            review_timing["ms"] = int(
+                                (time.perf_counter() - started) * 1000)
+
+                    def run_verify() -> tuple[analysis_pipeline.Candidate | None, dict[str, Any]]:
+                        started = time.perf_counter()
+                        try:
+                            return _verify_widget(
+                                context, staged, original, verifier_backend, config,
+                                warnings, author_system=author_system)
+                        finally:
+                            verify_timing["ms"] = int(
+                                (time.perf_counter() - started) * 1000)
+
+                    outcomes = _within_deadline_parallel(
+                        deadline, {"review": run_review, "verification": run_verify})
+                    timings["review"] = review_timing.get(
+                        "ms", int((time.perf_counter() - review_started) * 1000))
+                    timings["verify"] = verify_timing.get("ms", 0)
+                    reviewed, review_info = outcomes["review"]
+                    verified, verification_info = outcomes["verification"]
+                    candidate = reviewed
+                    entry["review"] = review_info
+                    if candidate is not original:
+                        verify_started = time.perf_counter()
+                        candidate, verification_info = _within_deadline(
+                            deadline, "verification",
+                            partial(
+                                _verify_widget, context, staged, candidate,
+                                verifier_backend, config, warnings,
+                                author_system=author_system))
+                        timings["verify"] = int(
+                            (time.perf_counter() - verify_started) * 1000)
+                    else:
+                        candidate = verified
+                    entry["verification"] = verification_info
+                    if candidate is None:
+                        counts["verification_rejected"] += 1
+                        skip = "rejected by verification"
                 else:
-                    duplicate = analysis_pipeline._duplicate_diagnostic(
-                        candidates, candidate.spec)
-                    if duplicate is not None:
-                        author_info["duplicate"] = True
+                    candidate, review_info = _within_deadline(
+                        deadline, "review",
+                        partial(
+                            _maybe_review_repair, context, staged, candidate,
+                            review_backend, client, config,
+                            author_system=author_system))
+                    timings["review"] = int(
+                        (time.perf_counter() - review_started) * 1000)
+                    entry["review"] = review_info
+                if candidate is not None:
+                    diagnostics = analysis_pipeline._verify_candidate(
+                        candidate, len(candidates), context)
+                    if contracts.has_errors(diagnostics):
+                        author_info["final_codes"] = [
+                            str(item.get("code")) for item in diagnostics[:8]]
                         candidate = None
-                        skip = "duplicate widget"
-            if candidate is not None:
+                        skip = "rejected after review"
+                    else:
+                        duplicate = analysis_pipeline._duplicate_diagnostic(
+                            candidates, candidate.spec)
+                        if duplicate is not None:
+                            author_info["duplicate"] = True
+                            candidate = None
+                            skip = "duplicate widget"
+            if candidate is not None and verification_info is None:
                 stage = "verify"
                 verify_started = time.perf_counter()
                 candidate, verification_info = _within_deadline(
@@ -1293,11 +1395,12 @@ def generate_staged_candidates(
                     skip = "rejected by verification"
         except WidgetTimeout as error:
             counts["widget_timeouts"] += 1
-            entry.update({"stage": stage, "skip": WIDGET_TIMEOUT,
+            entry.update({"stage": error.stage or stage, "skip": WIDGET_TIMEOUT,
                           "error": str(error)[:200], "timing_ms": timings})
             _finish_moment(entry, ledger, usage_before, metadata, moment_started)
             warnings.append(
-                f"moment {moment.title!r}: {WIDGET_TIMEOUT} at {stage}: {str(error)[:160]}")
+                f"moment {moment.title!r}: {WIDGET_TIMEOUT} at {error.stage or stage}: "
+                f"{str(error)[:160]}")
             continue
         entry["stage"] = stage
         if skip is not None:
