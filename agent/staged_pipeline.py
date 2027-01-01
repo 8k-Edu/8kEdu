@@ -331,8 +331,8 @@ class StagedConfig:
     planner_model: str = "glm-5.3"
     vision_model: str = "kimi-k3.2-flash"
     designer_model: str = "kimi-k3.2-flash"
-    author_model: str = analyze.OPENCODE_COMPLEX_MODEL
-    author_fallbacks: tuple[str, ...] = ("deepseek-v4.1-flash-fast",)
+    author_model: str = "kimi-k3.2-flash"
+    author_fallbacks: tuple[str, ...] = ("glm-5.3", "deepseek-v4.1-flash-fast")
     verifier_model: str = ""
     reasoning_effort: str = "low"
     max_px: int | None = 768

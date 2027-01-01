@@ -476,7 +476,7 @@ def test_staged_config_from_env_keeps_defaults_and_applies_overrides(monkeypatch
     assert default.verification_repairs == 1
     assert default.vision_model == "kimi-k3.2-flash"
     assert default.designer_model == "kimi-k3.2-flash"
-    assert default.author_model == "glm-5.3"
+    assert default.author_model == "kimi-k3.2-flash"
     assert default.widget_deadline_s == 30.0
     assert default.time_budget_s == 0.0
     assert default.token_budget == 0
@@ -538,7 +538,8 @@ def test_stage_backends_lead_with_the_benchmarked_fast_models(monkeypatch):
     assert "glm-5.3" in designer.models
     author = backends.author
     assert isinstance(author, analyze.OpenCodeBackend)
-    assert author.models[0] == "glm-5.3"
+    assert author.models[0] == "kimi-k3.2-flash"
+    assert "glm-5.3" in author.models
     assert backends.verifier is None
 
 
