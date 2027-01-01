@@ -1,12 +1,20 @@
 // @ts-check
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { ankiUrl, buildDeckHtml, buildMarkdown, buildNotebook } from './exporters.js'
+import { ankiUrl, buildDeckHtml, buildMarkdown, buildNotebook, isLanguageVideo } from './exporters.js'
 
 test('anki links carry every chosen moment', () => {
   assert.equal(ankiUrl('', 'kCc8FmEb1nY', [58.2]), '/api/anki?video=kCc8FmEb1nY&t=58.2')
   assert.equal(ankiUrl('', 'kCc8FmEb1nY', [58.2, 3431]), '/api/anki?video=kCc8FmEb1nY&t=58.2&t=3431')
   assert.equal(ankiUrl('', 'kCc8FmEb1nY', [NaN, undefined]), '/api/anki?video=kCc8FmEb1nY')
+})
+
+test('only language-subject videos show the anki button', () => {
+  assert.equal(isLanguageVideo({ subject: 'language_lesson' }), true)
+  assert.equal(isLanguageVideo({ subject: 'language_immersion' }), true)
+  assert.equal(isLanguageVideo({ subject: 'other' }), false)
+  assert.equal(isLanguageVideo({}), false)
+  assert.equal(isLanguageVideo(null), false)
 })
 
 test('markdown and deck exports never point at private frame files', () => {
